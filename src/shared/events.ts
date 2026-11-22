@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { patchOf } from './patch.ts';
 
 export const PARTICIPATION_LABEL = { yes: 'Zusage', maybe: 'Vielleicht', no: 'Absage', waitlist: 'Warteliste', attended: 'Anwesend', not_attended: 'Nicht da' } as const;
 export const participationStatus = z.enum(['yes', 'maybe', 'no', 'waitlist', 'attended', 'not_attended']);
@@ -44,7 +45,7 @@ export const eventInput = z.object({
 });
 
 /** Changes to a recurring event apply to one occurrence, this and the following ones, or the whole series. */
-export const eventPatch = eventInput.partial().extend({ scope: z.enum(['this', 'following', 'all']).default('all'), date: z.iso.date().optional() });
+export const eventPatch = patchOf(eventInput).extend({ scope: z.enum(['this', 'following', 'all']).default('all'), date: z.iso.date().optional() });
 
 export const occurrence = z.object({
   eventId: z.uuid(),
