@@ -10,6 +10,7 @@ import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { deliveryFromToken, emailHash } from '../mail/worker.ts';
 import { mailer, senderOf } from '../mail/transport.ts';
+import { baseUrlOf } from '../tenant.ts';
 import { applyScope, orgToday, scopePredicate } from '../members/query.ts';
 import { fieldsFor } from '../members/custom.ts';
 import { requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
@@ -141,10 +142,10 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
     requirePermission(actor, 'communication', 'write');
     const today = await orgToday(db, actor.organizationId);
     const m = await db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').innerJoin('organization', 'organization.id', 'member.organization_id')
-      .select(['person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.custom', 'member.membership_number', 'organization.name as org'])
+      .select(['person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.custom', 'member.membership_number', 'organization.name as org', 'organization.hostname as hostname'])
       .where('member.id', '=', req.body.memberId).where('member.organization_id', '=', actor.organizationId).where(applyScope(actor, today, 'read', 'communication')).executeTakeFirst();
     if (!m) throw notFound('Mitglied');
-    const values = { vorname: m.first_name ?? m.company_name ?? '', nachname: m.last_name ?? '', name: m.kind === 'organisation' ? (m.company_name ?? '') : [m.first_name, m.last_name].filter(Boolean).join(' '), mitgliedsnummer: m.membership_number, verein: m.org, rechnungsnummer: 'R-0000-00000', betrag: '0,00 €', ...customPlaceholders(await fieldsFor(db, actor), m.custom) };
+    const values = { vorname: m.first_name ?? m.company_name ?? '', nachname: m.last_name ?? '', name: m.kind === 'organisation' ? (m.company_name ?? '') : [m.first_name, m.last_name].filter(Boolean).join(' '), mitgliedsnummer: m.membership_number, verein: m.org, portal: `${baseUrlOf({ hostname: m.hostname })}/portal/anmelden`, rechnungsnummer: 'R-0000-00000', betrag: '0,00 €', ...customPlaceholders(await fieldsFor(db, actor), m.custom) };
     return { subject: fill(req.body.subject, values), body: fill(req.body.body, values) };
   });
 
