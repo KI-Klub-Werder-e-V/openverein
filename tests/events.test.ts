@@ -204,6 +204,13 @@ describe('events', () => {
     expect(f.body.participants.find((p: { memberId: string }) => p.memberId === kid).invoiceId).toBeNull();
   });
 
+  it('creates fixed events without participation when rsvp is off', async () => {
+    const ev = (await admin.post('/events', { calendarId, title: 'Sommerfest', startsAt: '2026-12-05T15:00', endsAt: '2026-12-05T20:00', rsvp: false })).body;
+    expect(ev.rsvp).toBe(false);
+    const m = await member('Fest');
+    expect((await admin.put(`/events/${ev.eventId}/occurrences/2026-12-05/participants/${m}`, { status: 'yes' })).status).toBe(409);
+  });
+
   it('Codex review #6: a single occurrence cannot take a new rule', async () => {
     const ev = (await admin.post('/events', { calendarId, title: 'Training', startsAt: '2026-12-01T18:00', endsAt: '2026-12-01T19:30', recurrence: { freq: 'WEEKLY', byDay: ['TU'] } })).body;
     const r = await admin.patch(`/events/${ev.eventId}`, { scope: 'this', date: '2026-12-08', title: 'Sondertraining', recurrence: { freq: 'WEEKLY', byDay: ['TH'] } });
