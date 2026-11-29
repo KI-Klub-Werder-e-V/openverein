@@ -284,6 +284,18 @@ function OccurrenceSheet({ id, date, canWrite, onClose }: { id: string | null; d
     }
   }
 
+  // Turning rsvp on or off applies to the whole event/series; existing answers stay and reappear if it is turned back on.
+  async function setRsvpEnabled(enabled: boolean) {
+    setError(undefined);
+    try {
+      await api(`/events/${id}`, { method: 'PATCH', body: { rsvp: enabled, scope: 'all' } });
+      await qc.invalidateQueries({ queryKey: ['occurrence', id, date] });
+      await qc.invalidateQueries({ queryKey: ['events'] });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.problem.title : String(e));
+    }
+  }
+
   return (
     <Sheet title={o?.title ?? 'Termin'} open={!!id && !!date} onClose={() => { setCancelling(false); onClose(); }}>
       {loadError && <div className="alert alert-error">{(loadError as Error).message}</div>}
@@ -344,6 +356,14 @@ function OccurrenceSheet({ id, date, canWrite, onClose }: { id: string | null; d
                   )}
                 </div>
               )}
+            </section>
+          )}
+
+          {canWrite && !started && (
+            <section className="sheet-section">
+              <label className="check"><input type="checkbox" checked={o.rsvp} onChange={(e) => void setRsvpEnabled(e.target.checked)} /> Rückmeldungen einsammeln (Zu-/Absagen)</label>
+              {o.recurring && <p className="meta">Gilt für die ganze Serie.</p>}
+              {!o.rsvp && <p className="meta">Fester Termin: keine Zu-/Absage, keine Teilnehmerliste.</p>}
             </section>
           )}
 

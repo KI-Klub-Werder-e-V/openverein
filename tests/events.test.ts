@@ -204,11 +204,16 @@ describe('events', () => {
     expect(f.body.participants.find((p: { memberId: string }) => p.memberId === kid).invoiceId).toBeNull();
   });
 
-  it('creates fixed events without participation when rsvp is off', async () => {
+  it('creates fixed events without participation when rsvp is off, and toggles it later', async () => {
     const ev = (await admin.post('/events', { calendarId, title: 'Sommerfest', startsAt: '2026-12-05T15:00', endsAt: '2026-12-05T20:00', rsvp: false })).body;
     expect(ev.rsvp).toBe(false);
     const m = await member('Fest');
     expect((await admin.put(`/events/${ev.eventId}/occurrences/2026-12-05/participants/${m}`, { status: 'yes' })).status).toBe(409);
+    // Turning rsvp on later lets members answer; turning it off again refuses new answers.
+    expect((await admin.patch(`/events/${ev.eventId}`, { rsvp: true })).body.rsvp).toBe(true);
+    expect((await admin.put(`/events/${ev.eventId}/occurrences/2026-12-05/participants/${m}`, { status: 'yes' })).status).toBe(200);
+    expect((await admin.patch(`/events/${ev.eventId}`, { rsvp: false })).body.rsvp).toBe(false);
+    expect((await admin.put(`/events/${ev.eventId}/occurrences/2026-12-05/participants/${m}`, { status: 'no' })).status).toBe(409);
   });
 
   it('Codex review #6: a single occurrence cannot take a new rule', async () => {
