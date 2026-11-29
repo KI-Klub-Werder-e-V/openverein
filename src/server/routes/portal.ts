@@ -221,10 +221,12 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---------- Agents: the member's own tokens (they act as this portal sign-in) ----------
 
-  /** Managing tokens needs the member at the keyboard (the cookie), never a token. */
+  /** Managing tokens needs the member at the keyboard (the cookie), never a token, and the club must offer agent tokens. */
   async function portalPerson(req: FastifyRequest, reply: FastifyReply) {
     const u = await portalUser(req, reply);
     if (u.session.viaToken) throw new Problem(403, 'person-required', 'Tokens verwaltest Du nur angemeldet im Portal, nicht mit einem Token.');
+    // Agent tokens act for the whole sign-in, so one membership that may use them is enough.
+    if (!u.members.some((m) => m.features.agents)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
     return { u, owner: { organizationId: u.organizationId, email: u.email.toLowerCase() } };
   }
 
@@ -283,8 +285,14 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     // Only fields the club shows to members, never sensitive ones (one address can hold several people); values as text.
     const shown = await db.selectFrom('custom_field').select(['id', 'key', 'label', 'type']).where('organization_id', '=', u.organizationId).where('visible_to_member', '=', true).where('sensitive', '=', false).where('archived_at', 'is', null).orderBy('position').orderBy('label').execute();
     const pending = ids.length ? await db.selectFrom('change_request').select(['member_id', 'field', 'new_value', 'requested_at']).where('member_id', 'in', ids).where('status', '=', 'pending').execute() : [];
+    // The Dokumente tab shows when there is something to show: shared club files (if the club shows documents) or the
+    // member's own donation receipts (a tax document that stays reachable regardless of the switch).
+    const sharedDocs = u.members.some((m) => m.features.documents) && !!(await db.selectFrom('file').innerJoin('folder', 'folder.id', 'file.folder_id').select('file.id').where('file.organization_id', '=', u.organizationId).where('folder.share_with_members', '=', true).where('file.superseded_at', 'is', null).limit(1).executeTakeFirst());
+    const ownPersonIds = u.members.filter((m) => !m.viaHousehold).map((m) => m.personId);
+    const hasReceipts = ownPersonIds.length ? !!(await db.selectFrom('donation_receipt').select('id').where('organization_id', '=', u.organizationId).where('person_id', 'in', ownPersonIds).limit(1).executeTakeFirst()) : false;
     return {
       email: u.email,
+      documents: sharedDocs || hasReceipts,
       // The contact shows if it is on for any of the memberships under this address.
       club: { name: org.name, email: u.members.some((m) => m.features.contact) ? org.email : null, isDemo: org.is_demo },
       members: u.members.map((m) => ({
@@ -414,6 +422,8 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post('/portal/expenses/files', { schema: { tags, summary: 'Beleg für eine Auslage hochladen (PDF oder Foto, höchstens 10 MB; Dateityp im Header X-File-Type)', security: [], querystring: z.object({ name: z.string().trim().min(1).max(200).optional() }), response: { 201: z.object({ id: z.uuid() }) } } }, async (req, reply) => {
     const u = await portalUser(req, reply);
+    // Choosing the membership comes with the claim; uploading needs only that some membership may submit expenses.
+    if (!u.members.some((m) => m.features.expenses)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
     const bytes = req.body as Buffer;
     if (!Buffer.isBuffer(bytes) || !bytes.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');
     if (bytes.length > 10 * 1024 * 1024) throw new Problem(413, 'too-large', 'Die Datei ist größer als 10 MB.');
@@ -431,7 +441,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
   const profileOwner = async (req: FastifyRequest<{ Params: { memberId: string } }>, reply: FastifyReply) => {
     const u = await portalUser(req, reply);
     const m = ownMember(u, req.params.memberId);
-    requireFeature(m, 'profile');
+    requireFeature(m, 'profilePage');
     // A payer manages children's profiles; an adult with their own address keeps their own (as for certificates).
     if (m.viaHousehold && m.email) throw new Problem(403, 'own-access', 'Das Profil pflegt das Mitglied selbst.', `${m.first_name ?? 'Das Mitglied'} hat eine eigene E-Mail-Adresse und kann sich selbst im Portal anmelden.`);
     return { u, m };
@@ -505,6 +515,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/portal/expenses', { schema: { tags, summary: 'Auslage zur Erstattung einreichen', security: [], body: expenseClaimInput, response: { 201: z.object({ id: z.uuid() }) } } }, async (req, reply) => {
     const u = await portalUser(req, reply);
     const m = ownMember(u, req.body.memberId);
+    requireFeature(m, 'expenses');
     const b = req.body;
     // Money already spent: a future date is a typo (and would pick the wrong year and tax rate).
     if (b.spentOn > (await orgToday(db, u.organizationId))) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'spentOn', message: 'Das Datum liegt in der Zukunft.' }] });
@@ -524,7 +535,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/portal/expenses', { schema: { tags, summary: 'Meine eingereichten Auslagen', security: [] } }, async (req, reply) => {
     const u = await portalUser(req, reply);
-    const persons = u.members.map((m) => m.personId);
+    const persons = u.members.filter((m) => m.features.expenses).map((m) => m.personId);
     if (!persons.length) return [];
     const rows = await db.selectFrom('expense_claim').select(['id', 'member_id', 'purpose', 'spent_on', 'amount_cents', 'status', 'reject_reason', 'created_at']).where('organization_id', '=', u.organizationId).where('person_id', 'in', persons).orderBy('created_at', 'desc').limit(50).execute();
     return rows.map((r) => ({ id: r.id, memberId: r.member_id, purpose: r.purpose, spentOn: r.spent_on, amountCents: Number(r.amount_cents), status: r.status, rejectReason: r.reject_reason, createdAt: r.created_at.toISOString() }));
@@ -532,14 +543,14 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/portal/documents', { schema: { tags, summary: 'Dokumente, die der Verein mit Mitgliedern teilt', security: [] } }, async (req, reply) => {
     const u = await portalUser(req, reply);
-    if (!u.members.length) return [];
+    if (!u.members.some((m) => m.features.documents)) return [];
     const rows = await db.selectFrom('file').innerJoin('folder', 'folder.id', 'file.folder_id').select(['file.id', 'file.name', 'file.size_bytes', 'file.mime_type', 'file.created_at', 'folder.name as folder']).where('file.organization_id', '=', u.organizationId).where('folder.share_with_members', '=', true).where('file.superseded_at', 'is', null).orderBy('folder.name').orderBy('file.name').execute();
     return rows.map((r) => ({ id: r.id, name: r.name, folder: r.folder, sizeBytes: Number(r.size_bytes), mimeType: r.mime_type, createdAt: r.created_at.toISOString() }));
   });
 
   app.get('/portal/documents/:id', { schema: { tags, summary: 'Geteiltes Dokument herunterladen', security: [], params: z.object({ id: z.uuid() }) } }, async (req, reply) => {
     const u = await portalUser(req, reply);
-    const f = u.members.length ? await db.selectFrom('file').innerJoin('folder', 'folder.id', 'file.folder_id').select(['file.sha256', 'file.name', 'file.mime_type']).where('file.id', '=', req.params.id).where('file.organization_id', '=', u.organizationId).where('folder.share_with_members', '=', true).where('file.superseded_at', 'is', null).executeTakeFirst() : undefined;
+    const f = u.members.some((m) => m.features.documents) ? await db.selectFrom('file').innerJoin('folder', 'folder.id', 'file.folder_id').select(['file.sha256', 'file.name', 'file.mime_type']).where('file.id', '=', req.params.id).where('file.organization_id', '=', u.organizationId).where('folder.share_with_members', '=', true).where('file.superseded_at', 'is', null).executeTakeFirst() : undefined;
     if (!f) throw notFound('Dokument');
     const inline = /^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(f.mime_type);
     return reply
