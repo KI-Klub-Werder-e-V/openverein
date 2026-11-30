@@ -50,3 +50,24 @@ test('events: birthday layer can be switched on and off again', async ({ page })
   await box.uncheck();
   await expect(cake).toBeHidden();
 });
+
+test('events: edit button changes title, location and turns RSVP on', async ({ page }) => {
+  await signIn(page);
+  const cal = await (await page.request.post('/api/v1/calendars', { data: { name: 'Vorstand' } })).json();
+  const next = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const ev = await (await page.request.post('/api/v1/events', { data: { calendarId: cal.id, title: 'Sitzung', startsAt: `${next}T19:00`, endsAt: `${next}T20:30`, rsvp: false, recurrence: { freq: 'MONTHLY' } } })).json();
+
+  await page.goto(`/termine/${ev.eventId}/${ev.date}`);
+  const sheet = page.getByRole('dialog', { name: 'Sitzung' });
+  await sheet.getByRole('button', { name: 'Bearbeiten …' }).click();
+
+  const edit = page.getByRole('dialog', { name: 'Termin bearbeiten' });
+  await edit.getByLabel('Titel').fill('Vorstandssitzung');
+  await edit.getByLabel('Ort').fill('Vereinsheim');
+  await edit.getByLabel('Rückmeldungen einsammeln (Zu-/Absagen)').check();
+  await edit.getByRole('button', { name: 'Speichern' }).click();
+
+  const after = page.getByRole('dialog', { name: 'Vorstandssitzung' });
+  await expect(after.getByText('Vereinsheim')).toBeVisible();
+  await expect(after.getByRole('heading', { name: 'Rückmeldungen' })).toBeVisible();
+});

@@ -7,6 +7,7 @@ import { PARTICIPATION_LABEL, type Calendar, type Occurrence, type OccurrenceDet
 import { euro } from '../../shared/fees.ts';
 import { COLOR_LABEL, COURT_COLORS } from '../../shared/groups.ts';
 import { displayName, type MemberListItem } from '../../shared/members.ts';
+import { parseRule } from '../../shared/recurrence.ts';
 import { Field } from '../components/Field.tsx';
 import { MoneyField } from '../components/MoneyField.tsx';
 import { PageHead } from '../components/PageHead.tsx';
@@ -138,7 +139,7 @@ export function Events({ me }: { me: Me }) {
         </div>
       )}
 
-      <OccurrenceSheet id={id ?? null} date={date ?? null} canWrite={canWrite} onClose={() => navigate({ pathname: '/termine', search: params.toString() })} />
+      <OccurrenceSheet id={id ?? null} date={date ?? null} canWrite={canWrite} calendars={calendars.data ?? []} onClose={() => navigate({ pathname: '/termine', search: params.toString() })} />
       {creating && calendars.data && <CreateEvent calendars={calendars.data} date={creating} onClose={() => setCreating(null)} onCreated={(o) => { setCreating(null); open(o); }} />}
       {managing && <CalendarsSheet calendars={calendars.data ?? []} onClose={() => setManaging(false)} />}
     </div>
@@ -242,14 +243,143 @@ function CreateEvent({ calendars, date, onClose, onCreated }: { calendars: Calen
   );
 }
 
-function OccurrenceSheet({ id, date, canWrite, onClose }: { id: string | null; date: string | null; canWrite: boolean; onClose: () => void }) {
+/** The simplified repeat choice behind an event's RRULE (what CreateEvent offers). */
+function repeatOf(rrule: string | null): 'none' | 'weekly' | 'biweekly' | 'monthly' {
+  if (!rrule) return 'none';
+  try {
+    const r = parseRule(rrule);
+    if (r.freq === 'MONTHLY') return 'monthly';
+    if (r.freq === 'WEEKLY') return r.interval === 2 ? 'biweekly' : 'weekly';
+  } catch { /* a rule we can't map back (e.g. DAILY): treat as weekly for the UI */ }
+  return 'weekly';
+}
+
+function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; calendars: Calendar[]; onClose: () => void; onSaved: (o: OccurrenceDetail) => void }) {
+  const qc = useQueryClient();
+  const rule = useMemo(() => { try { return o.rrule ? parseRule(o.rrule) : null; } catch { return null; } }, [o.rrule]);
+  const [scope, setScope] = useState<'this' | 'following' | 'all'>('all');
+  const [repeat, setRepeat] = useState<'none' | 'weekly' | 'biweekly' | 'monthly'>(repeatOf(o.rrule));
+  const [allDay, setAllDay] = useState(o.allDay);
+  const [rsvp, setRsvp] = useState(o.rsvp);
+  const [error, setError] = useState<ApiError>();
+  const [day, setDay] = useState(o.date);
+  const weekday = DAY_CODES[(new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7]!;
+  // Changing only one occurrence turns it into a standalone event, so a repetition can't apply there.
+  const editRecurrence = scope !== 'this';
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const d = String(f.get('date'));
+    const body: Record<string, unknown> = {
+      scope,
+      date: o.date,
+      calendarId: f.get('calendarId'),
+      title: f.get('title'),
+      location: f.get('location') || null,
+      description: f.get('description') || null,
+      allDay,
+      startsAt: `${d}T${allDay ? '00:00' : f.get('start')}`,
+      endsAt: `${d}T${allDay ? '23:59' : f.get('end')}`,
+      rsvp,
+      maxParticipants: rsvp && f.get('max') ? Number(f.get('max')) : null,
+      priceCents: rsvp && f.get('priceCents') && f.get('priceCents') !== '0' ? Number(f.get('priceCents')) : null,
+      childPriceCents: rsvp && f.get('childUpToAge') ? Number(f.get('childPriceCents') || 0) : null,
+      childUpToAge: rsvp && f.get('childUpToAge') ? Number(f.get('childUpToAge')) : null,
+    };
+    if (editRecurrence) body.recurrence = repeat === 'none' ? null : { freq: repeat === 'monthly' ? 'MONTHLY' : 'WEEKLY', interval: repeat === 'biweekly' ? 2 : 1, byDay: repeat === 'monthly' ? [] : f.getAll('byDay'), until: f.get('until') || null };
+    setError(undefined);
+    try {
+      const saved = await api<OccurrenceDetail>(`/events/${o.eventId}`, { method: 'PATCH', body });
+      await qc.invalidateQueries({ queryKey: ['events'] });
+      await qc.invalidateQueries({ queryKey: ['occurrence'] });
+      onSaved(saved);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : undefined);
+    }
+  }
+
+  return (
+    <Sheet title="Termin bearbeiten" open onClose={onClose}>
+      <form className="form" noValidate onSubmit={submit}>
+        {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.detail ?? error.problem.title}</div>}
+        {o.recurring && (
+          <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+            <legend className="label">Änderung gilt für</legend>
+            <label className="check"><input type="radio" name="scope" checked={scope === 'this'} onChange={() => setScope('this')} /> Nur diesen Termin</label>
+            <label className="check"><input type="radio" name="scope" checked={scope === 'following'} onChange={() => setScope('following')} /> Diesen und alle folgenden</label>
+            <label className="check"><input type="radio" name="scope" checked={scope === 'all'} onChange={() => setScope('all')} /> Die ganze Serie</label>
+          </fieldset>
+        )}
+        <Field label="Titel" name="title" required autoFocus defaultValue={o.title} placeholder="Training U17" />
+        <div className="field">
+          <label htmlFor="cal">Kalender</label>
+          <select id="cal" name="calendarId" className="select" style={{ width: '100%' }} defaultValue={o.calendarId}>{calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        </div>
+        <div className="form-row">
+          <Field label="Datum" name="date" type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+          <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> Ganztägig</label>
+        </div>
+        {!allDay && (
+          <div className="form-row">
+            <Field label="Beginn" name="start" type="time" defaultValue={time(o.startsAt)} />
+            <Field label="Ende" name="end" type="time" defaultValue={time(o.endsAt)} error={error?.fieldError('endsAt')} />
+          </div>
+        )}
+        <Field label="Ort" name="location" defaultValue={o.location ?? ''} placeholder="Sporthalle, Feld 2" />
+        {editRecurrence && (
+          <>
+            <div className="field">
+              <label htmlFor="rep">Wiederholen</label>
+              <select id="rep" className="select" style={{ width: '100%' }} value={repeat} onChange={(e) => setRepeat(e.target.value as typeof repeat)}>
+                <option value="none">Nicht wiederholen</option>
+                <option value="weekly">Jede Woche</option>
+                <option value="biweekly">Alle zwei Wochen</option>
+                <option value="monthly">Jeden Monat am gleichen Tag</option>
+              </select>
+            </div>
+            {(repeat === 'weekly' || repeat === 'biweekly') && (
+              <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend className="label">An diesen Tagen</legend>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 var(--s-3)' }}>
+                  {DAY_CODES.map((c, i) => <label key={c} className="check"><input type="checkbox" name="byDay" value={c} defaultChecked={rule?.byDay.length ? rule.byDay.includes(c) : c === weekday} /> {WEEKDAYS[i]}</label>)}
+                </div>
+              </fieldset>
+            )}
+            {repeat !== 'none' && <Field label="Bis (optional)" name="until" type="date" defaultValue={rule?.until ?? ''} hint="Ohne Enddatum läuft die Serie weiter, bis Du sie beendest." />}
+          </>
+        )}
+        <label className="check"><input type="checkbox" checked={rsvp} onChange={(e) => setRsvp(e.target.checked)} /> Rückmeldungen einsammeln (Zu-/Absagen)</label>
+        {!rsvp && <p className="meta">Fester Termin: keine Zu-/Absage, keine Teilnehmerliste. Bereits eingetragene Rückmeldungen bleiben erhalten.</p>}
+        {rsvp && (
+          <>
+            <div className="form-row">
+              <Field label="Höchstens Teilnehmende" name="max" type="number" min={1} defaultValue={o.maxParticipants ?? ''} hint="Leer: unbegrenzt. Weitere Zusagen kommen auf die Warteliste." />
+              <MoneyField label="Teilnahmegebühr (optional)" name="priceCents" defaultCents={o.priceCents ?? undefined} hint="Mit Gebühr erhält jede Zusage eine Rechnung." />
+            </div>
+            <div className="form-row">
+              <MoneyField label="Ermäßigt für Kinder (optional)" name="childPriceCents" defaultCents={o.childPriceCents ?? undefined} hint="0,00 heißt: für Kinder kostenlos." />
+              <Field label="bis einschließlich Alter" name="childUpToAge" type="number" min={0} max={25} defaultValue={o.childUpToAge ?? ''} hint="Es zählt das Alter am Tag des Termins." />
+            </div>
+          </>
+        )}
+        <div className="field"><label htmlFor="desc">Beschreibung</label><textarea id="desc" name="description" className="textarea" defaultValue={o.description ?? ''} /></div>
+        <div className="actions-row"><button className="btn btn-primary">Speichern</button><button type="button" className="btn btn-ghost" onClick={onClose}>Abbrechen</button></div>
+      </form>
+    </Sheet>
+  );
+}
+
+function OccurrenceSheet({ id, date, canWrite, calendars, onClose }: { id: string | null; date: string | null; canWrite: boolean; calendars: Calendar[]; onClose: () => void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const { data: o, error: loadError } = useQuery({ queryKey: ['occurrence', id, date], queryFn: () => api<OccurrenceDetail>(`/events/${id}/occurrences/${date}`), enabled: !!id && !!date });
   const [term, setTerm] = useState('');
   const found = useQuery({ queryKey: ['member-pick', term], queryFn: () => api<{ items: MemberListItem[] }>(`/members?q=${encodeURIComponent(term)}&limit=6`), enabled: term.length >= 2 });
   const [error, setError] = useState<string>();
   const [cancelling, setCancelling] = useState(false);
+  const [editing, setEditing] = useState(false);
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   const started = !!o && o.startsAt <= now;
 
@@ -284,16 +414,15 @@ function OccurrenceSheet({ id, date, canWrite, onClose }: { id: string | null; d
     }
   }
 
-  // Turning rsvp on or off applies to the whole event/series; existing answers stay and reappear if it is turned back on.
-  async function setRsvpEnabled(enabled: boolean) {
-    setError(undefined);
-    try {
-      await api(`/events/${id}`, { method: 'PATCH', body: { rsvp: enabled, scope: 'all' } });
-      await qc.invalidateQueries({ queryKey: ['occurrence', id, date] });
-      await qc.invalidateQueries({ queryKey: ['events'] });
-    } catch (e) {
-      setError(e instanceof ApiError ? e.problem.title : String(e));
-    }
+  if (o && editing) {
+    return (
+      <EditEvent
+        o={o}
+        calendars={calendars}
+        onClose={() => setEditing(false)}
+        onSaved={(d) => { setEditing(false); navigate({ pathname: `/termine/${d.eventId}/${d.date}`, search: params.toString() }); }}
+      />
+    );
   }
 
   return (
@@ -359,11 +488,9 @@ function OccurrenceSheet({ id, date, canWrite, onClose }: { id: string | null; d
             </section>
           )}
 
-          {canWrite && !started && (
+          {canWrite && !started && !cancelling && (
             <section className="sheet-section">
-              <label className="check"><input type="checkbox" checked={o.rsvp} onChange={(e) => void setRsvpEnabled(e.target.checked)} /> Rückmeldungen einsammeln (Zu-/Absagen)</label>
-              {o.recurring && <p className="meta">Gilt für die ganze Serie.</p>}
-              {!o.rsvp && <p className="meta">Fester Termin: keine Zu-/Absage, keine Teilnehmerliste.</p>}
+              <button className="btn" onClick={() => setEditing(true)}>Bearbeiten …</button>
             </section>
           )}
 
