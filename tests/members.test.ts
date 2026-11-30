@@ -364,3 +364,27 @@ describe('review fixes', () => {
     expect(await ctx.db.selectFrom('contact_log').select('id').where('person_id', '=', person).execute()).toHaveLength(0);
   });
 });
+
+describe('Beitragspflicht-Filter', () => {
+  const ids = (res: { body: { items: { id: string }[] } }) => res.body.items.map((x) => x.id);
+
+  it('filters by fee liability and by a specific fee plan', async () => {
+    const liable = await member({ firstName: 'Bea', lastName: 'Zahlt' });
+    const free = await member({ firstName: 'Kai', lastName: 'Frei' });
+    const plan = await admin.post('/fee-plans', { name: 'Erwachsene', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } });
+    expect(plan.status).toBe(201);
+    expect((await admin.post(`/members/${liable.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+
+    expect(ids(await admin.get('/members?fee=active'))).toEqual([liable.id]);
+    expect(ids(await admin.get('/members?fee=none'))).toEqual([free.id]);
+    expect(ids(await admin.get(`/members?fee=${plan.body.id}`))).toEqual([liable.id]);
+
+    const other = await admin.post('/fee-plans', { name: 'Jugend', version: { validFrom: '2020-01-01', amountCents: 6000, intervalMonths: 12 } });
+    expect((await admin.get(`/members?fee=${other.body.id}`)).body.total).toBe(0);
+  });
+
+  it('refuses the fee facet without the fees permission', async () => {
+    const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Trainer:in') });
+    expect((await trainer.get('/members?fee=active')).status).toBe(403);
+  });
+});

@@ -198,6 +198,8 @@ export const memberListQuery = z.object({
   email: z.enum(['present', 'missing', 'undeliverable']).optional(),
   /** open receivables (open or partly paid invoices) */
   openBalance: z.stringbool().optional(),
+  /** fee liability: 'active' (has a current main fee assignment), 'none' (beitragsfrei), or a fee plan id (members with a current assignment of that plan) */
+  fee: z.union([z.enum(['active', 'none']), z.uuid()]).optional(),
   /** one custom field filter: `<field id>:<value>` (text matches partly, others exactly) */
   cf: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:.{1,100}$/, 'Format: <Feld-ID>:<Wert>').optional(),
   sort: z.enum(['name', 'number', 'joinDate']).default('name'),

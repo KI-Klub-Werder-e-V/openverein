@@ -112,7 +112,7 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
   // Facets reveal what they filter on: each needs the right to see that data (403, never a silently wider list).
   if ((q.ageFrom !== undefined || q.ageTo !== undefined) && restrictedFields(actor).has('birth_date')) throw forbidden('members.field.birth_date');
   // A money facet also narrows the list to that module's scope, so it never answers for members outside it.
-  for (const [on, m] of [[q.mandate, 'sepa'], [q.openBalance, 'invoices'], [q.paymentMethod, 'fees']] as const) {
+  for (const [on, m] of [[q.mandate, 'sepa'], [q.openBalance, 'invoices'], [q.paymentMethod, 'fees'], [q.fee, 'fees']] as const) {
     if (!on) continue;
     requirePermission(actor, m, 'read');
     query = query.where(applyScope(actor, today, 'read', m));
@@ -138,6 +138,14 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
   if (q.email === 'missing') query = query.where(sql<boolean>`not ${hasEmail}`);
   if (q.email === 'undeliverable') query = query.where(blocked);
   if (q.openBalance) query = query.where(sql<boolean>`exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)})`);
+  if (q.fee) {
+    // Beitragspflicht: a current main fee assignment makes a member fee-liable; none means beitragsfrei.
+    const mainFee = sql<boolean>`exists (select 1 from fee_assignment fa where fa.member_id = member.id and fa.is_main and fa.valid_from <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date))`;
+    if (q.fee === 'active') query = query.where(mainFee);
+    else if (q.fee === 'none') query = query.where(sql<boolean>`not ${mainFee}`);
+    // A fee plan id: members with any current assignment (main or add-on) of that plan.
+    else query = query.where(sql<boolean>`exists (select 1 from fee_assignment fa where fa.member_id = member.id and fa.fee_plan_id = ${q.fee}::uuid and fa.valid_from <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date))`);
+  }
   if (q.cf) {
     const [id, value] = [q.cf.slice(0, 36), q.cf.slice(37)];
     const like = `%${value.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
