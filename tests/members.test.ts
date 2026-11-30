@@ -383,6 +383,27 @@ describe('Beitragspflicht-Filter', () => {
     expect((await admin.get(`/members?fee=${other.body.id}`)).body.total).toBe(0);
   });
 
+  it('counts an assigned fee as beitragsfrei when it actually costs 0 (age bracket or override)', async () => {
+    // "Kinder bis 17 frei": base 120 €, but age bracket up to 17 is 0 €.
+    const plan = await admin.post('/fee-plans', { name: 'Kinderfrei', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12, ageBrackets: [{ upToAge: 17, amountCents: 0 }] } });
+    expect(plan.status, JSON.stringify(plan.body)).toBe(201);
+    const adult = await member({ firstName: 'Alt', lastName: 'Erwachsen', birthDate: '1980-01-01' });
+    const child = await member({ firstName: 'Jung', lastName: 'Kind', birthDate: '2015-06-01' });
+    const overridden = await member({ firstName: 'Null', lastName: 'Override', birthDate: '1980-01-01' });
+    expect((await admin.post(`/members/${adult.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    expect((await admin.post(`/members/${child.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    expect((await admin.post(`/members/${overridden.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01', overrideCents: 0, overrideReason: 'Ehrenmitglied' })).status).toBe(201);
+
+    // Only the adult actually owes > 0; the child (bracket 0) and the 0-override member are beitragsfrei.
+    expect(ids(await admin.get('/members?fee=active'))).toEqual([adult.id]);
+    const none = ids(await admin.get('/members?fee=none'));
+    expect(none).toContain(child.id);
+    expect(none).toContain(overridden.id);
+    expect(none).not.toContain(adult.id);
+    // The plan filter stays assignment-based: all three are on the plan regardless of amount.
+    expect((await admin.get(`/members?fee=${plan.body.id}`)).body.total).toBe(3);
+  });
+
   it('refuses the fee facet without the fees permission', async () => {
     const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Trainer:in') });
     expect((await trainer.get('/members?fee=active')).status).toBe(403);

@@ -28,13 +28,13 @@ test('member list: filter by fee liability and by a specific fee plan', async ({
   await expect(table).toContainText('Beitragja, Fritz');
   await expect(table).toContainText('Beitragnein, Fritz');
 
-  await filterByFee(page, 'beitragspflichtig (Beitrag zugeordnet)');
+  await filterByFee(page, 'beitragspflichtig (Beitrag fällig)');
   await expect(page).toHaveURL(/beitrag=active/);
   await expect(page.getByRole('button', { name: 'Filter (1)' })).toBeVisible();
   await expect(table).toContainText('Beitragja, Fritz');
   await expect(table).not.toContainText('Beitragnein');
 
-  await filterByFee(page, 'beitragsfrei (kein Beitrag)');
+  await filterByFee(page, 'beitragsfrei (kein Beitrag fällig)');
   await expect(table).toContainText('Beitragnein, Fritz');
   await expect(table).not.toContainText('Beitragja');
 
