@@ -404,6 +404,63 @@ describe('Beitragspflicht-Filter', () => {
     expect((await admin.get(`/members?fee=${plan.body.id}`)).body.total).toBe(3);
   });
 
+  it('counts a matching age bracket over 0 € as beitragspflichtig and picks the right bracket by age', async () => {
+    // Base 0 €, so only a matching bracket can make someone liable; two brackets so the >0 one is not the first.
+    const plan = await admin.post('/fee-plans', { name: 'Gestaffelt', version: { validFrom: '2020-01-01', amountCents: 0, intervalMonths: 12, ageBrackets: [{ upToAge: 12, amountCents: 0 }, { upToAge: 99, amountCents: 6000 }] } });
+    expect(plan.status, JSON.stringify(plan.body)).toBe(201);
+    const adult = await member({ firstName: 'Anna', lastName: 'Erwachsen', birthDate: '1980-01-01' }); // → 99er-Stufe, 60 €
+    const kid = await member({ firstName: 'Kurt', lastName: 'Klein', birthDate: '2015-06-01' }); // → 12er-Stufe, 0 €
+    expect((await admin.post(`/members/${adult.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    expect((await admin.post(`/members/${kid.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+
+    expect(ids(await admin.get('/members?fee=active'))).toEqual([adult.id]);
+    expect(ids(await admin.get('/members?fee=none'))).toContain(kid.id);
+  });
+
+  it('treats expired and future assignments as beitragsfrei', async () => {
+    const plan = await admin.post('/fee-plans', { name: 'Standard', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } });
+    expect(plan.status).toBe(201);
+    const expired = await member({ firstName: 'Ex', lastName: 'Gelaufen' });
+    const future = await member({ firstName: 'Fritz', lastName: 'Zukunft' });
+    expect((await admin.post(`/members/${expired.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01', validTo: '2024-12-31' })).status).toBe(201);
+    expect((await admin.post(`/members/${future.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2099-01-01' })).status).toBe(201);
+
+    expect((await admin.get('/members?fee=active')).body.total).toBe(0);
+    const none = ids(await admin.get('/members?fee=none'));
+    expect(none).toContain(expired.id);
+    expect(none).toContain(future.id);
+  });
+
+  it('ignores add-on (non-main) assignments for liability but keeps them in the plan filter', async () => {
+    const plan = await admin.post('/fee-plans', { name: 'Zusatz', version: { validFrom: '2020-01-01', amountCents: 5000, intervalMonths: 12 } });
+    expect(plan.status).toBe(201);
+    const addon = await member({ firstName: 'Zoe', lastName: 'Zusatz' });
+    expect((await admin.post(`/members/${addon.id}/fee-assignments`, { feePlanId: plan.body.id, isMain: false, validFrom: '2024-01-01' })).status).toBe(201);
+
+    // No main fee → not beitragspflichtig, even though 50 € are assigned.
+    expect((await admin.get('/members?fee=active')).body.total).toBe(0);
+    expect(ids(await admin.get('/members?fee=none'))).toContain(addon.id);
+    // The specific-plan filter is assignment-based and includes add-ons.
+    expect(ids(await admin.get(`/members?fee=${plan.body.id}`))).toEqual([addon.id]);
+  });
+
+  it('falls back to the base amount without a birth date, and is beitragsfrei when no price version applies yet', async () => {
+    const withBrackets = await admin.post('/fee-plans', { name: 'MitStufen', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12, ageBrackets: [{ upToAge: 17, amountCents: 0 }] } });
+    expect(withBrackets.status, JSON.stringify(withBrackets.body)).toBe(201);
+    const noBirth = await member({ firstName: 'Ohne', lastName: 'Geburtsdatum' }); // kein birthDate → keine Stufe greift → Grundbetrag 120 €
+    expect((await admin.post(`/members/${noBirth.id}/fee-assignments`, { feePlanId: withBrackets.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+
+    const futurePriced = await admin.post('/fee-plans', { name: 'ErstSpaeter', version: { validFrom: '2099-01-01', amountCents: 9000, intervalMonths: 12 } });
+    expect(futurePriced.status).toBe(201);
+    const pending = await member({ firstName: 'Paul', lastName: 'Preislos' });
+    expect((await admin.post(`/members/${pending.id}/fee-assignments`, { feePlanId: futurePriced.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+
+    const active = ids(await admin.get('/members?fee=active'));
+    expect(active).toContain(noBirth.id); // Grundbetrag greift ohne Alter
+    expect(active).not.toContain(pending.id); // noch keine gültige Preisversion
+    expect(ids(await admin.get('/members?fee=none'))).toContain(pending.id);
+  });
+
   it('refuses the fee facet without the fees permission', async () => {
     const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Trainer:in') });
     expect((await trainer.get('/members?fee=active')).status).toBe(403);
