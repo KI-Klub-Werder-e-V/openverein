@@ -1,0 +1,16 @@
+- [x] Migration `0095_passkeys.sql`: Tabelle `webauthn_credential`, `webauthn_challenge`, Spalte `app_user.passkey_count`
+- [x] Abhängigkeiten `@simplewebauthn/server` + `@simplewebauthn/browser` in `package.json`
+- [x] Helfer `src/server/auth/webauthn.ts`: RP-ID/Origin aus Request, Challenge anlegen/einlösen (Cookie + `webauthn_challenge`), Options/Verify kapseln
+- [x] Registrierung: `POST /auth/passkeys/register/options` + `/verify` (Erst-Einrichtung mit Passwort, sonst Step-up; Recovery-Codes beim ersten zweiten Faktor; Audit)
+- [x] Verwaltung: `GET /auth/passkeys`, `DELETE /auth/passkeys/:id` (Step-up; Audit)
+- [x] Passwortlose Anmeldung: `POST /auth/passkey/options` + `/verify` (discoverable, UV required; Sitzung mit `mfa_at`)
+- [x] Step-up per Passkey: `POST /auth/step-up/passkey/options` + `/verify`
+- [x] Policy/Session: `mfa.enrolled` = TOTP **oder** Passkey (`passkey_count`) in `session.ts` und `meOf` (`auth.ts`); `checkSecondFactor`/`requireStepUp` unverändert
+- [x] Folgefehler behoben: Voll-Export (`SKIP_TABLES`) und Mandanten-Purge (`USER_CHILDREN`) um die neuen user-basierten Tabellen ergänzt
+- [x] Web `SecuritySettings.tsx`: Abschnitt „Passkeys" (anlegen/benennen/liste/entfernen) mit `@simplewebauthn/browser`
+- [x] Web `Login.tsx`: „Mit Passkey anmelden" + Passkey-Alternative im Code-Schritt
+- [x] Web `StepUp.tsx`: „Mit Passkey bestätigen" neben dem Code-Feld
+- [x] Tests `tests/passkeys.test.ts` (Software-Authenticator P-256): Registrieren, passwortloses Login, Passkey als 2. Faktor, Step-up, Recovery-Codes beim Erstfaktor, „Passkey erfüllt Finanz-MFA", abgelaufene/fremde Challenge abgelehnt, letzten Passkey entfernen
+- [x] OpenAPI-Snapshot (`agentTokens.test.ts.snap`) um die 8 neuen Operation-IDs ergänzt
+- [x] `npm run typecheck`, `npm run lint`, volle Suite, OpenSpec strikt valide
+- [ ] e2e: Passkey-Flow über Playwright CDP Virtual Authenticator (optional; Krypto-Pfad ist in vitest voll abgedeckt)

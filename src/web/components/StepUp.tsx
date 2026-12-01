@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { startAuthentication } from '@simplewebauthn/browser';
 import { api, ApiError, setStepUpHandler } from '../lib/api.ts';
 
 /** Asks for a fresh TOTP code when the server wants a step-up, then lets the original request go through. */
@@ -31,6 +32,17 @@ export function StepUpPrompt() {
       setError(err instanceof ApiError ? (err.problem.errors?.[0]?.message ?? err.problem.title) : 'Das hat nicht geklappt.');
     }
   }
+  async function withPasskey() {
+    setError(undefined);
+    try {
+      const optionsJSON = await api('/auth/step-up/passkey/options', { method: 'POST' });
+      const response = await startAuthentication({ optionsJSON: optionsJSON as Parameters<typeof startAuthentication>[0]['optionsJSON'] });
+      await api('/auth/step-up/passkey/verify', { method: 'POST', body: { response } });
+      finish(true);
+    } catch (err) {
+      setError(err instanceof ApiError ? (err.problem.errors?.[0]?.message ?? err.problem.title) : 'Die Bestätigung per Passkey wurde abgebrochen.');
+    }
+  }
 
   return (
     <dialog ref={dialog} className="stepup" aria-labelledby="stepup-title" onCancel={(e) => { e.preventDefault(); finish(false); }}>
@@ -44,6 +56,7 @@ export function StepUpPrompt() {
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}>
           <button className="btn btn-primary">Bestätigen</button>
+          <button type="button" className="btn" onClick={() => void withPasskey()}>Mit Passkey</button>
           <button type="button" className="btn btn-ghost" onClick={() => finish(false)}>Abbrechen</button>
         </div>
       </form>

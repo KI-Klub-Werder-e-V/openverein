@@ -101,7 +101,30 @@ export interface AppUserTable {
   totp_pending_secret_encrypted: string | null;
   totp_enabled_at: Date | null;
   totp_last_step: number | null;
+  passkey_count: Generated<number>;
   overview_layout: Generated<unknown>;
+}
+
+export interface WebauthnCredentialTable {
+  id: Generated<string>;
+  user_id: string;
+  credential_id: string;
+  public_key: Buffer;
+  counter: Generated<number>;
+  transports: string[] | null;
+  device_label: string | null;
+  backed_up: Generated<boolean>;
+  created_at: Timestamp;
+  last_used_at: Date | null;
+}
+
+export interface WebauthnChallengeTable {
+  id: Generated<string>;
+  user_id: string | null;
+  purpose: 'register' | 'login' | 'step_up';
+  challenge: string;
+  created_at: Timestamp;
+  expires_at: Date;
 }
 
 export interface SessionTable {
@@ -1073,6 +1096,8 @@ export interface Database {
   application: ApplicationTable;
   import_run: ImportRunTable;
   totp_recovery_code: TotpRecoveryCodeTable;
+  webauthn_credential: WebauthnCredentialTable;
+  webauthn_challenge: WebauthnChallengeTable;
   ledger_account: LedgerAccountTable;
   tax_rate: TaxRateTable;
   cost_center: CostCenterTable;
