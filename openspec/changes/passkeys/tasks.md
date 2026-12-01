@@ -13,4 +13,4 @@
 - [x] Tests `tests/passkeys.test.ts` (Software-Authenticator P-256): Registrieren, passwortloses Login, Passkey als 2. Faktor, Step-up, Recovery-Codes beim Erstfaktor, „Passkey erfüllt Finanz-MFA", abgelaufene/fremde Challenge abgelehnt, letzten Passkey entfernen
 - [x] OpenAPI-Snapshot (`agentTokens.test.ts.snap`) um die 8 neuen Operation-IDs ergänzt
 - [x] `npm run typecheck`, `npm run lint`, volle Suite, OpenSpec strikt valide
-- [ ] e2e: Passkey-Flow über Playwright CDP Virtual Authenticator (optional; Krypto-Pfad ist in vitest voll abgedeckt)
+- [x] e2e `69-passkeys.spec.ts`: Passkey anlegen + passwortlos anmelden über Playwright CDP Virtual Authenticator (Chrome). Admin-Login-Selektoren in `00-skeleton`/`59-oauth-connect` auf `exact: true` (der neue Button „Mit Passkey anmelden" machte `name: 'Anmelden'` mehrdeutig). Vorbestehend rot (nicht durch diese Arbeit, auf Basis identisch): `20-a11y` `#create-member`-Kontrast, `59-oauth-connect:82`
