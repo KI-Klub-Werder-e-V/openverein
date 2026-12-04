@@ -22,5 +22,5 @@ PM slice 5 (M25 narrow, M26): a club that switches to OpenVerein mid-year needs 
 
 - Migration `0104_ledger_imports.sql`: `import_run.kind` allows `datev`; `journal_entry.import_key` with an index.
 - `postEntry` takes an optional `importKey`.
-- New: `src/server/ledger/datevImport.ts` (pure parsers + test), `src/server/routes/ledgerImports.ts`, `src/web/pages/LedgerImport.tsx`, fixtures in `tests/fixtures/datev/`.
+- New: `src/server/ledger/datevImport.ts` (pure parsers + test), `src/server/routes/ledgerImports.ts`, `src/web/pages/LedgerImport.tsx` (tab "Import" under Buchhaltung), fixtures in `tests/fixtures/datev/`.
 - Not in scope: DATEV debtor/creditor master data and automatic debtor numbers (slice 3), years before the current one (stay as Campai archive), Generalumkehr and other BU keys (reported per line).

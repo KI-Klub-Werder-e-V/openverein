@@ -18,7 +18,7 @@ interface Preview {
 interface Run { id: string; fileName: string | null; preset: string | null; counts: Record<string, number>; createdAt: string; rolledBackAt: string | null; rows?: Preview['rows'] }
 
 /** Exports from easyVerein and Excel are often Windows-1252; UTF-8 is tried first and must decode cleanly. */
-async function readText(file: File) {
+export async function readText(file: File) {
   const buf = await file.arrayBuffer();
   const b = new Uint8Array(buf.slice(0, 2));
   // Excel's "Unicode-Text" is UTF-16 with a byte-order mark.

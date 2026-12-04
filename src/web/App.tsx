@@ -19,6 +19,7 @@ import { Events } from './pages/Events.tsx';
 import { Communication } from './pages/Communication.tsx';
 import { Documents } from './pages/Documents.tsx';
 import { Accounts, EuerReport, Journal, LedgerExports, LedgerSettings } from './pages/Ledger.tsx';
+import { LedgerImport } from './pages/LedgerImport.tsx';
 import { DonationReceipts, Donations, DonationSettingsPage } from './pages/Donations.tsx';
 import { Households } from './pages/Households.tsx';
 import { CashBookPage, Receipts } from './pages/Receipts.tsx';
@@ -127,6 +128,7 @@ function AdminApp() {
         <Route path="/buchhaltung/konten" element={<Accounts me={me.data} />} />
         <Route path="/buchhaltung/einstellungen" element={<LedgerSettings me={me.data} />} />
         <Route path="/buchhaltung/export" element={<LedgerExports me={me.data} />} />
+        <Route path="/buchhaltung/import" element={<LedgerImport me={me.data} />} />
         <Route path="/buchhaltung/belege" element={<Receipts me={me.data} />} />
         <Route path="/buchhaltung/kassenbuch" element={<CashBookPage me={me.data} />} />
         <Route path="/buchhaltung/pauschalen" element={<Allowances me={me.data} />} />
