@@ -157,6 +157,18 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink-2}"
     height: "56px"
+  tabbar:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink-2}"
+    height: "56px"
+  filter-chip:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink-2}"
+    rounded: "{rounded.md}"
+    height: "32px"
+  radio-card-selected:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.md}"
 ---
 
 # Design System: OpenVerein
@@ -236,7 +248,7 @@ blau, gruen, rot, gelb, orange, tuerkis, grau, schwarz. A group or calendar stor
 - **Page head:** h1 and one-line intro at top left, actions top right (flex-end aligned, wraps), 32px gap to content.
 - **Rhythm:** 8px grid with a 4px half step (s-1 to s-8). Sections sit 48px apart; section h2 has 16px below.
 - **Control height:** 36px, rising to 44px on coarse pointers.
-- **Breakpoints:** 860px (rail becomes an off-canvas drawer with a 56px Hallenblau top bar and a scrim; auth stacks), 760px (`hide-sm` columns drop, status labels drop to 13px and may wrap, calendar events become 4px bars, see Known exceptions), 560px (form rows stack, agenda rows stack), 900px (composer stacks over preview), 720px (portal tabs move from the bottom to a top row).
+- **Breakpoints:** 860px (the rail gives way to a 56px Hallenblau top bar and a bottom tab bar; auth stacks; the overview side column drops below), 760px (`hide-sm` columns drop, status labels drop to 13px and may wrap, calendar events become 4px bars, see Known exceptions), 560px (form rows stack, agenda rows stack), 900px (composer stacks over preview), 720px (portal tabs move from the bottom to a top row).
 - **Forms:** column with 16px gaps; two-up rows that collapse below 560px.
 - **Portal and application form:** one centred column, max 600px, padding 24px/16px.
 
@@ -246,8 +258,8 @@ Flat by default. Depth comes from the ground/surface step and from hairlines. On
 
 ### Shadow Vocabulary
 - **Sheet edge** (`box-shadow: -12px 0 32px rgb(20 32 46 / 0.12)`): the right side sheet only.
-- **Pop** (`box-shadow: 0 12px 32px rgb(20 32 46 / 0.18)`): the command palette and the open mobile rail drawer.
-- Backdrops: dialog `rgb(20 32 46 / 0.35)`, mobile scrim `rgb(20 32 46 / 0.4)`.
+- **Pop** (`box-shadow: 0 12px 32px rgb(20 32 46 / 0.18)`): the command palette.
+- Backdrops: dialog `rgb(20 32 46 / 0.35)`.
 
 ### Named Rules
 **The Floor-Is-Flat Rule.** Tables, cards, banners and buttons never carry a shadow. If it sits on the floor, it is outlined with a 1px hairline.
@@ -297,9 +309,10 @@ The value is a button with a dotted Control Edge underline and a text cursor; ho
 Native dialog, max 640px, 12vh from the top, 6px radius, Pop shadow. 56px borderless input at 18px with a hairline below; result rows 4px radius, selected row Worn Floor with a 2px accent inset on the left; meta right-aligned; footer with kbd hints in 13px ink-3.
 
 ### Navigation
-- **Rail:** Hallenblau, club name in the display face with a 13px muted subline, a "Suchen" palette trigger with kbd hint (outlined in 22% Rail Chalk), then links at control height with 18px Lucide icons. Hover: Rail Chalk text on a 6% white wash. Current: Rail Lift fill, white text and a 24px accent court line under the label. Logout sits in the foot under a hairline.
+- **Rail:** Hallenblau, club name in the display face with a 13px muted subline, a "Suchen" palette trigger with kbd hint (outlined in 22% Rail Chalk), then links at control height with 18px Lucide icons. Hover: Rail Chalk text on a 6% white wash. Current: Rail Lift fill, white text and a 24px accent court line under the label. Einstellungen and Abmelden sit in the foot under a hairline.
+- **Rail groups and counts:** Übersicht and Aufgaben stand alone at the top; the rest sits in two groups, "Verein" and "Finanzen", each under a 13px Rail Haze label (`.rail-group`, plain text, no caps). Entries with waiting work show the count as a plain 13px tabular figure at the right edge (`.rail-count`, Rail Chalk), never a dot or badge: a number says how much. Screen readers hear "Bank 6 offen". Counts come from `GET /api/v1/overview/counts`; a zero shows nothing. New modules add their entry in `src/web/lib/nav.ts` with a `group`.
 - **Sub-navigation:** 14px/600 ink-2 tabs on a hairline; current tab ink with a 2px accent underline.
-- **Mobile:** 56px Hallenblau top bar with menu icon button; rail slides in as a drawer.
+- **Mobile (under 860px):** 56px Hallenblau top bar with the club name and search; no drawer. A bottom tab bar (`.tabbar`, same measures as the portal's: 56px, white, hairline top, safe-area aware, current tab ink/600 with a 3px accent bar on its top edge) holds Übersicht, Mitglieder, Finanzen and Mehr. Finanzen and Mehr open the side sheet with a 56px-row list of their entries and counts (`.tab-sheet-list`); Mehr holds Aufgaben, the rest of Verein, Einstellungen and Abmelden. Unlike the portal, the bar stays at the bottom up to 860px.
 
 ### Court lines (signature)
 - **Group badge:** a 14×2px stroke in the group colour, 6px gap, then the group name at 14px. Used in tables, sheets and the portal.
@@ -308,10 +321,21 @@ Native dialog, max 640px, 12vh from the top, 6px radius, Pop shadow. 56px border
 - **Auth panel:** faint court markings drawn in SVG across the Hallenblau side panel (decorative, `aria-hidden`).
 
 ### Status
-A 7px dot in the state colour plus the label in the same colour at 14px: aktiv ok, künftig court-blau, Antrag/gekündigt warn, ehemalig ink-3, abgelehnt danger. `data-s` picks one of these colour slots; invoices, mandates, deliveries, SEPA items and import rows map their own states onto the same slots.
+A 7px dot in the state colour plus the label in the same colour at 14px: aktiv ok, künftig court-blau, Antrag/gekündigt warn, ehemalig ink-3, abgelehnt danger. `data-s` picks one of these colour slots; invoices, mandates, deliveries, SEPA items and import rows map their own states onto the same slots. On a selected row (Accent Wash) the "aktiv" label turns ink and only its dot stays ok-green, because ok on accent-soft is 4.48:1.
 
 ### Alerts and checklist
-Alerts: 4px radius, soft wash, strong text, 14px, no icon box. Overview checklist: hairline-ruled rows with an 18px circle tick; done rows fill the tick ok-green and strike the label through in ink-2.
+Alerts: 4px radius, soft wash, strong text, 14px, no icon box. Checklist (`.checklist`): hairline-ruled rows with an 18px circle tick; done rows fill the tick ok-green and strike the label through in ink-2.
+
+### Overview task list
+"Jetzt dran" (`.waiting`): hairline-ruled rows, each with what waits (600), why in 14px ink-2 (max 62ch) and one 148px default button naming the action, right-aligned and spanning both lines. Rows are built from the counts in `src/web/lib/waiting.ts`; set-up becomes one row ("Einrichtung: noch 2 von 4 Schritten") and set-up gaps that block money work (no bank account, no creditor ID) are rows with their reason. On a phone the whole row is the link and the button shrinks to a chevron. The side column "Stand heute" (`.ledger`) is a two-column fact list at 14px: label with an optional 13px ink-3 subline left, tabular value right; it drops below the list under 860px.
+
+### Redesign patterns (shared classes in `app.css`)
+Each is token-only and lives in the `redesign-shell-overview` block at the end of `app.css`. Use the class names as given; do not restyle them per page.
+
+- **Filter chips** (`.filters` row, `.fchip` chip, `.fchip-add` for "+ Filter"): 32px tall (44px coarse), 4px radius, 1px Control Edge border, white, 14px ink-2 with the value in `<strong>` ink. Not pills. The remove control is a 24px icon button inside the chip (`<button aria-label="Filter … entfernen">`). "+ Filter" is the same chip with a dashed border. Markup: `<div class="filters"><span class="fchip">Status <strong>aktiv</strong><button aria-label="Filter Status entfernen"><X/></button></span><button class="fchip fchip-add"><Plus/> Filter</button></div>`.
+- **Radio cards** (`fieldset.choice`): one bordered label per option, radio left, option text `.o` (600) and its consequence in `.d` (14px ink-2) on the second line. The checked card takes an accent border (inset 1px accent ring): that is "current selection" under the One Signal Rule. Markup: `<fieldset class="choice"><legend>…</legend><label><input type="radio" name="…"><span class="o">Zum 31.12.2027</span><span class="d">Frist nach Satzung.</span></label>…</fieldset>`.
+- **Consequence list** (`ul.effects`, heading "Das ändert sich"): one hairline row per effect. Column one holds a checkbox when the line is optional, or `<span class="fixed">` with a 16px icon when it is not. `.obj` names the thing (600, 15px); `.delta` shows `<del>before</del> → <ins>after</ins>` (before ink-3, after ink/600); `.need` (warn) says what is still missing.
+- **Step line** (`ol.steps`, one `<li data-state="done|now|todo"><span>Label</span></li>` per step): a multi-step run drawn as one dashed court line with a 3×9px mark per step; done steps ink, the current step accent and 600, the rest Control Edge. Numbers come from a CSS counter. Under 860px only the current step shows.
 
 ### Member portal
 Phone first. Hallenblau top bar with the club name and a 44px logout. One column up to 600px. Bottom tab bar (3 tabs, 56px, white, hairline top, safe-area aware); the current tab is ink/600 with a 3px accent bar on its top edge. From 720px the tabs move to a centred top row with the bar under the current tab. Content uses white cards (1px hairline, 4px radius, 16px padding) and hairline lists with 56px tappable rows; a due payment shows as a row led by a short accent line.
@@ -340,6 +364,7 @@ Phone first. Hallenblau top bar with the club name and a 44px logout. One column
 - **Don't** use emoji or text glyphs as icons; icons are Lucide SVGs at 14-18px.
 - **Don't** load third-party fonts, trackers or CDNs; fonts ship through @fontsource.
 - **Don't** invent stats or testimonials; overview figures are live counts.
+- **Don't** put coloured dots or badges on navigation; waiting work is a plain number.
 - **Don't** let colour carry meaning alone; pair every status and court colour with text.
 
 ## Known exceptions

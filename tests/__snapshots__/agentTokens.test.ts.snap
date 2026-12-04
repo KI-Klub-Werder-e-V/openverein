@@ -128,6 +128,7 @@ exports[`limit and operation ids > gives every operation a unique, stable id 1`]
   "getOperatorTenantsIdExportZip",
   "getOrganization",
   "getOverview",
+  "getOverviewCounts",
   "getPersonalTokens",
   "getPersonsIdExport",
   "getPersonsIdPrivacy",
