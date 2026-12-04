@@ -9,6 +9,7 @@ Der zweite Faktor ist heute ausschließlich TOTP: Wer Finanzrechte hat (Beiträg
 - **Passkey als zweiter Faktor** nach dem Passwort: im Code-Schritt steht „Mit Passkey bestätigen" als Alternative zum TOTP-Code bereit.
 - **Step-up per Passkey**: kritische Aktionen lassen sich per Passkey statt per TOTP-Code bestätigen.
 - **TOTP bleibt unverändert** erhalten und gleichwertig; niemand wird umgestellt. „Zweiter Faktor eingerichtet" heißt künftig *TOTP oder mindestens ein Passkey*. Beide Wege dürfen parallel bestehen, Wiederherstellungscodes gelten für beide.
+- **Wiederherstellungscodes sind ohne TOTP einlösbar.** Sie hängen am ersten zweiten Faktor *beliebiger Art*; für einen Zugang, dessen einziger Faktor ein Passkey ist, sind sie der einzige Weg zurück, wenn das Gerät fehlt. Die TOTP-Voraussetzung gilt nur für sechsstellige Codes.
 
 ## Capabilities
 

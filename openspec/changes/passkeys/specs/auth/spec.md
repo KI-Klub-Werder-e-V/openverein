@@ -23,6 +23,25 @@ Das System MUSS (SHALL) Passkeys (WebAuthn/FIDO2) als zweiten Faktor unterstütz
 - **WHEN** eine Benutzer:in ihren einzigen Passkey entfernt und kein TOTP eingerichtet ist
 - **THEN** gilt der Zugang nicht mehr als mit zweitem Faktor eingerichtet und schreibende Finanzaktionen werden wieder abgelehnt
 
+### Requirement: Wiederherstellungscodes gelten für jeden zweiten Faktor
+Das System MUSS (SHALL) Wiederherstellungscodes unabhängig von der Art des zweiten Faktors einlösbar halten: Ein Zugang, dessen einziger zweiter Faktor ein Passkey ist, MUSS sich mit einem seiner Codes anmelden und kritische Aktionen bestätigen können. Ein sechsstelliger Code MUSS ohne eingerichtetes TOTP abgelehnt werden.
+
+#### Scenario: Anmeldung mit Wiederherstellungscode ohne TOTP
+- **WHEN** ein Zugang mit Passkey, aber ohne TOTP, nach dem Passwort einen seiner Wiederherstellungscodes eingibt
+- **THEN** wird die Sitzung angelegt und gilt als mit zweitem Faktor bestätigt
+
+#### Scenario: Sechsstelliger Code ohne Authenticator-App
+- **WHEN** derselbe Zugang einen sechsstelligen Code eingibt
+- **THEN** wird er abgelehnt, weil kein TOTP eingerichtet ist
+
+#### Scenario: Kritische Aktion mit Wiederherstellungscode bestätigen
+- **WHEN** ein Zugang mit Passkey, aber ohne TOTP, eine kritische Aktion bestätigen muss und den Passkey nicht zur Hand hat
+- **THEN** gilt ein Wiederherstellungscode als frische Bestätigung des zweiten Faktors
+
+#### Scenario: Code eines anderen Zugangs
+- **WHEN** ein Wiederherstellungscode eines anderen Zugangs eingegeben wird
+- **THEN** wird er abgelehnt
+
 ## MODIFIED Requirements
 
 ### Requirement: TOTP als Pflicht für Finanzrollen

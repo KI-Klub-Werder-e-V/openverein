@@ -177,3 +177,77 @@ describe('Passkeys', () => {
     expect(bogus.statusCode).toBe(401);
   });
 });
+
+/**
+ * Recovery codes come with the first second factor of any kind. For a passkey-only account they are the only way
+ * back in once the device is gone, so they must work without TOTP ever being set up.
+ */
+describe('recovery codes of a passkey-only account', () => {
+  /** Invites a treasurer, registers their only second factor (a passkey), and returns its recovery codes. */
+  async function passkeyOnly(email = 'kasse@example.org') {
+    const cookie = await invite('Kassenwart', email);
+    const verify = await registerPasskey(cookie, new SoftAuthenticator(), 'ein-sehr-langes-passwort');
+    expect(verify.statusCode).toBe(200);
+    const codes = verify.json().recoveryCodes as string[];
+    expect(codes).toHaveLength(10);
+    const user = await ctx.db.selectFrom('app_user').select(['id', 'totp_enabled_at', 'passkey_count']).where('email', '=', email).executeTakeFirstOrThrow();
+    expect(user.totp_enabled_at, 'no authenticator app involved').toBeNull();
+    expect(user.passkey_count).toBe(1);
+    return { cookie, codes, userId: user.id };
+  }
+
+  /** Signs in with the password, which hands out a ticket, then redeems `code` as the second factor. */
+  async function loginWithCode(email: string, code: string) {
+    const pw = await post('/auth/login', undefined, { email, password: 'ein-sehr-langes-passwort' });
+    expect(pw.statusCode).toBe(200);
+    const ticket = pw.json().ticket as string;
+    expect(ticket, 'the password alone opens nothing').toBeTruthy();
+    return post('/auth/login/totp', undefined, { ticket, code });
+  }
+
+  it('signs in with a recovery code and the session counts as confirmed', async () => {
+    const { codes, userId } = await passkeyOnly();
+    const res = await loginWithCode('kasse@example.org', codes[0]!);
+    expect(res.statusCode, res.body).toBe(200);
+    const cookie = `ov_session=${sessionOf(res)!}`;
+    expect(sessionOf(res)).toBeTruthy();
+    expect((await client(ctx.app, { cookie }).get('/invoices')).status).toBe(200);
+    // Redeemed as a second factor, so the session is step-up fresh, not just signed in.
+    const s = await ctx.db.selectFrom('session').select('mfa_at').where('user_id', '=', userId).orderBy('created_at desc').limit(1).executeTakeFirstOrThrow();
+    expect(s.mfa_at).not.toBeNull();
+  });
+
+  it('burns the code: the same one is refused the second time', async () => {
+    const { codes } = await passkeyOnly();
+    expect((await loginWithCode('kasse@example.org', codes[0]!)).statusCode).toBe(200);
+    expect((await loginWithCode('kasse@example.org', codes[0]!)).statusCode).toBe(401);
+    expect((await loginWithCode('kasse@example.org', codes[1]!)).statusCode).toBe(200); // a different one still works
+  });
+
+  it('refuses a code that was never handed out', async () => {
+    await passkeyOnly();
+    expect((await loginWithCode('kasse@example.org', 'abcd-efgh-jkmn')).statusCode).toBe(401);
+  });
+
+  it('refuses a six-digit code, because there is no authenticator app', async () => {
+    await passkeyOnly();
+    expect((await loginWithCode('kasse@example.org', '123456')).statusCode).toBe(401);
+  });
+
+  it('refuses another account\'s recovery code', async () => {
+    const mine = await passkeyOnly('kasse@example.org');
+    const theirs = await passkeyOnly('zweite@example.org');
+    expect((await loginWithCode('kasse@example.org', theirs.codes[0]!)).statusCode).toBe(401);
+    expect((await loginWithCode('kasse@example.org', mine.codes[0]!)).statusCode).toBe(200);
+  });
+
+  it('confirms a critical action with a recovery code when the passkey is out of reach', async () => {
+    const { cookie, codes, userId } = await passkeyOnly();
+    // Registration left the session freshly confirmed; age it so step-up is actually demanded.
+    await ctx.db.updateTable('session').set({ mfa_at: new Date(Date.now() - 60 * 60_000) }).where('user_id', '=', userId).execute();
+    const res = await post('/auth/step-up', cookie, { code: codes[0]! });
+    expect(res.statusCode, res.body).toBe(200);
+    const s = await ctx.db.selectFrom('session').select('mfa_at').where('user_id', '=', userId).orderBy('created_at desc').limit(1).executeTakeFirstOrThrow();
+    expect(Date.now() - s.mfa_at!.getTime()).toBeLessThan(60_000); // refreshed
+  });
+});

@@ -5,7 +5,7 @@
 - [x] Verwaltung: `GET /auth/passkeys`, `DELETE /auth/passkeys/:id` (Step-up; Audit)
 - [x] Passwortlose Anmeldung: `POST /auth/passkey/options` + `/verify` (discoverable, UV required; Sitzung mit `mfa_at`)
 - [x] Step-up per Passkey: `POST /auth/step-up/passkey/options` + `/verify`
-- [x] Policy/Session: `mfa.enrolled` = TOTP **oder** Passkey (`passkey_count`) in `session.ts` und `meOf` (`auth.ts`); `checkSecondFactor`/`requireStepUp` unverändert
+- [x] Policy/Session: `mfa.enrolled` = TOTP **oder** Passkey (`passkey_count`) in `session.ts` und `meOf` (`auth.ts`); `requireStepUp` unverändert
 - [x] Folgefehler behoben: Voll-Export (`SKIP_TABLES`) und Mandanten-Purge (`USER_CHILDREN`) um die neuen user-basierten Tabellen ergänzt
 - [x] Web `SecuritySettings.tsx`: Abschnitt „Passkeys" (anlegen/benennen/liste/entfernen) mit `@simplewebauthn/browser`
 - [x] Web `Login.tsx`: „Mit Passkey anmelden" + Passkey-Alternative im Code-Schritt
@@ -14,3 +14,8 @@
 - [x] OpenAPI-Snapshot (`agentTokens.test.ts.snap`) um die 8 neuen Operation-IDs ergänzt
 - [x] `npm run typecheck`, `npm run lint`, volle Suite, OpenSpec strikt valide
 - [x] e2e `69-passkeys.spec.ts`: Passkey anlegen + passwortlos anmelden über Playwright CDP Virtual Authenticator (Chrome). Admin-Login-Selektoren in `00-skeleton`/`59-oauth-connect` auf `exact: true` (der neue Button „Mit Passkey anmelden" machte `name: 'Anmelden'` mehrdeutig). Vorbestehend rot (nicht durch diese Arbeit, auf Basis identisch): `20-a11y` `#create-member`-Kontrast, `59-oauth-connect:82`
+
+## Nachtrag: Rollout war unvollständig (Branch-Review)
+
+- [x] **Wiederherstellungscodes** (`routes/auth.ts` `checkSecondFactor`): Die Prüfung stieg bei fehlendem TOTP-Geheimnis aus, bevor der Code-Zweig erreicht war — die Passkey-Registrierung gibt die zehn Codes aber aus und `Login.tsx` bietet sie an. Ein Zugang mit Passkey als einzigem Faktor hatte nach Geräteverlust keinen Weg zurück. Die TOTP-Voraussetzung gilt jetzt nur für sechsstellige Codes (Recovery-Codes können keine sein: Alphabet mit Buchstaben, Format `abcd-efgh-jkmn`). Wirkt auf `/auth/login/totp` und `/auth/step-up`.
+- [x] Tests `tests/passkeys.test.ts`: Anmeldung per Wiederherstellungscode (Sitzung als bestätigt), Einmal-Nutzung, unbekannter Code, sechsstelliger Code ohne TOTP abgelehnt, fremder Code abgelehnt, Step-up per Code bei verlorenem Gerät.

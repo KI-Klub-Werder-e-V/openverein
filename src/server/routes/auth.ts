@@ -55,13 +55,17 @@ function userOfTicket(ticket: string) {
 
 /** Checks a TOTP code (no replay of the same step) or burns a recovery code. Returns what matched. */
 export async function checkSecondFactor(tx: Db, user: AppUser, code: string): Promise<'totp' | 'recovery' | null> {
-  if (!user.totp_secret_encrypted || !user.totp_enabled_at) return null;
+  // Six digits are a code from the authenticator app, so they need TOTP set up. Recovery codes never look like
+  // that (letters, and always "abcd-efgh-jkmn"), so the shape alone tells the two apart.
   if (/^\d{6}$/.test(code)) {
+    if (!user.totp_secret_encrypted || !user.totp_enabled_at) return null;
     const step = verifyCode(decrypt(user.totp_secret_encrypted), code);
     if (step === null || (user.totp_last_step !== null && step <= user.totp_last_step)) return null;
     await tx.updateTable('app_user').set({ totp_last_step: step }).where('id', '=', user.id).execute();
     return 'totp';
   }
+  // The first second factor of any kind hands out recovery codes, a passkey included: they stay usable
+  // without TOTP, otherwise a passkey-only account that loses its device would be locked out.
   const r = await tx.updateTable('totp_recovery_code').set({ used_at: new Date() }).where('user_id', '=', user.id).where('code_hash', '=', blindIndex(`recovery:${code.toLowerCase()}`)).where('used_at', 'is', null).returning('id').executeTakeFirst();
   return r ? 'recovery' : null;
 }
