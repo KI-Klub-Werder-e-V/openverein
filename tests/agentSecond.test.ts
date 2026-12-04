@@ -24,7 +24,8 @@ beforeEach(async () => {
   await reset(ctx.db);
   cookie = (await setupClub(ctx.app)).cookie;
   admin = client(ctx.app, { cookie });
-  await admin.patch('/organization', { street: 'Platz 1', postalCode: '12345', city: 'Musterstadt' });
+  // Member agent tokens are off by default; this suite needs them on.
+  await admin.patch('/organization', { street: 'Platz 1', postalCode: '12345', city: 'Musterstadt', portalFeatures: { agents: true } });
   org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
 });
 

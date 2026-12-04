@@ -2,7 +2,10 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { decrypt } from '../src/server/crypto.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
 import { processQueue } from '../src/server/mail/worker.ts';
+import { randomBytes } from 'node:crypto';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { PORTAL_COOKIE } from '../src/server/routes/portal.ts';
+import { sha256 } from '../src/server/auth/session.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -277,6 +280,59 @@ describe('member portal', () => {
     expect((await get('/portal/me', paul)).json().members.map((m: { name: string }) => m.name)).toEqual(['Paul Haus']);
   });
 
+
+  it('switches the new portal functions: public profile, documents, expenses and agent tokens', async () => {
+    await admin.patch('/organization', { street: 'Weg 1', postalCode: '12345', city: 'Musterstadt' });
+    const m = (await admin.post('/members', { firstName: 'Nea', lastName: 'Neu', email: 'nea@example.org', joinDate: '2024-01-01' })).body;
+    // Sign in by writing the portal session directly: this file's rate-limit test exhausts the verify budget for the app.
+    const org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
+    const token = randomBytes(32).toString('base64url');
+    await ctx.db.insertInto('portal_session').values({ token_hash: sha256(token), organization_id: org, email: 'nea@example.org', expires_at: new Date(Date.now() + 86_400_000) }).execute();
+    const cookie = `${PORTAL_COOKIE}=${token}`;
+
+    // Defaults: public profile, documents and expenses on; agent tokens off. No shared files or receipts yet, so the Dokumente tab stays hidden.
+    const me0 = (await get('/portal/me', cookie)).json();
+    expect(me0.members[0].features).toMatchObject({ profilePage: true, documents: true, expenses: true, agents: false });
+    expect(me0.documents).toBe(false);
+
+    // Agent tokens are off until the club turns them on (body is valid, so a 403 means the feature, not validation).
+    expect((await post('/portal/tokens', { name: 'Claude' }, cookie)).statusCode).toBe(403);
+    await admin.patch('/organization', { portalFeatures: { agents: true } });
+    expect((await post('/portal/tokens', { name: 'Claude' }, cookie)).statusCode).toBe(201);
+    expect((await get('/portal/me', cookie)).json().members[0].features).toMatchObject({ agents: true, documents: true });
+
+    // Expenses off: uploading, submitting and listing are all refused or empty.
+    await admin.patch('/organization', { portalFeatures: { expenses: false } });
+    const upOff = await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/expenses/files?name=bon.pdf', headers: { cookie, 'content-type': 'application/octet-stream', 'x-file-type': 'application/pdf' }, payload: Buffer.from('%PDF-') });
+    expect(upOff.statusCode).toBe(403);
+    expect((await post('/portal/expenses', { memberId: m.id, purpose: 'x', spentOn: '2026-01-01', amountCents: 100, accountHolder: 'Nea Neu', iban: 'DE02120300000000202051', fileId: '00000000-0000-0000-0000-000000000000' }, cookie)).statusCode).toBe(403);
+    expect((await get('/portal/expenses', cookie)).json()).toEqual([]);
+
+    // The public profile is its own switch, separate from "Daten ändern".
+    await admin.patch('/organization', { portalFeatures: { profilePage: false } });
+    expect((await get(`/portal/profiles/${m.id}`, cookie)).statusCode).toBe(403);
+    // Changing own data still works (the `profile` switch, untouched).
+    expect((await post('/portal/change-requests', { memberId: m.id, field: 'phone', value: '0171 2223334' }, cookie)).statusCode).toBe(200);
+
+    // Documents off hides shared files, but the member's own donation receipts keep the tab.
+    await admin.patch('/organization', { portalFeatures: { documents: false } });
+    const shared = (await admin.post('/folders', { name: 'Satzung', shareWithMembers: true })).body;
+    await ctx.app.inject({ method: 'POST', url: `/api/v1/files?name=Satzung.pdf&folderId=${shared.id}`, headers: { cookie: adminCookie, 'content-type': 'application/octet-stream', 'x-file-type': 'application/pdf' }, payload: '%PDF satzung' });
+    expect((await get('/portal/documents', cookie)).json()).toEqual([]);
+    expect((await get('/portal/me', cookie)).json().documents).toBe(false);
+    const year = new Date().getFullYear();
+    await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin' });
+    await admin.patch(`/members/${m.id}`, { street: 'Lindenweg 3', postalCode: '12345', city: 'Musterstadt' });
+    const person = (await admin.get(`/members/${m.id}`)).body.personId;
+    const d = await admin.post('/donations', { personId: person, date: `${year}-01-10`, amountCents: 5000 });
+    await admin.post('/donation-receipts', { personId: person, donationIds: [d.body.id] });
+    expect((await get('/portal/me', cookie)).json().documents).toBe(true);
+
+    // Documents back on: the shared file shows and the tab stays visible.
+    await admin.patch('/organization', { portalFeatures: { documents: true } });
+    expect((await get('/portal/documents', cookie)).json().map((x: { name: string }) => x.name)).toEqual(['Satzung.pdf']);
+    expect((await get('/portal/me', cookie)).json().documents).toBe(true);
+  });
 
   it('Codex review #9: only admins issue portal codes', async () => {
     const m = (await admin.post('/members', { firstName: 'Paul', lastName: 'Portal', email: 'paul@example.org', joinDate: '2020-01-01' })).body.id;
