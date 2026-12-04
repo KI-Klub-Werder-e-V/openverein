@@ -831,3 +831,77 @@ td[data-over] { color: var(--danger); font-weight: 600; }
 .profile-types-list li { display: grid; grid-template-columns: minmax(0, 1fr) 9em auto; gap: var(--s-3); align-items: center; }
 .profile-types-list .meta { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; }
 .profile-types > .btn-ghost { justify-self: start; }
+
+/* --- fee-pause-and-revenue-accounts --- */
+/* Fee run (R7): step line, sum line, one issue row per cause, sticky confirm bar. Names carry fr- so the orchestrator
+   can merge them with the shell agent's shared step line if both land. */
+.fr-crumb { margin-bottom: var(--s-4); font-size: var(--text-sm); }
+.fr-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s-3) var(--s-4); flex-wrap: wrap; margin-bottom: var(--s-5); }
+.fr-head p { margin-top: var(--s-2); color: var(--ink-2); max-width: 70ch; }
+.fr-steps { list-style: none; margin: 0 0 var(--s-6); padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; counter-reset: step; }
+.fr-steps li { position: relative; padding: var(--s-4) var(--s-3) 0 0; font-size: var(--text-sm); color: var(--ink-2); counter-increment: step; }
+.fr-steps li::before { content: ''; position: absolute; top: 3px; left: 0; right: 0; height: 3px; background: repeating-linear-gradient(to right, var(--line-strong) 0 4px, transparent 4px 8px); }
+.fr-steps li::after { content: ''; position: absolute; top: 0; left: 0; width: 3px; height: 9px; background: var(--line-strong); }
+.fr-steps li[data-state='done']::before, .fr-steps li[data-state='done']::after { background: var(--ink); }
+.fr-steps li[data-state='now']::before { background: linear-gradient(to right, var(--accent) 40%, transparent 40%), repeating-linear-gradient(to right, var(--line-strong) 0 4px, transparent 4px 8px); }
+.fr-steps li[data-state='now']::after { background: var(--accent); }
+.fr-steps li[data-state='now'] { color: var(--ink); font-weight: 600; }
+.fr-steps li span::before { content: counter(step) '\2002'; font-variant-numeric: tabular-nums; color: var(--ink-3); font-weight: 400; }
+.fr-steps-sm { display: none; }
+.fr-sumline { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-6); align-items: flex-end; margin: 0 0 var(--s-6); }
+.fr-sumline div { display: flex; flex-direction: column-reverse; }
+.fr-sumline dd { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: var(--text-xl); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fr-sumline dt { font-size: var(--text-sm); color: var(--ink-2); }
+.fr-sumline .total dd { font-size: 2rem; }
+.fr-section-line { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin: 0 0 var(--s-3); }
+.fr-section-line h3 { font-size: var(--text-xl); }
+.fr-block { margin-top: var(--s-6); }
+.fr-issues { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.fr-issues > li { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; gap: var(--s-1) var(--s-4); align-items: center; padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
+.fr-issues > li:last-child { border-bottom: 0; }
+.fr-issues .n { font-family: var(--font-display); font-weight: 600; font-size: var(--text-xl); color: var(--warn); font-variant-numeric: tabular-nums; line-height: 1; }
+.fr-issues li[data-ok] .n { color: var(--ok); }
+.fr-issues .what { font-weight: 600; }
+.fr-issues .why { color: var(--ink-2); font-size: var(--text-sm); grid-column: 2; }
+.fr-issues .acts { display: flex; gap: var(--s-2); grid-row: 1 / span 2; grid-column: 3; }
+.fr-search { max-width: 320px; }
+.fr-table tr[data-off] td:not(.cb) { color: var(--ink-3); }
+.fr-table tr[data-off] .name { color: var(--ink-3); text-decoration: line-through; }
+.fr-table .name { font-weight: 600; color: var(--ink); text-decoration: none; }
+.fr-table .name:hover { text-decoration: underline; }
+.fr-flag { color: var(--warn); }
+.fr-catchup { margin: var(--s-1) 0; }
+.fr-only-sm { display: none; }
+.fr-table-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); margin-top: var(--s-2); font-size: var(--text-sm); color: var(--ink-3); }
+.fr-done { margin: 0 0 var(--s-6); padding: var(--s-4); background: var(--surface); border: 1px solid var(--line); border-left: 2px solid var(--ok); border-radius: var(--radius); display: grid; gap: var(--s-3); }
+.fr-done h3 { font-size: var(--text-lg); }
+.fr-undo { border-top: 1px solid var(--line); padding-top: var(--s-3); display: grid; gap: var(--s-2); justify-items: start; }
+.fr-undo h4 { font-size: var(--text-sm); font-weight: 600; margin: 0; }
+.fr-undo p, .fr-done h3 { margin: 0; }
+.fr-table td { vertical-align: top; }
+.fr-undo p { font-size: var(--text-sm); color: var(--ink-2); max-width: 70ch; }
+.fr-confirmbar { position: sticky; bottom: 0; z-index: 6; margin: var(--s-5) calc(-1 * var(--s-7)) calc(-1 * var(--s-8)); padding: var(--s-3) var(--s-7); background: var(--surface); border-top: 1px solid var(--line-strong); display: flex; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-5); flex-wrap: wrap; }
+.fr-confirmbar p { font-size: var(--text-sm); color: var(--ink-2); max-width: 62ch; }
+@media (max-width: 860px) {
+  .fr-confirmbar { margin: var(--s-5) calc(-1 * var(--s-4)) calc(-1 * var(--s-7)); padding: var(--s-3) var(--s-4); }
+}
+@media (max-width: 760px) {
+  .fr-steps { display: none; }
+  .fr-steps-sm { display: block; margin: 0 0 var(--s-5); font-size: var(--text-sm); color: var(--ink-2); }
+  .fr-steps-sm strong { color: var(--ink); }
+  .fr-steps-sm .bar { display: block; height: 3px; margin-top: var(--s-2); background: linear-gradient(to right, var(--accent) var(--done), transparent var(--done)), repeating-linear-gradient(to right, var(--line-strong) 0 4px, transparent 4px 8px); }
+  .fr-sumline { gap: var(--s-3) var(--s-5); }
+  .fr-issues > li { grid-template-columns: 2.25rem minmax(0, 1fr); }
+  .fr-issues .acts { grid-row: auto; grid-column: 2; margin-top: var(--s-2); flex-wrap: wrap; }
+  .fr-search { max-width: none; flex: 1 1 100%; }
+  .fr-only-sm { display: block; }
+  .fr-confirmbar p { font-size: var(--text-xs); }
+  .fr-confirmbar .btn-primary { flex: 1 1 100%; }
+}
+@media (pointer: coarse) { .fr-issues .btn, .fr-table-foot .btn { min-height: 44px; } }
+/* Member sheet: pauses and reductions under their assignment. */
+.fee-adjustments { list-style: none; margin: var(--s-1) 0 0; padding: 0; display: grid; gap: var(--s-1); }
+.fee-adjustments li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); border-left: 2px solid var(--line-strong); padding-left: var(--s-2); }
+.fee-adjustments .pill { margin-left: var(--s-2); }
+.fee-adjust-kind { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
+.fee-adjust-kind .radio-row > span { display: grid; }
