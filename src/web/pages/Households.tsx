@@ -7,6 +7,7 @@ import { formatDate } from '../../shared/dates.ts';
 import { euro } from '../../shared/fees.ts';
 import { HOUSEHOLD_RULE_KINDS, HOUSEHOLD_RULE_LABEL, type Household } from '../../shared/households.ts';
 import { displayName, type MemberListItem } from '../../shared/members.ts';
+import { MembersNav } from '../components/MemberFilters.tsx';
 import { PageHead } from '../components/PageHead.tsx';
 import { Sheet } from '../components/Sheet.tsx';
 import { api, ApiError } from '../lib/api.ts';
@@ -48,6 +49,7 @@ export function Households({ me }: { me: Me }) {
     <div className="page">
       <p style={{ marginBottom: 'var(--s-4)' }}><Link to="/mitglieder">← Mitglieder</Link></p>
       <PageHead title="Haushalte" intro="Familien und Haushalte bekommen eine gemeinsame Beitragsrechnung an die zahlende Person, auf Wunsch mit Familienrabatt. Eingezogen wird mit deren Mandat." actions={canWrite ? <button className="btn btn-primary" onClick={() => setOpen('new')}><Plus size={16} aria-hidden /> Haushalt anlegen</button> : undefined} />
+      <MembersNav />
       {list.error && <div className="alert alert-error" role="alert">{problemText(list.error)}</div>}
       <div className="table-wrap">
         {list.data?.length === 0 ? (

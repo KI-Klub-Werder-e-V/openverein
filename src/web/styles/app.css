@@ -1120,3 +1120,107 @@ td[data-over] { color: var(--danger); font-weight: 600; }
 .fee-adjustments .pill { margin-left: var(--s-2); }
 .fee-adjust-kind { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
 .fee-adjust-kind .radio-row > span { display: grid; }
+
+/* --- members-views-detail-termination --- */
+.menu-right { left: auto; right: 0; }
+.menu-list > button, .menu-item { display: block; width: 100%; text-align: left; padding: var(--s-2) var(--s-3); border: 0; border-radius: 2px; background: none; font: inherit; font-size: var(--text-sm); color: var(--ink); cursor: pointer; }
+.menu-list > button:hover, .menu-item:hover { background: var(--surface-sunk); }
+.menu-check { display: flex; padding: 0 var(--s-3); min-height: 36px; }
+
+/* View picker: built-in and saved views in one menu, each saved view says who sees it. */
+.viewpick > summary { gap: var(--s-2); }
+.viewpick > summary .muted { font-weight: 400; color: var(--ink-2); }
+.viewpick-list { min-width: 300px; display: grid; gap: var(--s-1); }
+.viewpick-list ul, .facet-editor ul { list-style: none; margin: 0; padding: 0; }
+.viewpick-list ul + ul { border-top: 1px solid var(--line); padding-top: var(--s-1); }
+.viewpick-list li { display: flex; align-items: center; }
+.viewpick-list li > button:first-child, .facet-editor li > button { flex: 1; display: grid; justify-items: start; text-align: left; gap: 0; padding: var(--s-2) var(--s-3); border: 0; border-radius: 2px; background: none; font: inherit; font-size: var(--text-sm); color: var(--ink); cursor: pointer; min-height: 36px; width: 100%; }
+.viewpick-list li > button:first-child:hover, .facet-editor li > button:hover { background: var(--surface-sunk); }
+.viewpick-list [aria-current='true'], .facet-editor [aria-current='true'] { font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
+.viewpick-add { display: flex; align-items: center; gap: var(--s-2); border: 0; border-top: 1px solid var(--line); background: none; font: inherit; font-size: var(--text-sm); color: var(--ink-2); padding: var(--s-3); cursor: pointer; text-align: left; }
+.viewpick-add:hover { color: var(--ink); }
+.viewpick-save { display: grid; gap: var(--s-3); padding: var(--s-3); border-top: 1px solid var(--line); }
+
+/* A chip opens its editor in place. */
+.fchip > .menu > summary { cursor: pointer; display: inline-flex; gap: var(--s-1); align-items: center; height: 100%; }
+.fchip:focus-within { border-color: var(--ink-2); }
+.facet-editor { min-width: 240px; }
+.facet-form { display: grid; gap: var(--s-3); padding: var(--s-2); }
+.filters-aside { margin-left: auto; color: var(--ink-3); font-size: var(--text-sm); }
+
+/* Money columns: the gap that blocks a payment reads as a warning, in words. */
+.pay-gap { display: inline-flex; align-items: center; gap: 6px; color: var(--warn); }
+.pay-gap::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.show-sm-block, .show-sm-inline { display: none; }
+
+/* Selection bar: count, "Alle N auswählen", the top actions, Esc. */
+.bulkbar .linklike { color: #fff; }
+.bulkbar .bulk-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); padding-left: var(--s-3); border-left: 1px solid rgb(255 255 255 / 0.2); }
+.bulkbar .bulk-actions .btn { background: var(--surface); color: var(--ink); border-color: var(--surface); }
+.bulkbar kbd { margin-left: auto; color: #c4ccd6; border: 1px solid rgb(255 255 255 / 0.35); border-radius: 2px; padding: 0 var(--s-1); font-size: var(--text-xs); }
+.bulkbar .icon-btn { color: #fff; }
+
+/* Sheets: one line under the title, a quiet note at the end. */
+.sheet-lede { margin: calc(-1 * var(--s-2)) 0 var(--s-5); color: var(--ink-2); font-size: var(--text-sm); }
+.note { margin: var(--s-4) 0 0; padding: var(--s-3) var(--s-4); background: var(--surface-sunk); border-radius: var(--radius); color: var(--ink-2); font-size: var(--text-sm); }
+.danger-text { color: var(--danger); }
+.danger-text:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* Member detail: head with key facts and actions, then tabs. */
+.member-head { display: grid; gap: var(--s-3); margin: calc(-1 * var(--s-3)) 0 var(--s-3); }
+.member-head .sheet-sub { flex-wrap: wrap; margin: 0; }
+.member-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: flex-start; }
+.member-actions .alert { flex-basis: 100%; }
+.sheet-tabs { display: flex; gap: var(--s-1); border-bottom: 1px solid var(--line); margin: 0 calc(-1 * var(--s-5)) var(--s-5); padding: 0 var(--s-5); overflow-x: auto; position: sticky; top: calc(-1 * var(--s-5)); background: var(--surface); z-index: 1; }
+.sheet-tabs button { border: 0; background: none; font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--ink-2); padding: var(--s-3) var(--s-2); min-height: 44px; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; }
+.sheet-tabs button:hover { color: var(--ink); }
+.sheet-tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--accent); }
+.sheet-panel > .sheet-section:first-child, .sheet-panel > .warnings + .sheet-section { padding-top: 0; }
+.warnings.fixes { padding: var(--s-4); }
+.warnings.fixes li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); }
+.warnings.fixes li + li { margin-top: var(--s-3); }
+.warnings.fixes .btn { background: var(--surface); }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-3); }
+.section-head h3 { margin: 0; font-size: var(--text-lg); }
+.section-head .linklike { font-size: var(--text-sm); color: var(--ink-2); }
+.address-edit { display: grid; gap: var(--s-3); padding: var(--s-3); background: var(--surface-sunk); border-radius: var(--radius); }
+
+/* Termination: radio cards, then what changes on the exit date. */
+.termination { gap: var(--s-5); }
+.termination .sheet-lede { margin-bottom: 0; }
+/* Two buttons with long labels wrap on phones instead of running off the left edge. */
+.sheet-foot { flex-wrap: wrap; }
+.termination .choice .d .input { margin-top: var(--s-2); max-width: 200px; }
+.effects-head { font-size: var(--text-lg); margin: var(--s-2) 0 var(--s-3); }
+.effects .fixed.warn { color: var(--warn); }
+.effects .need a { color: inherit; }
+
+@media (max-width: 760px) {
+  .show-sm-block { display: flex; }
+  .show-sm-inline { display: inline; }
+  /* Phones: two-line rows, name and open amount, then groups and status. */
+  .members-table thead { display: none; }
+  .members-table td { vertical-align: top; }
+  .members-table .m-line { flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-1); font-size: var(--text-sm); color: var(--ink-2); }
+  .members-table .m-amount { text-align: right; white-space: nowrap; }
+  .filters { flex-wrap: nowrap; overflow-x: auto; margin-right: calc(-1 * var(--s-4)); padding-right: var(--s-4); }
+  .filters .menu-list { position: fixed; left: var(--s-4); right: var(--s-4); top: auto; }
+  .filters-aside { display: none; }
+  /* Import/export collapses to its icon; the label stays for screen readers. */
+  .io-menu .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .io-menu svg + svg { display: none; }
+}
+@media (max-width: 860px) {
+  /* The selection bar floats above the tab bar, actions as icons. */
+  .bulkbar { position: fixed; left: var(--s-3); right: var(--s-3); bottom: calc(56px + var(--s-2) + env(safe-area-inset-bottom)); z-index: 15; flex-wrap: nowrap; margin: 0; }
+  .bulkbar .bulk-actions { margin-left: auto; border-left: 0; padding-left: 0; flex-wrap: nowrap; }
+  .bulkbar .bulk-actions .btn { width: 44px; padding: 0; justify-content: center; }
+  .bulkbar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .bulkbar { gap: var(--s-2); padding: var(--s-2); }
+  .bulkbar strong { white-space: nowrap; margin-right: 0; }
+  .bulkbar > .linklike { white-space: nowrap; }
+  .bulkbar .bulk-actions { gap: var(--s-1); }
+  .bulkbar .bulk-actions .btn { width: 40px; }
+  .bulkbar .lbl-long { display: none; }
+}
+@media (pointer: coarse) { .bulkbar .btn { height: 44px; } .viewpick-list li > button:first-child, .facet-editor li > button, .menu-item, .menu-check { min-height: 44px; } }

@@ -11,6 +11,7 @@ test('privacy: consent in the member sheet, withdrawal, access export, retention
   await create.getByLabel('Nachname').fill('Datenschutz');
   await create.getByRole('button', { name: 'Anlegen' }).click();
   const sheet = page.getByRole('dialog', { name: 'Datenschutz, Dora' });
+  await sheet.getByRole('tab', { name: 'Datenschutz' }).click();
   await sheet.getByRole('button', { name: 'Einwilligung erfassen' }).click();
   await sheet.getByLabel('Wofür').selectOption({ label: 'Fotos auf Website und in sozialen Medien' });
   await sheet.getByRole('button', { name: 'Erfassen', exact: true }).click();
