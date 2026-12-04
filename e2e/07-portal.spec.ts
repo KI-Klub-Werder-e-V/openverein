@@ -1,7 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
-
-const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
+import { mailedCode, signIn } from './helpers.ts';
 
 test('portal: member signs in with a mailed code, changes the phone number and asks for a new address', async ({ page, request }) => {
   await signIn(page);
@@ -13,13 +11,7 @@ test('portal: member signs in with a mailed code, changes the phone number and a
   await page.getByLabel('E-Mail').fill(email);
   await page.getByRole('button', { name: 'Code schicken' }).click();
   await expect(page.getByLabel('Code')).toBeVisible();
-  let code = '';
-  await expect.poll(async () => {
-    const found = await (await request.get(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
-    if (!found.messages?.length) return '';
-    code = String((await (await request.get(`${MAILPIT}/api/v1/message/${found.messages[0].ID}`)).json()).Text).match(/\b(\d{6})\b/)?.[1] ?? '';
-    return code;
-  }).not.toBe('');
+  const code = await mailedCode(request, email);
   await page.getByLabel('Code').fill(code);
   await page.getByRole('button', { name: 'Anmelden' }).click();
 
