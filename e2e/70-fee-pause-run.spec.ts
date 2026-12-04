@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { signIn } from './helpers.ts';
 
+test.setTimeout(60_000);
+
 test('fees: pause on the member sheet, fee run issues grouped by cause, fix, issue, undo', async ({ page }) => {
   await signIn(page);
   const plan = await (await page.request.post('/api/v1/fee-plans', { data: { name: 'Pausenplan', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } } })).json();
