@@ -128,6 +128,11 @@ export function ClubSettings({ me }: { me: Me }) {
             </div>
             <p className="meta">So steht es meist in der Satzung. OpenVerein schlägt damit das Austrittsdatum vor.</p>
           </dd>
+          <dt>Austrittsgründe</dt>
+          <dd>
+            {canWrite ? <InlineEdit label="Austrittsgründe, einer je Zeile" type="textarea" value={org.exitReasons.join('\n')} display={(v) => v.split('\n').join(' · ')} onSave={(v) => save({ exitReasons: v.split('\n').map((x) => x.trim()).filter(Boolean) })} /> : org.exitReasons.join(' · ')}
+            <p className="meta">Zur Auswahl beim Erfassen einer Kündigung, einer je Zeile. Ein anderer Grund lässt sich immer frei eintragen.</p>
+          </dd>
           <dt>Glückwünsche</dt>
           <dd>
             <div className="inline-edit" style={{ flexWrap: 'wrap' }}>

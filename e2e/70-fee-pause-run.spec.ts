@@ -19,6 +19,7 @@ test('fees: pause on the member sheet, fee run issues grouped by cause, fix, iss
   // Pause on the member sheet: one decision, the button names the effect.
   await page.goto(`/mitglieder/${ids.Cleo}`);
   const sheet = page.getByRole('dialog', { name: 'Pausentest, Cleo' });
+  await sheet.getByRole('tab', { name: 'Beiträge' }).click();
   await sheet.getByRole('button', { name: 'Pausieren oder ermäßigen' }).click();
   const form = sheet.getByRole('form', { name: 'Pausenplan pausieren oder ermäßigen' });
   await form.getByLabel('Von').fill('2026-01-01');

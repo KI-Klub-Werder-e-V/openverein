@@ -13,6 +13,7 @@ test('SEPA: mandate, direct debit file, statement import settles the invoice', a
 
   await page.goto(`/mitglieder/${m.id}`);
   const sheet = page.getByRole('dialog', { name: 'Lastschrift, Lara' });
+  await sheet.getByRole('tab', { name: 'Beiträge' }).click();
   await sheet.getByRole('button', { name: 'Mandat erfassen' }).click();
   await sheet.getByLabel('IBAN').fill('DE02 1203 0000 0000 2020 51');
   await sheet.getByRole('button', { name: 'Speichern' }).click();

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { NavLink, useSearchParams } from 'react-router';
+import { MembersNav } from '../components/MemberFilters.tsx';
 import { PageHead } from '../components/PageHead.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { useTitle } from '../lib/useTitle.ts';
@@ -12,11 +13,14 @@ interface Census { year: number; date: string; brackets: string[]; rows: Row[] }
 /** Shared tabs of the member reports. */
 export function ReportsNav() {
   return (
-    <nav className="subnav" aria-label="Auswertungen">
-      <NavLink to="/mitglieder/bestandserhebung" end>Bestandserhebung</NavLink>
-      <NavLink to="/mitglieder/ehrungen" end>Ehrungen</NavLink>
-      <NavLink to="/mitglieder/arbeitsstunden" end>Arbeitsstunden</NavLink>
-    </nav>
+    <>
+      <MembersNav />
+      <nav className="subnav" aria-label="Auswertungen">
+        <NavLink to="/mitglieder/bestandserhebung" end>Bestandserhebung</NavLink>
+        <NavLink to="/mitglieder/ehrungen" end>Ehrungen</NavLink>
+        <NavLink to="/mitglieder/arbeitsstunden" end>Arbeitsstunden</NavLink>
+      </nav>
+    </>
   );
 }
 

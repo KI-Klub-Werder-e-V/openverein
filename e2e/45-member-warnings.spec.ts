@@ -9,4 +9,8 @@ test('member warnings: direct debit without a mandate shows on the member record
   await page.request.patch(`/api/v1/members/${m.id}/payment-method`, { headers: h(), data: { paymentMethod: 'direct_debit' } });
   await page.goto(`/mitglieder/${m.id}`);
   await expect(page.getByRole('list', { name: 'Hinweise' })).toContainText('Zahlt per Lastschrift, aber es gibt kein gültiges Mandat.');
+  // The warning carries its fix: it opens the fees tab with the mandate form.
+  await page.getByRole('list', { name: 'Hinweise' }).getByRole('button', { name: 'Mandat erfassen' }).click();
+  await expect(page.getByRole('tab', { name: 'Beiträge' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: 'SEPA-Lastschriftmandat' })).toBeVisible();
 });

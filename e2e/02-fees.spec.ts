@@ -17,6 +17,7 @@ test('fees: plan, assignment, fee run preview and posting, payment', async ({ pa
 
   await page.goto(`/mitglieder/${member.id}`);
   const sheet = page.getByRole('dialog', { name: 'Rechnung, Rita' });
+  await sheet.getByRole('tab', { name: 'Beiträge' }).click();
   await sheet.getByLabel('Zahlungsart').selectOption('transfer');
   await sheet.getByRole('button', { name: 'Beitrag zuordnen' }).click();
   await sheet.getByLabel('ab').fill('2025-01-01');
