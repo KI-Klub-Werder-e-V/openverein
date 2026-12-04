@@ -299,7 +299,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     return notes;
   }
 
-  const toRunDto = (r: { id: string; kind: 'members' | 'mandates'; file_name: string | null; preset: string | null; counts: unknown; created_at: Date; rolled_back_at: Date | null }) => ({ id: r.id, kind: r.kind, fileName: r.file_name, preset: r.preset, counts: r.counts as Record<string, number>, createdAt: r.created_at.toISOString(), rolledBackAt: r.rolled_back_at?.toISOString() ?? null });
+  // DATEV runs share import_run but live under /ledger/imports; every caller here filters them out.
+  const toRunDto = (r: { id: string; kind: 'members' | 'datev' | 'mandates'; file_name: string | null; preset: string | null; counts: unknown; created_at: Date; rolled_back_at: Date | null }) => ({ id: r.id, kind: r.kind as 'members' | 'mandates', fileName: r.file_name, preset: r.preset, counts: r.counts as Record<string, number>, createdAt: r.created_at.toISOString(), rolledBackAt: r.rolled_back_at?.toISOString() ?? null });
 
   app.get('/imports', { schema: { tags, summary: 'Bisherige Importe', response: { 200: z.array(runDto) } } }, async (req) => {
     const actor = requireActor(req);
