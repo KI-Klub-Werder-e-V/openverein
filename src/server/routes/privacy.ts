@@ -55,7 +55,7 @@ export const PERSON_EXPORT: Record<string, string> = {
   kind: 'Art', first_name: 'Vorname', last_name: 'Nachname', company_name: 'Firma', birth_date: 'Geburtsdatum', gender: 'Geschlecht',
   email: 'E-Mail', phone: 'Telefon', street: 'Straße', postal_code: 'PLZ', city: 'Ort', country: 'Land', preferred_channel: 'Bevorzugter Weg',
   note: 'Notiz', status: 'Status', created_at: 'Erfasst am', einvoice_format: 'E-Rechnung', buyer_reference: 'Käuferreferenz (Leitweg-ID)',
-  einvoice_address: 'E-Rechnungsadresse', vat_id: 'USt-IdNr.', legal_hold_reason: 'Löschsperre', contact_type: 'Kontaktart',
+  einvoice_address: 'E-Rechnungsadresse', vat_id: 'USt-IdNr.', legal_hold_reason: 'Löschsperre', contact_type: 'Kontaktart', source_system: 'Übernommen aus', source_id: 'ID im bisherigen System',
 };
 /** Technical columns; `custom` goes out as its own section (Weitere Angaben). */
 /** Tables that link to a person or member: each is in the Art. 15 export, or listed here with the reason (a test checks it). */

@@ -49,7 +49,7 @@ test('payer and mandate: who pays with debtor number and statement, signature as
   const csv = `Mitgliedsnummer;Kontoinhaber;IBAN;Mandatsreferenz;Unterschriftsdatum;Gläubiger-ID;Sequenz\nI${code};Ole Import;DE75512108001245126199;CAMPAI-${code};14.03.2019;DE98ZZZ09999999999;RCUR\n`;
   await page.goto('/einstellungen/import');
   await page.getByRole('button', { name: 'Debitoren und Mandate' }).click();
-  await page.getByLabel('CSV-Datei').setInputFiles({ name: 'campai-mandate.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await page.getByLabel('CSV- oder XLSX-Datei').setInputFiles({ name: 'campai-mandate.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await page.getByRole('button', { name: 'Probelauf' }).click();
   await page.getByRole('button', { name: '1 Zeilen übernehmen' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Übernommen: 1 Mandate' })).toBeVisible();

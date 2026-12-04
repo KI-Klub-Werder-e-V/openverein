@@ -409,8 +409,8 @@ function CalendarsSheet({ calendars, onClose }: { calendars: Calendar[]; onClose
                 <button className="btn btn-ghost" style={{ paddingLeft: 0, paddingRight: 0 }} onClick={() => void makeFeed(c.id)}><Link2 size={16} aria-hidden /> {c.hasFeed ? 'Neuer Abo-Link' : 'Abo-Link'}</button>
                 <a className="btn btn-ghost" style={{ paddingLeft: 0, paddingRight: 0 }} href={`/api/v1/calendars/${c.id}/attendance.csv?from=${todayLocal().slice(0, 4)}-01-01&to=${todayLocal()}`} download><Download size={16} aria-hidden /> Anwesenheit {todayLocal().slice(0, 4)}</a>
                 <label className="btn btn-ghost" style={{ paddingLeft: 0, paddingRight: 0 }}>
-                  <Upload size={16} aria-hidden /> ICS importieren
-                  <input type="file" accept=".ics,text/calendar" hidden aria-label={`ICS-Datei in ${c.name} importieren`} onChange={(e) => { const f = e.target.files?.[0]; if (f) void importIcs(c.id, f); e.target.value = ''; }} />
+                  <Upload size={16} aria-hidden /> Termine importieren
+                  <input type="file" accept=".ics,.csv,text/calendar,text/csv" hidden aria-label={`Termine aus ICS- oder CSV-Datei (z. B. Campai) in ${c.name} importieren`} onChange={(e) => { const f = e.target.files?.[0]; if (f) void importIcs(c.id, f); e.target.value = ''; }} />
                 </label>
               </span>
               {feed?.id === c.id && <div className="token-once" style={{ marginTop: 'var(--s-2)' }}>{feed.url}</div>}
