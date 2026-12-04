@@ -8,6 +8,7 @@ import {
   assignment,
   assignmentInput,
   calculatorResult,
+  cents,
   feeRun,
   feeRunCreate,
   feeRunPost,
@@ -104,12 +105,20 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       .where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>=', today)]))
       .groupBy('fee_plan_id')
       .execute();
+    const billed = new Set((await db
+      .selectFrom('assessment')
+      .innerJoin('fee_assignment', 'fee_assignment.id', 'assessment.assignment_id')
+      .select('fee_assignment.fee_plan_id')
+      .distinct()
+      .where('fee_assignment.fee_plan_id', 'in', plans.map((p) => p.id))
+      .where('assessment.status', '<>', 'cancelled')
+      .execute()).map((r) => r.fee_plan_id));
     return plans.map((p) => {
       const vs = versions
         .filter((v) => v.fee_plan_id === p.id)
         .map((v) => ({ id: v.id, validFrom: v.valid_from, amountCents: v.amount_cents, intervalMonths: v.interval_months, anchor: v.anchor, proration: v.proration, admissionFeeCents: v.admission_fee_cents, ageBrackets: v.age_brackets as { upToAge: number; amountCents: number }[] }));
       const current = [...vs].reverse().find((v) => v.validFrom <= today) ?? vs[0] ?? null;
-      return { id: p.id, name: p.name, lineText: p.line_text, status: p.status, versions: vs, current, assignedMembers: counts.find((c) => c.fee_plan_id === p.id)?.n ?? 0 };
+      return { id: p.id, name: p.name, lineText: p.line_text, status: p.status, versions: vs, current, assignedMembers: counts.find((c) => c.fee_plan_id === p.id)?.n ?? 0, billed: billed.has(p.id) };
     });
   }
 
@@ -142,6 +151,24 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       .insertInto('fee_plan_version')
       .values({ organization_id: actor.organizationId, fee_plan_id: planId, valid_from: v.validFrom, amount_cents: v.amountCents, interval_months: v.intervalMonths, anchor: v.anchor, proration: v.proration, admission_fee_cents: v.admissionFeeCents, age_brackets: JSON.stringify(v.ageBrackets) })
       .execute();
+  }
+
+  /** A live (non-cancelled) assessment on any of the plan's assignments: its prices are frozen, corrections go forward. */
+  async function planBilled(planId: string) {
+    return !!(await db
+      .selectFrom('assessment')
+      .innerJoin('fee_assignment', 'fee_assignment.id', 'assessment.assignment_id')
+      .select('assessment.id')
+      .where('fee_assignment.fee_plan_id', '=', planId)
+      .where('assessment.status', '<>', 'cancelled')
+      .executeTakeFirst());
+  }
+  /** Any assessment at all (even cancelled) — a hard block for deleting a plan or assignment (GoBD + the assessment FK). */
+  async function planEverBilled(planId: string) {
+    return !!(await db.selectFrom('assessment').innerJoin('fee_assignment', 'fee_assignment.id', 'assessment.assignment_id').select('assessment.id').where('fee_assignment.fee_plan_id', '=', planId).executeTakeFirst());
+  }
+  async function assignmentEverBilled(assignmentId: string) {
+    return !!(await db.selectFrom('assessment').select('id').where('assignment_id', '=', assignmentId).executeTakeFirst());
   }
 
   app.patch('/fee-plans/:id', { schema: { tags, summary: 'Name oder Positionstext ändern', params: idParam, body: planPatch, response: { 200: plan } } }, async (req) => {
@@ -184,6 +211,48 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  const versionParam = z.object({ id: z.uuid(), versionId: z.uuid() });
+
+  app.patch(
+    '/fee-plans/:id/versions/:versionId',
+    { schema: { tags, summary: 'Preisfassung korrigieren, solange die Beitragsart nicht abgerechnet ist', params: versionParam, body: versionInput, response: { 200: plan } } },
+    async (req) => {
+      const actor = requireActor(req);
+      requirePermission(actor, 'fees', 'write');
+      const p = await planDto(actor, req.params.id);
+      const v = p.versions.find((x) => x.id === req.params.versionId);
+      if (!v) throw notFound('Preisfassung');
+      if (await planBilled(p.id)) throw new Problem(409, 'billed-period', 'Für diese Beitragsart wurde schon abgerechnet. Lege stattdessen einen neuen Preis ab einem Datum danach an.');
+      await db.transaction().execute(async (tx) => {
+        await lockFees(tx, actor.organizationId);
+        await tx.updateTable('fee_plan_version').set({ valid_from: req.body.validFrom, amount_cents: req.body.amountCents, interval_months: req.body.intervalMonths, anchor: req.body.anchor, proration: req.body.proration, admission_fee_cents: req.body.admissionFeeCents, age_brackets: JSON.stringify(req.body.ageBrackets) }).where('id', '=', v.id).where('fee_plan_id', '=', p.id).execute();
+        await audit(tx, actor.organizationId, actor, { action: 'fee_plan.version_changed', entityType: 'fee_plan', entityId: p.id, diff: { version: [v, req.body] } });
+      });
+      return planDto(actor, p.id);
+    },
+  );
+
+  app.delete(
+    '/fee-plans/:id/versions/:versionId',
+    { schema: { tags, summary: 'Preisfassung löschen, solange die Beitragsart nicht abgerechnet ist (nicht die letzte)', params: versionParam, body: z.object({}).optional(), response: { 204: z.null() } } },
+    async (req, reply) => {
+      const actor = requireActor(req);
+      requirePermission(actor, 'fees', 'write');
+      const p = await planDto(actor, req.params.id);
+      const v = p.versions.find((x) => x.id === req.params.versionId);
+      if (!v) throw notFound('Preisfassung');
+      if (p.versions.length <= 1) throw new Problem(409, 'last-version', 'Eine Beitragsart braucht mindestens einen Preis. Lege die Beitragsart still oder lösche sie ganz.');
+      if (await planBilled(p.id)) throw new Problem(409, 'billed-period', 'Für diese Beitragsart wurde schon abgerechnet. Die Preisfassung lässt sich nicht mehr löschen.');
+      await db.transaction().execute(async (tx) => {
+        await lockFees(tx, actor.organizationId);
+        await tx.deleteFrom('fee_plan_version').where('id', '=', v.id).where('fee_plan_id', '=', p.id).execute();
+        await audit(tx, actor.organizationId, actor, { action: 'fee_plan.version_deleted', entityType: 'fee_plan', entityId: p.id, diff: { version: [v, null] } });
+      });
+      reply.status(204);
+      return null;
+    },
+  );
+
   app.post('/fee-plans/:id/retire', { schema: { tags, summary: 'Beitrag stilllegen (nicht löschbar, sobald abgerechnet)', params: idParam, body: z.object({}).optional(), response: { 200: plan } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'fees', 'write');
@@ -196,14 +265,14 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     return planDto(actor, p.id);
   });
 
-  app.delete('/fee-plans/:id', { schema: { tags, summary: 'Nie verwendeten Beitrag löschen', params: idParam, body: z.object({}).optional(), response: { 204: z.null() } } }, async (req, reply) => {
+  app.delete('/fee-plans/:id', { schema: { tags, summary: 'Beitrag löschen, solange nicht abgerechnet (löscht auch seine Zuordnungen)', params: idParam, body: z.object({}).optional(), response: { 204: z.null() } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'fees', 'write');
     const p = await planDto(actor, req.params.id);
-    const used = await db.selectFrom('fee_assignment').select('id').where('fee_plan_id', '=', p.id).executeTakeFirst();
-    if (used) throw new Problem(409, 'plan-in-use', 'Der Beitrag ist Mitgliedern zugeordnet. Lege ihn still, statt ihn zu löschen.');
+    if (await planEverBilled(p.id)) throw new Problem(409, 'plan-billed', 'Für diesen Beitrag wurde schon abgerechnet. Lege ihn still, statt ihn zu löschen.');
     await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
+      await tx.deleteFrom('fee_assignment').where('fee_plan_id', '=', p.id).execute();
       await tx.deleteFrom('fee_plan_version').where('fee_plan_id', '=', p.id).execute();
       await tx.deleteFrom('fee_plan').where('id', '=', p.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'fee_plan.deleted', entityType: 'fee_plan', entityId: p.id, diff: { name: [p.name, null] } });
@@ -223,9 +292,12 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       .where('fee_assignment.member_id', '=', memberId)
       .orderBy('fee_assignment.valid_from')
       .execute();
+    const billed = new Set(rows.length
+      ? (await db.selectFrom('assessment').select('assignment_id').distinct().where('assignment_id', 'in', rows.map((r) => r.id)).where('status', '<>', 'cancelled').execute()).map((r) => r.assignment_id)
+      : []);
     return {
       paymentMethod: m.payment_method,
-      assignments: rows.map((a) => ({ id: a.id, feePlanId: a.fee_plan_id, planName: a.name, isMain: a.is_main, validFrom: a.valid_from, validTo: a.valid_to, firstPeriodStart: a.first_period_start, overrideCents: a.override_cents, overrideReason: a.override_reason })),
+      assignments: rows.map((a) => ({ id: a.id, feePlanId: a.fee_plan_id, planName: a.name, isMain: a.is_main, validFrom: a.valid_from, validTo: a.valid_to, firstPeriodStart: a.first_period_start, overrideCents: a.override_cents, overrideReason: a.override_reason, billed: billed.has(a.id) })),
     };
   }
 
@@ -272,29 +344,66 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     return (await memberFeesDto(row.id)).assignments.find((a) => a.id === id)!;
   });
 
+  const assignmentPatch = z.object({
+    validFrom: z.iso.date().optional(),
+    validTo: z.iso.date().nullish(),
+    firstPeriodStart: z.iso.date().nullish(),
+    overrideCents: cents.nullish(),
+    overrideReason: z.string().trim().max(200).nullish(),
+  });
+
   app.patch(
     '/fee-assignments/:id',
-    { schema: { tags, summary: 'Beitragszuordnung beenden (Ende setzen)', params: idParam, body: z.object({ validTo: z.iso.date().nullable() }), response: { 200: assignment } } },
+    { schema: { tags, summary: 'Beitragszuordnung ändern: Ende immer; Beginn, Startzeitraum und individueller Betrag, solange nicht abgerechnet', params: idParam, body: assignmentPatch, response: { 200: assignment } } },
     async (req) => {
       const actor = requireActor(req);
       requirePermission(actor, 'fees', 'write');
       const a = await db.selectFrom('fee_assignment').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
       if (!a) throw notFound('Beitragszuordnung');
       await loadMemberRow(db, actor, a.member_id, 'write', 'fees');
-      if (req.body.validTo && req.body.validTo < a.valid_from) throw new Problem(400, 'validation', 'Das Ende liegt vor dem Beginn.', undefined, { errors: [{ field: 'validTo', message: 'Liegt vor dem Beginn.' }] });
+      const b = req.body;
+      // Beginn, Startzeitraum und Betrag sind nach der ersten Abrechnung eingefroren; nur das Ende lässt sich dann noch setzen.
+      const touchesStart = b.validFrom !== undefined || b.firstPeriodStart !== undefined || b.overrideCents !== undefined || b.overrideReason !== undefined;
+      const newValidFrom = b.validFrom ?? a.valid_from;
+      const newValidTo = b.validTo !== undefined ? b.validTo : a.valid_to;
+      const newOverrideCents = b.overrideCents !== undefined ? b.overrideCents : a.override_cents;
+      const newOverrideReason = b.overrideCents === null ? null : b.overrideReason !== undefined ? b.overrideReason : a.override_reason;
+      if (newValidTo && newValidTo < newValidFrom) throw new Problem(400, 'validation', 'Das Ende liegt vor dem Beginn.', undefined, { errors: [{ field: 'validTo', message: 'Liegt vor dem Beginn.' }] });
+      if (newOverrideCents != null && !newOverrideReason) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'overrideReason', message: 'Bitte begründe den individuellen Betrag.' }] });
       await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
-        // Ending before an already billed day would leave a billed period outside the assignment (checked under the fee lock).
+        // Changes to billed inputs would leave a billed period outside the assignment (checked under the fee lock).
         const billed = await tx.selectFrom('assessment').select(sql<string>`max(period_end)`.as('last')).where('assignment_id', '=', a.id).where('status', '<>', 'cancelled').executeTakeFirst();
-        if (req.body.validTo && billed?.last && req.body.validTo < billed.last) {
-          throw new Problem(409, 'billed-period', `Bis ${billed.last.split('-').reverse().join('.')} ist bereits abgerechnet. Storniere die Rechnung, um früher zu beenden.`);
-        }
-        await tx.updateTable('fee_assignment').set({ valid_to: req.body.validTo }).where('id', '=', a.id).execute();
-        await audit(tx, actor.organizationId, actor, { action: 'member.fee_ended', entityType: 'member', entityId: a.member_id, diff: { validTo: [a.valid_to, req.body.validTo] } });
+        if (touchesStart && billed?.last) throw new Problem(409, 'billed-period', `Bis ${billed.last.split('-').reverse().join('.')} ist bereits abgerechnet. Beginn, Startzeitraum und Betrag lassen sich nicht mehr ändern – du kannst nur das Ende setzen.`);
+        if (newValidTo && billed?.last && newValidTo < billed.last) throw new Problem(409, 'billed-period', `Bis ${billed.last.split('-').reverse().join('.')} ist bereits abgerechnet. Storniere die Rechnung, um früher zu beenden.`);
+        const set: Record<string, unknown> = {};
+        if (b.validFrom !== undefined) set.valid_from = b.validFrom;
+        if (b.validTo !== undefined) set.valid_to = b.validTo;
+        if (b.firstPeriodStart !== undefined) set.first_period_start = b.firstPeriodStart;
+        if (b.overrideCents !== undefined || b.overrideReason !== undefined) { set.override_cents = newOverrideCents; set.override_reason = newOverrideReason; }
+        if (Object.keys(set).length) await tx.updateTable('fee_assignment').set(set).where('id', '=', a.id).execute();
+        const action = touchesStart ? 'member.fee_updated' : 'member.fee_ended';
+        await audit(tx, actor.organizationId, actor, { action, entityType: 'member', entityId: a.member_id, diff: { validFrom: [a.valid_from, newValidFrom], validTo: [a.valid_to, newValidTo], firstPeriodStart: [a.first_period_start, b.firstPeriodStart !== undefined ? b.firstPeriodStart : a.first_period_start], overrideCents: [a.override_cents, newOverrideCents] } });
       });
       return (await memberFeesDto(a.member_id)).assignments.find((x) => x.id === a.id)!;
     },
   );
+
+  app.delete('/fee-assignments/:id', { schema: { tags, summary: 'Beitragszuordnung löschen, solange sie nicht abgerechnet ist', params: idParam, body: z.object({}).optional(), response: { 204: z.null() } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'fees', 'write');
+    const a = await db.selectFrom('fee_assignment').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+    if (!a) throw notFound('Beitragszuordnung');
+    await loadMemberRow(db, actor, a.member_id, 'write', 'fees');
+    if (await assignmentEverBilled(a.id)) throw new Problem(409, 'assignment-billed', 'Für diese Zuordnung wurde schon abgerechnet. Setze stattdessen ein Ende.');
+    await db.transaction().execute(async (tx) => {
+      await lockFees(tx, actor.organizationId);
+      await tx.deleteFrom('fee_assignment').where('id', '=', a.id).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'member.fee_removed', entityType: 'member', entityId: a.member_id, diff: { plan: [a.fee_plan_id, null], validFrom: [a.valid_from, null] } });
+    });
+    reply.status(204);
+    return null;
+  });
 
   app.get(
     '/members/:id/fee-calculator',

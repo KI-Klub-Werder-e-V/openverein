@@ -39,6 +39,8 @@ export const plan = z.object({
   versions: z.array(planVersion),
   current: planVersion.nullable(),
   assignedMembers: z.number(),
+  /** true once a non-cancelled assessment exists: prices are frozen, corrections go forward. */
+  billed: z.boolean(),
 });
 export type Plan = z.infer<typeof plan>;
 
@@ -61,6 +63,8 @@ export const assignment = z.object({
   firstPeriodStart: z.string().nullable(),
   overrideCents: z.number().nullable(),
   overrideReason: z.string().nullable(),
+  /** true once a non-cancelled assessment references it: start/first-period/amount are frozen, only the end can still move. */
+  billed: z.boolean(),
 });
 export type Assignment = z.infer<typeof assignment>;
 

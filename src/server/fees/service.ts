@@ -39,6 +39,8 @@ export async function loadInputs(db: Db, organizationId: string, opts: { memberI
     .selectFrom('fee_assignment')
     .innerJoin('fee_plan', 'fee_plan.id', 'fee_assignment.fee_plan_id')
     .select(['fee_assignment.id', 'fee_assignment.member_id', 'fee_assignment.fee_plan_id', 'fee_plan.name', 'fee_plan.line_text', 'fee_assignment.is_main', 'fee_assignment.valid_from', 'fee_assignment.valid_to', 'fee_assignment.first_period_start', 'fee_assignment.override_cents'])
+    // A retired plan stops billing: its assignments drop out of previews and runs (incl. catch-up). Reactivating resumes.
+    .where('fee_plan.status', '=', 'active')
     .where('fee_assignment.member_id', 'in', ids)
     .orderBy('fee_assignment.valid_from')
     .execute();
