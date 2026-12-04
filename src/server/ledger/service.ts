@@ -17,7 +17,7 @@ export interface Line {
 export async function postEntry(
   tx: Db,
   organizationId: string,
-  e: { date: string; text: string; source: JournalEntryTable['source']; sourceId?: string | null; reversesId?: string | null; createdBy: string | null; lines: Line[] },
+  e: { date: string; text: string; source: JournalEntryTable['source']; sourceId?: string | null; reversesId?: string | null; createdBy: string | null; importKey?: string; lines: Line[] },
 ) {
   const lines = e.lines.filter((l) => (l.debitCents ?? 0) > 0 || (l.creditCents ?? 0) > 0);
   // Gapless numbers per club: one writer at a time.
@@ -25,7 +25,7 @@ export async function postEntry(
   const last = await tx.selectFrom('journal_entry').select(sql<number>`coalesce(max(number), 0)::int`.as('n')).where('organization_id', '=', organizationId).executeTakeFirstOrThrow();
   const entry = await tx
     .insertInto('journal_entry')
-    .values({ organization_id: organizationId, number: last.n + 1, entry_date: e.date, text: e.text.slice(0, 300), source: e.source, source_id: e.sourceId ?? null, reverses_id: e.reversesId ?? null, created_by: e.createdBy })
+    .values({ organization_id: organizationId, number: last.n + 1, entry_date: e.date, text: e.text.slice(0, 300), source: e.source, source_id: e.sourceId ?? null, reverses_id: e.reversesId ?? null, created_by: e.createdBy, import_key: e.importKey ?? null })
     .returning(['id', 'number'])
     .executeTakeFirstOrThrow();
   await tx
