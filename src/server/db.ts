@@ -266,6 +266,9 @@ export interface FeePlanTable {
   status: Generated<'active' | 'retired'>;
   created_at: Timestamp;
   updated_at: Timestamp;
+  account_id: Generated<string | null>;
+  sphere: Generated<Sphere | null>;
+  cost_center_id: Generated<string | null>;
 }
 
 export interface FeePlanVersionTable {
@@ -294,6 +297,20 @@ export interface FeeAssignmentTable {
   override_cents: number | null;
   override_reason: string | null;
   created_at: Timestamp;
+}
+
+export interface FeeAdjustmentTable {
+  id: Generated<string>;
+  organization_id: string;
+  assignment_id: string;
+  kind: 'pause' | 'reduction';
+  starts_on: string;
+  ends_on: string;
+  reduction_cents: number | null;
+  reduction_percent: number | null;
+  reason: string;
+  created_by: string | null;
+  created_at: Generated<Date>;
 }
 
 export interface FeeRunTable {
@@ -352,6 +369,9 @@ export interface InvoiceLineTable {
   tax_rate: ColumnType<string, string | number | undefined, string | number>;
   assessment_id: string | null;
   discount: Generated<boolean>;
+  account_id: Generated<string | null>;
+  sphere: Generated<Sphere | null>;
+  cost_center_id: Generated<string | null>;
 }
 
 export interface AssessmentTable {
@@ -980,6 +1000,7 @@ export interface Database {
   fee_plan: FeePlanTable;
   fee_plan_version: FeePlanVersionTable;
   fee_assignment: FeeAssignmentTable;
+  fee_adjustment: FeeAdjustmentTable;
   fee_run: FeeRunTable;
   invoice: InvoiceTable;
   invoice_line: InvoiceLineTable;
@@ -1184,6 +1205,9 @@ export interface ArticleTable {
   tax_rate: Generated<number>;
   archived_at: Date | null;
   created_at: Generated<Date>;
+  account_id: Generated<string | null>;
+  sphere: Generated<Sphere | null>;
+  cost_center_id: Generated<string | null>;
 }
 
 export interface AssemblyTable {

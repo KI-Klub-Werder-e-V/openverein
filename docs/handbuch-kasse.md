@@ -22,16 +22,21 @@ Für Finanzdaten brauchst Du die Anmeldung mit zweitem Faktor (App wie Aegis, 2F
 
 **Zuordnen**: Im Mitglied (Mitglieder → Name → „Beitrag zuordnen“) wählst Du Beitragsart und Beginn. Dort stellst Du auch die Zahlungsart ein: Überweisung, Lastschrift (braucht ein gültiges Mandat) oder bar.
 
+**Pause und befristete Ermäßigung** (Mitglied → Beiträge → „Pausieren oder ermäßigen“): Eine Pause (Elternzeit, Verletzung) berechnet für ihre Tage nichts; ein angebrochener Monat zählt voll. Eine Ermäßigung um Prozent oder um einen Betrag gilt für Zeiträume, die in ihrer Zeit beginnen. Beides geht nur für Tage, die noch nicht abgerechnet sind.
+
+**Erlöskonto je Beitragsart und Artikel** (Beiträge → Beitragsart → „Buchung“, Rechnungen → Artikel → „Buchung“): Konto, Sphäre und Kostenstelle, auf die bezahlte Beiträge und Artikel gebucht werden, zum Beispiel Kurse im Zweckbetrieb. Ohne Angabe gilt das Konto aus den Buchhaltungs-Einstellungen.
+
 **Haushalte** (Mitglieder → Haushalte): Familien mit einer zahlenden Person und Familienrabatt. Die Rechnung geht dann an die zahlende Person.
 
 **Beitragslauf** (Beiträge → Läufe):
 
 1. „Abrechnen bis (Stichtag)“, „Rechnungsdatum“ und „Fällig am“ wählen.
-2. „Vorschau erstellen“. Die Vorschau zeigt jede Rechnung mit allen Zeiträumen, auch nachgeholte. Nichts ist gebucht.
-3. Prüfen, dann „Rechnungen buchen“ und „Ja, buchen“. Ein Zeitraum wird nie zweimal abgerechnet, auch wenn Du den Lauf wiederholst.
-4. „Per E-Mail verschicken“: Mitglieder mit E-Mail bekommen die Rechnung als PDF. Wer Briefe bevorzugt oder keine E-Mail hat, steht in der Liste „Als Brief drucken“; „Alle … Briefe als ein PDF“ erzeugt eine Druckdatei nach Postleitzahl, fertig für beidseitigen Druck.
+2. „Vorschau erstellen“. Die Vorschau zeigt jede Rechnung mit allen Zeiträumen, auch Nachberechnungen für Zeiträume, die schon begonnen haben. Ausgestellt ist noch nichts.
+3. „Vor dem Ausstellen klären“ fasst die Hinweise je Ursache zusammen (zum Beispiel „kein gültiges Mandat“), mit Anzahl, Folge für das Geld und „Anzeigen“. Positionen kannst Du abwählen; sie kommen im nächsten Lauf wieder.
+4. „… Rechnungen über … € ausstellen“. Ein Zeitraum wird nie zweimal abgerechnet, auch wenn Du den Lauf wiederholst. „Lauf aufheben“ storniert alle Rechnungen des Laufs, solange für keine davon Geld eingegangen ist; danach stornierst Du einzelne Rechnungen.
+5. „Per E-Mail verschicken“: Mitglieder mit E-Mail bekommen die Rechnung als PDF. Wer Briefe bevorzugt oder keine E-Mail hat, steht in der Liste „Als Brief drucken“; „Alle … Briefe als ein PDF“ erzeugt eine Druckdatei nach Postleitzahl, fertig für beidseitigen Druck.
 
-**Automatische Vorschau** (Beiträge → Läufe → „Automatische Vorschau“): An einem Tag im Monat erstellt OpenVerein die Vorschau für alle Zeiträume, die in den nächsten Tagen beginnen, und schickt Dir den Link. Gebucht wird erst, wenn Du bestätigst. Die Vorschau läuft mit Deinen Rechten; hast Du sie nicht mehr, entfällt sie, und das Protokoll vermerkt es.
+**Automatische Vorschau** (Beiträge → Läufe → „Automatische Vorschau“): An einem Tag im Monat erstellt OpenVerein die Vorschau für alle Zeiträume, die in den nächsten Tagen beginnen, und schickt Dir den Link. Ausgestellt wird erst, wenn Du bestätigst. Die Vorschau läuft mit Deinen Rechten; hast Du sie nicht mehr, entfällt sie, und das Protokoll vermerkt es.
 
 ## 3. Rechnungen, Zahlungen, Mahnungen
 

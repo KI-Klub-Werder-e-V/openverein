@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { addDays, formatDate } from '../../shared/dates.ts';
 import { mailer, senderOf } from '../mail/transport.ts';
 import {
+  adjustmentInput,
   assignment,
   assignmentInput,
   calculatorResult,
@@ -22,12 +23,13 @@ import {
 } from '../../shared/fees.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
-import type { Db, FeeRunTable } from '../db.ts';
+import type { Db, FeeRunTable, Sphere } from '../db.ts';
+import { assertRevenue } from '../ledger/service.ts';
 import { assess } from '../fees/engine.ts';
 import { loadInputs, membersWithMandate, previewFor } from '../fees/service.ts';
 import { previewHouseholds, type PreviewHousehold } from '../fees/household.ts';
 import { CONSTRAINT_MESSAGES, notFound, Problem } from '../http/problem.ts';
-import { cancelInvoice, createDraft, issueInvoice } from '../invoices/service.ts';
+import { cancelInvoice, createDraft, issueInvoice, type InvoiceLineInput } from '../invoices/service.ts';
 import { loadMemberRow, orgToday, scopePredicate } from '../members/query.ts';
 import { lockFees } from '../fees/lock.ts';
 import { loadGrants, requireClubWide, requirePermission, scopeOf, type Actor } from '../policy.ts';
@@ -72,7 +74,7 @@ export async function runFeeSchedules(db: Db) {
       const org = await db.selectFrom('organization').selectAll().where('id', '=', o.id).executeTakeFirstOrThrow();
       const sender = senderOf(org);
       const sum = (run.totals.totalCents / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
-      await mailer().sendMail({ from: { name: sender.name, address: sender.address }, to: user.email, subject: `Beitragslauf bis ${formatDate(until)}: Vorschau ist fertig`, text: `Hallo ${user.name},\n\ndie automatische Vorschau des Beitragslaufs bis ${formatDate(until)} ist fertig: ${run.totals.members} Mitglieder, ${sum}. Gebucht ist noch nichts.\n\nPrüfen und buchen: ${baseUrlOf(org)}/beitraege/laeufe/${run.id}\n\n${o.name}` }).catch(() => undefined);
+      await mailer().sendMail({ from: { name: sender.name, address: sender.address }, to: user.email, subject: `Beitragslauf bis ${formatDate(until)}: Vorschau ist fertig`, text: `Hallo ${user.name},\n\ndie automatische Vorschau des Beitragslaufs bis ${formatDate(until)} ist fertig: ${run.totals.members} Mitglieder, ${sum}. Ausgestellt ist noch nichts.\n\nPrüfen und ausstellen: ${baseUrlOf(org)}/beitraege/laeufe/${run.id}\n\n${o.name}` }).catch(() => undefined);
     } catch (err) {
       // A passing fault (database, timeout) before the preview exists gives the month back: the next hourly run retries.
       if (!made && !(err instanceof Problem)) await db.updateTable('organization').set({ fee_schedule_last_run: o.fee_schedule_last_run }).where('id', '=', o.id).where('fee_schedule_last_run', '=', today).execute();
@@ -93,7 +95,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     return (await plansDto(actor, [p]))[0]!;
   }
 
-  async function plansDto(actor: Actor, plans: { id: string; name: string; line_text: string; status: 'active' | 'retired' }[]) {
+  async function plansDto(actor: Actor, plans: { id: string; name: string; line_text: string; status: 'active' | 'retired'; account_id: string | null; sphere: Sphere | null; cost_center_id: string | null }[]) {
     if (plans.length === 0) return [];
     const today = await orgToday(db, actor.organizationId);
     const versions = await db.selectFrom('fee_plan_version').selectAll().where('fee_plan_id', 'in', plans.map((p) => p.id)).orderBy('valid_from').execute();
@@ -109,7 +111,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         .filter((v) => v.fee_plan_id === p.id)
         .map((v) => ({ id: v.id, validFrom: v.valid_from, amountCents: v.amount_cents, intervalMonths: v.interval_months, anchor: v.anchor, proration: v.proration, admissionFeeCents: v.admission_fee_cents, ageBrackets: v.age_brackets as { upToAge: number; amountCents: number }[] }));
       const current = [...vs].reverse().find((v) => v.validFrom <= today) ?? vs[0] ?? null;
-      return { id: p.id, name: p.name, lineText: p.line_text, status: p.status, versions: vs, current, assignedMembers: counts.find((c) => c.fee_plan_id === p.id)?.n ?? 0 };
+      return { id: p.id, name: p.name, lineText: p.line_text, status: p.status, versions: vs, current, assignedMembers: counts.find((c) => c.fee_plan_id === p.id)?.n ?? 0, accountId: p.account_id, sphere: p.sphere, costCenterId: p.cost_center_id };
     });
   }
 
@@ -126,11 +128,12 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/fee-plans', { schema: { tags, summary: 'Beitrag mit erstem Preis anlegen', body: planCreate, response: { 201: plan } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'fees', 'write');
+    await assertRevenue(db, actor.organizationId, req.body);
     const id = await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
-      const p = await tx.insertInto('fee_plan').values({ organization_id: actor.organizationId, name: req.body.name, line_text: req.body.lineText }).returning('id').executeTakeFirstOrThrow();
+      const p = await tx.insertInto('fee_plan').values({ organization_id: actor.organizationId, name: req.body.name, line_text: req.body.lineText, account_id: req.body.accountId ?? null, sphere: req.body.sphere ?? null, cost_center_id: req.body.costCenterId ?? null }).returning('id').executeTakeFirstOrThrow();
       await insertVersion(tx, actor, p.id, req.body.version);
-      await audit(tx, actor.organizationId, actor, { action: 'fee_plan.created', entityType: 'fee_plan', entityId: p.id, diff: { name: [null, req.body.name], version: [null, req.body.version] } });
+      await audit(tx, actor.organizationId, actor, { action: 'fee_plan.created', entityType: 'fee_plan', entityId: p.id, diff: { name: [null, req.body.name], version: [null, req.body.version], accountId: [null, req.body.accountId ?? null], sphere: [null, req.body.sphere ?? null], costCenterId: [null, req.body.costCenterId ?? null] } });
       return p.id;
     });
     reply.status(201);
@@ -144,14 +147,18 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       .execute();
   }
 
-  app.patch('/fee-plans/:id', { schema: { tags, summary: 'Name oder Positionstext ändern', params: idParam, body: planPatch, response: { 200: plan } } }, async (req) => {
+  app.patch('/fee-plans/:id', { schema: { tags, summary: 'Name, Positionstext oder Erlöskonto, Sphäre und Kostenstelle ändern (gilt für künftig ausgestellte Rechnungen)', params: idParam, body: planPatch, response: { 200: plan } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'fees', 'write');
     const before = await planDto(actor, req.params.id);
+    const b = req.body;
+    await assertRevenue(db, actor.organizationId, b);
+    // undefined keeps the value, null clears it (back to the default account of membership invoices).
+    const after = { accountId: b.accountId === undefined ? before.accountId : b.accountId, sphere: b.sphere === undefined ? before.sphere : b.sphere, costCenterId: b.costCenterId === undefined ? before.costCenterId : b.costCenterId };
     await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
-      await tx.updateTable('fee_plan').set({ ...(req.body.name ? { name: req.body.name } : {}), ...(req.body.lineText ? { line_text: req.body.lineText } : {}), updated_at: new Date() }).where('id', '=', before.id).execute();
-      await audit(tx, actor.organizationId, actor, { action: 'fee_plan.updated', entityType: 'fee_plan', entityId: before.id, diff: { name: [before.name, req.body.name ?? before.name], lineText: [before.lineText, req.body.lineText ?? before.lineText] } });
+      await tx.updateTable('fee_plan').set({ ...(b.name ? { name: b.name } : {}), ...(b.lineText ? { line_text: b.lineText } : {}), account_id: after.accountId, sphere: after.sphere, cost_center_id: after.costCenterId, updated_at: new Date() }).where('id', '=', before.id).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'fee_plan.updated', entityType: 'fee_plan', entityId: before.id, diff: { name: [before.name, b.name ?? before.name], lineText: [before.lineText, b.lineText ?? before.lineText], accountId: [before.accountId, after.accountId], sphere: [before.sphere, after.sphere], costCenterId: [before.costCenterId, after.costCenterId] } });
     });
     return planDto(actor, before.id);
   });
@@ -223,9 +230,13 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       .where('fee_assignment.member_id', '=', memberId)
       .orderBy('fee_assignment.valid_from')
       .execute();
+    const adj = rows.length ? await db.selectFrom('fee_adjustment').selectAll().where('assignment_id', 'in', rows.map((r) => r.id)).orderBy('starts_on').execute() : [];
     return {
       paymentMethod: m.payment_method,
-      assignments: rows.map((a) => ({ id: a.id, feePlanId: a.fee_plan_id, planName: a.name, isMain: a.is_main, validFrom: a.valid_from, validTo: a.valid_to, firstPeriodStart: a.first_period_start, overrideCents: a.override_cents, overrideReason: a.override_reason })),
+      assignments: rows.map((a) => ({
+        id: a.id, feePlanId: a.fee_plan_id, planName: a.name, isMain: a.is_main, validFrom: a.valid_from, validTo: a.valid_to, firstPeriodStart: a.first_period_start, overrideCents: a.override_cents, overrideReason: a.override_reason,
+        adjustments: adj.filter((x) => x.assignment_id === a.id).map((x) => ({ id: x.id, kind: x.kind, startsOn: x.starts_on, endsOn: x.ends_on, reductionCents: x.reduction_cents === null ? null : Number(x.reduction_cents), reductionPercent: x.reduction_percent, reason: x.reason })),
+      })),
     };
   }
 
@@ -296,6 +307,61 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  /** Last billed day of an assignment (under the fee lock): pauses and reductions may not reach back before it. */
+  async function lastBilled(tx: Db, assignmentId: string) {
+    return (await tx.selectFrom('assessment').select(sql<string | null>`max(period_end)`.as('last')).where('assignment_id', '=', assignmentId).where('status', '<>', 'cancelled').executeTakeFirst())?.last ?? null;
+  }
+  const billedProblem = (last: string) => new Problem(409, 'billed-period', `Bis ${formatDate(last)} ist bereits abgerechnet.`, 'Eine Pause oder Ermäßigung gilt frühestens ab dem Tag danach. Für bereits ausgestellte Rechnungen storniere die Rechnung oder schreib eine Gutschrift.');
+
+  app.post(
+    '/fee-assignments/:id/adjustments',
+    { schema: { tags, summary: 'Beitrag pausieren oder befristet ermäßigen (um einen Betrag je Zeitraum oder um Prozent); nur für noch nicht abgerechnete Tage', params: idParam, body: adjustmentInput, response: { 201: assignment } } },
+    async (req, reply) => {
+      const actor = requireActor(req);
+      requirePermission(actor, 'fees', 'write');
+      const a = await db.selectFrom('fee_assignment').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+      if (!a) throw notFound('Beitragszuordnung');
+      await loadMemberRow(db, actor, a.member_id, 'write', 'fees');
+      const b = req.body;
+      const invalid = (field: string, message: string) => new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field, message }] });
+      if (b.endsOn < b.startsOn) throw invalid('endsOn', 'Liegt vor dem Beginn.');
+      if (b.kind === 'reduction' && (b.reductionCents == null) === (b.reductionPercent == null)) throw invalid('reductionCents', 'Gib entweder einen Betrag oder einen Prozentsatz an.');
+      if (b.kind === 'pause' && (b.reductionCents != null || b.reductionPercent != null)) throw invalid('kind', 'Eine Pause hat keinen Betrag.');
+      await db.transaction().execute(async (tx) => {
+        await lockFees(tx, actor.organizationId);
+        const last = await lastBilled(tx, a.id);
+        if (last && b.startsOn <= last) throw billedProblem(last);
+        const overlap = await tx.selectFrom('fee_adjustment').select('id').where('assignment_id', '=', a.id).where('kind', '=', b.kind).where('starts_on', '<=', b.endsOn).where('ends_on', '>=', b.startsOn).executeTakeFirst();
+        if (overlap) throw new Problem(409, 'adjustment-overlap', b.kind === 'pause' ? 'In diesem Zeitraum gibt es schon eine Pause.' : 'In diesem Zeitraum gibt es schon eine Ermäßigung.');
+        const row = await tx.insertInto('fee_adjustment').values({ organization_id: actor.organizationId, assignment_id: a.id, kind: b.kind, starts_on: b.startsOn, ends_on: b.endsOn, reduction_cents: b.reductionCents ?? null, reduction_percent: b.reductionPercent ?? null, reason: b.reason, created_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
+        await audit(tx, actor.organizationId, actor, { action: b.kind === 'pause' ? 'member.fee_paused' : 'member.fee_reduced', entityType: 'member', entityId: a.member_id, diff: { adjustment: [null, { id: row.id, ...b }] } });
+      });
+      reply.status(201);
+      return (await memberFeesDto(a.member_id)).assignments.find((x) => x.id === a.id)!;
+    },
+  );
+
+  app.delete(
+    '/fee-adjustments/:id',
+    { schema: { tags, summary: 'Pause oder Ermäßigung entfernen (nur solange nichts aus ihrem Zeitraum abgerechnet ist)', params: idParam, body: z.object({}).optional(), response: { 200: assignment } } },
+    async (req) => {
+      const actor = requireActor(req);
+      requirePermission(actor, 'fees', 'write');
+      const x = await db.selectFrom('fee_adjustment').innerJoin('fee_assignment', 'fee_assignment.id', 'fee_adjustment.assignment_id').selectAll('fee_adjustment').select('fee_assignment.member_id').where('fee_adjustment.id', '=', req.params.id).where('fee_adjustment.organization_id', '=', actor.organizationId).executeTakeFirst();
+      if (!x) throw notFound('Pause oder Ermäßigung');
+      await loadMemberRow(db, actor, x.member_id, 'write', 'fees');
+      await db.transaction().execute(async (tx) => {
+        await lockFees(tx, actor.organizationId);
+        // Billed periods were computed with it: removing it afterwards would make the record disagree with the invoices.
+        const last = await lastBilled(tx, x.assignment_id);
+        if (last && x.starts_on <= last) throw billedProblem(last);
+        await tx.deleteFrom('fee_adjustment').where('id', '=', x.id).execute();
+        await audit(tx, actor.organizationId, actor, { action: 'member.fee_adjustment_removed', entityType: 'member', entityId: x.member_id, diff: { adjustment: [{ kind: x.kind, startsOn: x.starts_on, endsOn: x.ends_on, reason: x.reason }, null] } });
+      });
+      return (await memberFeesDto(x.member_id)).assignments.find((a) => a.id === x.assignment_id)!;
+    },
+  );
+
   app.get(
     '/members/:id/fee-calculator',
     { schema: { tags, summary: 'Was zahlt das Mitglied bis zu einem Datum, und warum? (bucht nichts)', params: idParam, querystring: z.object({ until: z.iso.date() }), response: { 200: calculatorResult } } },
@@ -327,6 +393,8 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       members = members.filter((m) => visible.has(m.memberId));
     }
     const invoiceCount = await db.selectFrom('invoice').select(sql<number>`count(*)::int`.as('n')).where('fee_run_id', '=', r.id).where('kind', '=', 'membership').executeTakeFirstOrThrow();
+    // Previews stored before warning codes existed: one generic cause per warning.
+    members = members.map((m) => (m.warningCodes ? m : { ...m, warningCodes: m.warnings.map(() => 'other' as const) }));
     return {
       id: r.id,
       until: r.until,
@@ -346,7 +414,24 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         warnings: members.filter((m) => m.warnings.length > 0).length,
       },
       invoiceCount: invoiceCount.n,
+      collectedInvoices: r.status === 'posted' ? await collectedInvoices(db, r.id) : 0,
     };
+  }
+
+  /** Invoices of a run that money already reached: a payment or write-off is recorded, or a direct debit is under way. */
+  async function collectedInvoices(conn: Db, runId: string) {
+    const r = await conn
+      .selectFrom('invoice')
+      .select(sql<number>`count(*)::int`.as('n'))
+      .where('fee_run_id', '=', runId)
+      .where('kind', '=', 'membership')
+      .where('status', '<>', 'cancelled')
+      .where((eb) => eb.or([
+        eb.exists(eb.selectFrom('allocation').select('allocation.id').whereRef('allocation.invoice_id', '=', 'invoice.id').where('allocation.status', '=', 'confirmed')),
+        eb.exists(eb.selectFrom('collection_item_invoice').innerJoin('collection_item', 'collection_item.id', 'collection_item_invoice.item_id').select('collection_item.id').whereRef('collection_item_invoice.invoice_id', '=', 'invoice.id').where('collection_item_invoice.live', '=', true).where('collection_item.status', '=', 'included')),
+      ]))
+      .executeTakeFirstOrThrow();
+    return r.n;
   }
 
   async function loadRun(actor: Actor, id: string) {
@@ -369,7 +454,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       : [];
     if (extra.length) {
       const more = await loadInputs(conn, actor.organizationId, { memberIds: extra.map((e) => e.id), today, scope });
-      if (more.members.length < extra.length) throw new Problem(409, 'household-outside-scope', 'Ein Haushalt reicht über Deine Gruppen hinaus.', 'Haushalte werden gemeinsam abgerechnet; diesen Lauf kann nur ein Zugang für den ganzen Verein buchen.');
+      if (more.members.length < extra.length) throw new Problem(409, 'household-outside-scope', 'Ein Haushalt reicht über Deine Gruppen hinaus.', 'Haushalte werden gemeinsam abgerechnet; diesen Lauf kann nur ein Zugang für den ganzen Verein ausstellen.');
       members.push(...more.members);
       for (const [k, v] of more.versions) versions.set(k, v);
     }
@@ -422,7 +507,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     return r && runDto(actor, r);
   };
 
-  app.post('/fee-runs', { schema: { tags, summary: 'Vorschau eines Beitragslaufs erstellen (bucht noch nichts)', body: feeRunCreate, response: { 201: feeRun } } }, async (req, reply) => {
+  app.post('/fee-runs', { schema: { tags, summary: 'Vorschau eines Beitragslaufs erstellen (stellt noch nichts aus)', body: feeRunCreate, response: { 201: feeRun } } }, async (req, reply) => {
     const actor = requireActor(req);
     const r = (await createRun(actor, req.body))!;
     reply.status(201);
@@ -460,7 +545,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/fee-runs/:id/post',
-    { schema: { tags, summary: 'Vorschau buchen: Abrechnungen und Rechnungen erstellen. Scheitert, wenn sich Daten seit der Vorschau geändert haben.', params: idParam, body: feeRunPost, response: { 200: feeRun } } },
+    { schema: { tags, summary: 'Rechnungen ausstellen: Abrechnungen und Rechnungen aus der Vorschau erstellen (Status posted). Scheitert, wenn sich Daten seit der Vorschau geändert haben.', params: idParam, body: feeRunPost, response: { 200: feeRun } } },
     async (req) => {
       const actor = requireActor(req);
       requireClubWide(actor, 'fees', 'write');
@@ -471,7 +556,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         await lockFees(tx, actor.organizationId);
         const run = await tx.selectFrom('fee_run').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
         if (!run) throw notFound('Beitragslauf');
-        if (run.status !== 'preview') throw new Problem(409, 'not-preview', 'Dieser Lauf ist bereits gebucht oder verworfen.');
+        if (run.status !== 'preview') throw new Problem(409, 'not-preview', 'Für diesen Lauf sind die Rechnungen schon ausgestellt, oder er ist verworfen.');
         const stored = (run.preview as Stored).members;
         const current = await computePreview(actor, run.until, run.group_id, tx);
         const before = new Map(stored.map((m) => [m.memberId, m.hash]));
@@ -489,8 +574,14 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         const persons = new Map(
           (await tx.selectFrom('member').select(['id', 'person_id']).where('id', 'in', current.length ? current.map((m) => m.memberId) : ['00000000-0000-0000-0000-000000000000']).execute()).map((m) => [m.id, m.person_id]),
         );
+        // Income posts to the plan's revenue account, sphere and cost centre (null: the default account of membership invoices).
+        const assignmentIds = [...new Set(current.flatMap((m) => m.lines.map((l) => l.assignmentId)))];
+        const revenueOf = new Map(
+          (assignmentIds.length ? await tx.selectFrom('fee_assignment').innerJoin('fee_plan', 'fee_plan.id', 'fee_assignment.fee_plan_id').select(['fee_assignment.id', 'fee_plan.account_id', 'fee_plan.sphere', 'fee_plan.cost_center_id']).where('fee_assignment.id', 'in', assignmentIds).execute() : [])
+            .map((r) => [r.id, { accountId: r.account_id, sphere: r.sphere, costCenterId: r.cost_center_id }]),
+        );
         let invoices = 0;
-        type Created = { text: string; quantity: number; unitCents: number; taxRate: number; assessmentId?: string; discount?: boolean };
+        type Created = InvoiceLineInput & { unitCents: number; assessmentId?: string };
         const perHousehold = new Map<string, Created[]>();
         for (const m of current) {
           const lines = m.lines.filter((l) => !exclude.has(l.key));
@@ -513,7 +604,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
               })
               .returning('id')
               .executeTakeFirstOrThrow();
-            created.push({ text: hh ? `${m.name}: ${l.text}` : l.text, quantity: 1, unitCents: l.amountCents, taxRate: 0, assessmentId: a.id });
+            created.push({ text: hh ? `${m.name}: ${l.text}` : l.text, quantity: 1, unitCents: l.amountCents, taxRate: 0, assessmentId: a.id, ...revenueOf.get(l.assignmentId) });
           }
           if (hh) {
             perHousehold.set(hh.householdId, [...(perHousehold.get(hh.householdId) ?? []), ...created]);
@@ -528,7 +619,8 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         for (const h of households) {
           const created = perHousehold.get(h.householdId) ?? [];
           if (!created.length) continue;
-          if (h.discountCents > 0) created.push({ text: h.label, quantity: 1, unitCents: -h.discountCents, taxRate: 0, discount: true });
+          // shortcut: the discount reduces the revenue account of the first line; split it per account if households mix accounts.
+          if (h.discountCents > 0) created.push({ text: h.label, quantity: 1, unitCents: -h.discountCents, taxRate: 0, discount: true, accountId: created[0]!.accountId, sphere: created[0]!.sphere, costCenterId: created[0]!.costCenterId });
           if (created.reduce((s, c) => s + c.unitCents, 0) <= 0) continue;
           const invId = await createDraft(tx, { organizationId: actor.organizationId, kind: 'membership', personId: h.payerPersonId, memberId: h.anchorMemberId, dueDate: run.due_date, feeRunId: run.id, coverText: `Beiträge für den Haushalt ${h.name}`, createdBy: actor.userId }, created);
           // The payer's active mandate makes it a direct debit (pre-notified on the invoice); without one the payer pays
@@ -548,7 +640,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/fee-runs/:id/cancel',
-    { schema: { tags, summary: 'Vorschau verwerfen oder gebuchten Lauf mit Stornorechnungen aufheben', params: idParam, body: z.object({}).optional(), response: { 200: feeRun } } },
+    { schema: { tags, summary: 'Vorschau verwerfen oder ausgestellten Lauf mit Stornorechnungen aufheben (nur solange kein Geld eingegangen ist)', params: idParam, body: z.object({}).optional(), response: { 200: feeRun } } },
     async (req) => {
       const actor = requireActor(req);
       requirePermission(actor, 'fees', 'write');
@@ -563,6 +655,9 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         if (run.status === 'cancelled') throw new Problem(409, 'already-cancelled', 'Der Lauf ist bereits aufgehoben.');
         let cancelled = 0;
         if (run.status === 'posted') {
+          // Undo is only clean while no money moved: afterwards single invoices are cancelled, not the whole run.
+          const collected = await collectedInvoices(tx, run.id);
+          if (collected) throw new Problem(409, 'run-collected', 'Der Lauf lässt sich nicht mehr aufheben.', `Für ${collected === 1 ? 'eine Rechnung' : `${collected} Rechnungen`} ist schon Geld eingegangen, eine Lastschrift läuft oder sie ist ausgebucht. Storniere stattdessen einzelne Rechnungen.`);
           const invoices = await tx.selectFrom('invoice').select(['id', 'status']).where('fee_run_id', '=', run.id).where('kind', '=', 'membership').execute();
           for (const inv of invoices) {
             if (inv.status === 'cancelled') continue;

@@ -27,9 +27,8 @@ test('fees: plan, assignment, fee run preview and posting, payment', async ({ pa
   await page.getByLabel('Abrechnen bis (Stichtag)').fill('2025-12-31');
   await page.getByRole('button', { name: 'Vorschau erstellen' }).click();
   await expect(page.getByRole('table', { name: 'Vorschau' })).toContainText('Rechnung, Rita');
-  await page.getByRole('button', { name: '1 Rechnungen buchen' }).click();
-  await page.getByRole('button', { name: 'Ja, buchen' }).click();
-  await expect(page.getByText('Gebucht am')).toBeVisible();
+  await page.getByRole('button', { name: '1 Rechnung über 120,00 € ausstellen' }).click();
+  await expect(page.getByText(/Ausgestellt am .*: 1 Rechnung$/)).toBeVisible();
 
   await page.getByRole('link', { name: 'Rechnungen ansehen' }).click();
   await page.getByRole('table', { name: 'Rechnungen' }).getByText('Rita Rechnung').click();

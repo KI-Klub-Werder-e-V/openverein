@@ -27,6 +27,23 @@ export interface Assignment {
   validTo: string | null;
   firstPeriodStart: string | null;
   overrideCents: number | null;
+  /** pauses and time-limited reductions of this assignment */
+  adjustments?: Adjustment[];
+}
+
+/** A pause bills nothing for its days; a reduction lowers the price of periods that start inside it. */
+export interface Adjustment {
+  kind: 'pause' | 'reduction';
+  start: string;
+  end: string;
+  reductionCents: number | null;
+  reductionPercent: number | null;
+  reason: string;
+}
+
+/** Full-period price after a reduction, never below 0. */
+export function reduce(cents: number, r: Pick<Adjustment, 'reductionCents' | 'reductionPercent'>) {
+  return r.reductionPercent ? Math.round((cents * (100 - r.reductionPercent)) / 100) : Math.max(0, cents - (r.reductionCents ?? 0));
 }
 
 export interface BilledRange {
@@ -156,6 +173,8 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
     const versions = input.versions.get(a.planId) ?? [];
     const slot = slotOf(a);
     const billed = input.billed.filter((b) => b.slot === slot);
+    const pauses = (a.adjustments ?? []).filter((x) => x.kind === 'pause');
+    const reductions = (a.adjustments ?? []).filter((x) => x.kind === 'reduction');
     const start = maxDate(a.firstPeriodStart ?? a.validFrom, a.validFrom);
     const ends = [a.validTo, input.exitDate].filter((d): d is string => !!d);
     const last = ends.length ? ends.reduce(minDate) : null;
@@ -217,27 +236,35 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
       const change = v.proration === 'month' ? versions.map((x) => (x.validFrom.endsWith('-01') ? x.validFrom : addMonths(`${x.validFrom.slice(0, 7)}-01`, 1))).filter((d) => d > cursor && d <= pe).sort()[0] : undefined;
       const periodEnd = change ? addDays(change, -1) : pe;
       const segEnd = last ? minDate(periodEnd, last) : periodEnd;
-      const parts = uncovered(cursor, segEnd, billed);
-      if (parts.length === 0) {
+      if (uncovered(cursor, segEnd, billed).length === 0) {
         skipped.push({ slot, periodStart: cursor, periodEnd: segEnd, reason: 'Zeitraum bereits berechnet.' });
       }
+      // Paused days are cut out like billed ones: the rest of the period is prorated by the months it touches.
+      for (const p of pauses) {
+        if (p.end < cursor || p.start > segEnd) continue;
+        skipped.push({ slot, periodStart: maxDate(p.start, cursor), periodEnd: minDate(p.end, segEnd), reason: `Pausiert bis ${formatDate(p.end)}: ${p.reason}.` });
+      }
+      const parts = uncovered(cursor, segEnd, [...billed, ...pauses]);
       const { amount: periodFull, bracket } = ageFull(ps);
       for (const [s, e] of parts) {
         const whole = s === ps && e === pe;
-        const trimmedByBilling = s !== cursor || e !== segEnd;
-        let amount = periodFull;
+        const trimmed = s !== cursor || e !== segEnd;
+        const red = reductions.find((r) => r.start <= s && s <= r.end);
+        const base = red ? reduce(periodFull, red) : periodFull;
+        let amount = base;
         let why = `${euro(periodFull)} je ${n === 1 ? 'Monat' : `${n} Monate`}${bracket ? ` (Altersstufe bis ${bracket.upToAge} Jahre)` : ''}`;
-        if (!whole && (v.proration === 'month' || trimmedByBilling)) {
+        if (red) why += `, ermäßigt um ${red.reductionPercent ? `${red.reductionPercent} %` : euro(red.reductionCents ?? 0)} bis ${formatDate(red.end)} (${red.reason}) auf ${euro(base)}`;
+        if (!whole && (v.proration === 'month' || trimmed)) {
           // A month already (partly) billed in this slot, e.g. at a mid-month plan switch, is not charged again.
           const billedMonths = new Set(billed.flatMap((b) => monthsOf(b.start, b.end)));
           const months = Math.min(monthsOf(s, e).filter((m) => !billedMonths.has(m)).length, n);
-          amount = Math.round((periodFull * months) / n);
+          amount = Math.round((base * months) / n);
           why += `, anteilig ${months} von ${n} Monaten`;
         } else if (!whole) {
           why += ', voller Beitrag (keine anteilige Berechnung)';
         }
         if (a.overrideCents !== null) why += ', individueller Betrag';
-        lines.push(line(a, slot, s, e, amount, periodFull, why + '.'));
+        lines.push(line(a, slot, s, e, amount, base, why + '.'));
       }
       cursor = change ?? addDays(pe, 1);
     }

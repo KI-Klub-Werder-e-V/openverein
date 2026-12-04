@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { formatDate } from '../../shared/dates.ts';
-import { euro, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type Plan } from '../../shared/fees.ts';
+import { euro, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type FeeAdjustment, type Plan } from '../../shared/fees.ts';
 import type { InvoiceListItem } from '../../shared/invoices.ts';
 import { api, ApiError } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
@@ -11,7 +11,7 @@ import { MoneyField } from './MoneyField.tsx';
 
 interface Fees {
   paymentMethod: (typeof PAYMENT_METHODS)[number];
-  assignments: { id: string; feePlanId: string; planName: string; isMain: boolean; validFrom: string; validTo: string | null; overrideCents: number | null; overrideReason: string | null }[];
+  assignments: { id: string; feePlanId: string; planName: string; isMain: boolean; validFrom: string; validTo: string | null; overrideCents: number | null; overrideReason: string | null; adjustments: FeeAdjustment[] }[];
 }
 interface Calc { lines: { key: string; text: string; amountCents: number; explanation: string; catchUp: boolean }[]; skipped: { reason: string }[]; totalCents: number }
 
@@ -24,6 +24,8 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
   const [until, setUntil] = useState(`${todayLocal().slice(0, 4)}-12-31`);
   const calc = useQuery({ queryKey: ['fee-calc', memberId, until, fees.data], queryFn: () => api<Calc>(`/members/${memberId}/fee-calculator?until=${until}`), enabled: !!fees.data?.assignments.length });
   const [adding, setAdding] = useState(false);
+  /** assignment whose pause/reduction form is open */
+  const [adjusting, setAdjusting] = useState<string | null>(null);
   const [error, setError] = useState<ApiError>();
   // Fee changes touch the member record too (payment method): the sheet reloads its version.
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['member-fees', memberId] }), qc.invalidateQueries({ queryKey: ['member', memberId] })]);
@@ -76,8 +78,28 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
                 <span>
                   <strong>{a.planName}</strong> <span className="muted">{a.isMain ? 'Hauptbeitrag' : 'Zusatzbeitrag'} · ab {formatDate(a.validFrom)}{a.validTo && ` bis ${formatDate(a.validTo)}`}</span>
                   {a.overrideCents !== null && <div className="meta">Individuell {euro(a.overrideCents)}: {a.overrideReason}</div>}
+                  {a.adjustments.length > 0 && (
+                    <ul className="fee-adjustments" aria-label={`Pausen und Ermäßigungen ${a.planName}`}>
+                      {a.adjustments.map((x) => (
+                        <li key={x.id}>
+                          <span>
+                            {x.kind === 'pause' ? 'Pausiert' : `Ermäßigt um ${x.reductionPercent ? `${x.reductionPercent} %` : euro(x.reductionCents ?? 0)}`} {formatDate(x.startsOn)} bis {formatDate(x.endsOn)}
+                            {x.startsOn <= todayLocal() && todayLocal() <= x.endsOn && <span className="pill">gerade</span>}
+                            <span className="meta"> · {x.reason}</span>
+                          </span>
+                          {canWrite && <button className="btn btn-ghost" aria-label={`${x.kind === 'pause' ? 'Pause' : 'Ermäßigung'} ab ${formatDate(x.startsOn)} entfernen`} onClick={() => void call(() => api(`/fee-adjustments/${x.id}`, { method: 'DELETE', body: {} }))}>Entfernen</button>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </span>
-                {canWrite && !a.validTo && <button className="btn btn-ghost" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'PATCH', body: { validTo: todayLocal() } }))}>Beenden</button>}
+                {canWrite && !a.validTo && (
+                  <span className="actions-inline">
+                    {adjusting !== a.id && <button className="btn btn-ghost" onClick={() => { setError(undefined); setAdjusting(a.id); }}>Pausieren oder ermäßigen</button>}
+                    <button className="btn btn-ghost" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'PATCH', body: { validTo: todayLocal() } }))}>Beenden</button>
+                  </span>
+                )}
+                {adjusting === a.id && <AdjustmentForm planName={a.planName} error={error} onCancel={() => setAdjusting(null)} onSave={async (body) => { if (await call(() => api(`/fee-assignments/${a.id}/adjustments`, { method: 'POST', body }))) setAdjusting(null); }} />}
               </li>
             ))}
           </ol>
@@ -140,5 +162,57 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
         </div>
       )}
     </section>
+  );
+}
+
+/** P3: one decision (pause or reduction) as radio rows with the consequence in the second line; the button names the effect. */
+function AdjustmentForm({ planName, error, onSave, onCancel }: { planName: string; error?: ApiError; onSave: (body: unknown) => Promise<void>; onCancel: () => void }) {
+  const [kind, setKind] = useState<'pause' | 'reduction'>('pause');
+  const [by, setBy] = useState<'percent' | 'cents'>('percent');
+  const today = todayLocal();
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const amount = f.get('amount');
+    if (amount === 'NaN') return;
+    await onSave({
+      kind,
+      startsOn: f.get('startsOn'),
+      endsOn: f.get('endsOn'),
+      reason: f.get('reason'),
+      ...(kind === 'reduction' ? (by === 'percent' ? { reductionPercent: Number(f.get('percent')) || null } : { reductionCents: amount ? Number(amount) : null }) : {}),
+    });
+  }
+  return (
+    <form className="inline-form fee-adjust" noValidate onSubmit={submit} aria-label={`${planName} pausieren oder ermäßigen`} style={{ gridColumn: '1 / -1' }}>
+      <fieldset className="fee-adjust-kind">
+        <legend className="sr-only">Was soll gelten?</legend>
+        <label className="radio-row"><input type="radio" name="kind" checked={kind === 'pause'} onChange={() => setKind('pause')} /><span><strong>Pause</strong><span className="meta">Für diese Tage wird nichts berechnet, ein angebrochener Monat zählt voll.</span></span></label>
+        <label className="radio-row"><input type="radio" name="kind" checked={kind === 'reduction'} onChange={() => setKind('reduction')} /><span><strong>Befristete Ermäßigung</strong><span className="meta">Zeiträume, die in dieser Zeit beginnen, kosten weniger.</span></span></label>
+      </fieldset>
+      <div className="form-row">
+        <Field label="Von" name="startsOn" type="date" defaultValue={today} error={error?.fieldError('startsOn')} />
+        <Field label="Bis" name="endsOn" type="date" error={error?.fieldError('endsOn')} />
+      </div>
+      {kind === 'reduction' && (
+        <div className="form-row">
+          <div className="field">
+            <label htmlFor="adj-by">Ermäßigung</label>
+            <select id="adj-by" className="select" style={{ width: '100%' }} value={by} onChange={(e) => setBy(e.target.value as 'percent' | 'cents')}>
+              <option value="percent">um Prozent</option>
+              <option value="cents">um einen Betrag je Zeitraum</option>
+            </select>
+          </div>
+          {by === 'percent'
+            ? <Field label="Prozent" name="percent" type="number" min={1} max={100} defaultValue="50" error={error?.fieldError('reductionPercent') ?? error?.fieldError('reductionCents')} />
+            : <MoneyField label="Betrag" name="amount" error={error?.fieldError('reductionCents')} />}
+        </div>
+      )}
+      <Field label="Grund" name="reason" placeholder={kind === 'pause' ? 'z. B. Elternzeit, Verletzung, Auslandssemester' : 'z. B. Studium laut Nachweis'} error={error?.fieldError('reason')} />
+      <div className="actions-row" style={{ marginTop: 0 }}>
+        <button className="btn btn-primary">{kind === 'pause' ? 'Pause speichern' : 'Ermäßigung speichern'}</button>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>Abbrechen</button>
+      </div>
+    </form>
   );
 }

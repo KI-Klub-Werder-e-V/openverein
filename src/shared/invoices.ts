@@ -25,6 +25,8 @@ export const lineInput = z.object({
   taxRate: z.union([z.literal(0), z.literal(7), z.literal(19)]).default(0),
   /** unitCents entered net ("zzgl. USt"): stored gross, rounded to the cent. */
   net: z.boolean().default(false),
+  /** inserted from this article: the line posts to the article's revenue account */
+  articleId: z.uuid().nullish(),
 });
 
 export const invoiceCreate = z.object({
