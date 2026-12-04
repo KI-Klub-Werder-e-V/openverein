@@ -15,6 +15,8 @@ import { isLive } from '../sepa/live.ts';
  */
 
 export interface Suggestion {
+  personId: string;
+  reasons: string[];
   invoiceId: string;
   number: string;
   recipientName: string;
@@ -196,32 +198,84 @@ export async function autoMatch(db: Db, organizationId: string, actor: AuditActo
   return { matched, returns };
 }
 
-/** Suggestions for the reconciliation inbox (never booked without a click). */
-export async function suggestionsFor(db: Db, organizationId: string, t: Tx, numberRe: RegExp): Promise<Suggestion[]> {
+/** A payer the movement is known to come from, and why. */
+export interface Payer { personId: string; reason: string }
+
+/** People whose names equal the counterparty name ("Thomas Yılmaz" or "Yılmaz, Thomas"). */
+async function payersByName(db: Db, organizationId: string, name: string | null): Promise<Payer[]> {
+  const n = name?.trim().toLocaleLowerCase('de');
+  if (!n || n.length < 5) return [];
+  const rows = await db
+    .selectFrom('person')
+    .select('id')
+    .where('organization_id', '=', organizationId)
+    .where('anonymised_at', 'is', null)
+    .where((eb) => eb.or([eb(sql`lower(coalesce(first_name, '') || ' ' || coalesce(last_name, ''))`, '=', n), eb(sql`lower(coalesce(last_name, '') || ', ' || coalesce(first_name, ''))`, '=', n), eb(sql`lower(company_name)`, '=', n)]))
+    .limit(3)
+    .execute();
+  return rows.map((r) => ({ personId: r.id, reason: 'Name der Gegenpartei' }));
+}
+
+/**
+ * Suggestions for the reconciliation inbox (never booked without a click). Sources: invoice numbers in the text,
+ * and the payer's circle: the payer (by mandate IBAN, payer rule or same name), the households they pay for, and
+ * their own household. Each suggestion lists why it was offered.
+ */
+export async function suggestionsFor(db: Db, organizationId: string, t: Tx & { counterparty_name?: string | null }, numberRe: RegExp, rulePayers: Payer[] = []): Promise<Suggestion[]> {
   if (t.amount_cents <= 0) return [];
-  const out: Suggestion[] = [];
-  // Invoices in a running debit are never suggested: the bank will collect them.
-  const open = (q: ReturnType<typeof base>) =>
-    q.where('invoice.status', 'in', ['open', 'partially_paid']).where((eb) => eb.not(eb.exists(eb.selectFrom('collection_item_invoice as c').innerJoin('collection_item as ci', 'ci.id', 'c.item_id').select('c.id').whereRef('c.invoice_id', '=', 'invoice.id').where('c.live', '=', true).where('ci.status', '=', 'included'))));
+  const found = new Map<string, Suggestion>();
   const base = () =>
     db
       .selectFrom('invoice')
-      .select(['invoice.id', 'invoice.number', 'invoice.total_cents', 'invoice.paid_cents', 'invoice.recipient'])
+      .leftJoin('member', 'member.id', 'invoice.member_id')
+      .leftJoin('person as p', (j) => j.on(sql<boolean>`p.id = coalesce(member.person_id, invoice.recipient_person_id)`))
+      .select(['invoice.id', 'invoice.number', 'invoice.total_cents', 'invoice.paid_cents', 'invoice.recipient', 'invoice.recipient_person_id', 'member.person_id as member_person_id', 'p.first_name'])
       .where('invoice.organization_id', '=', organizationId)
-      .where('invoice.kind', 'in', ['membership', 'other', 'dunning_fee']);
-  const add = (rows: { id: string; number: string | null; total_cents: number; paid_cents: number; recipient: unknown }[], score: number, rule: string) => {
-    for (const r of rows) {
-      if (out.some((o) => o.invoiceId === r.id)) continue;
-      out.push({ invoiceId: r.id, number: r.number!, recipientName: (r.recipient as { recipient: { name: string } }).recipient.name, openCents: r.total_cents - r.paid_cents, score, rule });
-    }
+      .where('invoice.kind', 'in', ['membership', 'other', 'dunning_fee'])
+      .where('invoice.status', 'in', ['open', 'partially_paid'])
+      // Invoices in a running debit are never suggested: the bank will collect them.
+      .where((eb) => eb.not(eb.exists(eb.selectFrom('collection_item_invoice as c').innerJoin('collection_item as ci', 'ci.id', 'c.item_id').select('c.id').whereRef('c.invoice_id', '=', 'invoice.id').where('c.live', '=', true).where('ci.status', '=', 'included'))));
+  type Row = Awaited<ReturnType<ReturnType<typeof base>['execute']>>[number];
+  const add = (r: Row, score: number, reason: string) => {
+    const open = r.total_cents - r.paid_cents;
+    const s = found.get(r.id) ?? { invoiceId: r.id, number: r.number!, recipientName: (r.recipient as { recipient: { name: string } }).recipient.name, personId: r.recipient_person_id, openCents: open, score: 0, rule: reason, reasons: [] };
+    const exact = open === t.amount_cents;
+    const first = r.first_name?.trim();
+    for (const why of [exact && 'Betrag passt genau', reason, first && first.length > 2 && t.remittance.toLocaleLowerCase('de').includes(first.toLocaleLowerCase('de')) && `„${first}“ im Verwendungszweck`]) if (why && !s.reasons.includes(why)) s.reasons.push(why);
+    s.score = Math.max(s.score, score + (exact && score < 90 ? 25 : 0));
+    found.set(r.id, s);
   };
+
   const numbers = numbersIn(t.remittance, numberRe);
-  if (numbers.length) add(await open(base()).where(sql`upper(invoice.number)`, 'in', numbers).execute(), 90, 'Rechnungsnummer im Verwendungszweck');
-  if (t.counterparty_iban_hash) {
-    const persons = db.selectFrom('sepa_mandate').select('person_id').where('iban_hash', '=', t.counterparty_iban_hash);
-    const rows = await open(base()).where('invoice.recipient_person_id', 'in', persons).execute();
-    add(rows.filter((r) => r.total_cents - r.paid_cents === t.amount_cents), 75, 'Bekannte IBAN, passender Betrag');
-    add(rows, 50, 'Bekannte IBAN');
+  if (numbers.length) for (const r of await base().where(sql`upper(invoice.number)`, 'in', numbers).execute()) add(r, 90, 'Rechnungsnummer im Verwendungszweck');
+
+  const payers: Payer[] = [...rulePayers];
+  if (t.counterparty_iban_hash) for (const m of await db.selectFrom('sepa_mandate').select('person_id').where('organization_id', '=', organizationId).where('iban_hash', '=', t.counterparty_iban_hash).execute()) payers.push({ personId: m.person_id, reason: 'Bekannte IBAN' });
+  payers.push(...(await payersByName(db, organizationId, t.counterparty_name ?? null)));
+  if (payers.length) {
+    const ids = [...new Set(payers.map((p) => p.personId))];
+    // Households the payers pay for, or belong to.
+    const households = await db
+      .selectFrom('household')
+      .innerJoin('person as payer', 'payer.id', 'household.payer_person_id')
+      .select(['household.id', 'household.name', 'household.payer_person_id', 'payer.first_name', 'payer.last_name'])
+      .where('household.organization_id', '=', organizationId)
+      .where((eb) => eb.or([eb('household.payer_person_id', 'in', ids), eb('household.id', 'in', eb.selectFrom('member').select('household_id').where('person_id', 'in', ids).where('household_id', 'is not', null).$narrowType<{ household_id: string }>())]))
+      .execute();
+    const members = households.length ? await db.selectFrom('member').select(['person_id', 'household_id']).where('household_id', 'in', households.map((h) => h.id)).execute() : [];
+    const why = new Map<string, string>(payers.map((p) => [p.personId, p.reason]));
+    for (const h of households) {
+      const payerName = [h.first_name, h.last_name].filter(Boolean).join(' ');
+      for (const person of [h.payer_person_id, ...members.filter((m) => m.household_id === h.id).map((m) => m.person_id)]) {
+        if (!why.has(person)) why.set(person, ids.includes(h.payer_person_id) ? `${payerName} zahlt für den Haushalt ${h.name}` : 'Gleicher Haushalt');
+      }
+    }
+    const persons = [...why.keys()];
+    const rows = await base().where((eb) => eb.or([eb('invoice.recipient_person_id', 'in', persons), eb('member.person_id', 'in', persons)])).execute();
+    for (const r of rows) {
+      const own = payers.find((p) => p.personId === r.recipient_person_id || p.personId === r.member_person_id);
+      add(r, 50, own?.reason ?? why.get(r.member_person_id ?? '') ?? why.get(r.recipient_person_id)!);
+    }
   }
-  return out.slice(0, 5);
+  return [...found.values()].sort((a, b) => b.score - a.score).slice(0, 5);
 }

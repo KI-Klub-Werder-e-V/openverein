@@ -59,7 +59,7 @@ export const PERSON_EXPORT: Record<string, string> = {
 };
 /** Technical columns; `custom` goes out as its own section (Weitere Angaben). */
 /** Tables that link to a person or member: each is in the Art. 15 export, or listed here with the reason (a test checks it). */
-export const ART15_TABLES = ['person', 'member', 'group_membership', 'consent', 'invoice', 'sepa_mandate', 'donation', 'donation_receipt', 'participation', 'delivery', 'change_request', 'application', 'file', 'contact_log', 'offer', 'task', 'honour', 'fee_assignment', 'assessment', 'collection_item', 'allowance_payment', 'allowance_declaration', 'expense_claim', 'work_hour_entry', 'work_hour_settlement', 'inventory_loan', 'assembly_attendance', 'poll_vote', 'greeting_sent', 'household', 'member_profile'];
+export const ART15_TABLES = ['person', 'member', 'group_membership', 'consent', 'invoice', 'sepa_mandate', 'donation', 'donation_receipt', 'participation', 'delivery', 'change_request', 'application', 'file', 'contact_log', 'offer', 'task', 'honour', 'fee_assignment', 'assessment', 'collection_item', 'allowance_payment', 'allowance_declaration', 'expense_claim', 'work_hour_entry', 'work_hour_settlement', 'inventory_loan', 'assembly_attendance', 'poll_vote', 'greeting_sent', 'household', 'member_profile', 'bank_rule'];
 export const ART15_NOT_EXPORTED: Record<string, string> = { erasure_log: 'records only that an erasure happened (ids), kept to repeat it after a restore' };
 
 export const PERSON_NOT_EXPORTED = ['id', 'organization_id', 'updated_at', 'import_run_id', 'anonymised_at', 'custom'];
@@ -174,7 +174,7 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
         return '(nicht lesbar)';
       }
     };
-    const [groups, consents, invoices, mandates, donations, receipts, events, mails, changes, applications, files, contacts, offers, tasks, honours, fees, assessments, collections, allowances, declarations, claims, hours, settlements, loans, attendance, votes, greetings, households, agentTokens, profiles] = await Promise.all([
+    const [groups, consents, invoices, mandates, donations, receipts, events, mails, changes, applications, files, contacts, offers, tasks, honours, fees, assessments, collections, allowances, declarations, claims, hours, settlements, loans, attendance, votes, greetings, households, agentTokens, profiles, bankRules] = await Promise.all([
       q(db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['club_group.name as Gruppe', 'group_membership.member_id']).where('group_membership.member_id', 'in', memberIds).execute()),
       q(db.selectFrom('consent').selectAll().where('person_id', '=', p.id).execute()),
       q(db.selectFrom('invoice').select(['number as Nummer', 'kind as Art', 'issue_date as Datum', 'total_cents as Betrag_Cent', 'paid_cents as Bezahlt_Cent', 'status as Status']).where('recipient_person_id', '=', p.id).where('status', '<>', 'draft').execute()),
@@ -209,6 +209,7 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
       p.email
         ? q(db.selectFrom('personal_token').select(['name as Token', 'access as Recht', 'created_at as Erstellt', 'expires_at as Gueltig_bis', 'revoked_at as Widerrufen', sql<number>`(select count(*)::int from agent_call where token_id = personal_token.id)`.as('Aufrufe')]).where('organization_id', '=', p.organization_id).where('email', '=', p.email.toLowerCase()).execute())
         : Promise.resolve([]),
+      q(db.selectFrom('bank_rule').select(['name as Regel', 'iban_masked as IBAN', 'created_at as Angelegt']).where('person_id', '=', p.id).execute()),
     ]);
     const auditRows = await db.selectFrom('audit_event').select(['at as Zeit', 'action as Aktion', 'actor_label as Von', 'diff as Änderung']).where('organization_id', '=', actor.organizationId).where('entity_id', 'in', [p.id, ...memberIds]).orderBy('id').execute();
     const sections: [string, Row[]][] = [
@@ -238,6 +239,7 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
       ['Haushalte (als zahlende Person)', households as Row[]],
       ['Agenten-Tokens (Mitgliederportal)', agentTokens as Row[]],
       ['Profil', profiles as Row[]],
+      ['Zahlungsregeln (Bank)', bankRules as Row[]],
       ['SEPA-Mandate', mandates.map(({ iban_encrypted, ...m }) => ({ ...m, IBAN: clear(iban_encrypted) }))],
       ['Spenden', donations as Row[]],
       ['Zuwendungsbestätigungen', receipts as Row[]],
