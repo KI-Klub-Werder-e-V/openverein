@@ -3,13 +3,16 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql, type Selectable } from 'kysely';
 import { z } from 'zod';
 import { ACCOUNT_KIND_LABEL, SPHERE_LABEL } from '../../shared/ledger.ts';
+import { displayName } from '../../shared/members.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db, LedgerAccountTable, Sphere } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { BU_KEYS, CHART_COLUMNS, DatevFormatError, parseBuchungsstapel, parseChart } from '../ledger/datevImport.ts';
-import { lockJournal, postEntry, reverseEntry, splitGross, type Line } from '../ledger/service.ts';
+import { refreshPayment } from '../invoices/service.ts';
+import { lockJournal, paymentContext, paymentLines, postEntry, reverseEntry, splitGross, type Line } from '../ledger/service.ts';
 import { requireClubWide, type Actor } from '../policy.ts';
+import { isLive } from '../sepa/live.ts';
 
 const tags = ['ledger'];
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -37,11 +40,17 @@ const datevPreview = z.object({
   amountCents: z.number(),
   newAccount: z.string().nullable(),
   alreadyImportedAt: z.string().nullable(),
+  /** Rows on a money account for whose dates a bank statement is already read in: they may be booked twice. */
+  bankOverlap: z.number(),
   planHash: z.string(),
 });
 const runDto = z.object({ id: z.uuid(), fileName: z.string().nullable(), counts: z.record(z.string(), z.number()), createdAt: z.string(), rolledBackAt: z.string().nullable(), entryCount: z.number(), closed: z.boolean() });
 
 type Account = Selectable<LedgerAccountTable>;
+/** A DATEV personal account (Debitor) that is a payer's fixed debtor number in OpenVerein. */
+type Debtor = { debtor: number; personId: string; name: string };
+type PlannedRow = { line: number; date: string; text: string; amountCents: number; debit: string; credit: string; key: string; lines: Line[]; messages: string[]; usesSaldo: boolean; invoiceId: string | null; action: 'create' | 'skip' | 'error' };
+const isDebtor = (a: unknown): a is Debtor => typeof a === 'object' && a !== null && 'debtor' in a;
 
 export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
@@ -160,7 +169,18 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
     const saldo = accounts.find((a) => a.datev_number === '9000') ?? accounts.find((a) => a.number === '9000');
     let needsSaldo = false;
 
-    const resolve = (n: string, errors: string[]): Account | typeof SALDO | null => {
+    const debtors = new Map((await q.selectFrom('debtor').innerJoin('person', 'person.id', 'debtor.person_id').select(['debtor.number', 'debtor.person_id', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name']).where('debtor.organization_id', '=', org).execute()).map((d) => [d.number, { debtor: d.number, personId: d.person_id, name: displayName({ kind: d.kind, firstName: d.first_name, lastName: d.last_name, companyName: d.company_name }) }]));
+    const openInvoices = await q.selectFrom('invoice').select(['id', 'number', 'kind', 'recipient_person_id', 'total_cents', 'paid_cents']).where('organization_id', '=', org).where('status', 'in', ['open', 'partially_paid']).where('kind', 'in', ['membership', 'dunning_fee', 'other']).orderBy('issue_date').orderBy('number').execute();
+    const claimed = new Set<string>();
+    const transit = accounts.find((a) => a.kind === 'transit' && !a.retired_at);
+    const payment = await paymentContext(q, org);
+    // Periods of the bank statements read in, by the money account their bookings post to.
+    const statements = await q.selectFrom('bank_statement_import as s').innerJoin('bank_account as b', 'b.id', 's.bank_account_id').leftJoin('bank_transaction as t', 't.import_id', 's.id')
+      .select(['b.name', 'b.ledger_account_id', sql<string | null>`coalesce(s.period_from, min(t.booking_date))::text`.as('from'), sql<string | null>`coalesce(s.period_to, max(t.booking_date))::text`.as('to')])
+      .where('s.organization_id', '=', org).groupBy(['s.id', 'b.name', 'b.ledger_account_id']).execute();
+    let bankOverlap = 0;
+
+    const resolve = (n: string, errors: string[]): Account | typeof SALDO | Debtor | null => {
       const byDatev = accounts.filter((a) => a.datev_number === n);
       if (byDatev.length > 1) return (errors.push(`DATEV-Konto ${n} ist mehreren Konten zugeordnet (${byDatev.map((a) => a.number).join(', ')}).`), null);
       const a = byDatev[0] ?? accounts.find((x) => x.number === n);
@@ -168,16 +188,27 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
       if (a) return a;
       // Saldenvorträge (Sachkonten 9000, Debitoren 9008, Kreditoren 9009 …) are the opening-balance counter-account.
       if (/^900\d$/.test(n)) return saldo ?? SALDO;
-      errors.push(n.length > settings.datev_account_length ? `Konto ${n} ist ein Personenkonto (Debitor oder Kreditor); die werden nicht übernommen.` : `Konto ${n} gibt es im Kontenplan nicht. Lege es an oder trag die DATEV-Nummer am Konto ein.`);
+      if (n.length > settings.datev_account_length) {
+        const d = debtors.get(Number(n));
+        if (d) return d;
+        // Debtors are 10000–69999 at Sachkontenlänge 4, creditors 70000–99999.
+        errors.push(Number(n[0]) <= 6 ? `Debitor ${n} hat in OpenVerein keine Zahler:in. Übernimm die Debitornummern zuerst (Einstellungen → Import → Mandate) oder buche die Zeile von Hand.` : `Konto ${n} ist ein Kreditor; Kreditoren werden nicht übernommen.`);
+        return null;
+      }
+      errors.push(`Konto ${n} gibt es im Kontenplan nicht. Lege es an oder trag die DATEV-Nummer am Konto ein.`);
       return null;
     };
 
-    const planned = rows.map((r) => {
+    const planned: PlannedRow[] = [];
+    for (const r of rows) planned.push(await planRow(r));
+    async function planRow(r: (typeof rows)[number]): Promise<PlannedRow> {
       const errors = [...r.errors];
       const acc = r.account ? resolve(r.account, errors) : null;
       const contra = r.contra ? resolve(r.contra, errors) : null;
-      const out = { line: r.line, date: r.date, text: r.text || 'DATEV-Import', amountCents: r.amountCents, debit: r.side === 'H' ? r.contra : r.account, credit: r.side === 'H' ? r.account : r.contra, key: r.key, lines: [] as Line[], messages: errors, usesSaldo: false };
+      const out = { line: r.line, date: r.date, text: r.text || 'DATEV-Import', amountCents: r.amountCents, debit: r.side === 'H' ? r.contra : r.account, credit: r.side === 'H' ? r.account : r.contra, key: r.key, lines: [] as Line[], messages: errors, usesSaldo: false, invoiceId: null as string | null };
       if (r.account && r.account === r.contra) errors.push('Konto und Gegenkonto sind gleich.');
+      if (isDebtor(acc) && isDebtor(contra)) errors.push('Konto und Gegenkonto sind beide Debitoren.');
+      if ((isDebtor(acc) || isDebtor(contra)) && r.buKey) errors.push('BU-Schlüssel an einer Debitorzeile wird nicht übernommen; die Steuer kommt aus der Rechnung.');
       if (r.date && settings.lock_date && r.date <= settings.lock_date) errors.push(`Liegt im abgeschlossenen Zeitraum (bis ${de(settings.lock_date)}).`);
       const id = (a: Account | typeof SALDO) => (a === SALDO ? SALDO : a.id);
       const kindOf = (a: Account | typeof SALDO) => (a === SALDO ? 'other' : a.kind);
@@ -203,6 +234,11 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
       if (errors.length || !acc || !contra) return { ...out, action: 'error' as const };
       const seenAt = done.get(r.key);
       if (seenAt) return { ...out, action: 'skip' as const, messages: [`Schon importiert am ${seenAt.toLocaleDateString('de-DE')}.`] };
+      if (isDebtor(acc) || isDebtor(contra)) {
+        // Money comes in when the money side is debited: S with the money account as Konto, H with it as Gegenkonto.
+        const inflow = isDebtor(contra) === (r.side === 'S');
+        return planDebtor(out, isDebtor(acc) ? acc : (contra as Debtor), (isDebtor(acc) ? contra : acc) as Account | typeof SALDO, inflow, sphere);
+      }
       const detail = kindOf(contra) === 'money' ? acc : contra;
       sphere ??= detail === SALDO ? 'ideell' : detail.default_sphere;
       // The BU key belongs to the counter-account: it takes the net amount, the tax goes to the rate's account.
@@ -214,13 +250,54 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
       if (tax && taxAccount) out.lines.push({ accountId: taxAccount, ...side(tax, r.side === 'H'), ...common, taxRateId: rate!.id });
       out.usesSaldo = acc === SALDO || contra === SALDO;
       if (out.usesSaldo) needsSaldo = true;
-      return { ...out, action: 'create' as const };
-    });
+      return flagOverlap({ ...out, action: 'create' as const });
+    }
+
+    /**
+     * Cash basis has no receivables: a row between a money account and a debtor is the payment, and it books the
+     * income. On an open invoice of that payer over exactly the amount it is recorded as that invoice's payment and
+     * posts to the invoice's revenue accounts; otherwise it goes to Geldtransit, to be rebooked by hand.
+     * Rows between a debtor and anything else (the invoice itself, its opening balance) post nothing.
+     */
+    async function planDebtor(out: Omit<PlannedRow, 'action'>, d: Debtor, other: Account | typeof SALDO, inflow: boolean, sphere: Sphere | undefined): Promise<PlannedRow> {
+      const who = `Debitor ${d.debtor} (${d.name})`;
+      const text = `${out.text} · ${who}`.slice(0, 300);
+      if (other === SALDO || other.kind !== 'money') return { ...out, action: 'skip' as const, messages: [`Forderung an ${who}: OpenVerein bucht erst die Zahlung, sie bringt die Einnahme.`] };
+      let invoice: (typeof openInvoices)[number] | undefined;
+      for (const i of inflow ? openInvoices : []) {
+        if (i.recipient_person_id !== d.personId || claimed.has(i.id) || Number(i.total_cents) - Number(i.paid_cents) !== out.amountCents) continue;
+        // A live direct debit will collect it; recording a bank payment as well would count it twice.
+        if (await isLive(q, i.id)) continue;
+        invoice = i;
+        break;
+      }
+      if (invoice) {
+        const lines = await paymentLines(q, payment, { invoice_id: invoice.id, kind: invoice.kind, total_cents: Number(invoice.total_cents), booked_on: out.date }, out.amountCents, other.id);
+        if (lines) {
+          claimed.add(invoice.id);
+          return flagOverlap({ ...out, text, lines, invoiceId: invoice.id, action: 'create' as const, messages: [`Zahlung auf Rechnung ${invoice.number} von ${d.name}.`] });
+        }
+      }
+      if (!transit) return { ...out, action: 'error' as const, messages: ['Es gibt kein Geldtransitkonto.'] };
+      const s = sphere ?? transit.default_sphere;
+      out.lines = [{ accountId: other.id, ...(inflow ? { debitCents: out.amountCents } : { creditCents: out.amountCents }), sphere: s }, { accountId: transit.id, ...(inflow ? { creditCents: out.amountCents } : { debitCents: out.amountCents }), sphere: s }];
+      const why = inflow ? `Keine offene Rechnung von ${d.name} über diesen Betrag` : `Auszahlung an ${d.name}`;
+      return flagOverlap({ ...out, text, action: 'create' as const, messages: [`${why}: auf ${transit.number} ${transit.name} gebucht. Buche es dort auf das richtige Konto um.`] });
+    }
+
+    function flagOverlap(p: PlannedRow): PlannedRow {
+      if (p.usesSaldo) return p;
+      const money = new Set(accounts.filter((a) => a.kind === 'money').map((a) => a.id));
+      const hit = statements.find((st) => st.from && st.to && st.from <= p.date && p.date <= st.to && p.lines.some((l) => money.has(l.accountId) && l.accountId === (st.ledger_account_id ?? settings.bank_account_id)));
+      if (!hit) return p;
+      bankOverlap++;
+      return { ...p, messages: [...p.messages, `Für ${hit.name} ist ein Kontoauszug vom ${de(hit.from!)} bis ${de(hit.to!)} schon eingelesen: diese Zahlung steht womöglich doppelt im Journal.`] };
+    }
     const counts = { create: 0, skip: 0, error: 0 };
     for (const p of planned) counts[p.action]++;
     const newAccount = needsSaldo ? '9000 Saldenvorträge' : null;
-    const planHash = sha(JSON.stringify([body.content, settings.lock_date, newAccount, planned.map((p) => [p.line, p.action, p.lines])])).slice(0, 32);
-    return { header, planned, counts, newAccount, planHash, amountCents: planned.filter((p) => p.action === 'create').reduce((s, p) => s + p.amountCents, 0) };
+    const planHash = sha(JSON.stringify([body.content, settings.lock_date, newAccount, planned.map((p) => [p.line, p.action, p.lines, p.invoiceId])])).slice(0, 32);
+    return { header, planned, counts, newAccount, planHash, bankOverlap, cashAccountId: settings.cash_account_id, amountCents: planned.filter((p) => p.action === 'create').reduce((s, p) => s + p.amountCents, 0) };
   }
 
   app.post('/ledger/imports/datev/preview', { bodyLimit: MAX_BYTES * 2, schema: { tags, summary: 'DATEV-Buchungsstapel (Saldenvortrag, laufendes Jahr) probelaufen lassen (schreibt nichts)', body: fileInput, response: { 200: datevPreview } } }, async (req) => {
@@ -235,6 +312,7 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
       amountCents: p.amountCents,
       newAccount: p.newAccount,
       alreadyImportedAt: earlier?.created_at.toISOString() ?? null,
+      bankOverlap: p.bankOverlap,
       planHash: p.planHash,
     };
   });
@@ -259,6 +337,13 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
       for (const r of p.planned) {
         if (r.action !== 'create') continue;
         await postEntry(tx, org, { date: r.date, text: r.text, source: 'import', sourceId: run.id, createdBy: actor.userId, importKey: r.key, lines: r.lines.map((l) => (l.accountId === SALDO ? { ...l, accountId: saldo } : l)) });
+        if (r.invoiceId) {
+          // The entry above carries the money; the allocation only settles the invoice (see syncAllocations).
+          const money = r.lines[0]!.accountId;
+          const a = await tx.insertInto('allocation').values({ organization_id: org, invoice_id: r.invoiceId, amount_cents: r.amountCents, booked_on: r.date, method: money === p.cashAccountId ? 'cash' : 'transfer', note: `DATEV-Import${req.body.fileName ? ` ${req.body.fileName}` : ''}, Zeile ${r.line}`.slice(0, 500), created_by: actor.userId, import_run_id: run.id }).returning('id').executeTakeFirstOrThrow();
+          await refreshPayment(tx, r.invoiceId);
+          await audit(tx, org, actor, { action: 'invoice.payment', entityType: 'invoice', entityId: r.invoiceId, diff: { allocation: [null, a.id], amountCents: [null, r.amountCents], source: [null, `import ${run.id}`] } });
+        }
       }
       await audit(tx, org, actor, { action: 'import.datev', entityType: 'import_run', entityId: run.id, diff: { counts: [null, p.counts], file: [null, req.body.fileName ?? null], amountCents: [null, p.amountCents] } });
       return run;
@@ -306,8 +391,13 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
       const closed = lock ? entries.filter((e) => e.entry_date <= lock) : [];
       if (closed.length) throw new Problem(409, 'period-locked', 'Der Import lässt sich nicht mehr zurücknehmen.', `${closed.length} Buchungen liegen im abgeschlossenen Zeitraum (bis ${de(lock!)}). Korrigiere sie einzeln mit Stornobuchungen im offenen Zeitraum.`);
       for (const e of entries) await reverseEntry(tx, org, e.id, e.entry_date, actor.userId, 'reversal', run.id);
+      const payments = await tx.updateTable('allocation').set({ status: 'reversed', reversed_at: new Date() }).where('organization_id', '=', org).where('import_run_id', '=', run.id).where('status', '=', 'confirmed').returning(['id', 'invoice_id', 'amount_cents']).execute();
+      for (const a of payments) {
+        await refreshPayment(tx, a.invoice_id);
+        await audit(tx, org, actor, { action: 'invoice.payment_reversed', entityType: 'invoice', entityId: a.invoice_id, diff: { allocation: [a.id, null], amountCents: [a.amount_cents, 0] } });
+      }
       await tx.updateTable('import_run').set({ rolled_back_at: new Date() }).where('id', '=', run.id).execute();
-      await audit(tx, org, actor, { action: 'import.rolled_back', entityType: 'import_run', entityId: run.id, diff: { reversed: [null, entries.length] } });
+      await audit(tx, org, actor, { action: 'import.rolled_back', entityType: 'import_run', entityId: run.id, diff: { reversed: [null, entries.length], payments: [null, payments.length] } });
     });
     return (await runsOf(org, req.params.id))[0]!;
   });

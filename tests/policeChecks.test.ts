@@ -119,24 +119,27 @@ describe('police checks (§ 72a SGB VIII)', () => {
     expect((await admin.get('/overview/counts')).body.policeChecks).toEqual({ missing: 1, overdue: 0, entry: 0, due: 0 });
   });
 
-  it('deletes records three months after the activity ended, and on anonymisation', async () => {
+  it('keeps records only while a requiring spell runs, then three months after it or the inspection, and deletes on anonymisation', async () => {
     const { admin, youth, adults, member } = await club();
+    const camp = (await admin.post('/groups', { name: 'Ferienlager', shortCode: 'FLG', requiresPoliceCheck: true })).body;
     const left = await member('Ehemals', youth.id, '2020-01-01', addDays(addMonthsKeepDay(today, -3), -2));
     const recent = await member('Kürzlich', youth.id, '2020-01-01', addMonthsKeepDay(today, -2));
     const active = await member('Aktiv', youth.id);
     const helper = await member('Helfer', adults.id);
-    for (const m of [left, recent, active, helper]) {
-      expect((await admin.post(`/members/${m.id}/police-checks`, { inspectedOn: yearsAgo(1), issuedOn: yearsAgo(1), inspectedBy: 'Vorstand', relevantEntry: false })).status).toBe(201);
-    }
-    // A record kept for someone outside any requiring group, whose membership ended long ago.
-    const gone = await member('Ausgetreten');
-    await sql`update member set status = 'former', exit_date = ${yearsAgo(1)} where id = ${gone.id}`.execute(ctx.db);
-    await sql`insert into police_check (organization_id, person_id, inspected_on, issued_on, inspected_by, relevant_entry, valid_until, created_at) select organization_id, id, ${yearsAgo(2)}, ${yearsAgo(2)}, 'X', false, ${yearsAgo(-3)}, now() - interval '2 years' from person where id = ${gone.personId}`.execute(ctx.db);
+    const switched = await member('Abgeschaltet', camp.id);
+    const upcoming = await member('Bald', youth.id, addDays(today, 30));
+    const record = (m: { id: string }, on: string) => admin.post(`/members/${m.id}/police-checks`, { inspectedOn: on, issuedOn: on, inspectedBy: 'Vorstand', relevantEntry: false });
+    for (const m of [left, recent, active, helper, switched, upcoming]) expect((await record(m, yearsAgo(1))).status).toBe(201);
+    // Not (yet) in a requiring group, but inspected recently: the board has three months to add them.
+    const newcomer = await member('Neu', adults.id);
+    expect((await record(newcomer, addDays(today, -10))).status).toBe(201);
+    // The camp no longer requires the check: its spell stops counting.
+    expect((await admin.patch(`/groups/${camp.id}`, { requiresPoliceCheck: false })).status).toBe(200);
 
-    expect(await prunePoliceChecks(ctx.db)).toBe(2);
+    expect(await prunePoliceChecks(ctx.db)).toBe(3);
     const kept = (await ctx.db.selectFrom('police_check').select('person_id').execute()).map((r) => r.person_id).sort();
-    expect(kept).toEqual([recent.personId, active.personId, helper.personId].sort());
-    expect(await ctx.db.selectFrom('audit_event').select('entity_id').where('action', '=', 'police_check.expired').execute()).toHaveLength(2);
+    expect(kept).toEqual([recent.personId, active.personId, upcoming.personId, newcomer.personId].sort());
+    expect(await ctx.db.selectFrom('audit_event').select('entity_id').where('action', '=', 'police_check.expired').execute()).toHaveLength(3);
     expect(await prunePoliceChecks(ctx.db)).toBe(0);
 
     const org = (await admin.get('/auth/me')).body.organization.id;

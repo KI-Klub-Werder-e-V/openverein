@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { syncAllocations } from '../src/server/ledger/service.ts';
 import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
@@ -120,6 +121,69 @@ describe('DATEV Buchungsstapel import', () => {
     expect(third.preview.counts.create).toBe(6);
     expect(third.preview.newAccount).toBeNull(); // 9000 exists since the first run
     expect(third.run.status).toBe(201);
+  });
+
+  it('books debtor payments on the cash basis: on the matching open invoice, else to Geldtransit; flags bank statement overlap', async () => {
+    await importChart();
+    const member = async (lastName: string) => (await admin.post('/members', { lastName, firstName: 'Alex', joinDate: '2020-01-01' })).body as { id: string; personId: string };
+    const invoice = async (memberId: string, cents: number) => {
+      const inv = await admin.post('/invoices', { memberId, lines: [{ text: 'Beitrag', unitCents: cents }] });
+      return (await admin.post(`/invoices/${inv.body.id}/issue`, {})).body as { id: string; number: string };
+    };
+    const anna = await member('Anna');
+    const carl = await member('Carl');
+    const annaInvoice = await invoice(anna.id, 5000);
+    await invoice(carl.id, 3000);
+    const debtorOf = async (personId: string) => (await ctx.db.selectFrom('debtor').select('number').where('person_id', '=', personId).executeTakeFirstOrThrow()).number;
+    const [a, c] = [await debtorOf(anna.personId), await debtorOf(carl.personId)];
+    // A bank statement for the club account is already read in for 15.02.
+    const bank = (await admin.post('/bank-accounts', { name: 'Vereinskonto', iban: 'DE89370400440532013000', openingDate: '2026-01-01', openingBalanceCents: 0 })).body.id;
+    expect((await admin.post(`/bank-accounts/${bank}/imports`, { format: 'csv', content: 'Buchungstag;Verwendungszweck;Beguenstigter/Zahlungspflichtiger;Kontonummer/IBAN;Betrag\n15.02.2026;Beitrag;Anna Alex;;50,00' })).status).toBe(201);
+
+    const file = [
+      '"EXTF";700;21;"Buchungsstapel";13;;;;;;1;1;20260101;4;20260101;20261231',
+      'Umsatz;Soll/Haben-Kennzeichen;WKZ Umsatz;Konto;Gegenkonto;BU-Schlüssel;Belegdatum;Buchungstext',
+      `50,00;S;EUR;1800;${a};;1502;Beitrag Anna`, // matches Anna's open invoice
+      `20,00;H;EUR;${c};1800;;1602;Teilzahlung Carl`, // Carl owes 30 €: no exact match
+      '15,00;S;EUR;1800;69999;;1702;Unbekannt', // no such payer
+      `50,00;S;EUR;${a};4000;;0101;Rechnung Anna`, // the receivable itself
+      `50,00;S;EUR;1800;${a};;1802;Nochmal Anna`, // her invoice is already taken by line 3
+    ].join('\r\n');
+    const { preview, run } = await importBatch(file);
+    const line = (n: number) => preview.rows.find((r: { line: number }) => r.line === n) as { action: string; messages: string[]; text: string };
+    expect(preview.counts).toEqual({ create: 3, skip: 1, error: 1 });
+    expect(line(3)).toMatchObject({ action: 'create', text: `Beitrag Anna · Debitor ${a} (Anna, Alex)` });
+    expect(line(3).messages.join(' ')).toMatch(new RegExp(`Zahlung auf Rechnung ${annaInvoice.number}.*Kontoauszug vom 15\\.02\\.2026 bis 15\\.02\\.2026`));
+    expect(line(4).messages.join(' ')).toMatch(/Keine offene Rechnung von .* über diesen Betrag: auf 1360 Geldtransit/);
+    expect(line(5)).toMatchObject({ action: 'error' });
+    expect(line(5).messages.join(' ')).toMatch(/Debitor 69999 hat in OpenVerein keine Zahler:in/);
+    expect(line(6)).toMatchObject({ action: 'skip' });
+    expect(line(6).messages.join(' ')).toMatch(/Forderung an Debitor/);
+    expect(line(7).messages.join(' ')).toMatch(/Geldtransit/);
+    expect(preview.bankOverlap).toBe(1);
+    expect(run.status, JSON.stringify(run.body)).toBe(201);
+
+    const paid = async () => (await admin.get(`/invoices/${annaInvoice.id}`)).body as { status: string };
+    expect(await paid()).toMatchObject({ status: 'paid' });
+    // The import's entry carries the money; the allocation posts nothing of its own.
+    const org = (await admin.get('/auth/me')).body.organization.id;
+    expect(await syncAllocations(ctx.db, org)).toBe(0);
+    const euer = (await admin.get('/ledger/reports/euer?from=2026-01-01&to=2026-12-31')).body;
+    expect(euer.totals.incomeCents).toBe(5000);
+    const balances = (await admin.get('/ledger/reports/balances?from=2026-01-01&to=2026-12-31')).body as { number: string; closingCents: number }[];
+    expect(balances.find((b) => b.number === '1100')!.closingCents).toBe(12000);
+    expect(balances.find((b) => b.number === '1360')!.closingCents).toBe(-7000);
+    const allocation = await ctx.db.selectFrom('allocation').select(['id', 'import_run_id']).where('invoice_id', '=', annaInvoice.id).executeTakeFirstOrThrow();
+    expect(allocation.import_run_id).toBe(run.body.id);
+    expect((await admin.post(`/allocations/${allocation.id}/reverse`, {})).status).toBe(409);
+    // Same file again: nothing new, the invoice is not paid twice.
+    expect((await admin.post('/ledger/imports/datev/preview', { content: file })).body.counts).toEqual({ create: 0, skip: 4, error: 1 });
+
+    expect((await admin.post(`/ledger/imports/${run.body.id}/rollback`, {})).status).toBe(200);
+    expect(await paid()).toMatchObject({ status: 'open' });
+    expect(await syncAllocations(ctx.db, org)).toBe(0);
+    expect((await admin.get('/ledger/reports/euer?from=2026-01-01&to=2026-12-31')).body.totals.incomeCents).toBe(0);
+    expect(await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'invoice.payment_reversed').execute()).toHaveLength(1);
   });
 
   it('never writes into the closed period and refuses a rollback once the period is closed', async () => {

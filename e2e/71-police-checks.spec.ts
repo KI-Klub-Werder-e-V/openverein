@@ -35,4 +35,9 @@ test('police checks: a group requires one, the overview flags it, the board reco
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^Gültig/ }).click();
   await expect(page.getByRole('row', { name: new RegExp(`Trainerin${code}`) })).toContainText('Gültig');
+
+  // Switched off, the group no longer keeps the record: the member sheet says when it goes.
+  await page.request.patch(`/api/v1/groups/${g.id}`, { headers: h(), data: { requiresPoliceCheck: false } });
+  await page.goto(`/mitglieder/${m.id}`);
+  await expect(page.getByText('Diese Person ist in keiner Gruppe mit Pflicht. Die Einsichten werden drei Monate nach')).toBeVisible();
 });

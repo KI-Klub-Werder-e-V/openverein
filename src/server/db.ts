@@ -418,6 +418,7 @@ export interface AllocationTable {
   reversed_at: Date | null;
   bank_transaction_id: Generated<string | null>;
   collection_item_id: Generated<string | null>;
+  import_run_id: Generated<string | null>;
 }
 
 export interface DunningEventTable {

@@ -22,6 +22,7 @@ interface DatevPreview {
   amountCents: number;
   newAccount: string | null;
   alreadyImportedAt: string | null;
+  bankOverlap: number;
   planHash: string;
 }
 interface Run { id: string; fileName: string | null; counts: Record<string, number>; createdAt: string; rolledBackAt: string | null; entryCount: number; closed: boolean }
@@ -185,13 +186,13 @@ function DatevImport({ canWrite }: { canWrite: boolean }) {
     }
   }
 
-  const problems = preview?.rows.filter((r) => r.action !== 'create') ?? [];
+  const problems = preview?.rows.filter((r) => r.action !== 'create' || r.messages.length > 0) ?? [];
   const bookings = preview?.rows.filter((r) => r.action === 'create') ?? [];
   return (
     <section className="section" aria-labelledby="datev-import">
       <h2 id="datev-import" style={{ marginBottom: 'var(--s-2)' }}>DATEV-Buchungsstapel</h2>
       <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '72ch' }}>
-        Buchungsstapel im Format EXTF (aus DATEV, von Deiner Steuerberatung oder aus dem alten Programm). Der Saldenvortrag auf 9000 landet auf dem Konto „Saldenvorträge“ und zählt nicht zur EÜR. Konten werden über ihre DATEV-Nummer gefunden; trag sie vorher im Kontenplan ein. Importiere nur Zeiträume, die Du nicht auch als Kontoauszug in OpenVerein einliest.
+        Buchungsstapel im Format EXTF (aus DATEV, von Deiner Steuerberatung oder aus dem alten Programm). Der Saldenvortrag auf 9000 landet auf dem Konto „Saldenvorträge“ und zählt nicht zur EÜR. Konten werden über ihre DATEV-Nummer gefunden; trag sie vorher im Kontenplan ein. Zahlungen von Debitoren landen auf der offenen Rechnung über genau diesen Betrag, sonst auf Geldtransit. Importiere nur Zeiträume, die Du nicht auch als Kontoauszug in OpenVerein einliest.
       </p>
       {done && <div className="alert alert-ok" role="status">{done}</div>}
       {error && <div className="alert alert-error" role="alert">{error}</div>}
@@ -210,6 +211,7 @@ function DatevImport({ canWrite }: { canWrite: boolean }) {
             <span className="meta"> · Berater {preview.header.consultant || '—'} · Mandant {preview.header.client || '—'}</span>
           </p>
           {preview.alreadyImportedAt && <div className="alert alert-warn" role="status">Diese Datei wurde am {new Date(preview.alreadyImportedAt).toLocaleString('de-DE')} schon importiert. Schon gebuchte Zeilen werden übersprungen.</div>}
+          {preview.bankOverlap > 0 && <div className="alert alert-warn" role="status">{preview.bankOverlap === 1 ? '1 Buchung fällt' : `${preview.bankOverlap} Buchungen fallen`} in einen Zeitraum, für den schon ein Kontoauszug eingelesen ist. Sie stünden dann doppelt im Journal. Prüf die markierten Zeilen, bevor Du importierst.</div>}
           <dl className="figures">
             <div><dt>zu buchen</dt><dd>{preview.counts.create}</dd></div>
             <div><dt>Summe</dt><dd>{euro(preview.amountCents)}</dd></div>
@@ -223,7 +225,7 @@ function DatevImport({ canWrite }: { canWrite: boolean }) {
                 <li key={r.line} style={{ gridTemplateColumns: 'auto 1fr' }}>
                   <span className="meta num">Zeile {r.line}</span>
                   <span>
-                    <span className="name">{r.text}</span> <span className="status" data-s={r.action === 'error' ? 'rejected' : 'former'}>{r.action === 'error' ? 'Fehler' : 'übersprungen'}</span>
+                    <span className="name">{r.text}</span> <span className="status" data-s={r.action === 'error' ? 'rejected' : r.action === 'skip' ? 'former' : 'active'}>{{ error: 'Fehler', skip: 'übersprungen', create: 'wird gebucht' }[r.action]}</span>
                     <div className="meta">{r.messages.join(' ')}</div>
                   </span>
                 </li>
