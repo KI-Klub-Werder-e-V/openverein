@@ -27,6 +27,14 @@ export function waitingRows(c: OverviewCounts | undefined): WaitingRow[] {
     const w = c.feeRunPreview.warnings;
     rows.push({ key: 'fee-run', what: `Beitragslauf bis ${deDate(c.feeRunPreview.until)}: Vorschau prüfen`, why: w ? `${n(w, '1 Hinweis ist', '# Hinweise sind')} vor dem Ausstellen zu klären.` : 'Die Vorschau ist fertig und wartet aufs Ausstellen.', to: `/beitraege/laeufe/${c.feeRunPreview.id}`, action: 'Vorschau öffnen' });
   }
+  if (c.policeChecks) {
+    const { missing, overdue, entry, due } = c.policeChecks;
+    const open = missing + overdue;
+    const soon = due ? `${n(due, '1 weiteres wird', '# weitere werden')} in den nächsten drei Monaten fällig.` : '';
+    if (entry) rows.push({ key: 'police-entry', what: n(entry, '1 Führungszeugnis mit Eintrag nach § 72a', '# Führungszeugnisse mit Eintrag nach § 72a'), why: 'Diese Personen dürfen nicht mit Kindern und Jugendlichen arbeiten. Prüfe ihren Einsatz.', to: '/fuehrungszeugnisse?status=entry', action: 'Ansehen' });
+    if (open) rows.push({ key: 'police-checks', what: n(open, '1 Führungszeugnis fehlt oder ist abgelaufen', '# Führungszeugnisse fehlen oder sind abgelaufen'), why: `Nötig nach § 72a SGB VIII für die Arbeit mit Kindern und Jugendlichen. ${soon}`.trim(), to: missing ? '/fuehrungszeugnisse?status=missing' : '/fuehrungszeugnisse?status=overdue', action: 'Ansehen' });
+    else if (due) rows.push({ key: 'police-checks', what: n(due, '1 Führungszeugnis wird bald fällig', '# Führungszeugnisse werden bald fällig'), why: 'In den nächsten drei Monaten. Bitte rechtzeitig ein neues anfordern lassen.', to: '/fuehrungszeugnisse?status=due', action: 'Ansehen' });
+  }
   if (c.applications) rows.push({ key: 'applications', what: n(c.applications, '1 neuer Aufnahmeantrag', '# neue Aufnahmeanträge'), why: 'Online eingegangen und noch nicht bearbeitet.', to: '/antraege', action: 'Prüfen' });
   if (c.applicants) rows.push({ key: 'applicants', what: n(c.applicants, '1 Mitglied im Status Antrag', '# Mitglieder im Status Antrag'), why: 'Nimm sie auf oder lehne den Antrag ab.', to: '/mitglieder?ansicht=applicant', action: 'Ansehen' });
   const steps = [

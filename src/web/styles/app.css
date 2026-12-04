@@ -1229,3 +1229,7 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
   .bulkbar .lbl-long { display: none; }
 }
 @media (pointer: coarse) { .bulkbar .btn { height: 44px; } .viewpick-list li > button:first-child, .facet-editor li > button, .menu-item, .menu-check { min-height: 44px; } }
+
+/* --- youth-protection-checks --- */
+/* Six statuses do not fit one row on a phone: the segmented control wraps instead of scrolling the page. */
+.checks-filter { flex-wrap: wrap; max-width: 100%; }

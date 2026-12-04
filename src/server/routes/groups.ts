@@ -31,6 +31,7 @@ const toDto = (g: Selectable<ClubGroupTable>, memberCount: number) => ({
   nextGroupAge: g.next_group_age,
   nextGroupOn: g.next_group_on,
   portalOverrides: g.portal_overrides as Record<string, 'allow' | 'deny'>,
+  requiresPoliceCheck: g.requires_police_check,
   archived: g.archived_at !== null,
   memberCount,
 });
@@ -47,6 +48,7 @@ const columns = (b: Partial<z.infer<typeof groupPatch>>) => {
   if (b.nextGroupId !== undefined) out.next_group_id = b.nextGroupId;
   if (b.nextGroupAge !== undefined) out.next_group_age = b.nextGroupAge;
   if (b.nextGroupOn !== undefined) out.next_group_on = b.nextGroupOn;
+  if (b.requiresPoliceCheck !== undefined) out.requires_police_check = b.requiresPoliceCheck;
   if (b.portalOverrides !== undefined) out.portal_overrides = JSON.stringify(b.portalOverrides);
   return out;
 };

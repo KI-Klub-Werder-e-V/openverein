@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, Coins, FileText, FolderOpen, HandHeart, Inbox, Landmark, LayoutGrid, ListChecks, type LucideIcon, Mail, Settings, Shapes, Users, Vote } from 'lucide-react';
+import { BookOpen, CalendarDays, Coins, FileText, FolderOpen, HandHeart, Inbox, Landmark, LayoutGrid, ListChecks, type LucideIcon, Mail, Settings, Shapes, ShieldCheck, Users, Vote } from 'lucide-react';
 import type { OverviewCounts } from '../../shared/auth.ts';
 
 export interface NavItem {
@@ -21,6 +21,7 @@ export const nav: NavItem[] = [
   { label: 'Mitglieder', path: '/mitglieder', icon: Users, keywords: 'personen liste members', module: 'members', group: 'verein' },
   { label: 'Anträge', path: '/antraege', icon: Inbox, keywords: 'aufnahmeantrag online beitritt bewerbung applications', module: 'members', group: 'verein' },
   { label: 'Gruppen', path: '/gruppen', icon: Shapes, keywords: 'abteilungen mannschaften sparten groups', module: 'groups', group: 'verein' },
+  { label: 'Führungszeugnisse', path: '/fuehrungszeugnisse', icon: ShieldCheck, keywords: 'nachweis 72a kinderschutz jugendschutz trainer übungsleiter', module: 'proofs', group: 'verein' },
   { label: 'Termine', path: '/termine', icon: CalendarDays, keywords: 'kalender training spiel sitzung events', module: 'events', group: 'verein' },
   { label: 'Versammlungen', path: '/versammlungen', icon: Vote, keywords: 'mitgliederversammlung jahreshauptversammlung einladung tagesordnung protokoll abstimmung', module: 'members', group: 'verein' },
   { label: 'Kommunikation', path: '/kommunikation', icon: Mail, keywords: 'e-mail rundschreiben newsletter nachricht mail', module: 'communication', group: 'verein' },
@@ -43,6 +44,7 @@ export function navCount(path: string, c: OverviewCounts | undefined): number {
     case '/beitraege': return c.feeRunPreview ? 1 : 0;
     case '/rechnungen': return c.invoicesOverdue?.count ?? 0;
     case '/bank': return c.bankUnmatched ?? 0;
+    case '/fuehrungszeugnisse': return c.policeChecks ? c.policeChecks.missing + c.policeChecks.overdue + c.policeChecks.entry : 0;
     default: return 0;
   }
 }

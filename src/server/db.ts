@@ -74,6 +74,7 @@ export interface OrganizationTable {
   offer_number_pattern: Generated<string>;
   birthday_greetings: Generated<'off' | 'round' | 'all'>;
   anniversary_greetings: Generated<boolean>;
+  police_check_valid_years: Generated<number>;
   hostname: string | null;
   oidc_enabled: Generated<boolean>;
   oidc_issuer: string | null;
@@ -203,6 +204,7 @@ export interface ClubGroupTable {
   updated_at: Timestamp;
   import_run_id: Generated<string | null>;
   portal_overrides: Generated<unknown>;
+  requires_police_check: Generated<boolean>;
 }
 
 export interface GroupMembershipTable {
@@ -915,6 +917,21 @@ export interface ContactLogTable {
   created_at: Generated<Date>;
 }
 
+export interface PoliceCheckTable {
+  id: Generated<string>;
+  organization_id: string;
+  person_id: string;
+  kind: Generated<'police_check'>;
+  inspected_on: string;
+  issued_on: string;
+  inspected_by: string;
+  relevant_entry: boolean;
+  valid_until: string;
+  note: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
 export interface OfferTable {
   id: Generated<string>;
   organization_id: string;
@@ -1084,6 +1101,7 @@ export interface Database {
   inventory_item: InventoryItemTable;
   inventory_loan: InventoryLoanTable;
   contact_log: ContactLogTable;
+  police_check: PoliceCheckTable;
   offer: OfferTable;
   offer_line: OfferLineTable;
   task: TaskTable;

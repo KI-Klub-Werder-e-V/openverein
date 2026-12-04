@@ -19,6 +19,7 @@ import { PortalCode } from './PortalCode.tsx';
 import { MemberMails } from './MemberMails.tsx';
 import { MemberMandate } from './MemberMandate.tsx';
 import { MemberPrivacy } from './MemberPrivacy.tsx';
+import { MemberPoliceChecks } from './MemberPoliceChecks.tsx';
 import { MemberCustom } from './CustomFields.tsx';
 import { Sheet } from './Sheet.tsx';
 import { StatusBadge } from './StatusBadge.tsx';
@@ -197,6 +198,7 @@ export function MemberSheet({ id, onClose, canWrite, permissions = {} }: { id: s
 
                 <MembershipSection m={m} canWrite={canWrite} patch={patch} onChanged={refresh} reload={reload} />
                 <MemberCustom m={m} canWrite={canWrite} onChanged={refresh} ifMatch={() => version.current} />
+                {sees('proofs') && <MemberPoliceChecks memberId={m.id} canWrite={permissions.proofs === 'write'} />}
                 {(m.kind === 'organisation' || m.einvoice.format !== 'none') && (
                   <section className="sheet-section" aria-labelledby="m-einvoice">
                     <h3 id="m-einvoice">E-Rechnung</h3>

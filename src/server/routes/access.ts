@@ -24,6 +24,7 @@ import type { Db, Level } from '../db.ts';
 import { CONSTRAINT_MESSAGES, forbidden, notFound, Problem } from '../http/problem.ts';
 import { visibleDiffKeys } from '../members/custom.ts';
 import { maskCustom, maskDiff, orgToday } from '../members/query.ts';
+import { policeCheckRows } from '../members/policeChecks.ts';
 import { overviewCounts } from '../../shared/auth.ts';
 import { RECEIVABLE_KINDS } from '../invoices/service.ts';
 import { type Actor, can, FINANCE_MODULES, level, loadGrants, MODULES, type Module, requirePermission, requireStepUp, RESTRICTABLE_FIELDS, restrictedFields, scopeOf, requirePerson } from '../policy.ts';
@@ -476,7 +477,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
       const count = sql<number>`count(*)::int`.as('n');
       const today = await orgToday(db, org);
       const o = await db.selectFrom('organization').select(['street', 'postal_code', 'city', 'email', 'creditor_id']).where('id', '=', org).executeTakeFirstOrThrow();
-      const [invoicesOverdue, bankUnmatched, feeRunPreview, applications, applicants, myTasks, groups, members, users, bankAccounts] = await Promise.all([
+      const [invoicesOverdue, bankUnmatched, feeRunPreview, applications, applicants, myTasks, groups, members, users, bankAccounts, checks] = await Promise.all([
         sees('invoices')
           ? db.selectFrom('invoice').select([sql<number>`count(*)::int`.as('count'), sql<number>`coalesce(sum(total_cents - paid_cents), 0)::bigint`.as('openCents')])
               .where('organization_id', '=', org).where('status', 'in', ['open', 'partially_paid']).where('due_date', '<', today).where('kind', 'in', RECEIVABLE_KINDS)
@@ -494,6 +495,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
         sees('members') ? n(db.selectFrom('member').select(count).where('organization_id', '=', org).where('status', 'in', ['active', 'future', 'resigned'])) : null,
         level(actor, 'settings') === 'write' ? n(db.selectFrom('app_user').select(count).where('organization_id', '=', org).where('status', '=', 'active')) : null,
         sees('banking', 'write') ? n(db.selectFrom('bank_account').select(count).where('organization_id', '=', org).where('archived_at', 'is', null)) : null,
+        sees('proofs') ? policeCheckRows(db, org, today, { scope: null }) : null,
       ]);
       return {
         invoicesOverdue,
@@ -502,6 +504,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
         applications,
         applicants,
         myTasks,
+        policeChecks: checks && Object.fromEntries((['missing', 'overdue', 'entry', 'due'] as const).map((k) => [k, checks.filter((c) => c.requiredBy.length > 0 && c.status === k).length])) as Record<'missing' | 'overdue' | 'entry' | 'due', number>,
         setup: { clubDetails: !!(o.street && o.postal_code && o.city && o.email), groups: groups === null ? null : groups > 0, members: members === null ? null : members > 0, users: users === null ? null : users > 1 },
         missing: { bankAccount: bankAccounts === null ? null : bankAccounts === 0, creditorId: sees('sepa', 'write') ? !o.creditor_id : null },
       };

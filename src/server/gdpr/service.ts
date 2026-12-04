@@ -65,6 +65,8 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
   // The person's agent tokens (keyed by the address) go with the address: trigger member_tokens_follow_email.
   // Notes about the person go entirely (before member files, which an entry may point to).
   await tx.deleteFrom('contact_log').where('person_id', '=', personId).execute();
+  // Police check records have no reason to outlive the person (§ 72a (5) SGB VIII).
+  await tx.deleteFrom('police_check').where('person_id', '=', personId).execute();
   // Expense claims stay as vouchers, but the payout details are no longer needed.
   await tx.updateTable('expense_claim').set({ account_holder: ANONYMOUS, iban_encrypted: encrypt('') }).where('person_id', '=', personId).execute();
   const members = (await tx.selectFrom('member').select('id').where('person_id', '=', personId).execute()).map((m) => m.id);

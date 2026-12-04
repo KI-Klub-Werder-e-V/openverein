@@ -17,6 +17,7 @@ export const MODULE_LABEL: Record<string, string> = {
   audit: 'Protokoll',
   imports: 'Import und Export',
   api: 'API',
+  proofs: 'Führungszeugnisse',
 };
 export const FIELD_LABEL: Record<string, string> = { iban: 'IBAN', note: 'Notizen', birth_date: 'Geburtsdatum', email: 'E-Mail', phone: 'Telefon', gender: 'Geschlecht' };
 export const LEVEL_LABEL = { none: 'Kein Zugriff', read: 'Lesen', write: 'Schreiben' } as const;
@@ -167,4 +168,8 @@ export const ACTION_LABEL: Record<string, string> = {
   'member.fee_reduced': 'Beitrag befristet ermäßigt',
   'member.fee_adjustment_removed': 'Pause oder Ermäßigung entfernt',
   'member.payment_method': 'Zahlungsart geändert',
+  'police_check.recorded': 'Führungszeugnis eingesehen',
+  'police_check.deleted': 'Führungszeugnis-Einsicht gelöscht',
+  'police_check.expired': 'Führungszeugnis-Einsichten gelöscht (Frist § 72a)',
+  'police_check.settings': 'Gültigkeit Führungszeugnis geändert',
 };

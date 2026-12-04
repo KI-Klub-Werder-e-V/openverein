@@ -62,6 +62,8 @@ export const overviewCounts = z.object({
   applications: z.number().int().nullable(),
   applicants: z.number().int().nullable(),
   myTasks: z.number().int(),
+  /** Required persons by status of their extended police certificate (§ 72a SGB VIII). */
+  policeChecks: z.object({ missing: z.number().int(), overdue: z.number().int(), entry: z.number().int(), due: z.number().int() }).nullable(),
   setup: z.object({ clubDetails: z.boolean(), groups: z.boolean().nullable(), members: z.boolean().nullable(), users: z.boolean().nullable() }),
   missing: z.object({ bankAccount: z.boolean().nullable(), creditorId: z.boolean().nullable() }),
 });
