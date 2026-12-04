@@ -57,6 +57,9 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
       lastCollectedOn: m.last_collected_on,
       revokedOn: m.revoked_on,
       revokeReason: m.revoke_reason,
+      firstCollected: m.first_collected,
+      importedFrom: m.imported_from,
+      createdAt: m.created_at.toISOString(),
     };
   }
 

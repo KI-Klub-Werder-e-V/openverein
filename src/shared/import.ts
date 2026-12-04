@@ -23,20 +23,36 @@ export const TARGETS = {
 } as const;
 export type Target = keyof typeof TARGETS;
 
+/** Import targets for payers and their SEPA mandates (Campai debtor export and similar). */
+export const MANDATE_TARGETS = {
+  membershipNumber: TARGETS.membershipNumber,
+  debtorNumber: { label: 'Debitornummer', synonyms: ['debitornummer', 'debitorennummer', 'debitor', 'debitornr', 'personenkonto', 'kontonummerdebitor', 'debtoraccount', 'debtornumber', 'account'] },
+  accountHolder: TARGETS.accountHolder,
+  iban: TARGETS.iban,
+  bic: TARGETS.bic,
+  mandateReference: TARGETS.mandateReference,
+  mandateDate: TARGETS.mandateDate,
+  creditorId: { label: 'Gläubiger-ID', synonyms: ['glaeubigerid', 'glaeubigeridentifikationsnummer', 'creditorid', 'creditoridentifier', 'cid'] },
+  sequence: { label: 'Sequenz (Erst- oder Folgelastschrift)', synonyms: ['sequenz', 'sequenztyp', 'sequencetype', 'seqtp', 'lastschriftart', 'erstlastschrift'] },
+  mandateStatus: { label: 'Mandatsstatus', synonyms: ['mandatsstatus', 'mandatestatus', 'status'] },
+  lastCollected: { label: 'Letzte Lastschrift am', synonyms: ['letztelastschrift', 'zuletzteingezogen', 'letztenutzung', 'lastcollection', 'lastused', 'lastdebit'] },
+} as const;
+export type MandateTarget = keyof typeof MANDATE_TARGETS;
+
 const norm = (h: string) => h.toLowerCase().replace(/ß/g, 'ss').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/[^a-z0-9]/g, '');
 
 // Ambiguous headers ("Name" may be the full name) only count when nothing clearer took the target.
 const WEAK: Partial<Record<Target, string[]>> = { lastName: ['name'], street: ['adresse', 'anschrift'] };
 
 /** Suggests a target per header; each target is used at most once, clear names before ambiguous ones. */
-export function suggestMapping(headers: string[]): Record<string, Target | null> {
-  const used = new Set<Target>();
-  const out: Record<string, Target | null> = Object.fromEntries(headers.map((h) => [h, null]));
+export function suggestMapping<T extends string = Target>(headers: string[], targets: Record<T, { synonyms: readonly string[] }> = TARGETS as unknown as Record<T, { synonyms: readonly string[] }>): Record<string, T | null> {
+  const used = new Set<T>();
+  const out: Record<string, T | null> = Object.fromEntries(headers.map((h) => [h, null]));
   for (const pass of ['strong', 'weak'] as const) {
     for (const h of headers) {
       if (out[h]) continue;
       const n = norm(h);
-      const hit = (Object.keys(TARGETS) as Target[]).find((t) => !used.has(t) && ((pass === 'strong' ? TARGETS[t].synonyms : (WEAK[t] ?? [])) as readonly string[]).includes(n));
+      const hit = (Object.keys(targets) as T[]).find((t) => !used.has(t) && ((pass === 'strong' ? targets[t].synonyms : (WEAK[t as unknown as Target] ?? [])) as readonly string[]).includes(n));
       if (hit) {
         out[h] = hit;
         used.add(hit);

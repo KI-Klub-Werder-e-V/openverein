@@ -11,6 +11,8 @@ export interface DatevLine {
   amountCents: number;
   sphere: 'ideell' | 'vermoegen' | 'zweck' | 'wirtschaft';
   costCenter: string | null;
+  /** the payer's fixed debtor number, for payments on invoices (Beleginfo "Debitor") */
+  debtorNumber?: number | null;
 }
 
 export interface DatevHeader {
@@ -64,6 +66,8 @@ export function buchungsstapel(h: DatevHeader, lines: DatevLine[]) {
     cells[9] = l.date.slice(8, 10) + l.date.slice(5, 7);
     cells[10] = q(String(l.entryNumber).slice(0, 36));
     cells[13] = q(l.text.replace(/[\r\n]+/g, ' ').slice(0, 60));
+    // The journal is kept on a cash basis (no receivables account), so the debtor number travels as document info.
+    if (l.debtorNumber) [cells[20], cells[21]] = [q('Debitor'), q(String(l.debtorNumber))];
     cells[36] = q(SPHERE_KOST1[l.sphere]);
     cells[37] = q((l.costCenter ?? '').slice(0, 36));
     return cells.join(';');

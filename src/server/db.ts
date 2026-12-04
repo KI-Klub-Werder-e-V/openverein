@@ -165,6 +165,17 @@ export interface PersonTable {
   einvoice_address: string | null;
   vat_id: string | null;
   legal_hold_reason: string | null;
+  contact_type: Generated<ContactType>;
+}
+
+export type ContactType = 'member' | 'address' | 'customer' | 'sponsor' | 'contributor' | 'employee' | 'supplier';
+
+/** Fixed DATEV debtor number of a payer (migration 0108); assigned with the first issued invoice or imported. */
+export interface DebtorTable {
+  person_id: string;
+  organization_id: string;
+  number: number;
+  created_at: Generated<Date>;
 }
 
 export interface MemberTable {
@@ -448,7 +459,7 @@ export interface SepaMandateTable {
   iban_last4: string;
   bic: string | null;
   type: Generated<'recurrent' | 'one_off'>;
-  status: Generated<'pending_evidence' | 'active' | 'revoked' | 'expired'>;
+  status: Generated<'pending_evidence' | 'active' | 'revoked' | 'expired' | 'final'>;
   first_collected: Generated<boolean>;
   amended_from_iban_encrypted: string | null;
   amendment_pending: Generated<boolean>;
@@ -458,6 +469,7 @@ export interface SepaMandateTable {
   created_at: Timestamp;
   updated_at: Timestamp;
   import_run_id: Generated<string | null>;
+  imported_from: string | null;
 }
 
 export interface CollectionRunTable {
@@ -789,7 +801,7 @@ export interface ApplicationTable {
 export interface ImportRunTable {
   id: Generated<string>;
   organization_id: string;
-  kind: Generated<'members'>;
+  kind: Generated<'members' | 'mandates'>;
   file_name: string | null;
   file_sha256: string;
   preset: string | null;
@@ -1010,6 +1022,7 @@ export interface Database {
   audit_event: AuditEventTable;
   number_sequence: NumberSequenceTable;
   person: PersonTable;
+  debtor: DebtorTable;
   member: MemberTable;
   club_group: ClubGroupTable;
   group_membership: GroupMembershipTable;

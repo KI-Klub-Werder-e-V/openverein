@@ -472,7 +472,7 @@ export async function insertMember(tx: Db, actor: Actor, body: z.output<typeof m
   const org = await tx.selectFrom('organization').select('member_number_pattern').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
   const person = await tx
     .insertInto('person')
-    .values({ organization_id: actor.organizationId, ...(personValues(body) as { last_name: string }), import_run_id: importRunId })
+    .values({ organization_id: actor.organizationId, ...(personValues(body) as { last_name: string }), contact_type: 'member', import_run_id: importRunId })
     .returning('id')
     .executeTakeFirstOrThrow();
   await writeCustom(tx, actor, person.id, body.custom, requireCustom ? 'create' : 'patch');
