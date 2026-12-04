@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { allocateInput, bankAccount, bankAccountInput, bankBookInput, bankTx, importInput, importResult } from '../../shared/sepa.ts';
+import { allocateInput, bankAccount, bankAccountInput, bankBookInput, bankRule, bankRuleInput, bankTx, importInput, importResult, splitInput } from '../../shared/sepa.ts';
 import { bookingLines, lockJournal, postEntry, reverseEntry } from '../ledger/service.ts';
 import { orgToday } from '../members/query.ts';
 import { audit } from '../audit.ts';
@@ -10,6 +10,8 @@ import { requireActor } from '../auth/session.ts';
 import { parseCamt053, type BankTx as ParsedTx } from '../banking/camt.ts';
 import { parseBankCsv } from '../banking/csv.ts';
 import { autoMatch, invoiceNumberRegex, processReturn, suggestionsFor } from '../banking/matching.ts';
+import { loadRules, ruleMatches, rulesFor } from '../banking/rules.ts';
+import type { Db, Sphere } from '../db.ts';
 import { blindIndex, decrypt, encrypt, maskIban } from '../crypto.ts';
 import { CONSTRAINT_MESSAGES, notFound, Problem } from '../http/problem.ts';
 import { refreshPayment } from '../invoices/service.ts';
@@ -21,6 +23,55 @@ CONSTRAINT_MESSAGES.bank_statement_import_bank_account_id_file_sha256_key = 'Die
 
 const idParam = z.object({ id: z.uuid() });
 const tags = ['banking'];
+
+/** May this actor post to the ledger for the whole club? */
+function mayBook(actor: Actor) {
+  try {
+    requireClubWide(actor, 'ledger', 'write');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Books open movements of one direction to one account, one journal entry each, on the bank's own ledger account
+ * (else the default bank account). Shared by bulk booking, "Buchen wie Regel" and automatic rule booking.
+ */
+async function bookMovements(tx: Db, organizationId: string, userId: string | null, ids: string[], b: { accountId: string; sphere?: Sphere | null; costCenterId?: string | null; taxRateId?: string | null }) {
+  await lockJournal(tx, organizationId);
+  const rows = await tx.selectFrom('bank_transaction').innerJoin('bank_account', 'bank_account.id', 'bank_transaction.bank_account_id')
+    .select(['bank_transaction.id', 'bank_transaction.booking_date', 'bank_transaction.amount_cents', 'bank_transaction.counterparty_name', 'bank_transaction.remittance', 'bank_transaction.status', 'bank_account.ledger_account_id', 'bank_account.name as bank_name'])
+    .where('bank_transaction.organization_id', '=', organizationId).where('bank_transaction.id', 'in', ids).orderBy('bank_transaction.booking_date').forUpdate().execute();
+  if (rows.length !== new Set(ids).size || rows.some((r) => r.status !== 'unmatched')) throw new Problem(409, 'not-open', 'Nicht alle gewählten Bewegungen sind noch offen.', 'Lade die Liste neu und wähle noch einmal.');
+  const fallback = (await tx.selectFrom('ledger_setting').select('bank_account_id').where('organization_id', '=', organizationId).executeTakeFirst())?.bank_account_id ?? null;
+  const noAccount = rows.find((r) => !(r.ledger_account_id ?? fallback));
+  if (noAccount) throw new Problem(409, 'bank-ledger-account', `Das Bankkonto ${noAccount.bank_name} hat kein Buchhaltungskonto.`, 'Ordne es unter Buchhaltung → Einstellungen zu.');
+  if (rows.some((r) => r.amount_cents > 0) && rows.some((r) => r.amount_cents < 0)) throw new Problem(400, 'mixed-directions', 'Einnahmen und Ausgaben bitte getrennt buchen.');
+  // Like manual bookings: nothing dated after today (a reversal today would precede it).
+  const today = await orgToday(tx, organizationId);
+  if (rows.some((r) => String(r.booking_date) > today)) throw new Problem(409, 'future-date', 'Eine gewählte Bewegung liegt in der Zukunft.', 'Buche sie an ihrem Buchungstag.');
+  const kind = rows[0]!.amount_cents > 0 ? 'income' : 'expense';
+  for (const r of rows) {
+    const text = [r.counterparty_name, r.remittance].filter(Boolean).join(': ').slice(0, 300) || 'Kontobewegung';
+    const { lines } = await bookingLines(tx, organizationId, { kind, date: r.booking_date, moneyAccountId: r.ledger_account_id ?? fallback, lines: [{ grossCents: Math.abs(r.amount_cents), accountId: b.accountId, sphere: b.sphere, costCenterId: b.costCenterId, taxRateId: b.taxRateId }] });
+    const e = await postEntry(tx, organizationId, { date: r.booking_date, text, source: 'manual', createdBy: userId, lines });
+    await tx.updateTable('bank_transaction').set({ status: 'booked', journal_entry_id: e.id }).where('id', '=', r.id).execute();
+  }
+  return rows.length;
+}
+
+/** Pays invoices from an open incoming movement; the caller checks the sum. */
+async function allocateInvoices(tx: Db, organizationId: string, userId: string | null, t: { id: string; booking_date: string }, allocations: { invoiceId: string; amountCents: number }[]) {
+  for (const a of allocations) {
+    const inv = await tx.selectFrom('invoice').select(['id', 'status', 'total_cents', 'paid_cents', 'kind']).where('id', '=', a.invoiceId).where('organization_id', '=', organizationId).forUpdate().executeTakeFirst();
+    if (!inv || !['open', 'partially_paid'].includes(inv.status) || inv.kind === 'credit_note') throw new Problem(409, 'not-open', 'Eine der Rechnungen ist nicht offen.');
+    if (a.amountCents > inv.total_cents - inv.paid_cents) throw new Problem(400, 'overpayment', 'Ein Betrag ist höher als der offene Betrag der Rechnung.');
+    await assertNotLive(tx, inv.id);
+    await tx.insertInto('allocation').values({ organization_id: organizationId, invoice_id: inv.id, amount_cents: a.amountCents, booked_on: t.booking_date, method: 'transfer', bank_transaction_id: t.id, created_by: userId }).execute();
+    await refreshPayment(tx, inv.id);
+  }
+}
 
 /** Banking is club-wide; group-scoped grants never see bank data. */
 function requireBanking(actor: Actor, level: 'read' | 'write') {
@@ -209,8 +260,28 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
         req.log.error(err, 'automatic matching after import failed');
         warnings.push('Der automatische Abgleich ist fehlgeschlagen. Starte ihn unter Bank → Abgleich mit „Automatisch abgleichen“ erneut.');
       }
+      // Rules marked "automatisch buchen" book what no invoice took, only for an importer who may post to the ledger.
+      let autoBooked = 0;
+      const autoRules = mayBook(actor) ? (await loadRules(db, actor.organizationId)) : [];
+      if (autoRules.some((r) => r.auto_book) && result.ids.length) {
+        const open = await db.selectFrom('bank_transaction').select(['id', 'amount_cents', 'counterparty_name', 'counterparty_iban_hash', 'remittance']).where('id', 'in', result.ids).where('status', '=', 'unmatched').execute();
+        for (const t of open) {
+          const rule = rulesFor(autoRules, t).account;
+          if (!rule?.auto_book) continue;
+          try {
+            await db.transaction().execute(async (tx) => {
+              await bookMovements(tx, actor.organizationId, actor.userId, [t.id], { accountId: rule.account_id!, sphere: rule.sphere, costCenterId: rule.cost_center_id });
+              await audit(tx, actor.organizationId, actor, { action: 'bank_transaction.booked', entityType: 'bank_transaction', entityId: t.id, diff: { rule: [null, rule.name], accountId: [null, rule.account_id] } });
+            });
+            autoBooked++;
+          } catch (err) {
+            // A closed period, a future date or a missing bank ledger account leaves the movement open with its suggestion.
+            req.log.warn({ err, transaction: t.id }, 'automatic rule booking skipped');
+          }
+        }
+      }
       reply.status(201);
-      return { id: result.id, imported: result.imported, duplicates: result.duplicates, autoMatched: matched.matched, returns: matched.returns, warnings };
+      return { id: result.id, imported: result.imported, duplicates: result.duplicates, autoMatched: matched.matched, returns: matched.returns, autoBooked, warnings };
     },
   );
 
@@ -255,7 +326,11 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
       : [];
     const entryIds = rows.map((r) => r.journal_entry_id).filter((x): x is string => !!x);
     const entries = new Map(entryIds.length ? (await db.selectFrom('journal_entry').select(['id', 'number']).where('id', 'in', entryIds).execute()).map((e) => [e.id, Number(e.number)]) : []);
-    return Promise.all(rows.map(async (t) => ({
+    const rules = rows.some((r) => r.status === 'unmatched') ? await loadRules(db, actor.organizationId) : [];
+    return Promise.all(rows.map(async (t) => {
+      const hit = t.status === 'unmatched' ? rulesFor(rules, t) : { account: null, payers: [] };
+      const a = hit.account;
+      return {
       id: t.id,
       bankAccountId: t.bank_account_id,
       bookingDate: t.booking_date,
@@ -269,8 +344,10 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
       note: t.note,
       journalNumber: t.journal_entry_id ? (entries.get(t.journal_entry_id) ?? null) : null,
       allocations: allocations.filter((a) => a.bank_transaction_id === t.id).map((a) => ({ invoiceId: a.invoice_id, number: a.number, amountCents: a.amount_cents })),
-      suggestions: t.status === 'unmatched' ? await suggestionsFor(db, actor.organizationId, t, re) : [],
-    })));
+      suggestions: t.status === 'unmatched' ? await suggestionsFor(db, actor.organizationId, t, re, hit.payers.map((p) => ({ personId: p.person_id!, reason: `Regel „${p.name}“` }))) : [],
+      rule: a ? { id: a.id, name: a.name, accountId: a.account_id!, accountLabel: a.account_label ?? '', sphere: a.sphere, costCenterId: a.cost_center_id, autoBook: a.auto_book } : null,
+    };
+    }));
   }
 
   async function loadTx(actor: Actor, id: string) {
@@ -303,16 +380,19 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
       if (t.amount_cents <= 0) throw new Problem(400, 'not-incoming', 'Nur Zahlungseingänge lassen sich Rechnungen zuordnen.');
       const sum = req.body.allocations.reduce((s, a) => s + a.amountCents, 0);
       if (sum !== t.amount_cents) throw new Problem(400, 'sum-mismatch', 'Die Summe der Zuordnungen muss dem Betrag der Buchung entsprechen.', `Buchung ${(t.amount_cents / 100).toFixed(2)} €, zugeordnet ${(sum / 100).toFixed(2)} €.`);
-      for (const a of req.body.allocations) {
-        const inv = await tx.selectFrom('invoice').select(['id', 'status', 'total_cents', 'paid_cents', 'kind']).where('id', '=', a.invoiceId).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
-        if (!inv || !['open', 'partially_paid'].includes(inv.status) || inv.kind === 'credit_note') throw new Problem(409, 'not-open', 'Eine der Rechnungen ist nicht offen.');
-        if (a.amountCents > inv.total_cents - inv.paid_cents) throw new Problem(400, 'overpayment', 'Ein Betrag ist höher als der offene Betrag der Rechnung.');
-        await assertNotLive(tx, inv.id);
-        await tx.insertInto('allocation').values({ organization_id: actor.organizationId, invoice_id: inv.id, amount_cents: a.amountCents, booked_on: t.booking_date, method: 'transfer', bank_transaction_id: t.id, created_by: actor.userId }).execute();
-        await refreshPayment(tx, inv.id);
-      }
+      await allocateInvoices(tx, actor.organizationId, actor.userId, t, req.body.allocations);
       await tx.updateTable('bank_transaction').set({ status: 'matched' }).where('id', '=', t.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'bank_transaction.allocated', entityType: 'bank_transaction', entityId: t.id, diff: { allocations: [null, req.body.allocations] } });
+      // "Künftig Zahlungen von diesem Konto … vorschlagen": a payer rule for this IBAN, once.
+      if (req.body.remember && t.counterparty_iban_hash) {
+        const inv = await tx.selectFrom('invoice').innerJoin('person', 'person.id', 'invoice.recipient_person_id').select(['invoice.recipient_person_id', 'person.first_name', 'person.last_name', 'person.company_name']).where('invoice.id', '=', req.body.allocations[0]!.invoiceId).executeTakeFirstOrThrow();
+        const known = await tx.selectFrom('bank_rule').select('id').where('organization_id', '=', actor.organizationId).where('iban_hash', '=', t.counterparty_iban_hash).where('person_id', '=', inv.recipient_person_id).executeTakeFirst();
+        if (!known) {
+          const name = `Zahlungen für ${inv.company_name ?? [inv.first_name, inv.last_name].filter(Boolean).join(' ')}`.slice(0, 100);
+          const r = await tx.insertInto('bank_rule').values({ organization_id: actor.organizationId, name, iban_hash: t.counterparty_iban_hash, iban_masked: t.counterparty_iban_encrypted ? maskIban(decrypt(t.counterparty_iban_encrypted)) : null, person_id: inv.recipient_person_id, created_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
+          await audit(tx, actor.organizationId, actor, { action: 'bank_rule.created', entityType: 'bank_rule', entityId: r.id, diff: { name: [null, name], learnedFrom: [null, t.id] } });
+        }
+      }
     });
     return (await txDto(actor, [await loadTx(actor, req.params.id)]))[0]!;
   });
@@ -323,30 +403,44 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'ledger', 'write');
     const b = req.body;
     const booked = await db.transaction().execute(async (tx) => {
-      await lockJournal(tx, actor.organizationId);
-      const rows = await tx.selectFrom('bank_transaction').innerJoin('bank_account', 'bank_account.id', 'bank_transaction.bank_account_id')
-        .select(['bank_transaction.id', 'bank_transaction.booking_date', 'bank_transaction.amount_cents', 'bank_transaction.counterparty_name', 'bank_transaction.remittance', 'bank_transaction.status', 'bank_account.ledger_account_id', 'bank_account.name as bank_name'])
-        .where('bank_transaction.organization_id', '=', actor.organizationId).where('bank_transaction.id', 'in', b.transactionIds).orderBy('bank_transaction.booking_date').forUpdate().execute();
-      if (rows.length !== new Set(b.transactionIds).size || rows.some((r) => r.status !== 'unmatched')) throw new Problem(409, 'not-open', 'Nicht alle gewählten Bewegungen sind noch offen.', 'Lade die Liste neu und wähle noch einmal.');
-      // Like payments on invoices: the bank account's own ledger account, else the default bank account.
-      const fallback = (await tx.selectFrom('ledger_setting').select('bank_account_id').where('organization_id', '=', actor.organizationId).executeTakeFirst())?.bank_account_id ?? null;
-      const noAccount = rows.find((r) => !(r.ledger_account_id ?? fallback));
-      if (noAccount) throw new Problem(409, 'bank-ledger-account', `Das Bankkonto ${noAccount.bank_name} hat kein Buchhaltungskonto.`, 'Ordne es unter Buchhaltung → Einstellungen zu.');
-      if (rows.some((r) => r.amount_cents > 0) && rows.some((r) => r.amount_cents < 0)) throw new Problem(400, 'mixed-directions', 'Einnahmen und Ausgaben bitte getrennt buchen.');
-      // Like manual bookings: nothing dated after today (a reversal today would precede it).
-      const today = await orgToday(tx, actor.organizationId);
-      if (rows.some((r) => String(r.booking_date) > today)) throw new Problem(409, 'future-date', 'Eine gewählte Bewegung liegt in der Zukunft.', 'Buche sie an ihrem Buchungstag.');
-      const kind = rows[0]!.amount_cents > 0 ? 'income' : 'expense';
-      for (const r of rows) {
-        const text = [r.counterparty_name, r.remittance].filter(Boolean).join(': ').slice(0, 300) || 'Kontobewegung';
-        const { lines } = await bookingLines(tx, actor.organizationId, { kind, date: r.booking_date, moneyAccountId: r.ledger_account_id ?? fallback, lines: [{ grossCents: Math.abs(r.amount_cents), accountId: b.accountId, sphere: b.sphere, costCenterId: b.costCenterId, taxRateId: b.taxRateId }] });
-        const e = await postEntry(tx, actor.organizationId, { date: r.booking_date, text, source: 'manual', createdBy: actor.userId, lines });
-        await tx.updateTable('bank_transaction').set({ status: 'booked', journal_entry_id: e.id }).where('id', '=', r.id).execute();
-      }
-      await audit(tx, actor.organizationId, actor, { action: 'bank_transaction.booked', entityType: 'ledger_account', entityId: b.accountId, diff: { transactions: [null, rows.length], sphere: [null, b.sphere ?? null] } });
-      return rows.length;
+      const n = await bookMovements(tx, actor.organizationId, actor.userId, b.transactionIds, b);
+      await audit(tx, actor.organizationId, actor, { action: 'bank_transaction.booked', entityType: 'ledger_account', entityId: b.accountId, diff: { transactions: [null, n], sphere: [null, b.sphere ?? null] } });
+      return n;
     });
     return { booked };
+  });
+
+  app.post('/bank-transactions/:id/split', { schema: { tags, summary: 'Eine Kontobewegung auf mehrere Rechnungen und/oder Buchhaltungskonten aufteilen (Summe muss dem Betrag auf den Cent entsprechen)', params: idParam, body: splitInput, response: { 200: bankTx } } }, async (req) => {
+    const actor = requireActor(req);
+    requireBanking(actor, 'write');
+    const b = req.body;
+    if (b.allocations.length) requirePermission(actor, 'invoices', 'write');
+    if (b.postings.length) requireClubWide(actor, 'ledger', 'write');
+    await db.transaction().execute(async (tx) => {
+      if (b.postings.length) await lockJournal(tx, actor.organizationId);
+      const t = await tx.selectFrom('bank_transaction').innerJoin('bank_account', 'bank_account.id', 'bank_transaction.bank_account_id').selectAll('bank_transaction').select(['bank_account.ledger_account_id', 'bank_account.name as bank_name']).where('bank_transaction.id', '=', req.params.id).where('bank_transaction.organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
+      if (!t) throw notFound('Buchung');
+      if (t.status !== 'unmatched') throw new Problem(409, 'not-open', 'Diese Buchung ist schon zugeordnet.');
+      if (b.allocations.length && t.amount_cents <= 0) throw new Problem(400, 'not-incoming', 'Nur Zahlungseingänge lassen sich Rechnungen zuordnen.');
+      const sum = [...b.allocations, ...b.postings].reduce((s, p) => s + p.amountCents, 0);
+      const amount = Math.abs(t.amount_cents);
+      if (sum !== amount) throw new Problem(400, 'sum-mismatch', 'Die Teile müssen zusammen den Betrag der Buchung ergeben.', `Buchung ${(amount / 100).toFixed(2)} €, aufgeteilt ${(sum / 100).toFixed(2)} €, Differenz ${((amount - sum) / 100).toFixed(2)} €.`);
+      await allocateInvoices(tx, actor.organizationId, actor.userId, t, b.allocations);
+      let entryId: string | null = null;
+      if (b.postings.length) {
+        const fallback = (await tx.selectFrom('ledger_setting').select('bank_account_id').where('organization_id', '=', actor.organizationId).executeTakeFirst())?.bank_account_id ?? null;
+        if (!(t.ledger_account_id ?? fallback)) throw new Problem(409, 'bank-ledger-account', `Das Bankkonto ${t.bank_name} hat kein Buchhaltungskonto.`, 'Ordne es unter Buchhaltung → Einstellungen zu.');
+        if (String(t.booking_date) > (await orgToday(tx, actor.organizationId))) throw new Problem(409, 'future-date', 'Diese Bewegung liegt in der Zukunft.', 'Buche sie an ihrem Buchungstag.');
+        const kind = t.amount_cents > 0 ? 'income' : 'expense';
+        // Only the ledger parts go into this entry; the invoice parts are posted as payments by the ledger sync.
+        const { lines } = await bookingLines(tx, actor.organizationId, { kind, date: t.booking_date, moneyAccountId: t.ledger_account_id ?? fallback, lines: b.postings.map((p) => ({ grossCents: p.amountCents, accountId: p.accountId, sphere: p.sphere, costCenterId: p.costCenterId, taxRateId: p.taxRateId, text: p.text })) });
+        const text = [t.counterparty_name, t.remittance].filter(Boolean).join(': ').slice(0, 300) || 'Kontobewegung';
+        entryId = (await postEntry(tx, actor.organizationId, { date: t.booking_date, text, source: 'manual', createdBy: actor.userId, lines })).id;
+      }
+      await tx.updateTable('bank_transaction').set(entryId ? { status: 'booked', journal_entry_id: entryId } : { status: 'matched' }).where('id', '=', t.id).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'bank_transaction.split', entityType: 'bank_transaction', entityId: t.id, diff: { allocations: [null, b.allocations], postings: [null, b.postings] } });
+    });
+    return (await txDto(actor, [await loadTx(actor, req.params.id)]))[0]!;
   });
 
   app.post('/bank-transactions/:id/ignore', { schema: { tags, summary: 'Buchung ohne Rechnung abhaken (z. B. Bankgebühr), mit Notiz', params: idParam, body: z.object({ note: z.string().trim().min(2).max(300) }), response: { 200: bankTx } } }, async (req) => {
@@ -372,16 +466,18 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
       if (ret) throw new Problem(409, 'is-return', 'Eine verbuchte Rücklastschrift lässt sich nicht aufheben. Ziehe die Rechnung erneut ein oder buche sie aus.');
       const lock = (await tx.selectFrom('ledger_setting').select('lock_date').where('organization_id', '=', actor.organizationId).executeTakeFirst())?.lock_date;
       if (lock && t.booking_date <= lock) throw new Problem(409, 'period-locked', 'Diese Kontobewegung liegt in einem abgeschlossenen Zeitraum.', 'Die Zuordnung lässt sich danach nicht neu setzen. Korrigiere bei der Rechnung (Zahlung zurücknehmen und neu erfassen) oder öffne den Zeitraum wieder.');
+      const allocations = await tx.selectFrom('allocation').select(['id', 'invoice_id', 'collection_item_id']).where('bank_transaction_id', '=', t.id).where('status', '=', 'confirmed').execute();
       if (t.status === 'booked') {
         requireClubWide(actor, 'ledger', 'write');
+        // A split also paid invoices: those payments are taken back together with the entry.
+        if (allocations.length) requirePermission(actor, 'invoices', 'write');
         await lockJournal(tx, actor.organizationId);
         // Unlink first (the booking check), then reverse: the original entry stays, its counter-entry is dated today.
         await tx.updateTable('bank_transaction').set({ status: 'unmatched', note: null, journal_entry_id: null }).where('id', '=', t.id).execute();
         await reverseEntry(tx, actor.organizationId, t.journal_entry_id!, await orgToday(tx, actor.organizationId), actor.userId);
         await audit(tx, actor.organizationId, actor, { action: 'bank_transaction.unbooked', entityType: 'bank_transaction', entityId: t.id });
-        return;
+        if (!allocations.length) return;
       }
-      const allocations = await tx.selectFrom('allocation').select(['id', 'invoice_id', 'collection_item_id']).where('bank_transaction_id', '=', t.id).where('status', '=', 'confirmed').execute();
       for (const a of allocations) {
         await tx.updateTable('allocation').set({ status: 'reversed', reversed_at: new Date() }).where('id', '=', a.id).execute();
         await refreshPayment(tx, a.invoice_id);
@@ -426,4 +522,109 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     requirePermission(actor, 'invoices', 'write');
     return autoMatch(db, actor.organizationId, actor);
   });
+
+  // ---------- Booking rules ----------
+
+  const invalid = (field: string, message: string) => new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field, message }] });
+
+  async function ruleDto(actor: Actor, id?: string) {
+    let q = db
+      .selectFrom('bank_rule')
+      .leftJoin('ledger_account', 'ledger_account.id', 'bank_rule.account_id')
+      .leftJoin('person', 'person.id', 'bank_rule.person_id')
+      .selectAll('bank_rule')
+      .select([sql<string | null>`ledger_account.number || ' ' || ledger_account.name`.as('account_label'), sql<string | null>`coalesce(person.company_name, nullif(trim(coalesce(person.first_name, '') || ' ' || coalesce(person.last_name, '')), ''))`.as('person_name')])
+      .where('bank_rule.organization_id', '=', actor.organizationId);
+    if (id) q = q.where('bank_rule.id', '=', id);
+    const rows = await q.orderBy('bank_rule.created_at').orderBy('bank_rule.id').execute();
+    return rows.map((r) => ({ id: r.id, name: r.name, counterpartyContains: r.counterparty_contains, purposeContains: r.purpose_contains, ibanMasked: r.iban_masked, accountId: r.account_id, accountLabel: r.account_label, sphere: r.sphere, costCenterId: r.cost_center_id, personId: r.person_id, personName: r.person_name, autoBook: r.auto_book }));
+  }
+
+  /** Checks a rule against this club's accounts, cost centres and people, and resolves the IBAN condition. */
+  async function ruleValues(actor: Actor, b: z.infer<typeof bankRuleInput>, keep: { iban_hash: string | null; iban_masked: string | null } = { iban_hash: null, iban_masked: null }) {
+    // shortcut: an edit keeps the stored IBAN unless a new one is given; to drop it, delete the rule and create it anew.
+    let ibanHash = keep.iban_hash;
+    let ibanMasked = keep.iban_masked;
+    if (b.iban) [ibanHash, ibanMasked] = [blindIndex(b.iban), maskIban(b.iban)];
+    else if (b.fromTransactionId) {
+      const t = await db.selectFrom('bank_transaction').select(['counterparty_iban_hash', 'counterparty_iban_encrypted']).where('id', '=', b.fromTransactionId).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+      if (!t) throw notFound('Buchung');
+      if (t.counterparty_iban_hash && t.counterparty_iban_encrypted) [ibanHash, ibanMasked] = [t.counterparty_iban_hash, maskIban(decrypt(t.counterparty_iban_encrypted))];
+    }
+    if (!b.counterpartyContains && !b.purposeContains && !ibanHash) throw invalid('counterpartyContains', 'Gib mindestens eine Bedingung an: Gegenpartei, IBAN oder Verwendungszweck.');
+    if (!b.accountId === !b.personId) throw invalid('accountId', 'Wähle entweder ein Buchhaltungskonto oder eine zahlende Person.');
+    let accountKind: string | null = null;
+    if (b.accountId) {
+      const acc = await db.selectFrom('ledger_account').select(['kind', 'retired_at']).where('id', '=', b.accountId).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+      if (!acc || acc.retired_at || !['income', 'expense'].includes(acc.kind)) throw invalid('accountId', 'Bitte ein Einnahmen- oder Ausgabenkonto wählen.');
+      accountKind = acc.kind;
+    }
+    if (b.costCenterId && !(await db.selectFrom('cost_center').select('id').where('id', '=', b.costCenterId).where('organization_id', '=', actor.organizationId).executeTakeFirst())) throw invalid('costCenterId', 'Kostenstelle nicht gefunden.');
+    if (b.personId && !(await db.selectFrom('person').select('id').where('id', '=', b.personId).where('organization_id', '=', actor.organizationId).executeTakeFirst())) throw invalid('personId', 'Person nicht gefunden.');
+    if (b.autoBook && !b.accountId) throw invalid('autoBook', 'Automatisch buchen geht nur mit einem Buchhaltungskonto.');
+    if (b.autoBook && !mayBook(actor)) throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', 'Automatisch buchen braucht Schreibrechte für die Buchhaltung.', { permission: 'ledger:write (ganzer Verein)' });
+    return {
+      accountKind,
+      values: { name: b.name, counterparty_contains: b.counterpartyContains, purpose_contains: b.purposeContains, iban_hash: ibanHash, iban_masked: ibanMasked, account_id: b.accountId ?? null, sphere: b.accountId ? (b.sphere ?? null) : null, cost_center_id: b.accountId ? (b.costCenterId ?? null) : null, person_id: b.personId ?? null, auto_book: b.autoBook },
+    };
+  }
+
+  app.get('/bank-rules', { schema: { tags, summary: 'Buchungsregeln für Kontobewegungen', response: { 200: z.array(bankRule) } } }, async (req) => {
+    const actor = requireActor(req);
+    requireBanking(actor, 'read');
+    return ruleDto(actor);
+  });
+
+  app.post('/bank-rules', { schema: { tags, summary: 'Buchungsregel anlegen (Bedingungen → Konto, Sphäre, Kostenstelle oder zahlende Person)', body: bankRuleInput, response: { 201: bankRule } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requireBanking(actor, 'write');
+    const { values } = await ruleValues(actor, req.body);
+    const id = await db.transaction().execute(async (tx) => {
+      const r = await tx.insertInto('bank_rule').values({ organization_id: actor.organizationId, ...values, created_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
+      await audit(tx, actor.organizationId, actor, { action: 'bank_rule.created', entityType: 'bank_rule', entityId: r.id, diff: { name: [null, values.name], accountId: [null, values.account_id], personId: [null, values.person_id], autoBook: [null, values.auto_book] } });
+      return r.id;
+    });
+    reply.status(201);
+    return (await ruleDto(actor, id))[0]!;
+  });
+
+  app.put('/bank-rules/:id', { schema: { tags, summary: 'Buchungsregel ändern', params: idParam, body: bankRuleInput, response: { 200: bankRule } } }, async (req) => {
+    const actor = requireActor(req);
+    requireBanking(actor, 'write');
+    const old = await db.selectFrom('bank_rule').select(['iban_hash', 'iban_masked']).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+    if (!old) throw notFound('Regel');
+    const { values } = await ruleValues(actor, req.body, old);
+    await db.transaction().execute(async (tx) => {
+      await tx.updateTable('bank_rule').set(values).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'bank_rule.updated', entityType: 'bank_rule', entityId: req.params.id, diff: { name: [null, values.name], accountId: [null, values.account_id], autoBook: [null, values.auto_book] } });
+    });
+    return (await ruleDto(actor, req.params.id))[0]!;
+  });
+
+  app.delete('/bank-rules/:id', { schema: { tags, summary: 'Buchungsregel löschen (Buchungen bleiben)', params: idParam, body: z.object({}).optional(), response: { 204: z.null() } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requireBanking(actor, 'write');
+    await db.transaction().execute(async (tx) => {
+      const r = await tx.deleteFrom('bank_rule').where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).returning('name').executeTakeFirst();
+      if (!r) throw notFound('Regel');
+      await audit(tx, actor.organizationId, actor, { action: 'bank_rule.deleted', entityType: 'bank_rule', entityId: req.params.id, diff: { name: [r.name, null] } });
+    });
+    reply.status(204);
+    return null;
+  });
+
+  app.post(
+    '/bank-rules/preview',
+    { schema: { tags, summary: 'Vorschau: welche offenen Kontobewegungen eine (auch noch nicht gespeicherte) Regel treffen würde', body: bankRuleInput, response: { 200: z.array(z.object({ id: z.uuid(), bookingDate: z.string(), amountCents: z.number(), counterpartyName: z.string().nullable(), remittance: z.string() })) } } },
+    async (req) => {
+      const actor = requireActor(req);
+      requireBanking(actor, 'read');
+      const { values, accountKind } = await ruleValues(actor, { ...req.body, autoBook: false });
+      const open = await db.selectFrom('bank_transaction').select(['id', 'booking_date', 'amount_cents', 'counterparty_name', 'counterparty_iban_hash', 'remittance']).where('organization_id', '=', actor.organizationId).where('status', '=', 'unmatched').orderBy('booking_date', 'desc').orderBy('id').limit(2000).execute();
+      return open
+        .filter((t) => ruleMatches({ ...values, account_kind: accountKind }, t))
+        .slice(0, 200)
+        .map((t) => ({ id: t.id, bookingDate: t.booking_date, amountCents: t.amount_cents, counterpartyName: t.counterparty_name, remittance: t.remittance }));
+    },
+  );
 };

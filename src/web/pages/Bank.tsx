@@ -14,7 +14,6 @@ import { api, ApiError } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { useTitle } from '../lib/useTitle.ts';
 
-const RETURN_TEXT: Record<string, string> = { AC01: 'IBAN fehlerhaft', AC04: 'Konto erloschen', AC06: 'Konto gesperrt', AM04: 'Konto nicht gedeckt', MD01: 'Kein gültiges Mandat', MD06: 'Widerspruch durch Zahler', MD07: 'Kontoinhaber verstorben', MS02: 'Widerspruch durch Zahler', MS03: 'Ohne Angabe von Gründen' };
 
 export function BankLayout({ me, children }: { me: Me; children: React.ReactNode }) {
   return (
@@ -24,6 +23,7 @@ export function BankLayout({ me, children }: { me: Me; children: React.ReactNode
         {me.permissions.banking !== 'none' && <NavLink to="/bank" end>Konten</NavLink>}
         {me.permissions.banking !== 'none' && <NavLink to="/bank/abgleich">Abgleich</NavLink>}
         {me.permissions.sepa !== 'none' && <NavLink to="/bank/lastschriften">Lastschriften</NavLink>}
+        {me.permissions.banking !== 'none' && <NavLink to="/bank/regeln">Regeln</NavLink>}
       </nav>
       {children}
     </div>
@@ -71,8 +71,8 @@ export function BankAccounts({ me }: { me: Me }) {
     try {
       const content = await file.text();
       const format = /<\?xml|<Document/i.test(content.slice(0, 500)) ? 'camt053' : 'csv';
-      const r = await api<{ imported: number; duplicates: number; autoMatched: number; returns: number; warnings: string[] }>(`/bank-accounts/${target}/imports`, { method: 'POST', body: { format, fileName: file.name, content, balanceOverrideReason } });
-      setResult(`${r.imported} Buchungen eingelesen${r.duplicates ? `, ${r.duplicates} doppelte übersprungen` : ''}. ${r.autoMatched} automatisch zugeordnet${r.returns ? `, ${r.returns} Rücklastschriften verbucht` : ''}.${r.warnings.length ? ' ' + r.warnings.join(' ') : ''}`);
+      const r = await api<{ imported: number; duplicates: number; autoMatched: number; returns: number; autoBooked: number; warnings: string[] }>(`/bank-accounts/${target}/imports`, { method: 'POST', body: { format, fileName: file.name, content, balanceOverrideReason } });
+      setResult(`${r.imported} Buchungen eingelesen${r.duplicates ? `, ${r.duplicates} doppelte übersprungen` : ''}. ${r.autoMatched} automatisch zugeordnet${r.returns ? `, ${r.returns} Rücklastschriften verbucht` : ''}${r.autoBooked ? `, ${r.autoBooked} nach Regel gebucht` : ''}.${r.warnings.length ? ' ' + r.warnings.join(' ') : ''}`);
       await Promise.all([qc.invalidateQueries({ queryKey: ['bank-accounts'] }), qc.invalidateQueries({ queryKey: ['bank-imports'] }), qc.invalidateQueries({ queryKey: ['bank-tx'] }), qc.invalidateQueries({ queryKey: ['invoices'] })]);
     } catch (err) {
       if (err instanceof ApiError && err.problem.type.endsWith('/balance-mismatch')) setPending({ file, message: errText(err) });
@@ -158,150 +158,6 @@ export function BankAccounts({ me }: { me: Me }) {
         </section>
       )}
     </BankLayout>
-  );
-}
-
-// ---------- Reconciliation inbox ----------
-
-export function Reconciliation({ me }: { me: Me }) {
-  useTitle('Abgleich');
-  const qc = useQueryClient();
-  const canWrite = me.permissions.banking === 'write' && me.permissions.invoices === 'write';
-  const [status, setStatus] = useState<'unmatched' | 'matched' | 'ignored' | 'booked'>('unmatched');
-  // Booking without invoice goes into the ledger: needs ledger rights too.
-  const canBook = me.permissions.banking === 'write' && me.permissions.ledger === 'write';
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const txs = useQuery({ queryKey: ['bank-tx', status], queryFn: () => api<BankTx[]>(`/bank-transactions?status=${status}`) });
-  const [message, setMessage] = useState<string>();
-  const [open, setOpen] = useState<string | null>(null);
-
-  async function act(path: string, body: unknown) {
-    setMessage(undefined);
-    try {
-      await api(path, { method: 'POST', body });
-      await Promise.all([qc.invalidateQueries({ queryKey: ['bank-tx'] }), qc.invalidateQueries({ queryKey: ['invoices'] }), qc.invalidateQueries({ queryKey: ['bank-accounts'] })]);
-      setOpen(null);
-      setSelected(new Set());
-    } catch (err) {
-      setMessage(errText(err));
-    }
-  }
-  const selectable = canBook && status === 'unmatched';
-  const chosen = txs.data?.filter((t) => selected.has(t.id)) ?? [];
-  const toggle = (id: string) => setSelected((s) => {
-    const n = new Set(s);
-    if (n.has(id)) n.delete(id);
-    else n.add(id);
-    return n;
-  });
-
-  return (
-    <BankLayout me={me}>
-      <div className="toolbar">
-        <div className="segmented" role="group" aria-label="Ansicht">
-          {(['unmatched', 'matched', 'booked', 'ignored'] as const).map((s) => <button key={s} aria-pressed={status === s} onClick={() => { setStatus(s); setSelected(new Set()); }}>{{ unmatched: 'Offen', matched: 'Zugeordnet', booked: 'Gebucht', ignored: 'Abgehakt' }[s]}</button>)}
-        </div>
-        <span style={{ flex: 1 }} />
-        {canWrite && status === 'unmatched' && <button className="btn" onClick={() => void act('/bank-transactions/match', {})}>Automatisch abgleichen</button>}
-      </div>
-      {message && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{message}</div>}
-      {selectable && chosen.length > 0 && <BookBar chosen={chosen} act={act} />}
-      <div className="table-wrap">
-        {txs.data?.length === 0 ? (
-          <div className="empty-state"><h3>{status === 'unmatched' ? 'Alles abgeglichen.' : 'Keine Buchungen.'}</h3><p>{status === 'unmatched' ? 'Jede eingelesene Buchung ist einer Rechnung zugeordnet oder abgehakt.' : 'Hier erscheinen Buchungen, sobald Du Auszüge einliest.'}</p></div>
-        ) : (
-          <table className="table" aria-label="Kontobewegungen">
-            <thead><tr>{selectable && <th scope="col"><span className="sr-only">Auswahl</span></th>}<th scope="col" className="num">Datum</th><th scope="col">Von / an</th><th scope="col" className="hide-sm">Verwendungszweck</th><th scope="col" className="num">Betrag</th><th scope="col">{status === 'unmatched' ? 'Vorschlag' : 'Zuordnung'}</th></tr></thead>
-            <tbody>
-              {txs.data?.map((t) => (
-                <TxRow key={t.id} t={t} canWrite={canWrite} canBook={canBook} expanded={open === t.id} onToggle={() => setOpen(open === t.id ? null : t.id)} act={act} select={selectable ? { checked: selected.has(t.id), toggle: () => toggle(t.id) } : undefined} />
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </BankLayout>
-  );
-}
-
-function TxRow({ t, canWrite, canBook, expanded, onToggle, act, select }: { t: BankTx; canWrite: boolean; canBook: boolean; expanded: boolean; onToggle: () => void; act: (path: string, body: unknown) => Promise<void>; select?: { checked: boolean; toggle: () => void } }) {
-  const best = t.suggestions[0];
-  // One click only for a confident suggestion that settles the invoice exactly.
-  const oneClick = best && best.score >= 75 && best.openCents === t.amountCents;
-  return (
-    <>
-      <tr>
-        {select && <td style={{ width: 32 }}><input type="checkbox" aria-label={`${formatDate(t.bookingDate)} ${t.counterpartyName ?? ''} ${euro(t.amountCents)} auswählen`} checked={select.checked} onChange={select.toggle} /></td>}
-        <td className="num" style={{ whiteSpace: 'nowrap' }}>{formatDate(t.bookingDate)}</td>
-        <td>
-          <span className="name">{t.counterpartyName ?? '—'}</span>
-          {t.counterpartyIbanMasked && <div className="meta">{t.counterpartyIbanMasked}</div>}
-          {t.returnReason && <div className="meta" style={{ color: 'var(--danger)' }}>Rücklastschrift: {RETURN_TEXT[t.returnReason] ?? t.returnReason}</div>}
-        </td>
-        <td className="hide-sm muted" style={{ maxWidth: 320 }}>{t.remittance}</td>
-        <td className="num" style={{ color: t.amountCents < 0 ? 'var(--danger)' : undefined }}>{euro(t.amountCents)}</td>
-        <td>
-          {t.status === 'matched' && (
-            <>
-              {t.allocations.map((a) => <div key={a.invoiceId}><Link to={`/rechnungen/${a.invoiceId}`}>{a.number}</Link> <span className="muted num">{euro(a.amountCents)}</span></div>)}
-              {t.allocations.length === 0 && <span className="muted">Rücklastschrift verbucht</span>}
-              {canWrite && t.allocations.length > 0 && <button className="btn btn-ghost" onClick={() => void act(`/bank-transactions/${t.id}/unmatch`, {})}>Aufheben</button>}
-            </>
-          )}
-          {t.status === 'ignored' && <span className="muted">{t.note}</span>}
-          {t.status === 'booked' && (
-            <>
-              <span>Buchung Nr. {t.journalNumber}</span>
-              {canBook && <button className="btn btn-ghost" onClick={() => void act(`/bank-transactions/${t.id}/unmatch`, {})}>Stornieren</button>}
-            </>
-          )}
-          {t.status === 'unmatched' && canWrite && (
-            <div className="inline-edit" style={{ flexWrap: 'wrap' }}>
-              {best && oneClick && <button className="btn btn-primary" title={best.rule} onClick={() => void act(`/bank-transactions/${t.id}/allocate`, { allocations: [{ invoiceId: best.invoiceId, amountCents: t.amountCents }] })}>{best.number} zuordnen</button>}
-              <button className="btn btn-ghost" aria-expanded={expanded} onClick={onToggle}>{best && oneClick ? 'Andere …' : 'Zuordnen …'}</button>
-            </div>
-          )}
-        </td>
-      </tr>
-      {expanded && (
-        <tr>
-          <td colSpan={select ? 6 : 5} style={{ background: 'var(--surface-sunk)', padding: 'var(--s-4)' }}>
-            <TxActions t={t} act={act} />
-          </td>
-        </tr>
-      )}
-    </>
-  );
-}
-
-function TxActions({ t, act }: { t: BankTx; act: (path: string, body: unknown) => Promise<void> }) {
-  const [invoice, setInvoice] = useState(t.suggestions[0]?.invoiceId ?? '');
-  return (
-    <div style={{ display: 'grid', gap: 'var(--s-3)' }}>
-      {t.amountCents > 0 && (
-        <form className="inline-edit" style={{ flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); void act(`/bank-transactions/${t.id}/allocate`, { allocations: [{ invoiceId: invoice, amountCents: t.amountCents }] }); }}>
-          <label htmlFor={`inv-${t.id}`}>Rechnung</label>
-          <select id={`inv-${t.id}`} className="select" value={invoice} onChange={(e) => setInvoice(e.target.value)}>
-            <option value="">Bitte wählen</option>
-            {t.suggestions.map((s) => <option key={s.invoiceId} value={s.invoiceId}>{s.number} · {s.recipientName} · offen {euro(s.openCents)} ({s.rule})</option>)}
-          </select>
-          <button className="btn btn-primary" disabled={!invoice}>Ganzen Betrag zuordnen</button>
-          <span className="meta">Andere Rechnung? Trag die Zahlung dort von Hand ein und hake diese Buchung ab.</span>
-        </form>
-      )}
-      {t.amountCents < 0 && (
-        <form className="inline-edit" style={{ flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); void act(`/bank-transactions/${t.id}/return`, { endToEndId: new FormData(e.currentTarget).get('e2e') }); }}>
-          <label htmlFor={`e2e-${t.id}`}>Rücklastschrift zu Einzugsposition</label>
-          <input id={`e2e-${t.id}`} name="e2e" className="input" style={{ width: 220 }} placeholder="End-to-End-Referenz (OV…)" defaultValue={t.endToEndId ?? ''} />
-          <button className="btn">Als Rücklastschrift buchen</button>
-        </form>
-      )}
-      <form className="inline-edit" style={{ flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); void act(`/bank-transactions/${t.id}/ignore`, { note: new FormData(e.currentTarget).get('note') }); }}>
-        <label htmlFor={`note-${t.id}`}>Ohne Rechnung abhaken</label>
-        <input id={`note-${t.id}`} name="note" className="input" style={{ width: 260 }} placeholder="z. B. Kontoführungsgebühr" required minLength={2} />
-        <button className="btn">Abhaken</button>
-      </form>
-    </div>
   );
 }
 
@@ -496,7 +352,7 @@ export function CollectionRunDetail({ me }: { me: Me }) {
 }
 
 /** Books the selected movements (all income or all expense) to one ledger account in one step. */
-function BookBar({ chosen, act }: { chosen: BankTx[]; act: (path: string, body: unknown) => Promise<void> }) {
+export function BookBar({ chosen, act }: { chosen: BankTx[]; act: (path: string, body: unknown) => Promise<void> }) {
   const accounts = useQuery({ queryKey: ['ledger-accounts'], queryFn: () => api<{ id: string; number: string; name: string; kind: string; hidden: boolean; retired: boolean }[]>('/ledger/accounts') });
   const incoming = chosen.every((t) => t.amountCents > 0);
   const outgoing = chosen.every((t) => t.amountCents < 0);

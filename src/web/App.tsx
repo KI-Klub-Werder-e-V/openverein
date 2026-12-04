@@ -40,7 +40,8 @@ import { Webhooks } from './pages/settings/Webhooks.tsx';
 import { CustomFieldSettings } from './pages/settings/CustomFieldSettings.tsx';
 import { SecuritySettings } from './pages/settings/SecuritySettings.tsx';
 import { Applications } from './pages/Applications.tsx';
-import { BankAccounts, CollectionRunDetail, Collections, Reconciliation } from './pages/Bank.tsx';
+import { BankAccounts, CollectionRunDetail, Collections } from './pages/Bank.tsx';
+import { BankRules, Reconciliation } from './pages/BankReconciliation.tsx';
 import { Members } from './pages/Members.tsx';
 import { CalendarWidget } from './pages/CalendarWidget.tsx';
 import { Agents } from './pages/settings/Agents.tsx';
@@ -157,6 +158,7 @@ function AdminApp() {
         <Route path="/bank" element={<BankAccounts me={me.data} />} />
         <Route path="/bank/abgleich" element={<Reconciliation me={me.data} />} />
         <Route path="/bank/lastschriften" element={<Collections me={me.data} />} />
+        <Route path="/bank/regeln" element={<BankRules me={me.data} />} />
         <Route path="/bank/lastschriften/:id" element={<CollectionRunDetail me={me.data} />} />
         <Route path="/einstellungen" element={<SettingsLayout me={me.data} />}>
           <Route index element={<ClubSettings me={me.data} />} />

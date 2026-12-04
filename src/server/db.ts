@@ -531,6 +531,23 @@ export interface BankTransactionTable {
   journal_entry_id: string | null;
 }
 
+export interface BankRuleTable {
+  id: Generated<string>;
+  organization_id: string;
+  name: string;
+  counterparty_contains: string | null;
+  iban_hash: string | null;
+  iban_masked: string | null;
+  purpose_contains: string | null;
+  account_id: string | null;
+  sphere: Sphere | null;
+  cost_center_id: string | null;
+  person_id: string | null;
+  auto_book: Generated<boolean>;
+  created_by: string | null;
+  created_at: Generated<Timestamp>;
+}
+
 export interface ReturnDebitTable {
   id: Generated<string>;
   organization_id: string;
@@ -977,6 +994,7 @@ export interface Database {
   collection_item_invoice: CollectionItemInvoiceTable;
   bank_statement_import: BankStatementImportTable;
   bank_transaction: BankTransactionTable;
+  bank_rule: BankRuleTable;
   return_debit: ReturnDebitTable;
   calendar: CalendarTable;
   event: EventTable;
