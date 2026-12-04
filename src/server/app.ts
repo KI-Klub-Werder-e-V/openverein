@@ -50,6 +50,7 @@ import { budgetRoutes } from './routes/budget.ts';
 import { pollRoutes } from './routes/polls.ts';
 import { inventoryRoutes } from './routes/inventory.ts';
 import { contactRoutes } from './routes/contacts.ts';
+import { policeCheckRoutes } from './routes/policeChecks.ts';
 import { offerRoutes } from './routes/offers.ts';
 import { taskRoutes } from './routes/tasks.ts';
 import { operatorRoutes } from './routes/operator.ts';
@@ -201,6 +202,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
       await api.register(pollRoutes);
       await api.register(inventoryRoutes);
       await api.register(contactRoutes);
+      await api.register(policeCheckRoutes);
       await api.register(offerRoutes);
       await api.register(taskRoutes);
       await api.register(operatorRoutes);

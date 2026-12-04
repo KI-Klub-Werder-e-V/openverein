@@ -13,6 +13,7 @@ import { pruneJobs, startJobWorker } from './jobs/worker.ts';
 import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks/worker.ts';
 import { runFeeSchedules } from './routes/fees.ts';
 import { pruneGreetings, runGreetings } from './members/greetings.ts';
+import { prunePoliceChecks } from './members/policeChecks.ts';
 import { refreshMemberStatuses } from './members/status.ts';
 import { applyAgeMoves } from './members/ageMoves.ts';
 import { migrate } from './migrate.ts';
@@ -72,6 +73,7 @@ const refresh = () =>
     pruneJobs(db),
     runGreetings(db).then((n) => n && app.log.info(`${n} greeting mails sent`)),
     pruneGreetings(db),
+    prunePoliceChecks(db).then((n) => n && app.log.info(`police check records of ${n} persons deleted (§ 72a)`)),
     runFeeSchedules(db).then((n) => n && app.log.info(`${n} scheduled fee-run previews created`)),
   ]).catch((err) => app.log.error(err));
 await refresh();
