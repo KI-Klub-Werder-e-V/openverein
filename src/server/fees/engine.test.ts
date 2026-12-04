@@ -21,6 +21,30 @@ describe('periods', () => {
   });
 });
 
+describe('pause and reduction', () => {
+  const pause = (start: string, end: string) => ({ kind: 'pause' as const, start, end, reductionCents: null, reductionPercent: null, reason: 'Elternzeit' });
+  const reduction = (start: string, end: string, r: { cents?: number; percent?: number }) => ({ kind: 'reduction' as const, start, end, reductionCents: r.cents ?? null, reductionPercent: r.percent ?? null, reason: 'Studium' });
+
+  it('bills nothing for paused months and prorates a yearly fee by the months left', () => {
+    const monthly = run([assignment({ adjustments: [pause('2026-03-01', '2026-05-31')] })], [plan({ amountCents: 1000, intervalMonths: 1 })], { until: '2026-07-31' });
+    expect(monthly.lines.map((l) => l.periodStart)).toEqual(['2026-01-01', '2026-02-01', '2026-06-01', '2026-07-01']);
+    expect(monthly.skipped.map((x) => x.reason)).toEqual(['Pausiert bis 31.05.2026: Elternzeit.', 'Pausiert bis 31.05.2026: Elternzeit.', 'Pausiert bis 31.05.2026: Elternzeit.']);
+    // Without proration too: a pause cuts the period like an already billed part.
+    const yearly = run([assignment({ adjustments: [pause('2026-04-01', '2026-06-30')] })], [plan({ proration: 'none' })]);
+    expect(yearly.lines.map((l) => [l.periodStart, l.periodEnd, l.amountCents])).toEqual([['2026-01-01', '2026-03-31', 3000], ['2026-07-01', '2026-12-31', 6000]]);
+  });
+
+  it('lowers periods that start inside a reduction by an amount or a percentage, never below 0', () => {
+    const monthly = (r: { cents?: number; percent?: number }) => run([assignment({ adjustments: [reduction('2026-02-01', '2026-03-31', r)] })], [plan({ amountCents: 1000, intervalMonths: 1 })], { until: '2026-04-30' }).lines.map((l) => l.amountCents);
+    expect(monthly({ percent: 50 })).toEqual([1000, 500, 500, 1000]);
+    expect(monthly({ cents: 300 })).toEqual([1000, 700, 700, 1000]);
+    expect(monthly({ cents: 5000 })).toEqual([1000, 0, 0, 1000]);
+    const r = run([assignment({ adjustments: [reduction('2026-01-01', '2026-12-31', { percent: 25 })] })], [plan()]);
+    expect(r.lines[0]!.amountCents).toBe(9000);
+    expect(r.lines[0]!.explanation).toContain('ermäßigt um 25 % bis 31.12.2026 (Studium)');
+  });
+});
+
 describe('assess', () => {
   it('picks the age bracket by the age at the start of each period; an individual amount wins', () => {
     const brackets = { ageBrackets: [{ upToAge: 17, amountCents: 6000 }] };

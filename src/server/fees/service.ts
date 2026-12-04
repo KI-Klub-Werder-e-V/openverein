@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { displayName } from '../../shared/members.ts';
-import type { PreviewMember } from '../../shared/fees.ts';
+import type { PreviewMember, WarningCode } from '../../shared/fees.ts';
 import type { Db, PaymentMethod } from '../db.ts';
 import { scopePredicate } from '../members/query.ts';
 import { assess, type Assignment, type BilledRange, type PlanVersion } from './engine.ts';
@@ -42,6 +42,9 @@ export async function loadInputs(db: Db, organizationId: string, opts: { memberI
     .where('fee_assignment.member_id', 'in', ids)
     .orderBy('fee_assignment.valid_from')
     .execute();
+  const adjustments = assignments.length
+    ? await db.selectFrom('fee_adjustment').select(['assignment_id', 'kind', 'starts_on', 'ends_on', 'reduction_cents', 'reduction_percent', 'reason']).where('assignment_id', 'in', assignments.map((a) => a.id)).orderBy('starts_on').execute()
+    : [];
   const planIds = [...new Set(assignments.map((a) => a.fee_plan_id))];
   const versionRows = planIds.length
     ? await db.selectFrom('fee_plan_version').selectAll().where('fee_plan_id', 'in', planIds).orderBy('valid_from').execute()
@@ -73,7 +76,8 @@ export async function loadInputs(db: Db, organizationId: string, opts: { memberI
       birthDate: m.birth_date,
       assignments: assignments
         .filter((a) => a.member_id === m.id)
-        .map((a) => ({ id: a.id, planId: a.fee_plan_id, planName: a.name, lineText: a.line_text, isMain: a.is_main, validFrom: a.valid_from, validTo: a.valid_to, firstPeriodStart: a.first_period_start, overrideCents: a.override_cents })),
+        .map((a) => ({ id: a.id, planId: a.fee_plan_id, planName: a.name, lineText: a.line_text, isMain: a.is_main, validFrom: a.valid_from, validTo: a.valid_to, firstPeriodStart: a.first_period_start, overrideCents: a.override_cents,
+          adjustments: adjustments.filter((x) => x.assignment_id === a.id).map((x) => ({ kind: x.kind, start: x.starts_on, end: x.ends_on, reductionCents: x.reduction_cents === null ? null : Number(x.reduction_cents), reductionPercent: x.reduction_percent, reason: x.reason })) })),
       billed: billedRows.filter((b) => b.member_id === m.id).map((b) => ({ slot: b.charge_slot, start: b.period_start, end: b.period_end, assignmentId: b.assignment_id })),
     })),
   };
@@ -92,11 +96,13 @@ export function previewFor(m: MemberInputs, versions: Map<string, PlanVersion[]>
   const { lines, skipped } = assess({ assignments: m.assignments, versions, billed: m.billed, until, exitDate: m.exitDate, today, membershipNumber: m.membershipNumber, birthDate: m.birthDate });
   const total = lines.reduce((s, l) => s + l.amountCents, 0);
   const warnings: string[] = [];
+  const warningCodes: WarningCode[] = [];
+  const warn = (code: WarningCode, text: string) => { warningCodes.push(code); warnings.push(text); };
   if (lines.length > 0) {
-    if (m.paymentMethod === 'none') warnings.push('Keine Zahlungsart festgelegt.');
-    if (m.paymentMethod === 'direct_debit' && !hasMandate) warnings.push('Lastschrift gewählt, aber kein aktives SEPA-Mandat.');
-    if (total === 0) warnings.push('Betrag 0 €: es wird keine Rechnung erstellt.');
-    if (m.status === 'resigned') warnings.push(`Gekündigt zum ${m.exitDate?.split('-').reverse().join('.')}.`);
+    if (m.paymentMethod === 'none') warn('no_payment_method', 'Keine Zahlungsart festgelegt.');
+    if (m.paymentMethod === 'direct_debit' && !hasMandate) warn('no_mandate', 'Lastschrift gewählt, aber kein aktives SEPA-Mandat.');
+    if (total === 0) warn('zero_amount', 'Betrag 0 €: es wird keine Rechnung erstellt.');
+    if (m.status === 'resigned') warn('resigned', `Gekündigt zum ${m.exitDate?.split('-').reverse().join('.')}.`);
   }
   return {
     memberId: m.memberId,
@@ -106,6 +112,7 @@ export function previewFor(m: MemberInputs, versions: Map<string, PlanVersion[]>
     lines: lines.map(({ key, assignmentId, slot, kind, periodStart, periodEnd, amountCents, fullCents, catchUp, text, explanation }) => ({ key, assignmentId, slot, kind, periodStart, periodEnd, amountCents, fullCents, catchUp, text, explanation })),
     skipped,
     warnings,
+    warningCodes,
     totalCents: total,
     // A revoked or new mandate changes what the run can collect: it makes the preview stale too.
     hash: inputHash(m, versions, until, hasMandate),

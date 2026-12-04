@@ -67,16 +67,29 @@ export async function lockJournal(tx: Db, organizationId: string) {
   await sql`select pg_advisory_xact_lock(hashtext(${`journal:${organizationId}`}))`.execute(tx);
 }
 
-/** Splits a paid amount over the invoice's VAT groups in proportion to their gross totals; the last group takes the rest. */
-export function splitPayment(amountCents: number, invoiceTotalCents: number, groups: { ratePct: number; grossCents: number }[]) {
+/** Where an invoice line's income posts: its own account, or the default of the invoice kind (null fields). */
+export interface Revenue { accountId: string | null; sphere: Sphere | null; costCenterId: string | null }
+
+/** Splits a paid amount over the invoice's VAT and revenue groups in proportion to their gross totals; the last group takes the rest. */
+export function splitPayment<G extends { ratePct: number; grossCents: number }>(amountCents: number, invoiceTotalCents: number, groups: G[]): (Omit<G, 'grossCents'> & { grossCents: number })[] {
   const live = groups.filter((g) => g.grossCents !== 0);
-  if (!live.length || !invoiceTotalCents) return [{ ratePct: 0, grossCents: amountCents }];
+  if (!live.length || !invoiceTotalCents) return [{ ...(groups[0] ?? ({} as G)), ratePct: 0, grossCents: amountCents }];
   let left = amountCents;
   return live.map((g, i) => {
     const part = i === live.length - 1 ? left : Math.round((amountCents * g.grossCents) / invoiceTotalCents);
     left -= part;
-    return { ratePct: g.ratePct, grossCents: part };
+    return { ...g, grossCents: part };
   });
+}
+
+/** A revenue account must be an active income account of the club; the cost centre must be the club's. */
+export async function assertRevenue(db: Db, organizationId: string, r: { accountId?: string | null; costCenterId?: string | null }) {
+  const invalid = (field: string, message: string) => new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field, message }] });
+  if (r.accountId) {
+    const a = await db.selectFrom('ledger_account').select(['kind', 'retired_at']).where('id', '=', r.accountId).where('organization_id', '=', organizationId).executeTakeFirst();
+    if (!a || a.kind !== 'income' || a.retired_at) throw invalid('accountId', 'Bitte ein aktives Einnahmenkonto wählen.');
+  }
+  if (r.costCenterId && !(await db.selectFrom('cost_center').select('id').where('id', '=', r.costCenterId).where('organization_id', '=', organizationId).executeTakeFirst())) throw invalid('costCenterId', 'Kostenstelle nicht gefunden.');
 }
 
 /**
@@ -109,20 +122,33 @@ export async function syncAllocations(db: Db, organizationId: string) {
   let posted = 0;
   for (const a of pending) {
     const money = a.method === 'cash' ? settings.cash_account_id : (a.ledger_account_id ?? settings.bank_account_id);
-    const income = a.kind === 'dunning_fee' ? settings.dunning_account_id : a.kind === 'other' ? settings.other_income_account_id : settings.fee_account_id;
-    if (!money || !income) continue;
+    const fallback = a.kind === 'dunning_fee' ? settings.dunning_account_id : a.kind === 'other' ? settings.other_income_account_id : settings.fee_account_id;
     const amount = Number(a.amount_cents);
     // A paid credit note is money going back out.
     const out = a.kind === 'credit_note';
-    const sphere = sphereOf(income);
-    const groups = await db.selectFrom('invoice_line').select(['tax_rate', sql<number>`sum(total_cents)::bigint`.as('gross')]).where('invoice_id', '=', a.invoice_id).groupBy('tax_rate').execute();
-    const lines: Line[] = [{ accountId: money, debitCents: out ? 0 : amount, creditCents: out ? amount : 0, sphere }];
-    for (const g of splitPayment(amount, Number(a.total_cents), groups.map((g) => ({ ratePct: Number(g.tax_rate), grossCents: Number(g.gross) })))) {
+    // Each line posts to its own revenue account (fee plan or article), lines without one to the default of the kind.
+    const groups = await db.selectFrom('invoice_line').select(['tax_rate', 'account_id', 'sphere', 'cost_center_id', sql<number>`sum(total_cents)::bigint`.as('gross')]).where('invoice_id', '=', a.invoice_id).groupBy(['tax_rate', 'account_id', 'sphere', 'cost_center_id']).orderBy('account_id').orderBy('tax_rate').execute();
+    // Merged by the account they really post to, so a discount line without an account nets against the fees it reduces.
+    const merged = new Map<string, { ratePct: number; grossCents: number; accountId: string | null; sphere: Sphere | null; costCenterId: string | null }>();
+    for (const g of groups) {
+      const accountId = g.account_id ?? fallback;
+      const key = [g.tax_rate, accountId, g.sphere, g.cost_center_id].join('|');
+      const m = merged.get(key);
+      if (m) m.grossCents += Number(g.gross);
+      else merged.set(key, { ratePct: Number(g.tax_rate), grossCents: Number(g.gross), accountId, sphere: g.sphere, costCenterId: g.cost_center_id });
+    }
+    const parts = splitPayment(amount, Number(a.total_cents), [...merged.values()]).map((g) => ({ ...g, accountId: g.accountId ?? fallback }));
+    if (!money || parts.some((g) => !g.accountId)) continue;
+    const lines: Line[] = [{ accountId: money, debitCents: out ? 0 : amount, creditCents: out ? amount : 0, sphere: parts[0]!.sphere ?? sphereOf(parts[0]!.accountId!) }];
+    for (const g of parts) {
+      const income = g.accountId!;
+      const sphere = g.sphere ?? sphereOf(income);
       const rate = g.ratePct ? rates.find((r) => r.rate_bp === Math.round(g.ratePct * 100) && r.valid_from <= a.booked_on && (!r.valid_to || r.valid_to >= a.booked_on)) : undefined;
       const { net, tax } = splitGross(g.grossCents, rate && rate.output_account_id ? rate.rate_bp : 0);
-      const side = (c: number) => (out ? { debitCents: c, creditCents: 0 } : { debitCents: 0, creditCents: c });
-      lines.push({ accountId: income, ...side(net), sphere, taxRateId: rate?.id ?? null });
-      if (tax) lines.push({ accountId: rate!.output_account_id!, ...side(tax), sphere, taxRateId: rate!.id });
+      // A negative group (a discount on its own account) posts on the other side.
+      const side = (c: number) => ((out ? -c : c) >= 0 ? { debitCents: 0, creditCents: Math.abs(c) } : { debitCents: Math.abs(c), creditCents: 0 });
+      lines.push({ accountId: income, ...side(net), sphere, costCenterId: g.costCenterId, taxRateId: rate?.id ?? null });
+      if (tax) lines.push({ accountId: rate!.output_account_id!, ...side(tax), sphere, costCenterId: g.costCenterId, taxRateId: rate!.id });
     }
     const done = await db.transaction().execute(async (tx) => {
       await lockJournal(tx, organizationId);
