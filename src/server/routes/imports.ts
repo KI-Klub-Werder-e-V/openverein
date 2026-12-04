@@ -3,12 +3,15 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { isValidBic, isValidCreditorId, isValidIban, normalizeIban } from '../../shared/iban.ts';
-import { countryCode, MANDATE_TARGETS, parseCsvLines, parseDate, suggestMapping, TARGETS, uniqueHeaders, type MandateTarget, type Target } from '../../shared/import.ts';
+import { checkCustomValue } from '../../shared/customFields.ts';
+import { contactTypeOf, countryCode, customCell, genderOf, MANDATE_TARGETS, norm, parseCsvLines, parseDate, paymentMethodOf, PRESETS, suggestMapping, tableHeader, TARGETS, type CustomTarget, type MandateTarget, type Preset, type Target } from '../../shared/import.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import { blindIndex, encrypt } from '../crypto.ts';
 import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
+import { campaiReport, campaiReportDto, campaiReportInput } from '../imports/campai.ts';
+import { fieldsFor, writeCustom } from '../members/custom.ts';
 import { orgToday } from '../members/query.ts';
 import { requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
 import { insertMember } from './members.ts';
@@ -17,7 +20,7 @@ import { insertMandate } from './sepa.ts';
 const tags = ['imports'];
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_ROWS = 10_000;
-const targetEnum = z.enum(Object.keys(TARGETS) as [Target, ...Target[]]);
+const targetEnum = z.enum(Object.keys(TARGETS) as [Target, ...Target[]]).or(z.custom<CustomTarget>((v) => typeof v === 'string' && /^custom:[0-9a-f-]{36}$/.test(v), 'Unbekanntes Ziel.'));
 // Import targets and the person column a role may have hidden.
 const FIELD_OF: Partial<Record<Target, string>> = { birthDate: 'birth_date', email: 'email', phone: 'phone', note: 'note', street: 'street', iban: 'iban', bic: 'iban', accountHolder: 'iban', mandateReference: 'iban', mandateDate: 'iban' };
 
@@ -26,7 +29,7 @@ const importInput = z.object({
   content: z.string().max(MAX_BYTES, 'Die Datei ist größer als 5 MB.'),
   mapping: z.record(z.string(), targetEnum.nullable()).optional(),
   matchKey: z.enum(['number', 'email', 'name_birth']).default('number'),
-  preset: z.enum(['easyverein', 'generic']).default('generic'),
+  preset: z.enum(Object.keys(PRESETS) as [Preset, ...Preset[]]).default('generic'),
   /** From the dry run: the import only runs on exactly what was previewed. */
   planHash: z.string().max(100).optional(),
 });
@@ -38,19 +41,29 @@ const previewDto = z.object({
   unmapped: z.array(z.string()),
   rows: z.array(rowResult),
   counts: countsDto,
-  newGroups: z.array(z.string()),
+  /** groups the import creates: tags become segments, departments divisions, Campai groups teams */
+  newGroups: z.array(z.object({ name: z.string(), kind: z.enum(['division', 'segment', 'team']) })),
   planHash: z.string(),
   alreadyImportedAt: z.string().nullable(),
 });
 const runDto = z.object({ id: z.uuid(), kind: z.enum(['members', 'mandates']), fileName: z.string().nullable(), preset: z.string().nullable(), counts: z.record(z.string(), z.number()), createdAt: z.string(), rolledBackAt: z.string().nullable(), rows: z.array(rowResult).optional() });
 
 type Row = Partial<Record<Target, string>>;
+type GroupKind = 'division' | 'segment' | 'team';
+type ContactType = NonNullable<ReturnType<typeof contactTypeOf>>;
 interface Planned {
   line: number;
   action: 'create' | 'update' | 'skip' | 'error';
   name: string;
   messages: string[];
   row: Row;
+  /** custom field values by field id, already checked */
+  custom: Record<string, unknown>;
+  /** a contact without membership (sponsor, customer …): a person only */
+  personOnly: boolean;
+  contactType: ContactType | null;
+  sourceId?: string;
+  debtorNumber?: number;
   memberId?: string;
   personId?: string;
   /** row versions of the matched member, so a change since the dry run makes the plan stale */
@@ -58,7 +71,32 @@ interface Planned {
 }
 
 const like = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
-const splitGroups = (v?: string) => [...new Map((v ?? '').split(/[,;|]/).map((x) => x.trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
+const splitGroups = (v?: string) => [...new Map((v ?? '').split(/[,;|\n]/).map((x) => x.trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
+/** Group columns and the kind of group a new name becomes (PM: tags → segment groups, M08). */
+const groupColumns = (preset: Preset): [Target, GroupKind][] => [['departments', 'division'], ['groups', preset === 'campai' ? 'team' : 'segment'], ['tags', 'segment']];
+
+/** Takes over a debtor number from the old system; the counter continues above it (callers hold the counter lock). */
+async function takeOverDebtorNumber(tx: Db, actor: Actor, personId: string, n: number, source: string) {
+  await tx.insertInto('debtor').values({ person_id: personId, organization_id: actor.organizationId, number: n }).execute();
+  await sql`insert into number_sequence (organization_id, kind, year, next_value) values (${actor.organizationId}, 'debtor', 0, greatest(10000, ${n + 1}))
+    on conflict (organization_id, kind, year) do update set next_value = greatest(number_sequence.next_value, excluded.next_value)`.execute(tx);
+  await audit(tx, actor.organizationId, actor, { action: 'debtor.imported', entityType: 'person', entityId: personId, diff: { debtorNumber: [null, n], source: [null, source] } });
+}
+
+/** Reads the CSV text of an upload into headers and data rows (one header row, or Campai's group row plus column names). */
+function readTable(content: string) {
+  let lines: { cells: string[]; line: number }[];
+  try {
+    lines = parseCsvLines(content);
+  } catch (err) {
+    throw new Problem(400, 'csv', 'Die Datei lässt sich nicht lesen.', (err as Error).message);
+  }
+  const { headers, first } = tableHeader(lines.map((l) => l.cells));
+  const rows = lines.slice(first);
+  if (!rows.length) throw new Problem(400, 'empty', 'Die Datei enthält keine Datenzeilen.');
+  if (rows.length > MAX_ROWS) throw new Problem(400, 'too-many-rows', `Höchstens ${MAX_ROWS} Zeilen pro Import.`);
+  return { headers, rows };
+}
 
 export const importRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
@@ -71,18 +109,16 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
 
   /** Validates every row with the rules the database enforces, and decides create / update / skip / error. */
   async function plan(q: Db, actor: Actor, body: z.infer<typeof importInput>) {
-    let table: { cells: string[]; line: number }[];
-    try {
-      table = parseCsvLines(body.content);
-    } catch (err) {
-      throw new Problem(400, 'csv', 'Die Datei lässt sich nicht lesen.', (err as Error).message);
-    }
-    if (table.length < 2) throw new Problem(400, 'empty', 'Die Datei enthält keine Datenzeilen.');
-    if (table.length - 1 > MAX_ROWS) throw new Problem(400, 'too-many-rows', `Höchstens ${MAX_ROWS} Zeilen pro Import.`);
-    const headers = uniqueHeaders(table[0]!.cells);
-    const mapping = body.mapping ?? suggestMapping(headers);
+    const { headers, rows: table } = readTable(body.content);
+    // The club's custom fields are targets too, suggested by their label.
+    const fields = await fieldsFor(q, actor);
+    const customTargets = Object.fromEntries(fields.map((f) => [`custom:${f.id}`, { synonyms: [norm(f.label), norm(f.key)] }]));
+    const mapping: Record<string, Target | CustomTarget | null> = body.mapping ?? suggestMapping<Target | CustomTarget>(headers, { ...TARGETS, ...customTargets });
+    for (const t of Object.values(mapping)) if (t?.startsWith('custom:') && !customTargets[t]) throw new Problem(400, 'validation', 'Die Zuordnung nennt ein unbekanntes oder archiviertes Feld.', 'Starte den Probelauf ohne diese Zuordnung neu.');
+    const system = PRESETS[body.preset];
+    const kinds = groupColumns(body.preset);
     // Bank data and hidden fields need the same rights as entering them by hand.
-    const mapped = new Set(Object.values(mapping).filter((t): t is Target => !!t));
+    const mapped = new Set(Object.values(mapping).filter((t): t is Target => !!t && !t.startsWith('custom:')));
     const hidden = restrictedFields(actor);
     for (const t of mapped) {
       const col = FIELD_OF[t];
@@ -93,25 +129,51 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
 
     const today = await orgToday(q, actor.organizationId);
     const groups = await q.selectFrom('club_group').select(['id', 'name', 'archived_at']).where('organization_id', '=', actor.organizationId).execute();
-    const newGroups = new Map<string, string>();
+    const newGroups = new Map<string, { name: string; kind: GroupKind }>();
     const seenKeys = new Set<string>();
     const seenNumbers = new Set<string>();
+    const seenDebtors = new Set<number>();
     const planned: Planned[] = [];
-    for (const { cells, line } of table.slice(1)) {
+    for (const { cells, line } of table) {
       const row: Row = {};
+      const rawCustom: Record<string, string> = {};
       headers.forEach((h, j) => {
         const t = mapping[h];
-        if (t && cells[j]?.trim()) row[t] = cells[j]!.trim();
+        if (!t || !cells[j]?.trim()) return;
+        if (t.startsWith('custom:')) rawCustom[t.slice(7)] = cells[j]!.trim();
+        else row[t as Target] = cells[j]!.trim();
       });
       const name = [row.lastName ?? row.companyName, row.firstName].filter(Boolean).join(', ') || `Zeile ${line}`;
       const errors: string[] = [];
       const notes: string[] = [];
       if (cells.length > headers.length && cells.slice(headers.length).some((c) => c.trim())) notes.push('Die Zeile hat mehr Spalten als die Kopfzeile; der Rest wird ignoriert.');
       if (!row.lastName && !row.companyName) errors.push('Nachname oder Firma fehlt.');
-      for (const k of ['birthDate', 'joinDate', 'exitDate', 'mandateDate'] as const) {
+      for (const k of ['birthDate', 'joinDate', 'noticeDate', 'exitDate', 'mandateDate'] as const) {
         if (row[k] && !parseDate(row[k]!)) errors.push(`${TARGETS[k].label} „${row[k]}“ ist kein Datum.`);
       }
-      if (!row.joinDate) errors.push('Eintrittsdatum fehlt.');
+      const contactType = row.contactType ? contactTypeOf(row.contactType) : null;
+      if (row.contactType && !contactType) notes.push(`Kontaktart „${row.contactType}“ unbekannt; sie bleibt offen.`);
+      // A contact that is no member (sponsor, customer …) and has no entry date becomes a person without membership.
+      const personOnly = !!contactType && contactType !== 'member' && !row.joinDate;
+      if (!row.joinDate && !personOnly) errors.push('Eintrittsdatum fehlt.');
+      if (personOnly && kinds.some(([c]) => row[c])) notes.push('Gruppen, Abteilungen und Tags gelten nur für Mitglieder; sie werden hier nicht übernommen.');
+      if (personOnly && row.iban) notes.push('Kein Mitglied: Das Mandat übernimmst Du unter „Debitoren und Mandate“.');
+      if (row.gender && !genderOf(row.gender)) notes.push(`Geschlecht „${row.gender}“ unbekannt; es bleibt leer.`);
+      if (row.paymentMethod && !paymentMethodOf(row.paymentMethod)) notes.push(`Zahlungsart „${row.paymentMethod}“ unbekannt; sie bleibt, wie sie ist.`);
+      if (row.exitReason && row.exitReason.length > 200) errors.push('Austrittsgrund ist länger als 200 Zeichen.');
+      if (row.exitReason && !row.exitDate) notes.push('Austrittsgrund ohne Austrittsdatum wird nicht übernommen.');
+      let debtorNumber: number | undefined;
+      if (row.debtorNumber) {
+        if (/^\d{1,9}$/.test(row.debtorNumber) && Number(row.debtorNumber) > 0) debtorNumber = Number(row.debtorNumber);
+        else errors.push(`Debitornummer „${row.debtorNumber}“ ist keine Zahl (höchstens neun Ziffern).`);
+      }
+      const custom: Record<string, unknown> = {};
+      for (const [id, v] of Object.entries(rawCustom)) {
+        const f = fields.find((x) => x.id === id)!;
+        const r = checkCustomValue({ ...f, required: false }, customCell(f.type, v));
+        if (r.ok) custom[id] = r.value;
+        else errors.push(`${r.message} („${v}“)`);
+      }
       const join = row.joinDate ? parseDate(row.joinDate) : null;
       const exit = row.exitDate ? parseDate(row.exitDate) : null;
       if (row.email && !z.email().safeParse(row.email).success) errors.push(`E-Mail „${row.email}“ ist ungültig.`);
@@ -124,57 +186,80 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       if (row.accountHolder && row.accountHolder.length > 70) errors.push('Kontoinhaber:in ist länger als 70 Zeichen.');
       if (row.country && !countryCode(row.country)) notes.push(`Land „${row.country}“ unbekannt; es bleibt Deutschland.`);
       if (row.membershipNumber && row.membershipNumber.length > 40) errors.push('Mitgliedsnummer ist länger als 40 Zeichen.');
-      const rowNewGroups: string[] = [];
-      for (const g of splitGroups(row.groups)) {
-        const known = groups.find((e) => e.name.toLowerCase() === g.toLowerCase());
-        if (g.length > 120) errors.push(`Gruppenname „${g.slice(0, 30)}…“ ist zu lang.`);
-        else if (known?.archived_at) errors.push(`Gruppe „${known.name}“ ist archiviert.`);
-        else if (!known) rowNewGroups.push(g);
+      const rowNewGroups: { name: string; kind: GroupKind }[] = [];
+      for (const [col, kind] of personOnly ? [] : kinds) {
+        for (const g of splitGroups(row[col])) {
+          const known = groups.find((e) => e.name.toLowerCase() === g.toLowerCase());
+          if (g.length > 120) errors.push(`Gruppenname „${g.slice(0, 30)}…“ ist zu lang.`);
+          else if (known?.archived_at) errors.push(`Gruppe „${known.name}“ ist archiviert.`);
+          else if (!known) rowNewGroups.push({ name: g, kind });
+        }
       }
-      const key = body.matchKey === 'number' ? row.membershipNumber : body.matchKey === 'email' ? (row.email ? `${row.email.toLowerCase()}|${(row.firstName ?? '').toLowerCase()}` : undefined) : row.lastName && row.birthDate ? `${row.lastName.toLowerCase()}|${(row.firstName ?? '').toLowerCase()}|${parseDate(row.birthDate)}` : undefined;
+      // Where the row came from: an id column, else the membership number, else type and contact number.
+      const sourceId = row.sourceId ?? row.membershipNumber ?? (row.contactNumber ? `${contactType ?? 'address'}:${row.contactNumber}` : undefined);
+      const key = sourceId ? `source|${sourceId}` : body.matchKey === 'number' ? row.membershipNumber : body.matchKey === 'email' ? (row.email ? `${row.email.toLowerCase()}|${(row.firstName ?? '').toLowerCase()}` : undefined) : row.lastName && row.birthDate ? `${row.lastName.toLowerCase()}|${(row.firstName ?? '').toLowerCase()}|${parseDate(row.birthDate)}` : undefined;
+      const base = { line, name, row, custom, personOnly, contactType, sourceId };
       if (errors.length) {
-        planned.push({ line, action: 'error', name, messages: [...errors, ...notes], row });
+        planned.push({ ...base, action: 'error', messages: [...errors, ...notes] });
         continue;
       }
       // Only valid rows claim their key, so a later corrected row is not skipped.
       if (key && seenKeys.has(key)) {
-        planned.push({ line, action: 'skip', name, messages: ['Kommt in der Datei doppelt vor.'], row });
+        planned.push({ ...base, action: 'skip', messages: ['Kommt in der Datei doppelt vor.'] });
         continue;
       }
       if (key) seenKeys.add(key);
+      // The source id from an earlier run of the same system wins over every other key (B-spec M10).
+      const bySource = sourceId ? await q.selectFrom('person').leftJoin('member', 'member.person_id', 'person.id').select(['person.id as person_id', 'person.updated_at as person_updated_at', 'member.id', 'member.join_date', 'member.updated_at']).where('person.organization_id', '=', actor.organizationId).where('person.source_system', '=', system).where('person.source_id', '=', sourceId).executeTakeFirst() : undefined;
+      if (bySource && !bySource.id && !personOnly) {
+        planned.push({ ...base, action: 'error', messages: ['Diesen Kontakt gibt es schon, aber ohne Mitgliedschaft. Leg die Mitgliedschaft in OpenVerein an und importiere dann erneut.'] });
+        continue;
+      }
       // Match an existing member by the chosen key (families share e-mail addresses, so the first name counts too).
+      // Contacts without membership are only matched by their source id.
       let m = q.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.id', 'member.person_id', 'member.join_date', 'member.membership_number', 'member.updated_at', 'person.updated_at as person_updated_at']).where('member.organization_id', '=', actor.organizationId);
       if (body.matchKey === 'number') m = row.membershipNumber ? m.where('member.membership_number', '=', row.membershipNumber) : m.where(sql<boolean>`false`);
       else if (body.matchKey === 'email') m = row.email ? m.where(sql<boolean>`lower(person.email) = ${row.email.toLowerCase()}`).where('person.first_name', 'ilike', like(row.firstName ?? '')) : m.where(sql<boolean>`false`);
       else m = row.lastName && row.birthDate ? m.where('person.last_name', 'ilike', like(row.lastName)).where('person.first_name', 'ilike', like(row.firstName ?? '')).where('person.birth_date', '=', parseDate(row.birthDate)) : m.where(sql<boolean>`false`);
       // A key that fits several members (twins, namesakes) is a conflict, never an arbitrary pick.
-      const matches = await m.limit(2).execute();
+      const matches = bySource ? [{ ...bySource, person_id: bySource.person_id }] : personOnly ? [] : await m.limit(2).execute();
       if (matches.length > 1) {
-        planned.push({ line, action: 'error', name, messages: ['Mehrere Mitglieder passen zu dieser Zeile. Ergänze die Mitgliedsnummer und importiere mit ihr als Schlüssel.'], row });
+        planned.push({ ...base, action: 'error', messages: ['Mehrere Mitglieder passen zu dieser Zeile. Ergänze die Mitgliedsnummer und importiere mit ihr als Schlüssel.'] });
         continue;
       }
       const match = matches[0];
       const effectiveJoin = match ? match.join_date : join;
       if (exit && effectiveJoin && exit < effectiveJoin) {
-        planned.push({ line, action: 'error', name, messages: ['Austritt liegt vor dem Eintritt.'], row });
+        planned.push({ ...base, action: 'error', messages: ['Austritt liegt vor dem Eintritt.'] });
         continue;
       }
-      if (!match && row.membershipNumber) {
+      if (!match && row.membershipNumber && !personOnly) {
         const taken = (await q.selectFrom('member').select('id').where('organization_id', '=', actor.organizationId).where('membership_number', '=', row.membershipNumber).executeTakeFirst()) || seenNumbers.has(row.membershipNumber);
         if (taken) {
-          planned.push({ line, action: 'error', name, messages: [`Mitgliedsnummer ${row.membershipNumber} ist schon vergeben.`], row });
+          planned.push({ ...base, action: 'error', messages: [`Mitgliedsnummer ${row.membershipNumber} ist schon vergeben.`] });
           continue;
         }
         seenNumbers.add(row.membershipNumber);
       }
-      for (const g of rowNewGroups) if (!newGroups.has(g.toLowerCase())) newGroups.set(g.toLowerCase(), g);
-      planned.push({ line, action: match ? 'update' : 'create', name, messages: notes, row, memberId: match?.id, personId: match?.person_id, version: match ? `${match.updated_at.toISOString()}|${match.person_updated_at.toISOString()}` : undefined });
+      // Debtor numbers are kept as they are and never changed; a clash is reported, the row still imports.
+      let setDebtor: number | undefined;
+      if (debtorNumber) {
+        const owner = await q.selectFrom('debtor').select('person_id').where('organization_id', '=', actor.organizationId).where('number', '=', debtorNumber).executeTakeFirst();
+        const own = match ? await q.selectFrom('debtor').select('number').where('person_id', '=', match.person_id).executeTakeFirst() : undefined;
+        if (owner && owner.person_id !== match?.person_id) notes.push(`Debitornummer ${debtorNumber} gehört schon jemand anderem; sie wird nicht übernommen.`);
+        else if (own && own.number !== debtorNumber) notes.push(`Hat schon die Debitornummer ${own.number}; sie bleibt.`);
+        else if (!own && seenDebtors.has(debtorNumber)) notes.push(`Debitornummer ${debtorNumber} kommt in der Datei doppelt vor; sie wird nicht übernommen.`);
+        else if (!own) setDebtor = debtorNumber;
+        if (setDebtor) seenDebtors.add(setDebtor);
+      }
+      for (const g of rowNewGroups) if (!newGroups.has(g.name.toLowerCase())) newGroups.set(g.name.toLowerCase(), g);
+      planned.push({ ...base, action: match ? 'update' : 'create', messages: notes, debtorNumber: setDebtor, memberId: match?.id ?? undefined, personId: match?.person_id, version: match ? `${match.updated_at?.toISOString() ?? ''}|${match.person_updated_at.toISOString()}` : undefined });
     }
     const c = { create: 0, update: 0, skip: 0, error: 0 };
     for (const p of planned) c[p.action]++;
     // The hash binds what will happen (create or update which member, in which state, which new groups),
     // not only the input: a member created or changed since the dry run makes the plan stale (Codex review of #8).
-    const planHash = createHash('sha256').update(JSON.stringify([body.content, mapping, body.matchKey, planned.map((p) => [p.line, p.action, p.memberId ?? null, p.version ?? null]), [...newGroups.keys()].sort()])).digest('hex').slice(0, 32);
+    const planHash = createHash('sha256').update(JSON.stringify([body.content, mapping, body.matchKey, body.preset, planned.map((p) => [p.line, p.action, p.memberId ?? null, p.personId ?? null, p.version ?? null, p.debtorNumber ?? null]), [...newGroups.keys()].sort()])).digest('hex').slice(0, 32);
     return { headers, mapping, unmapped: headers.filter((h) => !mapping[h]), planned, counts: c, newGroups: [...newGroups.values()], planHash, today };
   }
 
@@ -193,6 +278,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     const result = await db.transaction().execute(async (tx) => {
       // One import at a time per club; the plan is recomputed under the lock and must match the dry run.
       await sql`select pg_advisory_xact_lock(hashtext(${`import:${actor.organizationId}`}))`.execute(tx);
+      await sql`select 1 from number_sequence where organization_id = ${actor.organizationId} and kind = 'debtor' for update`.execute(tx);
       // Lock the matched members and persons (in id order) before the plan is checked: an edit between the check and
       // the row's write would otherwise be overwritten with the file's older value.
       const matched = (await plan(tx, actor, req.body)).planned.filter((r) => r.action === 'update');
@@ -205,8 +291,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       const run = await tx.insertInto('import_run').values({ organization_id: actor.organizationId, file_name: req.body.fileName ?? null, file_sha256: createHash('sha256').update(req.body.content).digest('hex'), preset: req.body.preset, created_by: actor.userId }).returningAll().executeTakeFirstOrThrow();
       const groupIds = new Map<string, string>((await tx.selectFrom('club_group').select(['id', 'name']).where('organization_id', '=', actor.organizationId).execute()).map((g) => [g.name.toLowerCase(), g.id]));
       const codes = new Set((await tx.selectFrom('club_group').select('short_code').where('organization_id', '=', actor.organizationId).execute()).map((g) => g.short_code));
-      for (const name of p.newGroups) {
-        const g = await tx.insertInto('club_group').values({ organization_id: actor.organizationId, name, short_code: shortCode(name, codes), import_run_id: run.id }).returning('id').executeTakeFirstOrThrow();
+      for (const { name, kind } of p.newGroups) {
+        const g = await tx.insertInto('club_group').values({ organization_id: actor.organizationId, name, kind, short_code: shortCode(name, codes), import_run_id: run.id }).returning('id').executeTakeFirstOrThrow();
         groupIds.set(name.toLowerCase(), g.id);
       }
       for (const r of p.planned) {
@@ -233,9 +319,10 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   /** Writes one row; returns notes for the report. */
-  async function applyRow(tx: Db, actor: Actor, runId: string, r: Planned, groupIds: Map<string, string>, today: string, preset: string): Promise<string[]> {
+  async function applyRow(tx: Db, actor: Actor, runId: string, r: Planned, groupIds: Map<string, string>, today: string, preset: Preset): Promise<string[]> {
     const row = r.row;
     const notes: string[] = [];
+    const system = PRESETS[preset];
     const d = (v?: string) => (v ? parseDate(v) : null);
     const organisation = !!row.companyName && !row.lastName;
     const person = {
@@ -243,6 +330,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       firstName: organisation ? null : (row.firstName ?? null),
       lastName: row.lastName ?? null,
       companyName: row.companyName ?? null,
+      gender: row.gender ? genderOf(row.gender) : null,
       birthDate: d(row.birthDate),
       email: row.email ?? null,
       phone: row.phone ?? null,
@@ -254,29 +342,44 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     };
     const exitDate = d(row.exitDate);
     const left = !!exitDate && exitDate < today;
-    const groups = [...new Set(splitGroups(row.groups).map((g) => groupIds.get(g.toLowerCase())).filter((x): x is string => !!x))];
+    const groups = r.personOnly ? [] : [...new Set(groupColumns(preset).flatMap(([col]) => splitGroups(row[col])).map((g) => groupIds.get(g.toLowerCase())).filter((x): x is string => !!x))];
     let memberId = r.memberId;
     let personId = r.personId;
-    if (r.action === 'create') {
-      memberId = await insertMember(tx, actor, { ...person, preferredChannel: 'email', joinDate: d(row.joinDate)!, applicationDate: null, groupIds: groups, membershipNumber: row.membershipNumber }, today, 'member.imported', runId);
+    const source = r.sourceId ? { source_system: system, source_id: r.sourceId } : {};
+    if (r.action === 'create' && r.personOnly) {
+      const { gender, birthDate, firstName, lastName, companyName, postalCode, ...rest } = person;
+      const p = await tx.insertInto('person').values({ organization_id: actor.organizationId, ...rest, gender, birth_date: birthDate, first_name: firstName, last_name: lastName, company_name: companyName, postal_code: postalCode, contact_type: r.contactType!, import_run_id: runId, ...source }).returning('id').executeTakeFirstOrThrow();
+      personId = p.id;
+      await writeCustom(tx, actor, personId, r.custom, 'patch');
+      await audit(tx, actor.organizationId, actor, { action: 'person.imported', entityType: 'person', entityId: personId, diff: { contactType: [null, r.contactType], source: [null, system] } });
+    } else if (r.action === 'create') {
+      memberId = await insertMember(tx, actor, { ...person, preferredChannel: 'email', joinDate: d(row.joinDate)!, applicationDate: null, groupIds: groups, membershipNumber: row.membershipNumber, custom: r.custom }, today, 'member.imported', runId);
       personId = (await tx.selectFrom('member').select('person_id').where('id', '=', memberId).executeTakeFirstOrThrow()).person_id;
+      if (r.sourceId) await tx.updateTable('person').set(source).where('id', '=', personId).execute();
     } else {
       // Updates fill in what the file has; empty cells never erase existing data. Old values go to the audit log.
       const before = (await tx.selectFrom('person').selectAll().where('id', '=', personId!).forUpdate().executeTakeFirstOrThrow()) as unknown as Record<string, unknown>;
-      const next: Record<string, string | null> = { first_name: person.firstName, last_name: person.lastName, company_name: person.companyName, birth_date: person.birthDate, email: person.email, phone: person.phone, street: person.street, postal_code: person.postalCode, city: person.city, note: person.note, ...(row.country ? { country: person.country } : {}) };
+      const next: Record<string, string | null> = { first_name: person.firstName, last_name: person.lastName, company_name: person.companyName, gender: person.gender, birth_date: person.birthDate, email: person.email, phone: person.phone, street: person.street, postal_code: person.postalCode, city: person.city, note: person.note, ...(row.country ? { country: person.country } : {}) };
       const set = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== null && v !== before[k]));
       if (Object.keys(set).length) {
         await tx.updateTable('person').set({ ...set, updated_at: new Date() }).where('id', '=', personId!).execute();
-        await audit(tx, actor.organizationId, actor, { action: 'member.updated', entityType: 'member', entityId: memberId!, diff: { ...Object.fromEntries(Object.entries(set).map(([k, v]) => [k, [before[k] ?? null, v]])), source: [null, `import ${runId}`] } });
+        await audit(tx, actor.organizationId, actor, { action: memberId ? 'member.updated' : 'person.updated', entityType: memberId ? 'member' : 'person', entityId: memberId ?? personId!, diff: { ...Object.fromEntries(Object.entries(set).map(([k, v]) => [k, [before[k] ?? null, v]])), source: [null, `import ${runId}`] } });
       }
+      // Remember the source on a person matched by another key, so the next run finds it by source id.
+      if (r.sourceId && !before.source_id) await tx.updateTable('person').set(source).where('id', '=', personId!).execute();
+      await writeCustom(tx, actor, personId!, r.custom, 'patch');
       // Members who already left get no new group memberships; overlapping ones are not duplicated.
       for (const g of left ? [] : groups) {
         const overlap = await tx.selectFrom('group_membership').select('id').where('member_id', '=', memberId!).where('group_id', '=', g).where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>=', today)])).executeTakeFirst();
         if (!overlap) await tx.insertInto('group_membership').values({ organization_id: actor.organizationId, member_id: memberId!, group_id: g, valid_from: today, import_run_id: runId }).execute();
       }
     }
+    if (r.debtorNumber) await takeOverDebtorNumber(tx, actor, personId!, r.debtorNumber, system);
+    if (!memberId) return notes;
+    const method = row.paymentMethod ? paymentMethodOf(row.paymentMethod) : null;
+    if (method) await tx.updateTable('member').set({ payment_method: method }).where('id', '=', memberId).execute();
     if (exitDate) {
-      const done = await tx.updateTable('member').set({ status: left ? 'former' : 'resigned', exit_date: exitDate, notice_date: left ? exitDate : today, updated_at: new Date() }).where('id', '=', memberId!).where('status', 'in', ['active', 'future']).executeTakeFirst();
+      const done = await tx.updateTable('member').set({ status: left ? 'former' : 'resigned', exit_date: exitDate, notice_date: d(row.noticeDate) ?? (left ? exitDate : today), exit_reason: row.exitReason ?? null, updated_at: new Date() }).where('id', '=', memberId!).where('status', 'in', ['active', 'future']).executeTakeFirst();
       if (Number(done.numUpdatedRows)) await tx.updateTable('group_membership').set({ valid_to: exitDate }).where('member_id', '=', memberId!).where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>', exitDate)])).where('valid_from', '<=', exitDate).execute();
     }
     if (row.iban && row.mandateDate) {
@@ -292,7 +395,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         // Signed mandates from the old system stay valid; the creditor ID and reference are kept, so debits continue as recurring.
         const number = (await tx.selectFrom('member').select('membership_number').where('id', '=', memberId!).executeTakeFirstOrThrow()).membership_number;
         const m = await insertMandate(tx, actor, { personId: personId!, memberId: memberId!, membershipNumber: number, today, reference: row.mandateReference, signedOn: d(row.mandateDate)!, accountHolder: row.accountHolder || [row.firstName, row.lastName].filter(Boolean).join(' ') || row.companyName || 'Kontoinhaber', iban, bic: row.bic ?? null, type: 'recurrent', pendingEvidence: false });
-        await tx.updateTable('sepa_mandate').set({ import_run_id: runId, first_collected: true, imported_from: preset === 'easyverein' ? 'easyVerein' : 'Import' }).where('id', '=', m.id).execute();
+        await tx.updateTable('sepa_mandate').set({ import_run_id: runId, first_collected: true, imported_from: system }).where('id', '=', m.id).execute();
         await tx.updateTable('member').set({ payment_method: 'direct_debit' }).where('id', '=', memberId!).execute();
       }
     }
@@ -348,6 +451,16 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     });
     return toRunDto(run);
   });
+  // ---------- Campai acceptance report (M11) ----------
+
+  app.post('/imports/campai/report', { bodyLimit: MAX_BYTES * 5, schema: { tags, summary: 'Abnahmebericht: Kontrollsummen aus Campai-Exporten (Mitglieder, Debitoren, Mandate, Abos, offene Posten) neben den Zahlen in OpenVerein (schreibt nichts)', body: campaiReportInput, response: { 200: campaiReportDto } } }, async (req) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'imports', 'read');
+    requirePermission(actor, 'members', 'read');
+    if (scopeOf(actor, 'members', 'read') !== null) throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', 'Der Abnahmebericht zählt den ganzen Verein.', { permission: 'members:read (ganzer Verein)' });
+    return campaiReport(db, actor.organizationId, await orgToday(db, actor.organizationId), req.body);
+  });
+
   // ---------- Payers and mandates (M03, M04) ----------
 
   const mandateTargetEnum = z.enum(Object.keys(MANDATE_TARGETS) as [MandateTarget, ...MandateTarget[]]);
@@ -391,15 +504,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
 
   /** Checks every row against the rules the database and the bank enforce; nothing is replaced, duplicates are refused. */
   async function planMandates(q: Db, actor: Actor, body: z.infer<typeof mandateImportInput>) {
-    let table: { cells: string[]; line: number }[];
-    try {
-      table = parseCsvLines(body.content);
-    } catch (err) {
-      throw new Problem(400, 'csv', 'Die Datei lässt sich nicht lesen.', (err as Error).message);
-    }
-    if (table.length < 2) throw new Problem(400, 'empty', 'Die Datei enthält keine Datenzeilen.');
-    if (table.length - 1 > MAX_ROWS) throw new Problem(400, 'too-many-rows', `Höchstens ${MAX_ROWS} Zeilen pro Import.`);
-    const headers = uniqueHeaders(table[0]!.cells);
+    const { headers, rows: table } = readTable(body.content);
     const mapping = body.mapping ?? suggestMapping<MandateTarget>(headers, MANDATE_TARGETS);
     const today = await orgToday(q, actor.organizationId);
     const org = await q.selectFrom('organization').select('creditor_id').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
@@ -408,7 +513,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     const seenNumbers = new Map<number, string>();
     const seenLive = new Set<string>();
     const planned: PlannedMandate[] = [];
-    for (const { cells, line } of table.slice(1)) {
+    for (const { cells, line } of table) {
       const row: MandateRow = {};
       headers.forEach((h, j) => {
         const t = mapping[h];
@@ -530,13 +635,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         if (r.action !== 'create' && r.action !== 'update') continue;
         await sql`savepoint import_row`.execute(tx);
         try {
-          if (r.debtorNumber) {
-            await tx.insertInto('debtor').values({ person_id: r.personId!, organization_id: actor.organizationId, number: r.debtorNumber }).execute();
-            // The counter continues above the highest number taken over.
-            await sql`insert into number_sequence (organization_id, kind, year, next_value) values (${actor.organizationId}, 'debtor', 0, greatest(10000, ${r.debtorNumber + 1}))
-              on conflict (organization_id, kind, year) do update set next_value = greatest(number_sequence.next_value, excluded.next_value)`.execute(tx);
-            await audit(tx, actor.organizationId, actor, { action: 'debtor.imported', entityType: 'person', entityId: r.personId!, diff: { debtorNumber: [null, r.debtorNumber], source: [null, req.body.source] } });
-          }
+          if (r.debtorNumber) await takeOverDebtorNumber(tx, actor, r.personId!, r.debtorNumber, req.body.source);
           if (r.mandate) {
             const m = r.mandate;
             await tx.insertInto('sepa_mandate').values({
