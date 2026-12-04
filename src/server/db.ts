@@ -22,6 +22,7 @@ export interface OrganizationTable {
   member_number_pattern: Generated<string>;
   notice_weeks: Generated<number>;
   exit_at: Generated<ExitAt>;
+  exit_reasons: Generated<string[]>;
   street: string | null;
   postal_code: string | null;
   city: string | null;
@@ -176,6 +177,7 @@ export interface MemberTable {
   notice_date: string | null;
   exit_date: string | null;
   exit_reason: string | null;
+  termination_ended: unknown;
   payment_method: Generated<PaymentMethod>;
   created_at: Timestamp;
   updated_at: Timestamp;

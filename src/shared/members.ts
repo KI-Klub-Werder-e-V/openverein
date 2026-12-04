@@ -95,7 +95,28 @@ export const resignBody = z.object({
   noticeDate: date,
   exitDate: date,
   exitReason: optText(200),
+  /** group memberships and fee assignments to end on the exit date; omitted: all that run past it */
+  endGroupMembershipIds: z.array(z.uuid()).max(200).optional(),
+  endFeeAssignmentIds: z.array(z.uuid()).max(200).optional(),
 });
+
+/** What the termination sheet shows before saving. Money details are null without the right to see them. */
+export const terminationPreview = z.object({
+  statutoryDate: z.string(),
+  /** end of the current exit period without notice; null when it is the statutory date */
+  goodwillDate: z.string().nullable(),
+  rule: z.string(),
+  reasons: z.array(z.string()),
+  exitDate: z.string(),
+  groups: z.array(z.object({ id: z.uuid(), groupName: z.string(), color: z.string(), validTo: z.string().nullable() })),
+  fees: z.array(z.object({ id: z.uuid(), planName: z.string(), amountCents: z.number().int().nullable(), intervalMonths: z.number().int().nullable(), validTo: z.string().nullable() })).nullable(),
+  feeCount: z.number().int(),
+  portal: z.boolean(),
+  openInvoices: z.array(z.object({ id: z.uuid(), number: z.string().nullable(), openCents: z.number().int() })).nullable(),
+  mandate: z.object({ reference: z.string() }).nullable(),
+  paysFor: z.array(z.object({ id: z.uuid(), name: z.string() })),
+});
+export type TerminationPreview = z.infer<typeof terminationPreview>;
 
 export const groupRef = z.object({ id: z.uuid(), name: z.string(), shortCode: z.string(), color: z.string() });
 
@@ -113,6 +134,11 @@ export const memberListItem = z.object({
   joinDate: z.string().nullable(),
   exitDate: z.string().nullable(),
   groups: z.array(groupRef),
+  /** list only, each with the right to see it: current main fee (fees:read), payment method (fees:read), mandate (sepa:read), open amount (invoices:read) */
+  feePlan: z.string().nullable().optional(),
+  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+  mandate: z.enum(['active', 'none']).optional(),
+  openCents: z.number().int().optional(),
 });
 export type MemberListItem = z.infer<typeof memberListItem>;
 
@@ -177,17 +203,33 @@ export const memberListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
-export const memberList = z.object({ items: z.array(memberListItem), total: z.number(), nextCursor: z.string().nullable() });
+export const memberList = z.object({ items: z.array(memberListItem), total: z.number(), nextCursor: z.string().nullable(), /** open amount of the whole view (invoices:read, first page only) */ openTotalCents: z.number().int().optional() });
 
-export const bulkBody = z.object({
-  ids: z.array(z.uuid()).min(1).max(5000),
-  action: z.enum(['add_to_group', 'end_group']),
-  groupId: z.uuid(),
-  date,
-});
+export const bulkBody = z
+  .object({
+    ids: z.array(z.uuid()).min(1).max(5000),
+    action: z.enum(['add_to_group', 'end_group', 'set_payment_method']),
+    /** group actions */
+    groupId: z.uuid().optional(),
+    date: date.optional(),
+    /** set_payment_method (needs fees:write) */
+    paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+    /** check everything and report the changes per member without writing (always inline) */
+    dryRun: z.boolean().optional(),
+  })
+  .superRefine((b, ctx) => {
+    if (b.action === 'set_payment_method') {
+      if (!b.paymentMethod) ctx.addIssue({ code: 'custom', path: ['paymentMethod'], message: 'Pflichtfeld.' });
+    } else {
+      if (!b.groupId) ctx.addIssue({ code: 'custom', path: ['groupId'], message: 'Pflichtfeld.' });
+      if (!b.date) ctx.addIssue({ code: 'custom', path: ['date'], message: 'Pflichtfeld.' });
+    }
+  });
 export const bulkResult = z.object({
   succeeded: z.number(),
   skipped: z.array(z.object({ id: z.string(), reason: z.string() })),
+  /** per changed member: before and after in words; `from` is the previous raw value for an undo */
+  changes: z.array(z.object({ id: z.uuid(), name: z.string(), number: z.string(), before: z.string(), after: z.string(), from: z.string().nullable() })),
 });
 
 export function displayName(m: { kind: string; firstName?: string | null; lastName?: string | null; companyName?: string | null }) {
