@@ -18,7 +18,7 @@ async function freshCode(secret: string) {
 async function startFlow(page: Page) {
   const reg = await (await page.request.post('/oauth/register', { data: { client_name: 'Claude', redirect_uris: [REDIRECT] } })).json();
   const challenge = createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url');
-  const base = new URL(page.url() === 'about:blank' ? 'http://localhost:3399' : page.url()).origin;
+  const base = new URL(page.url() === 'about:blank' ? `http://localhost:${process.env.E2E_PORT ?? 3399}` : page.url()).origin;
   return `/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: 'S256', state: 'st-1', scope: 'read', resource: `${base}/mcp` })}`;
 }
 
