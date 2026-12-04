@@ -24,7 +24,8 @@ describe('member import', () => {
     expect(p.status, JSON.stringify(p.body)).toBe(200);
     expect(p.body.unmapped).toEqual(['Lieblingsfarbe']);
     expect(p.body.counts).toEqual({ create: 2, update: 0, skip: 0, error: 2 });
-    expect(p.body.newGroups.sort()).toEqual(['Fußball', 'Tennis', 'Vorstand']);
+    expect(p.body.newGroups.map((g: { name: string }) => g.name).sort()).toEqual(['Fußball', 'Tennis', 'Vorstand']);
+    expect(p.body.newGroups.every((g: { kind: string }) => g.kind === 'segment')).toBe(true);
     const dora = p.body.rows.find((r: { name: string }) => r.name.startsWith('Dachs'));
     expect(dora.messages).toEqual(expect.arrayContaining(['Geburtsdatum „30.02.1990“ ist kein Datum.', 'IBAN ist ungültig.']));
     expect((await admin.get('/members')).body.total).toBe(0);

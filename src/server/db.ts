@@ -166,6 +166,9 @@ export interface PersonTable {
   vat_id: string | null;
   legal_hold_reason: string | null;
   contact_type: Generated<ContactType>;
+  /** system and id a person was imported from (migration 0110) */
+  source_system: string | null;
+  source_id: string | null;
 }
 
 export type ContactType = 'member' | 'address' | 'customer' | 'sponsor' | 'contributor' | 'employee' | 'supplier';
