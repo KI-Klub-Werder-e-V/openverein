@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { codeAt, currentStep } from '../src/server/auth/totp.ts';
 
 export const ADMIN = { email: 'erika@example.org', password: 'korrekt-pferd-batterie' };
@@ -24,4 +24,21 @@ export async function signIn(page: Page) {
   }
   const r = await (await page.request.post('/api/v1/auth/login', { data: ADMIN })).json();
   if (r.totpRequired && saved) await page.request.post('/api/v1/auth/login/totp', { data: { ticket: r.ticket, code: codeAt(saved.secret, currentStep() + 1) } });
+}
+
+const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
+
+/**
+ * The portal sign-in code mailed to `email`. Mailpit is shared, and parallel vitest runs empty it in beforeEach, so a
+ * mail can vanish before it is read: then ask for a new code (any live code signs in; the cap is three per hour).
+ */
+export async function mailedCode(request: APIRequestContext, email: string) {
+  for (let i = 1; i <= 45; i++) {
+    const found = await (await request.get(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
+    const code = found.messages?.length ? String((await (await request.get(`${MAILPIT}/api/v1/message/${found.messages[0].ID}`)).json()).Text).match(/\b(\d{6})\b/)?.[1] : undefined;
+    if (code) return code;
+    if (i % 15 === 0) await request.post('/api/v1/portal/auth/request-code', { data: { email } });
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`No sign-in code mailed to ${email}`);
 }

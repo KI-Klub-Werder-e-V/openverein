@@ -1,7 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
-
-const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
+import { mailedCode, signIn } from './helpers.ts';
 
 test('profiles: the board approves a profile and it appears in the public feed', async ({ page, browser }) => {
   await signIn(page);
@@ -17,13 +15,7 @@ test('profiles: the board approves a profile and it appears in the public feed',
 
   const member = await (await browser.newContext()).newPage();
   await member.request.post('/api/v1/portal/auth/request-code', { data: { email } });
-  let code = '';
-  await expect.poll(async () => {
-    const found = await (await member.request.get(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
-    if (!found.messages?.length) return '';
-    code = String((await (await member.request.get(`${MAILPIT}/api/v1/message/${found.messages[0].ID}`)).json()).Text).match(/\b(\d{6})\b/)?.[1] ?? '';
-    return code;
-  }).toMatch(/^\d{6}$/);
+  const code = await mailedCode(member.request, email);
   await member.request.post('/api/v1/portal/auth/verify', { data: { email, code } });
   const types = await (await member.request.get(`/api/v1/portal/profiles/${m.id}`)).json();
   const typeKey = types.types.find((t: { label: string }) => t.label === 'Trainer:in').key;

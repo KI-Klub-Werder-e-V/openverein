@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
-
-const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
+import { mailedCode, signIn } from './helpers.ts';
 
 test('expenses: a member submits a receipt in the portal, the treasurer accepts it into an open receipt', async ({ page, browser, request }) => {
   await signIn(page);
@@ -15,13 +13,7 @@ test('expenses: a member submits a receipt in the portal, the treasurer accepts 
   await member.goto('/portal');
   await member.getByLabel('E-Mail').fill(email);
   await member.getByRole('button', { name: 'Code schicken' }).click();
-  let code = '';
-  await expect.poll(async () => {
-    const found = await (await request.get(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
-    if (!found.messages?.length) return '';
-    code = String((await (await request.get(`${MAILPIT}/api/v1/message/${found.messages[0].ID}`)).json()).Text).match(/\b(\d{6})\b/)?.[1] ?? '';
-    return code;
-  }).not.toBe('');
+  const code = await mailedCode(request, email);
   await member.getByLabel('Code').fill(code);
   await member.getByRole('button', { name: 'Anmelden' }).click();
   await member.getByRole('link', { name: 'Auslagen' }).click();
