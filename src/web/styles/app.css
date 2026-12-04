@@ -1120,3 +1120,8 @@ td[data-over] { color: var(--danger); font-weight: 600; }
 .fee-adjustments .pill { margin-left: var(--s-2); }
 .fee-adjust-kind { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
 .fee-adjust-kind .radio-row > span { display: grid; }
+
+/* --- e2e-stability --- */
+/* A sticky confirm bar keeps its button clear of the job tray (the fee run's bar is about 90px tall, 154px on a phone). */
+body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
+@media (max-width: 860px) { body:has(.fr-confirmbar) .job-tray { bottom: calc(56px + 3 * var(--s-8) + env(safe-area-inset-bottom)); } }
