@@ -14,6 +14,7 @@ import { PortalCode } from './PortalCode.tsx';
 import { MemberMails } from './MemberMails.tsx';
 import { MemberMandate } from './MemberMandate.tsx';
 import { MemberPrivacy } from './MemberPrivacy.tsx';
+import { MemberPoliceChecks } from './MemberPoliceChecks.tsx';
 import { MemberCustom } from './CustomFields.tsx';
 import { Sheet } from './Sheet.tsx';
 import { StatusBadge } from './StatusBadge.tsx';
@@ -170,6 +171,7 @@ export function MemberSheet({ id, onClose, canWrite, permissions = {} }: { id: s
           )}
           {permissions.communication && permissions.communication !== 'none' && <MemberMails memberId={m.id} />}
           {!m.restricted.includes('note') && <MemberContacts memberId={m.id} canWrite={canWrite} />}
+          {permissions.proofs && permissions.proofs !== 'none' && <MemberPoliceChecks memberId={m.id} canWrite={permissions.proofs === 'write'} />}
           <MemberFiles memberId={m.id} canWrite={canWrite} />
           <MemberPrivacy personId={m.personId} canWrite={canWrite} onAnonymised={() => void reload()} />
 

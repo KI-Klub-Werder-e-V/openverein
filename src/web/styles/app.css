@@ -1120,3 +1120,7 @@ td[data-over] { color: var(--danger); font-weight: 600; }
 .fee-adjustments .pill { margin-left: var(--s-2); }
 .fee-adjust-kind { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
 .fee-adjust-kind .radio-row > span { display: grid; }
+
+/* --- youth-protection-checks --- */
+/* Six statuses do not fit one row on a phone: the segmented control wraps instead of scrolling the page. */
+.checks-filter { flex-wrap: wrap; max-width: 100%; }
