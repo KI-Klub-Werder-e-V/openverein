@@ -250,4 +250,21 @@ describe('recovery codes of a passkey-only account', () => {
     const s = await ctx.db.selectFrom('session').select('mfa_at').where('user_id', '=', userId).orderBy('created_at desc').limit(1).executeTakeFirstOrThrow();
     expect(Date.now() - s.mfa_at!.getTime()).toBeLessThan(60_000); // refreshed
   });
+
+  it('an admin reset of the second factor clears the passkey as well, not only TOTP', async () => {
+    const { userId } = await passkeyOnly();
+    const admin = client(ctx.app, { cookie: adminCookie }); // step-up is fresh from setup
+    const res = await admin.post(`/users/${userId}/totp/reset`, {});
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+
+    const u = await ctx.db.selectFrom('app_user').select(['passkey_count', 'totp_enabled_at']).where('id', '=', userId).executeTakeFirstOrThrow();
+    expect(u.passkey_count, 'otherwise the access stays tied to the device it just lost').toBe(0);
+    expect(u.totp_enabled_at).toBeNull();
+    expect(await ctx.db.selectFrom('webauthn_credential').select('id').where('user_id', '=', userId).execute()).toHaveLength(0);
+
+    // Nothing is left to prove, so the password alone signs in again and a new factor can be set up.
+    const pw = await post('/auth/login', undefined, { email: 'kasse@example.org', password: 'ein-sehr-langes-passwort' });
+    expect(pw.statusCode).toBe(200);
+    expect(pw.json().ticket, 'no second factor demanded any more').toBeFalsy();
+  });
 });

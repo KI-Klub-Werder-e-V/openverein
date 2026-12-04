@@ -23,6 +23,10 @@ Das System MUSS (SHALL) Passkeys (WebAuthn/FIDO2) als zweiten Faktor unterstütz
 - **WHEN** eine Benutzer:in ihren einzigen Passkey entfernt und kein TOTP eingerichtet ist
 - **THEN** gilt der Zugang nicht mehr als mit zweitem Faktor eingerichtet und schreibende Finanzaktionen werden wieder abgelehnt
 
+#### Scenario: Zweiten Faktor eines Zugangs zurücksetzen
+- **WHEN** eine verwaltende Person den zweiten Faktor eines Zugangs zurücksetzt, dessen einziger Faktor ein Passkey ist
+- **THEN** werden auch die Passkeys dieses Zugangs entfernt, sodass er nicht an das verlorene Gerät gebunden bleibt, und die Person richtet einen neuen zweiten Faktor ein
+
 ### Requirement: Wiederherstellungscodes gelten für jeden zweiten Faktor
 Das System MUSS (SHALL) Wiederherstellungscodes unabhängig von der Art des zweiten Faktors einlösbar halten: Ein Zugang, dessen einziger zweiter Faktor ein Passkey ist, MUSS sich mit einem seiner Codes anmelden und kritische Aktionen bestätigen können. Ein sechsstelliger Code MUSS ohne eingerichtetes TOTP abgelehnt werden.
 
