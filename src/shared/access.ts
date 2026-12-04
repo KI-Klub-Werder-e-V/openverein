@@ -142,6 +142,8 @@ export const ACTION_LABEL: Record<string, string> = {
   'fee_plan.deleted': 'Beitragsart gelöscht',
   'fee_plan.updated': 'Beitragsart geändert',
   'fee_plan.version_added': 'Neuer Beitragspreis',
+  'fee_plan.version_changed': 'Beitragspreis geändert',
+  'fee_plan.version_deleted': 'Beitragspreis gelöscht',
   'fee_plan.retired': 'Beitragsart stillgelegt',
   'fee_plan.reactivated': 'Beitragsart reaktiviert',
   'fee_run.cancelled': 'Beitragslauf aufgehoben',
@@ -163,5 +165,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'mandate.activated': 'SEPA-Mandat aktiviert',
   'member.fee_assigned': 'Beitrag zugeordnet',
   'member.fee_ended': 'Beitrag beendet',
+  'member.fee_updated': 'Beitragszuordnung geändert',
+  'member.fee_removed': 'Beitragszuordnung gelöscht',
   'member.payment_method': 'Zahlungsart geändert',
 };

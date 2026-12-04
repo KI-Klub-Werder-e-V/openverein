@@ -349,3 +349,80 @@ describe('review fixes', () => {
     expect((await admin.post('/fee-runs', { until: '2026-12-31' })).body.members[0].totalCents).toBe(12000);
   });
 });
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+describe('correcting fees before billing (#138)', () => {
+  it('edits and deletes a price version while nothing is billed, then freezes it after billing', async () => {
+    const { planId } = await setup();
+    const v1 = (await admin.get('/fee-plans')).body.find((x: any) => x.id === planId).versions[0].id;
+    const withV2 = await admin.post(`/fee-plans/${planId}/versions`, { validFrom: '2027-01-01', amountCents: 15000, intervalMonths: 12 });
+    expect(withV2.status).toBe(201);
+    const v2 = withV2.body.versions.find((v: any) => v.validFrom === '2027-01-01').id;
+
+    // Nothing billed yet: the first version is freely correctable.
+    const edited = await admin.patch(`/fee-plans/${planId}/versions/${v1}`, { validFrom: '2020-01-01', amountCents: 10000, intervalMonths: 12 });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(edited.body.versions.find((v: any) => v.id === v1).amountCents).toBe(10000);
+
+    // A non-last version can be deleted; the last remaining one cannot.
+    expect((await admin.del(`/fee-plans/${planId}/versions/${v2}`)).status).toBe(204);
+    expect((await admin.del(`/fee-plans/${planId}/versions/${v1}`)).status).toBe(409);
+
+    // Once billed, versions are frozen (correction only via a new version).
+    await postRun();
+    expect((await admin.patch(`/fee-plans/${planId}/versions/${v1}`, { validFrom: '2020-01-01', amountCents: 9000, intervalMonths: 12 })).status).toBe(409);
+    expect((await admin.del(`/fee-plans/${planId}/versions/${v1}`)).status).toBe(409);
+  });
+
+  it('moves the start of an unbilled assignment so earlier periods drop out, then freezes after billing', async () => {
+    const { memberId, assignmentId } = await setup({ join: '2026-01-01' });
+    expect((await admin.get(`/members/${memberId}/fee-calculator?until=2026-12-31`)).body.totalCents).toBe(12000);
+
+    const moved = await admin.patch(`/fee-assignments/${assignmentId}`, { validFrom: '2026-07-01' });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(moved.body.validFrom).toBe('2026-07-01');
+    expect((await admin.get(`/members/${memberId}/fee-calculator?until=2026-12-31`)).body.totalCents).toBe(6000);
+
+    const override = await admin.patch(`/fee-assignments/${assignmentId}`, { overrideCents: 5000, overrideReason: 'Ermäßigung' });
+    expect(override.status, JSON.stringify(override.body)).toBe(200);
+    expect(override.body.overrideCents).toBe(5000);
+    const fps = await admin.patch(`/fee-assignments/${assignmentId}`, { firstPeriodStart: '2026-08-01' });
+    expect(fps.body.firstPeriodStart).toBe('2026-08-01');
+
+    // After billing: start/first-period/amount are frozen; only the end can still be set.
+    await postRun();
+    expect((await admin.patch(`/fee-assignments/${assignmentId}`, { validFrom: '2026-09-01' })).status).toBe(409);
+    expect((await admin.patch(`/fee-assignments/${assignmentId}`, { overrideCents: 3000, overrideReason: 'x' })).status).toBe(409);
+    expect((await admin.patch(`/fee-assignments/${assignmentId}`, { validTo: '2027-12-31' })).status).toBe(200);
+  });
+
+  it('deletes an unbilled assignment but refuses once it is billed', async () => {
+    const { planId, memberId, assignmentId } = await setup();
+    expect((await admin.del(`/fee-assignments/${assignmentId}`)).status).toBe(204);
+    expect((await admin.get(`/members/${memberId}/fees`)).body.assignments).toHaveLength(0);
+
+    const a2 = await admin.post(`/members/${memberId}/fee-assignments`, { feePlanId: planId, validFrom: '2026-05-10' });
+    await postRun();
+    expect((await admin.del(`/fee-assignments/${a2.body.id}`)).status).toBe(409);
+  });
+
+  it('deletes a never-billed plan together with its assignments', async () => {
+    const { planId, memberId } = await setup();
+    expect((await admin.del(`/fee-plans/${planId}`)).status).toBe(204);
+    expect((await admin.get('/fee-plans?includeRetired=true')).body.find((x: any) => x.id === planId)).toBeUndefined();
+    expect((await admin.get(`/members/${memberId}/fees`)).body.assignments).toHaveLength(0);
+  });
+
+  it('stops billing a retired plan and resumes on reactivation', async () => {
+    const { planId, memberId } = await setup({ join: '2026-01-01' });
+    expect((await admin.get(`/members/${memberId}/fee-calculator?until=2026-12-31`)).body.totalCents).toBe(12000);
+
+    expect((await admin.post(`/fee-plans/${planId}/retire`)).status).toBe(200);
+    expect((await admin.get(`/members/${memberId}/fee-calculator?until=2026-12-31`)).body.totalCents).toBe(0);
+    const run = await admin.post('/fee-runs', { until: '2026-12-31', issueDate: '2026-06-01' });
+    expect(run.body.totals.lines).toBe(0);
+
+    expect((await admin.post(`/fee-plans/${planId}/retire`)).status).toBe(200); // toggles back to active
+    expect((await admin.get(`/members/${memberId}/fee-calculator?until=2026-12-31`)).body.totalCents).toBe(12000);
+  });
+});
