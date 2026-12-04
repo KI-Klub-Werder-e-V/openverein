@@ -78,6 +78,14 @@ export function operationIdOf(method: string, url: string) {
   return method.toLowerCase() + words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');
 }
 
+/** "45 Sekunden" or "3 Minuten": how long a rate-limited client waits, rounded up. */
+export function waitText(ms: number) {
+  const s = Math.max(1, Math.ceil(ms / 1000));
+  if (s <= 60) return s === 1 ? '1 Sekunde' : `${s} Sekunden`;
+  const m = Math.ceil(s / 60);
+  return `${m} Minuten`;
+}
+
 export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: boolean; authRateLimit?: number; demoSeed?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: config.trustProxy.length ? config.trustProxy : false }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
@@ -93,7 +101,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
     // The demo seed talks to its own in-process app thousands of times; it is not a client to throttle.
     max: opts.demoSeed ? 1_000_000_000 : config.rateLimitPerMinute,
     timeWindow: '1 minute',
-    errorResponseBuilder: (_req, ctx) => new Problem(429, 'rate-limited', 'Zu viele Anfragen. Bitte warte einen Moment.', `Wieder möglich in ${Math.ceil(ctx.ttl / 1000)} Sekunden.`),
+    errorResponseBuilder: (_req, ctx) => new Problem(429, 'rate-limited', 'Zu viele Anfragen.', `Bitte warte noch ${waitText(ctx.ttl)} und versuch es dann noch einmal.`),
   });
   await app.register(swagger, {
     openapi: {
@@ -106,7 +114,9 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
   });
   await app.register(swaggerUi, { routePrefix: '/api/docs' });
 
-  const DEMO_LOCKED = /^\/api\/v1\/(users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|portal\/expenses\/files|calendars\/:id\/import)(\/|$)/;
+  const DEMO_LOCKED = /^\/api\/v1\/(users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import)(\/|$)/;
+  // The one upload the demo takes: a portal receipt, whose bytes the route swaps for a stand-in PDF.
+  const DEMO_STAND_IN = '/api/v1/portal/expenses/files';
   const isApi = (url: string) => {
     const path = url.split('?')[0]!;
     return path === '/api' || path.startsWith('/api/');
@@ -140,7 +150,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
     // While the demo is rebuilt, visitors wait (they would collide with the seed); health checks stay up.
     if (config.demoMode && !opts.demoSeed && !req.url.startsWith('/api/v1/health') && (await demoResetting(db))) throw new Problem(503, 'demo-resetting', 'Die Demo wird gerade zurückgesetzt.', 'Versuch es in einer Minute noch einmal.');
     // Any raw byte upload is locked too, whatever its route (default deny for new upload routes: Codex review of #11).
-    const upload = String(req.headers['content-type'] ?? '').startsWith('application/octet-stream');
+    const upload = String(req.headers['content-type'] ?? '').startsWith('application/octet-stream') && req.routeOptions.url !== DEMO_STAND_IN;
     if (config.demoMode && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && (upload || DEMO_LOCKED.test(req.routeOptions.url ?? req.url))) {
       throw new Problem(403, 'demo', 'In der Demo ist das gesperrt.', 'Zugänge, Rollen, API-Schlüssel, Uploads, Importe und Mailserver-Einstellungen lassen sich in der öffentlichen Demo nicht ändern.');
     }
