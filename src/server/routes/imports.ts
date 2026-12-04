@@ -183,7 +183,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     guard(actor);
     const p = await plan(db, actor, req.body);
     const sha = createHash('sha256').update(req.body.content).digest('hex');
-    const earlier = await db.selectFrom('import_run').select('created_at').where('organization_id', '=', actor.organizationId).where('file_sha256', '=', sha).where('rolled_back_at', 'is', null).orderBy('created_at', 'desc').executeTakeFirst();
+    const earlier = await db.selectFrom('import_run').select('created_at').where('organization_id', '=', actor.organizationId).where('kind', '=', 'members').where('file_sha256', '=', sha).where('rolled_back_at', 'is', null).orderBy('created_at', 'desc').executeTakeFirst();
     return { headers: p.headers, mapping: p.mapping, unmapped: p.unmapped, counts: p.counts, newGroups: p.newGroups, planHash: p.planHash, alreadyImportedAt: earlier?.created_at.toISOString() ?? null, rows: p.planned.map(({ line, action, name, messages }) => ({ line, action, name, messages })) };
   });
 
@@ -304,7 +304,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/imports', { schema: { tags, summary: 'Bisherige Importe', response: { 200: z.array(runDto) } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'imports', 'read');
-    return (await db.selectFrom('import_run').selectAll().where('organization_id', '=', actor.organizationId).orderBy('created_at', 'desc').execute()).map(toRunDto);
+    return (await db.selectFrom('import_run').selectAll().where('organization_id', '=', actor.organizationId).where('kind', '=', 'members').orderBy('created_at', 'desc').execute()).map(toRunDto);
   });
 
   app.post('/imports/:id/rollback', { schema: { tags, summary: 'Import rückgängig machen (nur solange nichts darauf aufbaut; Änderungen an vorhandenen Mitgliedern bleiben)', params: z.object({ id: z.uuid() }), body: z.object({}).optional(), response: { 200: runDto } } }, async (req) => {
@@ -312,7 +312,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     guard(actor);
     const run = await db.transaction().execute(async (tx) => {
       await sql`select pg_advisory_xact_lock(hashtext(${`import:${actor.organizationId}`}))`.execute(tx);
-      const run = await tx.selectFrom('import_run').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
+      const run = await tx.selectFrom('import_run').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).where('kind', '=', 'members').forUpdate().executeTakeFirst();
       if (!run) throw notFound('Import');
       if (run.rolled_back_at) throw new Problem(409, 'rolled-back', 'Dieser Import ist schon rückgängig gemacht.');
       const members = tx.selectFrom('member').select('id').where('import_run_id', '=', run.id);

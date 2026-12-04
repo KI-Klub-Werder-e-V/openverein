@@ -39,6 +39,7 @@ export function LedgerLayout({ me, children, action }: { me: Me; children: React
         <NavLink to="/buchhaltung/pauschalen">Pauschalen</NavLink>
         <NavLink to="/buchhaltung/konten">Konten</NavLink>
         <NavLink to="/buchhaltung/export">Export</NavLink>
+        <NavLink to="/buchhaltung/import">Import</NavLink>
         <NavLink to="/buchhaltung/einstellungen">Einstellungen</NavLink>
       </nav>
       {children}

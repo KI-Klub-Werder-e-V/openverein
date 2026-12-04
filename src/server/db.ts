@@ -789,7 +789,7 @@ export interface ApplicationTable {
 export interface ImportRunTable {
   id: Generated<string>;
   organization_id: string;
-  kind: Generated<'members'>;
+  kind: Generated<'members' | 'datev'>;
   file_name: string | null;
   file_sha256: string;
   preset: string | null;
@@ -881,6 +881,7 @@ export interface JournalEntryTable {
   reverses_id: string | null;
   created_by: string | null;
   created_at: Generated<Date>;
+  import_key: Generated<string | null>;
 }
 
 export interface JournalLineTable {

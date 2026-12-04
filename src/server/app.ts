@@ -30,6 +30,7 @@ import { applicationRoutes } from './routes/applications.ts';
 import { importRoutes } from './routes/imports.ts';
 import { ledgerRoutes } from './routes/ledger.ts';
 import { exportRoutes } from './routes/exports.ts';
+import { ledgerImportRoutes } from './routes/ledgerImports.ts';
 import { registerIdempotency } from './http/idempotency.ts';
 import { donationRoutes } from './routes/donations.ts';
 import { privacyRoutes } from './routes/privacy.ts';
@@ -183,6 +184,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
       await api.register(importRoutes);
       await api.register(ledgerRoutes);
       await api.register(exportRoutes);
+      await api.register(ledgerImportRoutes);
       await api.register(donationRoutes);
       await api.register(privacyRoutes);
       await api.register(customFieldRoutes);
