@@ -8,9 +8,15 @@ export const expenseClaimInput = z.object({
   purpose: z.string().trim().min(1, 'Wofür war die Ausgabe?').max(200),
   spentOn: z.iso.date(),
   amountCents: z.number().int().positive().max(10_000_000),
-  accountHolder: z.string().trim().min(1, 'Kontoinhaber:in fehlt.').max(70),
-  iban: z.string().transform(normalizeIban).refine(isValidIban, 'Diese IBAN ist nicht gültig.'),
   fileId: z.uuid(),
+  /** `mandate`: refund to the account of the member's current SEPA mandate (holder and IBAN are not sent). */
+  payout: z.enum(['mandate', 'other']).default('other'),
+  accountHolder: z.string().trim().max(70).optional(),
+  iban: z.string().transform(normalizeIban).refine(isValidIban, 'Diese IBAN ist nicht gültig.').optional(),
+}).superRefine((v, ctx) => {
+  if (v.payout === 'mandate') return;
+  if (!v.accountHolder) ctx.addIssue({ code: 'custom', path: ['accountHolder'], message: 'Kontoinhaber:in fehlt.' });
+  if (!v.iban) ctx.addIssue({ code: 'custom', path: ['iban'], message: 'Bitte die IBAN für die Erstattung angeben.' });
 });
 
 export const expenseClaim = z.object({

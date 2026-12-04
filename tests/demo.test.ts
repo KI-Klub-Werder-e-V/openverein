@@ -41,7 +41,8 @@ describe('demo mode', () => {
       const raw = (url: string) => ctx.app.inject({ method: 'POST', url: `/api/v1${url}`, headers: { cookie, 'content-type': 'application/octet-stream', 'x-file-name': 'a.pdf' }, payload: 'x' });
       expect((await raw('/files')).statusCode).toBe(403);
       expect((await raw('/receipts/files')).statusCode).toBe(403);
-      expect((await raw('/portal/expenses/files')).statusCode).toBe(403);
+      // The one exception: a portal receipt is taken and swapped for a stand-in (tests/portalFixes.test.ts).
+      expect((await raw('/portal/expenses/files')).statusCode).toBe(401);
       const cal = (await admin.post('/calendars', { name: 'K' })).body.id;
       expect((await admin.post(`/calendars/${cal}/import`, { content: 'BEGIN:VCALENDAR' })).status).toBe(403);
       // Percent-encoded paths route to the same handler and must hit the same lock.
