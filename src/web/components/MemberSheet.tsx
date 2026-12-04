@@ -18,6 +18,7 @@ import { MemberFiles } from './MemberFiles.tsx';
 import { PortalCode } from './PortalCode.tsx';
 import { MemberMails } from './MemberMails.tsx';
 import { MemberMandate } from './MemberMandate.tsx';
+import { MemberPayer } from './MemberPayer.tsx';
 import { MemberPrivacy } from './MemberPrivacy.tsx';
 import { MemberPoliceChecks } from './MemberPoliceChecks.tsx';
 import { MemberCustom } from './CustomFields.tsx';
@@ -79,7 +80,7 @@ export function MemberSheet({ id, onClose, canWrite, permissions = {} }: { id: s
 
   /** A warning carries its fix (P5). */
   function fix(w: string) {
-    if (w.includes('Mandat') && sees('sepa')) return <button type="button" className="btn" onClick={() => setTab('fees')}>Mandat erfassen</button>;
+    if (w.includes('Mandat') && sees('sepa')) return <><button type="button" className="btn" onClick={() => setTab('fees')}>Mandat erfassen</button>{m?.email && permissions.communication === 'write' && <button type="button" className="btn btn-ghost" onClick={() => navigate('/kommunikation', { state: { memberIds: [m.id] } })}>Mandat anfordern</button>}</>;
     if (w.includes('Zahlungsart') && sees('fees')) return <button type="button" className="btn" onClick={() => setTab('fees')}>Zahlweise festlegen</button>;
     if (/Kontaktdaten|E-Mail-Adresse|Anschrift/.test(w) && canWrite) return <button type="button" className="btn" onClick={() => document.getElementById('s-contact')?.scrollIntoView({ block: 'start' })}>Kontakt ergänzen</button>;
     return null;
@@ -226,7 +227,8 @@ export function MemberSheet({ id, onClose, canWrite, permissions = {} }: { id: s
             )}
             {tab === 'fees' && (
               <>
-                {sees('sepa') && <MemberMandate memberId={m.id} holder={displayName(m).split(', ').reverse().join(' ')} canWrite={permissions.sepa === 'write'} />}
+                {sees('fees') && <MemberPayer memberId={m.id} canSeeInvoices={sees('invoices')} />}
+                {sees('sepa') && <MemberMandate memberId={m.id} holder={displayName(m).split(', ').reverse().join(' ')} firstName={m.firstName ?? displayName(m)} canWrite={permissions.sepa === 'write'} canSeePayer={sees('fees')} />}
                 {sees('fees') && <MemberFees memberId={m.id} joinDate={m.joinDate} canWrite={permissions.fees === 'write'} canSeeInvoices={sees('invoices')} />}
                 {!sees('sepa') && !sees('fees') && <p className="muted">Beiträge und Mandate siehst Du mit Beitragsrechten.</p>}
               </>

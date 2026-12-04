@@ -16,7 +16,7 @@ test('SEPA: mandate, direct debit file, statement import settles the invoice', a
   await sheet.getByRole('tab', { name: 'Beiträge' }).click();
   await sheet.getByRole('button', { name: 'Mandat erfassen' }).click();
   await sheet.getByLabel('IBAN').fill('DE02 1203 0000 0000 2020 51');
-  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await sheet.getByRole('button', { name: 'Mandat speichern' }).click();
   await expect(sheet.getByText('Mandatsreferenz')).toBeVisible();
 
   const draft = await (await page.request.post('/api/v1/invoices', { data: { memberId: m.id, dueDate: today(), lines: [{ text: 'Beitrag', unitCents: 4200 }] }, headers: { 'idempotency-key': crypto.randomUUID() } })).json();

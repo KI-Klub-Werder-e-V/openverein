@@ -36,6 +36,7 @@ import { donationRoutes } from './routes/donations.ts';
 import { privacyRoutes } from './routes/privacy.ts';
 import { customFieldRoutes } from './routes/customFields.ts';
 import { householdRoutes } from './routes/households.ts';
+import { payerRoutes } from './routes/payers.ts';
 import { receiptRoutes } from './routes/receipts.ts';
 import { duplicateRoutes } from './routes/duplicates.ts';
 import { viewRoutes } from './routes/views.ts';
@@ -189,6 +190,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
       await api.register(privacyRoutes);
       await api.register(customFieldRoutes);
       await api.register(householdRoutes);
+      await api.register(payerRoutes);
       await api.register(receiptRoutes);
       await api.register(duplicateRoutes);
       await api.register(viewRoutes);

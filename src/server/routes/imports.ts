@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { isValidBic, isValidIban, normalizeIban } from '../../shared/iban.ts';
-import { countryCode, parseCsvLines, parseDate, suggestMapping, TARGETS, uniqueHeaders, type Target } from '../../shared/import.ts';
+import { isValidBic, isValidCreditorId, isValidIban, normalizeIban } from '../../shared/iban.ts';
+import { countryCode, MANDATE_TARGETS, parseCsvLines, parseDate, suggestMapping, TARGETS, uniqueHeaders, type MandateTarget, type Target } from '../../shared/import.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
-import { blindIndex } from '../crypto.ts';
+import { blindIndex, encrypt } from '../crypto.ts';
 import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { orgToday } from '../members/query.ts';
@@ -42,7 +42,7 @@ const previewDto = z.object({
   planHash: z.string(),
   alreadyImportedAt: z.string().nullable(),
 });
-const runDto = z.object({ id: z.uuid(), fileName: z.string().nullable(), preset: z.string().nullable(), counts: z.record(z.string(), z.number()), createdAt: z.string(), rolledBackAt: z.string().nullable(), rows: z.array(rowResult).optional() });
+const runDto = z.object({ id: z.uuid(), kind: z.enum(['members', 'mandates']), fileName: z.string().nullable(), preset: z.string().nullable(), counts: z.record(z.string(), z.number()), createdAt: z.string(), rolledBackAt: z.string().nullable(), rows: z.array(rowResult).optional() });
 
 type Row = Partial<Record<Target, string>>;
 interface Planned {
@@ -214,7 +214,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         // Each row in its own savepoint: a rejection the dry run could not foresee fails that row, not the file.
         await sql`savepoint import_row`.execute(tx);
         try {
-          r.messages.push(...(await applyRow(tx, actor, run.id, r, groupIds, p.today)));
+          r.messages.push(...(await applyRow(tx, actor, run.id, r, groupIds, p.today, req.body.preset)));
           await sql`release savepoint import_row`.execute(tx);
         } catch (err) {
           await sql`rollback to savepoint import_row`.execute(tx);
@@ -233,7 +233,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   /** Writes one row; returns notes for the report. */
-  async function applyRow(tx: Db, actor: Actor, runId: string, r: Planned, groupIds: Map<string, string>, today: string): Promise<string[]> {
+  async function applyRow(tx: Db, actor: Actor, runId: string, r: Planned, groupIds: Map<string, string>, today: string, preset: string): Promise<string[]> {
     const row = r.row;
     const notes: string[] = [];
     const d = (v?: string) => (v ? parseDate(v) : null);
@@ -292,27 +292,27 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         // Signed mandates from the old system stay valid; the creditor ID and reference are kept, so debits continue as recurring.
         const number = (await tx.selectFrom('member').select('membership_number').where('id', '=', memberId!).executeTakeFirstOrThrow()).membership_number;
         const m = await insertMandate(tx, actor, { personId: personId!, memberId: memberId!, membershipNumber: number, today, reference: row.mandateReference, signedOn: d(row.mandateDate)!, accountHolder: row.accountHolder || [row.firstName, row.lastName].filter(Boolean).join(' ') || row.companyName || 'Kontoinhaber', iban, bic: row.bic ?? null, type: 'recurrent', pendingEvidence: false });
-        await tx.updateTable('sepa_mandate').set({ import_run_id: runId, first_collected: true }).where('id', '=', m.id).execute();
+        await tx.updateTable('sepa_mandate').set({ import_run_id: runId, first_collected: true, imported_from: preset === 'easyverein' ? 'easyVerein' : 'Import' }).where('id', '=', m.id).execute();
         await tx.updateTable('member').set({ payment_method: 'direct_debit' }).where('id', '=', memberId!).execute();
       }
     }
     return notes;
   }
 
-  const toRunDto = (r: { id: string; file_name: string | null; preset: string | null; counts: unknown; created_at: Date; rolled_back_at: Date | null }) => ({ id: r.id, fileName: r.file_name, preset: r.preset, counts: r.counts as Record<string, number>, createdAt: r.created_at.toISOString(), rolledBackAt: r.rolled_back_at?.toISOString() ?? null });
+  const toRunDto = (r: { id: string; kind: 'members' | 'mandates'; file_name: string | null; preset: string | null; counts: unknown; created_at: Date; rolled_back_at: Date | null }) => ({ id: r.id, kind: r.kind, fileName: r.file_name, preset: r.preset, counts: r.counts as Record<string, number>, createdAt: r.created_at.toISOString(), rolledBackAt: r.rolled_back_at?.toISOString() ?? null });
 
   app.get('/imports', { schema: { tags, summary: 'Bisherige Importe', response: { 200: z.array(runDto) } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'imports', 'read');
-    return (await db.selectFrom('import_run').selectAll().where('organization_id', '=', actor.organizationId).where('kind', '=', 'members').orderBy('created_at', 'desc').execute()).map(toRunDto);
+    return (await db.selectFrom('import_run').selectAll().where('organization_id', '=', actor.organizationId).where('kind', 'in', ['members', 'mandates']).orderBy('created_at', 'desc').execute()).map(toRunDto);
   });
 
-  app.post('/imports/:id/rollback', { schema: { tags, summary: 'Import rückgängig machen (nur solange nichts darauf aufbaut; Änderungen an vorhandenen Mitgliedern bleiben)', params: z.object({ id: z.uuid() }), body: z.object({}).optional(), response: { 200: runDto } } }, async (req) => {
+  app.post('/imports/:id/rollback', { schema: { tags, summary: 'Import rückgängig machen (nur solange nichts darauf aufbaut; Änderungen an vorhandenen Mitgliedern und übernommene Debitornummern bleiben)', params: z.object({ id: z.uuid() }), body: z.object({}).optional(), response: { 200: runDto } } }, async (req) => {
     const actor = requireActor(req);
     guard(actor);
     const run = await db.transaction().execute(async (tx) => {
       await sql`select pg_advisory_xact_lock(hashtext(${`import:${actor.organizationId}`}))`.execute(tx);
-      const run = await tx.selectFrom('import_run').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).where('kind', '=', 'members').forUpdate().executeTakeFirst();
+      const run = await tx.selectFrom('import_run').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).where('kind', 'in', ['members', 'mandates']).forUpdate().executeTakeFirst();
       if (!run) throw notFound('Import');
       if (run.rolled_back_at) throw new Problem(409, 'rolled-back', 'Dieser Import ist schon rückgängig gemacht.');
       const members = tx.selectFrom('member').select('id').where('import_run_id', '=', run.id);
@@ -323,7 +323,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         ['Rechnungen', () => tx.selectFrom('invoice').select('id').where((eb) => eb.or([eb('recipient_person_id', 'in', persons), eb('member_id', 'in', members)])).executeTakeFirst()],
         ['Beitragszuordnungen', () => tx.selectFrom('fee_assignment').select('id').where('member_id', 'in', members).executeTakeFirst()],
         ['Abrechnungen', () => tx.selectFrom('assessment').select('id').where('member_id', 'in', members).executeTakeFirst()],
-        ['Lastschriften', () => tx.selectFrom('collection_item').select('id').where('mandate_id', 'in', tx.selectFrom('sepa_mandate').select('id').where('person_id', 'in', persons)).executeTakeFirst()],
+        ['Lastschriften', () => tx.selectFrom('collection_item').select('id').where('mandate_id', 'in', tx.selectFrom('sepa_mandate').select('id').where((eb) => eb.or([eb('person_id', 'in', persons), eb('import_run_id', '=', run.id)]))).executeTakeFirst()],
         ['später erfasste Mandate', () => tx.selectFrom('sepa_mandate').select('id').where('person_id', 'in', persons).where((eb) => eb.or([eb('import_run_id', 'is', null), eb('import_run_id', '!=', run.id)])).executeTakeFirst()],
         ['später erfasste Gruppenmitgliedschaften', () => tx.selectFrom('group_membership').select('id').where((eb) => eb.or([eb('member_id', 'in', members), eb('group_id', 'in', groupsOfRun)])).where((eb) => eb.or([eb('import_run_id', 'is', null), eb('import_run_id', '!=', run.id)])).executeTakeFirst()],
         ['Untergruppen der neuen Gruppen', () => tx.selectFrom('club_group').select('id').where('parent_id', 'in', groupsOfRun).executeTakeFirst()],
@@ -347,6 +347,223 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     });
     return toRunDto(run);
   });
+  // ---------- Payers and mandates (M03, M04) ----------
+
+  const mandateTargetEnum = z.enum(Object.keys(MANDATE_TARGETS) as [MandateTarget, ...MandateTarget[]]);
+  const mandateImportInput = z.object({
+    fileName: z.string().max(200).optional(),
+    content: z.string().max(MAX_BYTES, 'Die Datei ist größer als 5 MB.'),
+    mapping: z.record(z.string(), mandateTargetEnum.nullable()).optional(),
+    /** shown on each mandate as „übernommen aus …“ */
+    source: z.string().trim().min(1).max(40).default('Campai'),
+    planHash: z.string().max(100).optional(),
+  });
+  const mandatePreviewDto = previewDto.omit({ mapping: true, newGroups: true }).extend({ mapping: z.record(z.string(), mandateTargetEnum.nullable()) });
+
+  type MandateRow = Partial<Record<MandateTarget, string>>;
+  interface PlannedMandate {
+    line: number;
+    action: 'create' | 'update' | 'skip' | 'error';
+    name: string;
+    messages: string[];
+    personId?: string;
+    memberId?: string;
+    debtorNumber?: number;
+    mandate?: { reference: string; signedOn: string; iban: string; bic: string | null; accountHolder: string; status: 'active' | 'pending_evidence' | 'final' | 'revoked'; used: boolean; lastCollected: string | null };
+  }
+
+  /** „Folgelastschrift“, RCUR, ja … → used; „Erstlastschrift“, FRST, nein … → not used yet; empty → unknown. */
+  const parseSequence = (v: string): boolean | null | 'bad' => {
+    const s = v.trim().toLowerCase();
+    if (!s) return null;
+    if (['rcur', 'folgelastschrift', 'folge', 'wiederkehrend', 'ja', 'genutzt', 'used', 'true', '1'].includes(s)) return true;
+    if (['frst', 'erstlastschrift', 'erst', 'nein', 'neu', 'unused', 'false', '0'].includes(s)) return false;
+    return 'bad';
+  };
+  const STATUS_WORDS: Record<string, 'active' | 'pending_evidence' | 'final' | 'revoked'> = { aktiv: 'active', active: 'active', gueltig: 'active', final: 'final', fnal: 'final', beendet: 'final', abgeschlossen: 'final', widerrufen: 'revoked', revoked: 'revoked', inaktiv: 'revoked', unterschriftfehlt: 'pending_evidence', pending: 'pending_evidence', ausstehend: 'pending_evidence' };
+
+  const mandateGuard = (actor: Actor) => {
+    guard(actor);
+    requirePermission(actor, 'sepa', 'write');
+    if (restrictedFields(actor).has('iban')) throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', 'Du darfst keine IBAN sehen, also auch nicht importieren.', { permission: 'members.field.iban' });
+  };
+
+  /** Checks every row against the rules the database and the bank enforce; nothing is replaced, duplicates are refused. */
+  async function planMandates(q: Db, actor: Actor, body: z.infer<typeof mandateImportInput>) {
+    let table: { cells: string[]; line: number }[];
+    try {
+      table = parseCsvLines(body.content);
+    } catch (err) {
+      throw new Problem(400, 'csv', 'Die Datei lässt sich nicht lesen.', (err as Error).message);
+    }
+    if (table.length < 2) throw new Problem(400, 'empty', 'Die Datei enthält keine Datenzeilen.');
+    if (table.length - 1 > MAX_ROWS) throw new Problem(400, 'too-many-rows', `Höchstens ${MAX_ROWS} Zeilen pro Import.`);
+    const headers = uniqueHeaders(table[0]!.cells);
+    const mapping = body.mapping ?? suggestMapping<MandateTarget>(headers, MANDATE_TARGETS);
+    const today = await orgToday(q, actor.organizationId);
+    const org = await q.selectFrom('organization').select('creditor_id').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
+    const ownCreditor = org.creditor_id?.replace(/\s+/g, '').toUpperCase() ?? null;
+    const seenRefs = new Set<string>();
+    const seenNumbers = new Map<number, string>();
+    const seenLive = new Set<string>();
+    const planned: PlannedMandate[] = [];
+    for (const { cells, line } of table.slice(1)) {
+      const row: MandateRow = {};
+      headers.forEach((h, j) => {
+        const t = mapping[h];
+        if (t && cells[j]?.trim()) row[t] = cells[j]!.trim();
+      });
+      const errors: string[] = [];
+      const notes: string[] = [];
+      let debtorNumber: number | undefined;
+      if (row.debtorNumber) {
+        if (/^\d{1,9}$/.test(row.debtorNumber) && Number(row.debtorNumber) > 0) debtorNumber = Number(row.debtorNumber);
+        else errors.push(`Debitornummer „${row.debtorNumber}“ ist keine Zahl (höchstens neun Ziffern).`);
+      }
+      // Who pays: by debtor number (already taken over) or by membership number.
+      const byDebtor = debtorNumber ? await q.selectFrom('debtor').select('person_id').where('organization_id', '=', actor.organizationId).where('number', '=', debtorNumber).executeTakeFirst() : undefined;
+      const byMember = row.membershipNumber ? await q.selectFrom('member').select(['id', 'person_id']).where('organization_id', '=', actor.organizationId).where('membership_number', '=', row.membershipNumber).executeTakeFirst() : undefined;
+      if (byDebtor && byMember && byDebtor.person_id !== byMember.person_id) errors.push(`Debitornummer ${debtorNumber} gehört schon einer anderen Person als Mitglied ${row.membershipNumber}.`);
+      const personId = byMember?.person_id ?? byDebtor?.person_id;
+      if (!personId && !errors.length) errors.push(row.membershipNumber ? `Kein Mitglied mit Nummer ${row.membershipNumber}.` : debtorNumber ? `Keine Person mit Debitornummer ${debtorNumber}; gib die Mitgliedsnummer mit an.` : 'Mitgliedsnummer oder Debitornummer fehlt.');
+      const person = personId ? await q.selectFrom('person').leftJoin('debtor', 'debtor.person_id', 'person.id').leftJoin('member', 'member.person_id', 'person.id').select(['person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.anonymised_at', 'debtor.number', 'member.id as member_id']).where('person.id', '=', personId).executeTakeFirst() : undefined;
+      const name = person ? (person.kind === 'organisation' ? (person.company_name ?? '') : [person.last_name, person.first_name].filter(Boolean).join(', ')) : row.accountHolder || `Zeile ${line}`;
+      if (person?.anonymised_at) errors.push('Die Person ist anonymisiert.');
+      // Debtor numbers: kept as they are, never changed, unique in the club.
+      let setNumber: number | undefined;
+      if (debtorNumber && person && !byDebtor) {
+        if (person.number !== null) errors.push(`Hat schon die Debitornummer ${person.number}; sie bleibt fest.`);
+        else if (seenNumbers.has(debtorNumber) && seenNumbers.get(debtorNumber) !== personId) errors.push(`Debitornummer ${debtorNumber} kommt in der Datei für zwei Personen vor.`);
+        else if (await q.selectFrom('debtor').select('person_id').where('organization_id', '=', actor.organizationId).where('number', '=', debtorNumber).executeTakeFirst()) errors.push(`Debitornummer ${debtorNumber} ist schon vergeben.`);
+        else setNumber = debtorNumber;
+      }
+      // The mandate, if the row has one.
+      let mandate: PlannedMandate['mandate'];
+      if (row.iban || row.mandateReference || row.mandateDate) {
+        const iban = row.iban ? normalizeIban(row.iban) : '';
+        const signedOn = row.mandateDate ? parseDate(row.mandateDate) : null;
+        const lastCollected = row.lastCollected ? parseDate(row.lastCollected) : null;
+        const bic = row.bic ? row.bic.replace(/\s+/g, '').toUpperCase() : null;
+        const accountHolder = row.accountHolder || [person?.first_name, person?.last_name].filter(Boolean).join(' ') || person?.company_name || '';
+        if (!row.iban) errors.push('IBAN fehlt.');
+        else if (!isValidIban(iban)) errors.push('IBAN ist ungültig.');
+        if (bic && !isValidBic(bic)) errors.push(`BIC „${row.bic}“ ist ungültig.`);
+        if (!row.mandateReference) errors.push('Mandatsreferenz fehlt.');
+        else if (!/^[A-Za-z0-9/?:().,'+ -]{1,35}$/.test(row.mandateReference)) errors.push('Mandatsreferenz hat mehr als 35 Zeichen oder Zeichen außerhalb des SEPA-Zeichensatzes.');
+        if (!row.mandateDate) errors.push('Datum der Unterschrift fehlt.');
+        else if (!signedOn) errors.push(`Unterschrieben am „${row.mandateDate}“ ist kein Datum.`);
+        else if (signedOn > today) errors.push('Das Mandat ist auf einen Tag in der Zukunft datiert.');
+        if (row.lastCollected && !lastCollected) errors.push(`Letzte Lastschrift „${row.lastCollected}“ ist kein Datum.`);
+        if (lastCollected && signedOn && lastCollected < signedOn) errors.push('Die letzte Lastschrift liegt vor der Unterschrift.');
+        if (accountHolder.length < 2 || accountHolder.length > 70) errors.push('Kontoinhaber:in fehlt oder ist länger als 70 Zeichen.');
+        // A mandate continues only under the creditor ID it was signed for.
+        if (row.creditorId) {
+          const cid = row.creditorId.replace(/\s+/g, '').toUpperCase();
+          if (!isValidCreditorId(cid)) errors.push(`Gläubiger-ID „${row.creditorId}“ ist ungültig.`);
+          else if (!ownCreditor) errors.push('Der Verein hat noch keine Gläubiger-ID. Trag sie unter Einstellungen → Verein ein (dieselbe wie bisher), dann starte den Probelauf neu.');
+          else if (cid !== ownCreditor) errors.push(`Das Mandat gehört zur Gläubiger-ID ${cid}, der Verein zieht mit ${ownCreditor} ein. Mit einer anderen Gläubiger-ID läuft es nicht einfach weiter.`);
+        }
+        const seq = row.sequence ? parseSequence(row.sequence) : null;
+        if (seq === 'bad') errors.push(`Sequenz „${row.sequence}“ ist unbekannt (FRST/Erstlastschrift oder RCUR/Folgelastschrift).`);
+        const statusKey = (row.mandateStatus ?? 'aktiv').toLowerCase().replace(/[^a-z]/g, '');
+        const status = STATUS_WORDS[statusKey];
+        if (!status) errors.push(`Mandatsstatus „${row.mandateStatus}“ ist unbekannt (aktiv, final, widerrufen, Unterschrift fehlt).`);
+        // Unknown counts as used: the bank already knows a mandate taken over from another system.
+        const used = seq === true || seq === null ? true : !!lastCollected;
+        if (seq === false && lastCollected) errors.push('Sequenz sagt Erstlastschrift, aber es gibt schon eine letzte Lastschrift.');
+        if (row.mandateReference && !errors.length) {
+          const ref = row.mandateReference;
+          if (seenRefs.has(ref)) errors.push(`Mandatsreferenz ${ref} kommt in der Datei doppelt vor.`);
+          else if (await q.selectFrom('sepa_mandate').select('id').where('organization_id', '=', actor.organizationId).where('reference', '=', ref).executeTakeFirst()) errors.push(`Mandatsreferenz ${ref} gibt es schon; sie wird nicht doppelt angelegt.`);
+          const live = status === 'active' || status === 'pending_evidence';
+          if (live && personId) {
+            const own = await q.selectFrom('sepa_mandate').select('reference').where('person_id', '=', personId).where('status', 'in', ['active', 'pending_evidence']).executeTakeFirst();
+            if (own) errors.push(`Hat schon ein gültiges Mandat (${own.reference}); es wird nicht ersetzt.`);
+            else if (seenLive.has(personId)) errors.push('Die Datei hat für diese Person zwei gültige Mandate.');
+          }
+          if (!errors.length) {
+            seenRefs.add(ref);
+            if (live && personId) seenLive.add(personId);
+            mandate = { reference: ref, signedOn: signedOn!, iban, bic, accountHolder, status: status!, used: used || !!lastCollected, lastCollected };
+            if (status === 'pending_evidence') notes.push('Unterschrift fehlt: Das Mandat wird erst eingezogen, wenn die Unterschrift vorliegt.');
+            if (status === 'final' || status === 'revoked') notes.push('Wird als früheres Mandat übernommen und nicht eingezogen.');
+          }
+        }
+      }
+      if (errors.length) {
+        planned.push({ line, action: 'error', name, messages: [...errors, ...notes] });
+        continue;
+      }
+      if (setNumber) seenNumbers.set(setNumber, personId!);
+      const action = mandate ? 'create' : setNumber ? 'update' : 'skip';
+      if (action === 'skip') notes.push('Nichts zu übernehmen.');
+      planned.push({ line, action, name, messages: notes, personId, memberId: person?.member_id ?? undefined, debtorNumber: setNumber, mandate });
+    }
+    const c = { create: 0, update: 0, skip: 0, error: 0 };
+    for (const p of planned) c[p.action]++;
+    const planHash = createHash('sha256').update(JSON.stringify(['mandates', body.content, mapping, body.source, planned.map((p) => [p.line, p.action, p.personId ?? null])])).digest('hex').slice(0, 32);
+    return { headers, mapping, unmapped: headers.filter((h) => !mapping[h]), planned, counts: c, planHash };
+  }
+
+  app.post('/imports/mandates/preview', { bodyLimit: MAX_BYTES * 2, schema: { tags, summary: 'Zahler:innen mit Debitornummer und SEPA-Mandaten aus dem bisherigen System probelaufen lassen (schreibt nichts)', body: mandateImportInput, response: { 200: mandatePreviewDto } } }, async (req) => {
+    const actor = requireActor(req);
+    mandateGuard(actor);
+    const p = await planMandates(db, actor, req.body);
+    const sha = createHash('sha256').update(req.body.content).digest('hex');
+    const earlier = await db.selectFrom('import_run').select('created_at').where('organization_id', '=', actor.organizationId).where('file_sha256', '=', sha).where('rolled_back_at', 'is', null).orderBy('created_at', 'desc').executeTakeFirst();
+    return { headers: p.headers, mapping: p.mapping, unmapped: p.unmapped, counts: p.counts, planHash: p.planHash, alreadyImportedAt: earlier?.created_at.toISOString() ?? null, rows: p.planned.map(({ line, action, name, messages }) => ({ line, action, name, messages })) };
+  });
+
+  app.post('/imports/mandates', { bodyLimit: MAX_BYTES * 2, schema: { tags, summary: 'Debitornummern und SEPA-Mandate übernehmen, wie im Probelauf gezeigt: Referenz und Unterschriftsdatum bleiben, genutzte Mandate laufen als Folgelastschrift weiter', body: mandateImportInput.extend({ planHash: z.string().max(100) }), response: { 201: runDto } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    mandateGuard(actor);
+    const result = await db.transaction().execute(async (tx) => {
+      await sql`select pg_advisory_xact_lock(hashtext(${`import:${actor.organizationId}`}))`.execute(tx);
+      // Debtor numbers are handed out under this lock too (ov_assign_debtor_number locks the same counter row).
+      await sql`select 1 from number_sequence where organization_id = ${actor.organizationId} and kind = 'debtor' for update`.execute(tx);
+      const p = await planMandates(tx, actor, req.body);
+      if (p.planHash !== req.body.planHash) throw new Problem(409, 'plan-changed', 'Datei oder Einstellungen haben sich seit dem Probelauf geändert.', 'Starte den Probelauf neu.');
+      const run = await tx.insertInto('import_run').values({ organization_id: actor.organizationId, kind: 'mandates', file_name: req.body.fileName ?? null, file_sha256: createHash('sha256').update(req.body.content).digest('hex'), preset: req.body.source, created_by: actor.userId }).returningAll().executeTakeFirstOrThrow();
+      const today = await orgToday(tx, actor.organizationId);
+      for (const r of p.planned) {
+        if (r.action !== 'create' && r.action !== 'update') continue;
+        await sql`savepoint import_row`.execute(tx);
+        try {
+          if (r.debtorNumber) {
+            await tx.insertInto('debtor').values({ person_id: r.personId!, organization_id: actor.organizationId, number: r.debtorNumber }).execute();
+            // The counter continues above the highest number taken over.
+            await sql`insert into number_sequence (organization_id, kind, year, next_value) values (${actor.organizationId}, 'debtor', 0, greatest(10000, ${r.debtorNumber + 1}))
+              on conflict (organization_id, kind, year) do update set next_value = greatest(number_sequence.next_value, excluded.next_value)`.execute(tx);
+            await audit(tx, actor.organizationId, actor, { action: 'debtor.imported', entityType: 'person', entityId: r.personId!, diff: { debtorNumber: [null, r.debtorNumber], source: [null, req.body.source] } });
+          }
+          if (r.mandate) {
+            const m = r.mandate;
+            await tx.insertInto('sepa_mandate').values({
+              organization_id: actor.organizationId, person_id: r.personId!, reference: m.reference, signed_on: m.signedOn, account_holder: m.accountHolder,
+              iban_encrypted: encrypt(m.iban), iban_hash: blindIndex(m.iban), iban_last4: m.iban.slice(-4), bic: m.bic, type: 'recurrent', status: m.status,
+              first_collected: m.used, last_collected_on: m.lastCollected, revoked_on: m.status === 'revoked' ? (m.lastCollected ?? today) : null, revoke_reason: m.status === 'revoked' ? `Widerrufen in ${req.body.source}` : null,
+              import_run_id: run.id, imported_from: req.body.source,
+            }).execute();
+            if (m.status === 'active' && r.memberId) await tx.updateTable('member').set({ payment_method: 'direct_debit', updated_at: new Date() }).where('id', '=', r.memberId).execute();
+            await audit(tx, actor.organizationId, actor, { action: 'mandate.imported', entityType: 'member', entityId: r.memberId ?? null, diff: { reference: [null, m.reference], status: [null, m.status], signedOn: [null, m.signedOn], sequence: [null, m.used ? 'RCUR' : 'FRST'], source: [null, req.body.source], iban: ['•••', '•••'] } });
+          }
+          await sql`release savepoint import_row`.execute(tx);
+        } catch (err) {
+          await sql`rollback to savepoint import_row`.execute(tx);
+          r.action = 'error';
+          r.messages = [err instanceof Problem ? `${err.message} ${err.detail ?? ''}`.trim() : 'Die Datenbank hat die Zeile abgelehnt.'];
+        }
+      }
+      const c = { create: 0, update: 0, skip: 0, error: 0 };
+      for (const x of p.planned) c[x.action]++;
+      const after = await tx.updateTable('import_run').set({ counts: JSON.stringify(c) }).where('id', '=', run.id).returningAll().executeTakeFirstOrThrow();
+      await audit(tx, actor.organizationId, actor, { action: 'import.mandates', entityType: 'import_run', entityId: run.id, diff: { counts: [null, c], file: [null, req.body.fileName ?? null], source: [null, req.body.source] } });
+      return { run: after, rows: p.planned };
+    });
+    reply.status(201);
+    return { ...toRunDto(result.run), rows: result.rows.filter((r) => r.action === 'error' || r.messages.length).map(({ line, action, name, messages }) => ({ line, action, name, messages })) };
+  });
+
 };
 
 /** Short code for a new group from its letters, unique within the club (admins can rename). */

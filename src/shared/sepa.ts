@@ -4,7 +4,8 @@ import { isValidBic, isValidIban, normalizeIban } from './iban.ts';
 const iban = z.string().trim().max(42).transform(normalizeIban).refine(isValidIban, 'Diese IBAN ist nicht gültig (Prüfziffer).');
 const bic = z.string().trim().max(11).nullish().transform((v) => (v ? v.replace(/\s+/g, '').toUpperCase() : null)).refine((v) => !v || isValidBic(v), 'Diese BIC ist nicht gültig.');
 
-export const MANDATE_STATUS_LABEL = { pending_evidence: 'Unterschrift fehlt', active: 'Aktiv', revoked: 'Widerrufen', expired: 'Abgelaufen' } as const;
+export const MANDATE_STATUS_LABEL = { pending_evidence: 'Unterschrift fehlt', active: 'Aktiv', revoked: 'Widerrufen', expired: 'Abgelaufen', final: 'Letzte Lastschrift erfolgt' } as const;
+export const MANDATE_STATUSES = ['pending_evidence', 'active', 'revoked', 'expired', 'final'] as const;
 
 export const mandateCreate = z.object({
   reference: z.string().trim().regex(/^[A-Za-z0-9/?:().,'+ -]{1,35}$/, 'Höchstens 35 Zeichen: Buchstaben, Ziffern und / - ? : ( ) . , \' +').optional(),
@@ -27,8 +28,13 @@ export const mandate = z.object({
   iban: z.string().optional(),
   bic: z.string().nullable(),
   type: z.enum(['recurrent', 'one_off']),
-  status: z.enum(['pending_evidence', 'active', 'revoked', 'expired']),
+  status: z.enum(MANDATE_STATUSES),
   lastCollectedOn: z.string().nullable(),
+  /** false until the first debit: OpenVerein collects recurrent mandates as RCUR either way (rulebook since 2016) */
+  firstCollected: z.boolean(),
+  /** system the mandate was taken over from, reference and signature date unchanged */
+  importedFrom: z.string().nullable(),
+  createdAt: z.string(),
   revokedOn: z.string().nullable(),
   revokeReason: z.string().nullable(),
 });

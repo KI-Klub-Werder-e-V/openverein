@@ -80,7 +80,7 @@ export function Members({ me }: { me: Me }) {
   const query = useMemo(() => {
     const p = new URLSearchParams();
     if (q) p.set('q', q);
-    const v = VIEWS.find((x) => x.key === view) ?? VIEWS[0];
+    const v = VIEWS.find((x) => x.key === view) ?? VIEWS[0]!;
     if (v.status) p.set('status', v.status);
     if (groupId) p.set('groupId', groupId);
     facetQuery(params, p);

@@ -55,11 +55,11 @@ export const PERSON_EXPORT: Record<string, string> = {
   kind: 'Art', first_name: 'Vorname', last_name: 'Nachname', company_name: 'Firma', birth_date: 'Geburtsdatum', gender: 'Geschlecht',
   email: 'E-Mail', phone: 'Telefon', street: 'Straße', postal_code: 'PLZ', city: 'Ort', country: 'Land', preferred_channel: 'Bevorzugter Weg',
   note: 'Notiz', status: 'Status', created_at: 'Erfasst am', einvoice_format: 'E-Rechnung', buyer_reference: 'Käuferreferenz (Leitweg-ID)',
-  einvoice_address: 'E-Rechnungsadresse', vat_id: 'USt-IdNr.', legal_hold_reason: 'Löschsperre',
+  einvoice_address: 'E-Rechnungsadresse', vat_id: 'USt-IdNr.', legal_hold_reason: 'Löschsperre', contact_type: 'Kontaktart',
 };
 /** Technical columns; `custom` goes out as its own section (Weitere Angaben). */
 /** Tables that link to a person or member: each is in the Art. 15 export, or listed here with the reason (a test checks it). */
-export const ART15_TABLES = ['person', 'member', 'group_membership', 'consent', 'invoice', 'sepa_mandate', 'donation', 'donation_receipt', 'participation', 'delivery', 'change_request', 'application', 'file', 'contact_log', 'offer', 'task', 'honour', 'fee_assignment', 'assessment', 'collection_item', 'allowance_payment', 'allowance_declaration', 'expense_claim', 'work_hour_entry', 'work_hour_settlement', 'inventory_loan', 'assembly_attendance', 'poll_vote', 'greeting_sent', 'household', 'member_profile', 'bank_rule', 'police_check'];
+export const ART15_TABLES = ['person', 'member', 'group_membership', 'consent', 'invoice', 'sepa_mandate', 'donation', 'donation_receipt', 'participation', 'delivery', 'change_request', 'application', 'file', 'contact_log', 'offer', 'task', 'honour', 'fee_assignment', 'assessment', 'collection_item', 'allowance_payment', 'allowance_declaration', 'expense_claim', 'work_hour_entry', 'work_hour_settlement', 'inventory_loan', 'assembly_attendance', 'poll_vote', 'greeting_sent', 'household', 'member_profile', 'bank_rule', 'police_check', 'debtor'];
 export const ART15_NOT_EXPORTED: Record<string, string> = { erasure_log: 'records only that an erasure happened (ids), kept to repeat it after a restore' };
 
 export const PERSON_NOT_EXPORTED = ['id', 'organization_id', 'updated_at', 'import_run_id', 'anonymised_at', 'custom'];
@@ -214,7 +214,7 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
     ]);
     const auditRows = await db.selectFrom('audit_event').select(['at as Zeit', 'action as Aktion', 'actor_label as Von', 'diff as Änderung']).where('organization_id', '=', actor.organizationId).where('entity_id', 'in', [p.id, ...memberIds]).orderBy('id').execute();
     const sections: [string, Row[]][] = [
-      ['Stammdaten', [Object.fromEntries(Object.entries(PERSON_EXPORT).map(([col, label]) => [label, p[col as keyof typeof p]]))]],
+      ['Stammdaten', [{ ...Object.fromEntries(Object.entries(PERSON_EXPORT).map(([col, label]) => [label, p[col as keyof typeof p]])), Debitornummer: (await db.selectFrom('debtor').select('number').where('person_id', '=', p.id).executeTakeFirst())?.number ?? null }]],
       // Archived fields included: their values are still stored.
       ['Weitere Angaben', [Object.fromEntries((await db.selectFrom('custom_field').select(['id', 'label', 'type']).where('organization_id', '=', actor.organizationId).orderBy('position').execute()).filter((f) => p.custom[f.id] !== undefined).map((f) => [f.label, customText(f.type, p.custom[f.id])]))]],
       ['Mitgliedschaften', members.map((m) => ({ Nummer: m.membership_number, Status: m.status, Antrag: m.application_date, Eintritt: m.join_date, Kündigung: m.notice_date, Austritt: m.exit_date, Zahlweise: m.payment_method }))],

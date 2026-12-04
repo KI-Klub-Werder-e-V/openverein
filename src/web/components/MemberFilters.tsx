@@ -25,14 +25,16 @@ export const FILTERS = {
 } as const;
 export type FilterKey = keyof typeof FILTERS;
 
-/** Built-in views: the member status. */
-export const VIEWS = [
+/** Built-in views: the member status, and one fixed filter set (`params`). */
+export const MANDATE_MISSING = 'zahlweise=direct_debit&mandat=none';
+export const VIEWS: readonly { key: string; label: string; status: string; params?: string }[] = [
   { key: 'current', label: 'Aktuell', status: '' },
   { key: 'active', label: 'Aktiv', status: 'active' },
   { key: 'applicant', label: 'Anträge', status: 'applicant' },
   { key: 'resigned', label: 'Gekündigt', status: 'resigned' },
   { key: 'former', label: 'Ehemalige', status: 'former' },
-] as const;
+  { key: 'mandate', label: 'Mandat unvollständig', status: '', params: MANDATE_MISSING },
+];
 
 /** API query for the facet parameters in the URL; exit filters include former members. */
 export function facetQuery(params: URLSearchParams, into: URLSearchParams) {
@@ -95,7 +97,7 @@ export function ViewPicker({ me, params, onApply }: { me: Me; params: URLSearchP
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<{ id: string; name: string }[]>('/roles'), enabled: me.permissions.settings === 'write' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const builtIn = VIEWS.find((v) => v.key === (params.get('ansicht') ?? 'current')) ?? VIEWS[0];
+  const builtIn = VIEWS.find((v) => (v.params ? viewKey(new URLSearchParams(v.params)) === viewKey(params) : v.key === (params.get('ansicht') ?? 'current'))) ?? VIEWS[0]!;
   const label = current?.name ?? builtIn.label;
 
   async function save(e: FormEvent<HTMLFormElement>) {
@@ -129,7 +131,7 @@ export function ViewPicker({ me, params, onApply }: { me: Me; params: URLSearchP
         <ul aria-label="Ansichten">
           {VIEWS.map((v) => (
             <li key={v.key}>
-              <button type="button" aria-current={!current && v === builtIn ? 'true' : undefined} onClick={(e) => { closeMenu(e.currentTarget); onApply(new URLSearchParams(v.status ? { ansicht: v.key } : {})); }}>{v.label}</button>
+              <button type="button" aria-current={!current && v === builtIn ? 'true' : undefined} onClick={(e) => { closeMenu(e.currentTarget); onApply(new URLSearchParams(v.params ?? (v.status ? { ansicht: v.key } : {}))); }}>{v.label}</button>
             </li>
           ))}
         </ul>

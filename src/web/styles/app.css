@@ -1248,3 +1248,17 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
 .ledger-import-runs li { grid-template-columns: 1fr auto; align-items: center; }
 .ledger-import-runs .meta svg { vertical-align: -2px; }
 @media (max-width: 600px) { .ledger-import-runs li { grid-template-columns: 1fr; } }
+
+/* --- payer-numbers-and-mandate-import --- */
+/* R15: who pays (one hairline row per covered member), the payer line with the debtor number, earlier mandates. */
+.payer-lines { list-style: none; margin: 0 0 var(--s-3); padding: 0; }
+.payer-lines li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
+.payer-lines li .sub { flex-basis: 100%; }
+.payer-sum { display: grid; gap: 2px; margin: 0 0 var(--s-3); }
+.payer-statement summary { display: inline-block; font-size: var(--text-sm); margin-bottom: var(--s-2); }
+.payer-statement .table { font-size: var(--text-sm); }
+.payer-statement tfoot th { text-align: left; }
+.mandate-origin { margin: var(--s-2) 0 0; }
+.mandate-earlier { margin: var(--s-6) 0 var(--s-2); font-size: var(--text-md); }
+@media (pointer: coarse) { .payer-statement summary, .payer .section-head .linklike { min-height: 44px; display: inline-flex; align-items: center; } }
+.payer-statement td.num, .payer-statement th.num { white-space: nowrap; }
