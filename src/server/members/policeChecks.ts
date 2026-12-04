@@ -53,8 +53,9 @@ export async function policeCheckRows(db: Db, organizationId: string, today: str
 }
 
 /**
- * § 72a (5) SGB VIII: records go three months after the activity ended. The activity is the latest spell in a group
- * that requires a check; without such a spell, the later of the record and the end of the membership (a live one keeps them).
+ * § 72a (5) SGB VIII: a record is kept only while the person has a current (or upcoming) spell in a requiring group.
+ * Without one it goes three months after the later of the last requiring spell's end and its own inspection date,
+ * so a record entered just before the board adds the person to the group survives that window.
  */
 export async function prunePoliceChecks(db: Db) {
   return db.transaction().execute(async (tx) => {
@@ -63,14 +64,10 @@ export async function prunePoliceChecks(db: Db) {
         select pc.id, pc.organization_id, pc.person_id from police_check pc
         join organization o on o.id = pc.organization_id
         cross join lateral (
-          select count(*) as n, coalesce(bool_or(gm.valid_to is null), false) as open, max(gm.valid_to) as last_end
+          select coalesce(bool_or(gm.valid_to is null or gm.valid_to >= (now() at time zone o.time_zone)::date), false) as current, max(gm.valid_to) as last_end
           from group_membership gm join member m on m.id = gm.member_id join club_group g on g.id = gm.group_id
-          where m.person_id = pc.person_id and g.requires_police_check) s
-        cross join lateral (
-          select coalesce(bool_or(m.status in ('applicant', 'future', 'active', 'resigned')), false) as open, max(m.exit_date) as last_end
-          from member m where m.person_id = pc.person_id) mm
-        where case when s.n > 0 then not s.open and s.last_end + interval '3 months' < (now() at time zone o.time_zone)::date
-                   else not mm.open and greatest(pc.created_at::date, mm.last_end) + interval '3 months' < (now() at time zone o.time_zone)::date end
+          where m.person_id = pc.person_id and g.requires_police_check and g.archived_at is null) s
+        where not s.current and greatest(pc.inspected_on, s.last_end) + interval '3 months' < (now() at time zone o.time_zone)::date
       ), del as (delete from police_check where id in (select id from stale) returning organization_id, person_id)
       select organization_id, person_id, count(*)::int as n from del group by organization_id, person_id`.execute(tx);
     // Not on the person: the member timeline must not tell members-readers that a check existed.

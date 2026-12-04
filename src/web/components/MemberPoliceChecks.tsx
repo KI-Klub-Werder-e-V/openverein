@@ -48,6 +48,7 @@ export function MemberPoliceChecks({ memberId, canWrite }: { memberId: string; c
         </p>
       )}
       {!data.status && !adding && <p className="muted">Nötig für alle, die in einer Gruppe mit Pflicht nach § 72a SGB VIII mitarbeiten. Diese Person ist in keiner solchen Gruppe.</p>}
+      {data.records.length > 0 && data.requiredBy.length === 0 && <p className="meta">Diese Person ist in keiner Gruppe mit Pflicht. Die Einsichten werden drei Monate nach dem Ende des letzten Einsatzes in einer solchen Gruppe gelöscht, frühestens drei Monate nach der Einsicht.</p>}
       {data.records.length > 0 && (
         <ul className="timeline" aria-label="Einsichten">
           {data.records.map((r) => (
