@@ -293,6 +293,7 @@ export function FeeRunDetail({ me }: { me: Me }) {
                 <span className="acts">
                   <button className="btn" aria-pressed={filter === code} onClick={() => { setFilter(filter === code ? 'all' : code); setLimit(PAGE); }}>{filter === code ? 'Alle zeigen' : 'Anzeigen'}</button>
                   {canWrite && code === 'no_payment_method' && <button className="btn" disabled={busy || fixed} onClick={() => void setTransfer(ms)}>Auf Überweisung setzen</button>}
+                  {canMail && code === 'no_mandate' && <button className="btn" onClick={() => navigate('/kommunikation', { state: { memberIds: ms.map((m) => m.memberId) } })}>Mandat anfordern</button>}
                 </span>
               </li>
             ))}
