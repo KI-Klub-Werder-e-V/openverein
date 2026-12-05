@@ -9,7 +9,8 @@ import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { assertCashNotNegative, bookingLines, lockJournal, postEntry, reverseEntry, syncAllocations, unpostedPayments } from '../ledger/service.ts';
 import { orgToday } from '../members/query.ts';
-import { requireClubWide, requireStepUp, type Actor } from '../policy.ts';
+import { requireClubWide, requirePermission, requireStepUp, type Actor } from '../policy.ts';
+import { refreshPayment } from '../invoices/service.ts';
 
 const tags = ['ledger'];
 const idParam = z.object({ id: z.uuid() });
@@ -306,8 +307,9 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
     if (original.source === 'receipt') throw new Problem(409, 'receipt-entry', 'Diese Buchung gehört zu einem Beleg.', 'Mach den Beleg unter Belege ungültig; die Zahlung wird dabei storniert.');
     // A bank movement booked without invoice is undone in the bank view, which reopens the movement too.
     if (await db.selectFrom('bank_transaction').select('id').where('journal_entry_id', '=', req.params.id).executeTakeFirst()) throw new Problem(409, 'bank-entry', 'Diese Buchung gehört zu einer Kontobewegung.', 'Nimm sie unter Bank bei der Bewegung zurück; die Buchung wird dabei storniert.');
-    // A DATEV entry that paid an invoice is undone with its import: reversing it alone would leave the invoice paid.
-    if (original.source === 'import' && (await db.selectFrom('allocation').select('id').where('journal_entry_id', '=', req.params.id).where('status', '=', 'confirmed').executeTakeFirst())) throw new Problem(409, 'import-payment-entry', 'Diese Buchung hat beim DATEV-Import eine Rechnung bezahlt.', 'Nimm den ganzen Import unter Buchhaltung → Import zurück; die Zahlungen auf die Rechnungen werden dabei storniert.');
+    // A DATEV entry that paid an invoice takes that payment back with it, so the invoice is open again.
+    const paysInvoice = original.source === 'import' && !!(await db.selectFrom('allocation').select('id').where('journal_entry_id', '=', req.params.id).where('status', '=', 'confirmed').executeTakeFirst());
+    if (paysInvoice) requirePermission(actor, 'invoices', 'write');
     if (original.source === 'donation') throw new Problem(409, 'donation-entry', 'Diese Buchung gehört zu einer Spende.', 'Mach die Spende unter Spenden ungültig; die Buchung wird dabei storniert.');
     const date = req.body?.date ?? today;
     if (date < original.entry_date) throw new Problem(400, 'validation', 'Das Storno kann nicht vor der Buchung liegen.');
@@ -321,6 +323,13 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
         if (Number(cash.net) > 0) await assertCashNotNegative(tx, actor.organizationId, settings.cash_account_id, date, -Number(cash.net));
       }
       const e = await reverseEntry(tx, actor.organizationId, req.params.id, date, actor.userId);
+      if (paysInvoice) {
+        const payments = await tx.updateTable('allocation').set({ status: 'reversed', reversed_at: new Date() }).where('organization_id', '=', actor.organizationId).where('journal_entry_id', '=', req.params.id).where('status', '=', 'confirmed').returning(['id', 'invoice_id', 'amount_cents']).execute();
+        for (const a of payments.sort((x, y) => (x.invoice_id < y.invoice_id ? -1 : 1))) {
+          await refreshPayment(tx, a.invoice_id);
+          await audit(tx, actor.organizationId, actor, { action: 'invoice.payment_reversed', entityType: 'invoice', entityId: a.invoice_id, diff: { allocation: [a.id, null], amountCents: [a.amount_cents, 0], source: [null, `ledger reversal ${e.number}`] } });
+        }
+      }
       await audit(tx, actor.organizationId, actor, { action: 'ledger.reversed', entityType: 'journal_entry', entityId: req.params.id, diff: { reversal: [null, e.number] } });
       return e;
     });

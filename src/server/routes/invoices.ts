@@ -324,7 +324,7 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
       await loadForWrite(tx, actor, a.invoice_id);
       if (a.status === 'reversed') throw new Problem(409, 'already-reversed', 'Die Zahlung ist bereits zurückgenommen.');
       // Its money is the DATEV import's journal entry; taking back only the allocation would leave that entry standing.
-      if (a.import_run_id) throw new Problem(409, 'imported-payment', 'Diese Zahlung kam mit einem DATEV-Import.', 'Nimm den Import unter Buchhaltung → Import zurück.');
+      if (a.import_run_id) throw new Problem(409, 'imported-payment', 'Diese Zahlung kam mit einem DATEV-Import.', 'Storniere ihre Buchung im Journal oder nimm den Import unter Buchhaltung → Import zurück.');
       const r = await tx.updateTable('allocation').set({ status: 'reversed', reversed_at: new Date() }).where('id', '=', a.id).returningAll().executeTakeFirstOrThrow();
       if (a.method === 'write_off') await tx.updateTable('invoice').set({ status: 'open', written_off_reason: null }).where('id', '=', a.invoice_id).execute();
       await refreshPayment(tx, a.invoice_id);

@@ -187,7 +187,7 @@ describe('DATEV Buchungsstapel import', () => {
     expect(await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'invoice.payment_reversed').execute()).toHaveLength(1);
   });
 
-  it('rechecks matched invoices under lock and keeps an import payment out of single-entry reversal', async () => {
+  it('rechecks matched invoices under lock and reverses an import payment together with its journal entry, also after the period is closed', async () => {
     await importChart();
     const m = (await admin.post('/members', { lastName: 'Anna', firstName: 'Alex', joinDate: '2020-01-01' })).body as { id: string; personId: string };
     const draft = await admin.post('/invoices', { memberId: m.id, lines: [{ text: 'Beitrag', unitCents: 5000 }] });
@@ -213,19 +213,28 @@ describe('DATEV Buchungsstapel import', () => {
     expect(raced.status, JSON.stringify(raced.body)).toBe(409);
     expect(JSON.stringify(raced.body)).toContain('Starte den Probelauf neu.');
 
-    // Undo the race; now the import pays the invoice, and its entry is only undone with the whole import.
+    // Undo the race; now the import pays the invoice.
     await ctx.db.updateTable('invoice').set({ paid_cents: 0, status: 'open' }).where('id', '=', inv.id).execute();
     const again = await admin.post('/ledger/imports/datev/preview', { content: file });
     const run = await admin.post('/ledger/imports/datev', { content: file, planHash: again.body.planHash });
     expect(run.status, JSON.stringify(run.body)).toBe(201);
+    expect((await admin.get(`/members/${m.id}/statement`)).body.balanceCents).toBe(0);
     const entries = await ctx.db.selectFrom('journal_entry').select(['id', 'text']).where('source', '=', 'import').where('source_id', '=', run.body.id).execute();
     const entry = (t: string) => entries.find((e) => e.text.startsWith(t))!.id;
+
+    // After the period is closed the run cannot be rolled back, but its payment entry can still be reversed in the
+    // open period: the reversal takes the invoice payment back with it.
+    expect((await admin.post('/ledger/lock', { lockDate: '2026-03-31' })).status).toBe(200);
+    expect((await admin.post(`/ledger/imports/${run.body.id}/rollback`, {})).status).toBe(409);
     const reverse = await admin.post(`/ledger/entries/${entry('Beitrag Anna')}/reverse`, {});
-    expect(reverse.status).toBe(409);
-    expect(reverse.body.type).toContain('import-payment-entry');
-    // The batch's other entries paid no invoice and stay reversible one by one.
+    expect(reverse.status, JSON.stringify(reverse.body)).toBe(201);
+    expect((await admin.get(`/invoices/${inv.id}`)).body).toMatchObject({ status: 'open' });
+    expect((await admin.get(`/members/${m.id}/statement`)).body.balanceCents).toBe(5000);
+    expect(await ctx.db.selectFrom('allocation').select('status').where('invoice_id', '=', inv.id).execute()).toEqual([{ status: 'reversed' }]);
+    expect((await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'invoice.payment_reversed').where('entity_id', '=', inv.id).execute())).toHaveLength(1);
+    expect((await admin.get('/ledger/reports/euer?from=2026-01-01&to=2026-12-31')).body.totals.incomeCents).toBe(2000);
+    // The batch's other entries reverse one by one as before.
     expect((await admin.post(`/ledger/entries/${entry('Spende Bäckerei')}/reverse`, {})).status).toBe(201);
-    expect((await admin.post(`/ledger/imports/${run.body.id}/rollback`, {})).status).toBe(200);
   });
 
   it('never writes into the closed period and refuses a rollback once the period is closed', async () => {
