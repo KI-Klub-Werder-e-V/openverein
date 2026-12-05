@@ -64,15 +64,26 @@ describe('member list money columns', () => {
     expect(row(mb.id)).toBeDefined();
     for (const k of ['openCents', 'mandate', 'feePlan', 'paymentMethod']) expect(row(mb.id)).not.toHaveProperty(k);
     expect(list.openTotalCents).toBe(12000);
+    // A parent inside the scope who pays for a child outside it does not reveal the child's invoices.
+    const parent = await member('Parent', a.id);
+    expect((await admin.post('/households', { name: 'Familie', payerPersonId: parent.personId, memberIds: [parent.id, mb.id] })).status).toBe(201);
+    // As a fee run does: the child's invoice addressed to the household payer.
+    const draft = (await admin.post('/invoices', { memberId: mb.id, dueDate: today(), lines: [{ text: 'Beitrag', unitCents: 3000 }] })).body;
+    await ctx.db.updateTable('invoice').set({ recipient_person_id: parent.personId }).where('id', '=', draft.id).execute();
+    expect((await admin.post(`/invoices/${draft.id}/issue`, {})).status).toBe(200);
+    const again = (await u.get('/members?limit=50')).body;
+    expect(again.items.find((x: { id: string }) => x.id === parent.id).openCents).toBe(0);
+    expect(again.openTotalCents).toBe(12000);
+    expect((await u.get('/members?openBalance=true')).body.items.map((x: { id: string }) => x.id)).toEqual([ma.id]);
     // A money facet answers only inside the module scope too.
     expect((await u.get('/members?openBalance=true')).body.items.map((x: { id: string }) => x.id)).toEqual([ma.id]);
     // Admin (club-wide) sees both.
-    expect((await admin.get('/members?limit=50')).body.openTotalCents).toBe(17000);
+    expect((await admin.get('/members?limit=50')).body.openTotalCents).toBe(23000); // the household invoice counts on child and payer rows alike (existing behaviour)
 
     // Finance write obliges TOTP; without it, no finance columns and no money facets.
     const noTotp = await userWith('kasse-ohne@example.org', [{ perms: { members: 'read', invoices: 'write' } }], false);
     const plain = (await noTotp.get('/members?limit=50')).body;
-    expect(plain.items).toHaveLength(2);
+    expect(plain.items).toHaveLength(3);
     expect(plain.items[0]).not.toHaveProperty('openCents');
     expect(plain.openTotalCents).toBeUndefined();
     expect((await noTotp.get('/members?openBalance=true')).status).toBe(403);
@@ -170,5 +181,18 @@ describe('anonymisation and the audit log', () => {
     expect((await treasurer.get('/audit-events?entityType=police_check')).body.items).toHaveLength(0);
     const scoped = await userWith('jw@example.org', [{ perms: { audit: 'read' } }, { perms: { proofs: 'read', members: 'read' }, scope: [youth.id] }]);
     expect(await events(scoped)).toHaveLength(0);
+  });
+
+  it('scrubs the audit trail of payer rules deleted before the anonymisation', async () => {
+    const m = await member('Gelöscht');
+    const rule = await admin.post('/bank-rules', { name: 'Zahlungen für Test Gelöscht', counterpartyContains: 'Geloescht', personId: m.personId });
+    expect((await admin.del(`/bank-rules/${rule.body.id}`)).status).toBe(204);
+    const other = await member('Bleibt');
+    const kept = await admin.post('/bank-rules', { name: 'Zahlungen für Test Bleibt', counterpartyContains: 'Bleibt', personId: other.personId });
+    await ctx.db.transaction().execute((tx) => anonymise(tx, org, m.personId));
+    const diffs = await ctx.db.selectFrom('audit_event').select('diff').where('entity_id', '=', rule.body.id).execute();
+    expect(diffs).toHaveLength(2);
+    for (const d of diffs) expect(d.diff).toBeNull();
+    expect((await ctx.db.selectFrom('audit_event').select('diff').where('entity_id', '=', kept.body.id).executeTakeFirstOrThrow()).diff).not.toBeNull();
   });
 });

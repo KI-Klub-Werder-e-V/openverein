@@ -69,6 +69,9 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
   const checkIds = (await tx.deleteFrom('police_check').where('person_id', '=', personId).returning('id').execute()).map((r) => r.id);
   // Payer rules name the person and hold their account; creating one locks the person row, so none slips in after this.
   const ruleIds = (await tx.deleteFrom('bank_rule').where('person_id', '=', personId).returning('id').execute()).map((r) => r.id);
+  // Rules deleted earlier still name the person in their audit trail; every payer-rule event records the personId.
+  const pastRules = await tx.selectFrom('audit_event').select('entity_id').distinct().where('organization_id', '=', organizationId).where('entity_type', '=', 'bank_rule').where(sql<boolean>`diff->'personId' ? ${personId}`).execute();
+  ruleIds.push(...pastRules.flatMap((r) => (r.entity_id ? [r.entity_id] : [])));
   // Expense claims stay as vouchers, but the payout details are no longer needed.
   await tx.updateTable('expense_claim').set({ account_holder: ANONYMOUS, iban_encrypted: encrypt('') }).where('person_id', '=', personId).execute();
   const members = (await tx.selectFrom('member').select('id').where('person_id', '=', personId).execute()).map((m) => m.id);

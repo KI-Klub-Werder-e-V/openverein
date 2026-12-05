@@ -392,7 +392,7 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
         if (!known && !inv.anonymised_at) {
           const name = `Zahlungen für ${inv.company_name ?? [inv.first_name, inv.last_name].filter(Boolean).join(' ')}`.slice(0, 100);
           const r = await tx.insertInto('bank_rule').values({ organization_id: actor.organizationId, name, iban_hash: t.counterparty_iban_hash, iban_masked: t.counterparty_iban_encrypted ? maskIban(decrypt(t.counterparty_iban_encrypted)) : null, person_id: inv.recipient_person_id, created_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
-          await audit(tx, actor.organizationId, actor, { action: 'bank_rule.created', entityType: 'bank_rule', entityId: r.id, diff: { name: [null, name], learnedFrom: [null, t.id] } });
+          await audit(tx, actor.organizationId, actor, { action: 'bank_rule.created', entityType: 'bank_rule', entityId: r.id, diff: { name: [null, name], personId: [null, inv.recipient_person_id], learnedFrom: [null, t.id] } });
         }
       }
     });
@@ -605,7 +605,7 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     await db.transaction().execute(async (tx) => {
       await lockPayer(tx, values.person_id);
       await tx.updateTable('bank_rule').set(values).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).execute();
-      await audit(tx, actor.organizationId, actor, { action: 'bank_rule.updated', entityType: 'bank_rule', entityId: req.params.id, diff: { name: [null, values.name], accountId: [null, values.account_id], autoBook: [null, values.auto_book] } });
+      await audit(tx, actor.organizationId, actor, { action: 'bank_rule.updated', entityType: 'bank_rule', entityId: req.params.id, diff: { name: [null, values.name], accountId: [null, values.account_id], personId: [null, values.person_id], autoBook: [null, values.auto_book] } });
     });
     return (await ruleDto(actor, req.params.id))[0]!;
   });
@@ -614,9 +614,9 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requireBanking(actor, 'write');
     await db.transaction().execute(async (tx) => {
-      const r = await tx.deleteFrom('bank_rule').where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).returning('name').executeTakeFirst();
+      const r = await tx.deleteFrom('bank_rule').where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).returning(['name', 'person_id']).executeTakeFirst();
       if (!r) throw notFound('Regel');
-      await audit(tx, actor.organizationId, actor, { action: 'bank_rule.deleted', entityType: 'bank_rule', entityId: req.params.id, diff: { name: [r.name, null] } });
+      await audit(tx, actor.organizationId, actor, { action: 'bank_rule.deleted', entityType: 'bank_rule', entityId: req.params.id, diff: { name: [r.name, null], personId: [r.person_id, null] } });
     });
     reply.status(204);
     return null;
