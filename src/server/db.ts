@@ -474,6 +474,8 @@ export interface SepaMandateTable {
   updated_at: Timestamp;
   import_run_id: Generated<string | null>;
   imported_from: string | null;
+  imported_first_collected: Generated<boolean>;
+  imported_last_collected_on: string | null;
 }
 
 export interface CollectionRunTable {

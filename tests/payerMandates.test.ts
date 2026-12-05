@@ -158,6 +158,11 @@ describe('mandate import', () => {
     expect(rb.status).toBe(409);
     expect(rb.body.detail).toContain('Lastschriften');
     expect(await debtorNumber(a.personId)).toBe(10001);
+
+    // Releasing the local run falls back to the imported history, not to "never used".
+    expect((await admin.post(`/collection-runs/${r.body.id}/release`, { reason: 'Falsches Datum', confirmNotSubmitted: true })).status).toBe(200);
+    expect((await admin.get(`/members/${a.id}/mandates`)).body[0]).toMatchObject({ firstCollected: true, lastCollectedOn: '2025-02-03' });
+    expect((await admin.get(`/members/${b.id}/mandates`)).body[0]).toMatchObject({ firstCollected: false, lastCollectedOn: null });
   });
 
   it('needs sepa write and the right to see IBANs, and stays inside the club', async () => {

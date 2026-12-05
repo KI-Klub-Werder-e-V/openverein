@@ -60,7 +60,11 @@ end $$;
 alter table sepa_mandate drop constraint sepa_mandate_status_check;
 alter table sepa_mandate add constraint sepa_mandate_status_check check (status in ('pending_evidence', 'active', 'revoked', 'expired', 'final'));
 alter table sepa_mandate add column imported_from text check (length(imported_from) between 1 and 40);
-update sepa_mandate set imported_from = 'Import' where import_run_id is not null;
+-- Usage the old system reported stays the baseline: releasing a local run recomputes first/last use from the
+-- remaining local runs plus these, so an imported mandate never looks unused or older than it is.
+alter table sepa_mandate add column imported_first_collected boolean not null default false;
+alter table sepa_mandate add column imported_last_collected_on date;
+update sepa_mandate set imported_from = 'Import', imported_first_collected = true where import_run_id is not null;
 
 alter table import_run drop constraint import_run_kind_check;
 alter table import_run add constraint import_run_kind_check check (kind in ('members', 'datev', 'mandates'));

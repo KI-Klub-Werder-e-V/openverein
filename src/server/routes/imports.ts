@@ -395,7 +395,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         // Signed mandates from the old system stay valid; the creditor ID and reference are kept, so debits continue as recurring.
         const number = (await tx.selectFrom('member').select('membership_number').where('id', '=', memberId!).executeTakeFirstOrThrow()).membership_number;
         const m = await insertMandate(tx, actor, { personId: personId!, memberId: memberId!, membershipNumber: number, today, reference: row.mandateReference, signedOn: d(row.mandateDate)!, accountHolder: row.accountHolder || [row.firstName, row.lastName].filter(Boolean).join(' ') || row.companyName || 'Kontoinhaber', iban, bic: row.bic ?? null, type: 'recurrent', pendingEvidence: false });
-        await tx.updateTable('sepa_mandate').set({ import_run_id: runId, first_collected: true, imported_from: system }).where('id', '=', m.id).execute();
+        await tx.updateTable('sepa_mandate').set({ import_run_id: runId, first_collected: true, imported_first_collected: true, imported_from: system }).where('id', '=', m.id).execute();
         await tx.updateTable('member').set({ payment_method: 'direct_debit' }).where('id', '=', memberId!).execute();
       }
     }
@@ -641,7 +641,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
             await tx.insertInto('sepa_mandate').values({
               organization_id: actor.organizationId, person_id: r.personId!, reference: m.reference, signed_on: m.signedOn, account_holder: m.accountHolder,
               iban_encrypted: encrypt(m.iban), iban_hash: blindIndex(m.iban), iban_last4: m.iban.slice(-4), bic: m.bic, type: 'recurrent', status: m.status,
-              first_collected: m.used, last_collected_on: m.lastCollected, revoked_on: m.status === 'revoked' ? (m.lastCollected ?? today) : null, revoke_reason: m.status === 'revoked' ? `Widerrufen in ${req.body.source}` : null,
+              first_collected: m.used, last_collected_on: m.lastCollected, imported_first_collected: m.used, imported_last_collected_on: m.lastCollected, revoked_on: m.status === 'revoked' ? (m.lastCollected ?? today) : null, revoke_reason: m.status === 'revoked' ? `Widerrufen in ${req.body.source}` : null,
               import_run_id: run.id, imported_from: req.body.source,
             }).execute();
             if (m.status === 'active' && r.memberId) await tx.updateTable('member').set({ payment_method: 'direct_debit', updated_at: new Date() }).where('id', '=', r.memberId).execute();
