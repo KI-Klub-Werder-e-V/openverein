@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { codeAt, currentStep } from '../src/server/auth/totp.ts';
-import { signIn } from './helpers.ts';
+import { saveAdmin, signIn } from './helpers.ts';
 
 // Exercises the real browser ceremony with Chrome's virtual authenticator (CDP WebAuthn):
 // add a passkey in the settings, then sign in again with nothing but the passkey.
@@ -31,4 +31,10 @@ test('passkey: register with a virtual authenticator and sign in passwordless', 
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
   await page.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Erika'); // signed in, no password or code
+
+  // Signing out above ended the session that the rest of the suite shares through the state file. Hand the new,
+  // passkey-created session back: otherwise every later spec has to log in again, and a TOTP code is valid once
+  // per 30-second step — those logins would fight over the same code and fail in turns.
+  const cookies = (await page.context().cookies()).map(({ name, value, domain, path }) => ({ name, value, domain, path }));
+  saveAdmin({ secret, cookies });
 });
