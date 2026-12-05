@@ -59,7 +59,7 @@ export async function policeCheckRows(db: Db, organizationId: string, today: str
  */
 export async function prunePoliceChecks(db: Db) {
   return db.transaction().execute(async (tx) => {
-    const gone = await sql<{ organization_id: string; person_id: string; n: number }>`
+    const gone = await sql<{ id: string; organization_id: string }>`
       with stale as (
         select pc.id, pc.organization_id, pc.person_id from police_check pc
         join organization o on o.id = pc.organization_id
@@ -68,10 +68,10 @@ export async function prunePoliceChecks(db: Db) {
           from group_membership gm join member m on m.id = gm.member_id join club_group g on g.id = gm.group_id
           where m.person_id = pc.person_id and g.requires_police_check and g.archived_at is null) s
         where not s.current and greatest(pc.inspected_on, s.last_end) + interval '3 months' < (now() at time zone o.time_zone)::date
-      ), del as (delete from police_check where id in (select id from stale) returning organization_id, person_id)
-      select organization_id, person_id, count(*)::int as n from del group by organization_id, person_id`.execute(tx);
-    // Not on the person: the member timeline must not tell members-readers that a check existed.
-    for (const g of gone.rows) await audit(tx, g.organization_id, null, { action: 'police_check.expired', entityType: 'police_check', entityId: g.person_id });
+      )
+      delete from police_check where id in (select id from stale) returning id, organization_id`.execute(tx);
+    // On the check, like recorded/deleted, not the person: the log must not name who had a check.
+    for (const g of gone.rows) await audit(tx, g.organization_id, null, { action: 'police_check.expired', entityType: 'police_check', entityId: g.id });
     return gone.rows.length;
   });
 }

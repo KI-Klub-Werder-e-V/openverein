@@ -414,6 +414,8 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     if (scopeOf(actor, 'audit', 'read') !== null) throw forbidden('audit:read (für den ganzen Verein)');
     let q = db.selectFrom('audit_event').selectAll().where('organization_id', '=', actor.organizationId);
     if (req.query.entityType) q = q.where('entity_type', '=', req.query.entityType);
+    // § 72a SGB VIII: who had a police check is for club-wide proofs readers only.
+    if (!can(actor, 'proofs', 'read') || scopeOf(actor, 'proofs', 'read') !== null) q = q.where('entity_type', '!=', 'police_check');
     if (req.query.entityId) q = q.where('entity_id', '=', req.query.entityId);
     if (req.query.action) q = q.where('action', 'like', `${req.query.action.replace(/[%_]/g, '')}%`);
     if (req.query.cursor) q = q.where('id', '<', req.query.cursor);

@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Police check retention
-The system SHALL keep a person's police check records only while the person has a current or upcoming spell in a non-archived group that requires a police check (§ 72a (5) SGB VIII). Without such a spell, a record SHALL be deleted three months after the later of the end of the person's last spell in such a group and the record's inspection date, so a record entered for someone not yet in a requiring group survives three months. A group whose requirement is switched off no longer counts. The deletion SHALL run with the hourly jobs and be audited per person without values. Anonymisation SHALL delete the records at once, and the Art. 15 export SHALL list them.
+The system SHALL keep a person's police check records only while the person has a current or upcoming spell in a non-archived group that requires a police check (§ 72a (5) SGB VIII). Without such a spell, a record SHALL be deleted three months after the later of the end of the person's last spell in such a group and the record's inspection date, so a record entered for someone not yet in a requiring group survives three months. A group whose requirement is switched off no longer counts. The deletion SHALL run with the hourly jobs and be audited per record without values and without naming the person. Anonymisation SHALL delete the records at once and clear the values in their audit events, and the Art. 15 export SHALL list them.
 
 #### Scenario: Trainer stops
 - **WHEN** a trainer's spell in the only requiring group ended on 2026-01-15 and the record was inspected earlier
