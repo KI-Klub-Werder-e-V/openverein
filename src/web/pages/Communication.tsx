@@ -155,7 +155,7 @@ export function Communication({ me }: { me: Me }) {
               <label htmlFor="body">Text</label>
               <textarea id="body" ref={textRef} className="textarea" style={{ minHeight: 260 }} value={body} onChange={(e) => setBody(e.target.value)} />
               <div className="chips" aria-label="Platzhalter einfügen">
-                {(['vorname', 'nachname', 'name', 'mitgliedsnummer', 'verein'] as const).map((k) => <button key={k} type="button" className="pill pill-button" title={PLACEHOLDERS[k]} onClick={() => insert(k)}>{`{{${k}}}`}</button>)}
+                {(['vorname', 'nachname', 'name', 'mitgliedsnummer', 'verein', 'portal'] as const).map((k) => <button key={k} type="button" className="pill pill-button" title={PLACEHOLDERS[k]} onClick={() => insert(k)}>{`{{${k}}}`}</button>)}
                 {customFields?.filter((f) => !f.archived && !f.sensitive).map((f) => <button key={f.id} type="button" className="pill pill-button" title={f.label} onClick={() => insert(`custom.${f.key}`)}>{`{{custom.${f.key}}}`}</button>)}
               </div>
             </div>
