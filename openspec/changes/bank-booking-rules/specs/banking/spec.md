@@ -42,7 +42,7 @@ The system SHALL split one open movement across several invoices and/or ledger p
 - **THEN** nothing is booked and the difference is named
 
 ### Requirement: Payer and household suggestions
-For an incoming movement whose counterparty is a known person (by mandate IBAN, by a payer rule, or by the same full name), the system SHALL suggest open invoices of that person, of the members of households the person pays for, and of the other members of the person's own household. Each suggestion SHALL list its reasons. Assigning to a suggestion MAY store a payer rule for the movement's IBAN ("Künftig Zahlungen von diesem Konto … vorschlagen").
+For an incoming movement whose counterparty is a known person (by mandate IBAN, by a payer rule, or by the same full name), the system SHALL suggest open invoices of that person, of the members of households the person pays for, and of the other members of the person's own household. Each suggestion SHALL list its reasons. Assigning to a suggestion MAY store a payer rule for the movement's IBAN ("Künftig Zahlungen von diesem Konto … vorschlagen"). Anonymising a person SHALL delete their payer rules and clear the values in those rules' audit events; no payer rule SHALL be created for an anonymised person.
 
 #### Scenario: Parent pays for a child
 - **WHEN** Thomas Yılmaz, payer of the household Yılmaz, transfers 60.00 € "Jahresbeitrag Pia" without a mandate and Pia has an open invoice of 60.00 €
