@@ -114,7 +114,7 @@ const listFilter = (q: z.infer<typeof memberListQuery>, actor: Actor, today: str
     query = query.where(q.mandate === 'active' ? has : sql<boolean>`not ${has}`);
   }
   if (q.household) query = query.where('member.household_id', q.household === 'yes' ? 'is not' : 'is', null);
-  if (q.openBalance) query = query.where(sql<boolean>`exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee'))`);
+  if (q.openBalance) query = query.where(sql<boolean>`exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)})`);
   if (q.cf) {
     const [id, value] = [q.cf.slice(0, 36), q.cf.slice(37)];
     const like = `%${value.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
@@ -151,7 +151,17 @@ const listFilter = (q: z.infer<typeof memberListQuery>, actor: Actor, today: str
 };
 
 /** Open receivables of the member in the outer query (the same kinds as the open-balance facet). */
-const OPEN_OF_MEMBER = sql<number>`(select coalesce(sum(i.total_cents - i.paid_cents), 0) from invoice i where (i.member_id = member.id or i.recipient_person_id = member.person_id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee'))`;
+const openOfMember = (actor: Actor, today: string) => sql<number>`(select coalesce(sum(i.total_cents - i.paid_cents), 0) from invoice i where (i.member_id = member.id or i.recipient_person_id = member.person_id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)})`;
+
+/**
+ * Invoices scope on the invoice's own member: a parent who pays for a child outside the scope must not reveal the
+ * child's invoices. An invoice without a member (addressed to a non-member payer) needs a club-wide grant.
+ */
+function invoiceInScope(actor: Actor, today: string) {
+  const groups = scopeOf(actor, 'invoices', 'read');
+  if (groups === null) return sql<boolean>`true`;
+  return sql<boolean>`exists (select 1 from group_membership gm where gm.member_id = i.member_id and gm.group_id = any(${groups}::uuid[]) and (gm.valid_to is null or gm.valid_to >= ${today}::date - interval '12 months'))`;
+}
 
 /** Read access to a finance module, with the second-factor rule requirePermission applies. */
 const seesMoney = (actor: Actor, m: 'fees' | 'sepa' | 'invoices') => can(actor, m, 'read') && !(actor.mfa?.required && !actor.mfa.enrolled);
@@ -174,7 +184,7 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string) {
     // The main fee running today; the household payer's mandate counts for its members (as in the warnings).
     eb.selectFrom('fee_assignment as a').innerJoin('fee_plan as p', 'p.id', 'a.fee_plan_id').select('p.name').whereRef('a.member_id', '=', 'member.id').where('a.valid_from', '<=', today).where((w) => w.or([w('a.valid_to', 'is', null), w('a.valid_to', '>=', today)])).orderBy('a.is_main', 'desc').orderBy('a.valid_from').limit(1).as('fee_plan'),
     sql<boolean>`exists (select 1 from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id))`.as('has_mandate'),
-    OPEN_OF_MEMBER.as('open_cents'),
+    openOfMember(actor, today).as('open_cents'),
   ]).where('member.id', 'in', ids).execute();
   for (const r of rows) {
     out.set(r.id, {
@@ -213,7 +223,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const next = offset + rows.length < total ? Buffer.from(String(offset + rows.length)).toString('base64url') : null;
     const money = await listMoney(db, actor, rows.map((r) => r.id), today);
     const openTotalCents = offset === 0 && seesMoney(actor, 'invoices')
-      ? Number((await listFilter(req.query, actor, today)(db).where(applyScope(actor, today, 'read', 'invoices')).select(sql<number>`coalesce(sum(${OPEN_OF_MEMBER}), 0)`.as('n')).executeTakeFirstOrThrow()).n)
+      ? Number((await listFilter(req.query, actor, today)(db).where(applyScope(actor, today, 'read', 'invoices')).select(sql<number>`coalesce(sum(${openOfMember(actor, today)}), 0)`.as('n')).executeTakeFirstOrThrow()).n)
       : undefined;
     return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
   });
