@@ -124,7 +124,7 @@ Das System MUSS (SHALL) CAMT.053 (.001.02 und .001.08, Sammelbuchungen in Positi
 - **THEN** ist der Abschluss gesperrt, sofern er nicht mit Begründung übersteuert wird
 
 ### Requirement: Zahlungszuordnung und Abgleich-Posteingang
-Das System MUSS (SHALL) Kontobewegungen nach Regeln in fester Reihenfolge zuordnen (End-to-End-ID einer Einzugsposition; Rechnungsnummer im Verwendungszweck; Mandatsreferenz; Mitgliedsnummer; Betrag plus IBAN der Gegenpartei gegen offene Posten; gelernte Gegenpartei-Regeln), jeden Vorschlag mit Score 0–100, Regel und hervorgehobenem Treffertext zeigen, nur Regeln 1–2 oberhalb eines konfigurierbaren Schwellenwerts (Standard 95) automatisch bestätigen und alles andere in einem Posteingang mit Zählern (nicht zugeordnet, vorgeschlagen, Beleg fehlt) und Tastatur-Ablauf halten; Zuordnungen MÜSSEN n:m sein, der Rest wird Guthaben oder bleibt offen; Buchungen ohne Rechnung MÜSSEN direkt Konto, Sphäre und Kostenstelle zugeordnet werden; das Bestätigen einer Zuordnung MUSS die Buchung erzeugen und das Rückgängigmachen ein Storno buchen.
+Das System MUSS (SHALL) Kontobewegungen nach Regeln in fester Reihenfolge zuordnen (End-to-End-ID einer Einzugsposition; Rechnungsnummer im Verwendungszweck; Mandatsreferenz; Mitgliedsnummer; Betrag plus IBAN der Gegenpartei gegen offene Posten; gelernte Gegenpartei-Regeln, also aus einer Zuordnung gespeicherte Zahlerregeln und Buchungsregeln aus `spec:banking`), jeden Vorschlag mit Score 0–100, Regel und hervorgehobenem Treffertext zeigen, nur Regeln 1–2 oberhalb eines konfigurierbaren Schwellenwerts (Standard 95) automatisch bestätigen und alles andere in einem Posteingang mit Zählern (nicht zugeordnet, vorgeschlagen, Beleg fehlt) und Tastatur-Ablauf halten; Zuordnungen MÜSSEN n:m sein, der Rest wird Guthaben oder bleibt offen; Buchungen ohne Rechnung MÜSSEN direkt Konto, Sphäre und Kostenstelle zugeordnet werden; das Bestätigen einer Zuordnung MUSS die Buchung erzeugen und das Rückgängigmachen ein Storno buchen.
 
 #### Scenario: Automatische Bestätigung per End-to-End-ID
 - **WHEN** eine Gutschrift die End-to-End-ID einer Einzugsposition trägt und mit 98 bewertet wird
@@ -137,6 +137,10 @@ Das System MUSS (SHALL) Kontobewegungen nach Regeln in fester Reihenfolge zuordn
 #### Scenario: Sammelüberweisung
 - **WHEN** eine Überweisung über 9000 Cent drei Rechnungen über je 3000 Cent bezahlt
 - **THEN** wird sie allen drei zugeordnet und jede ist `paid`
+
+#### Scenario: Gelernte Zahlerregel
+- **WHEN** eine Zahlung von einer IBAN eingeht, für die eine Zahlerregel existiert
+- **THEN** werden die offenen Rechnungen dieses Zahlers und seines Haushalts vorgeschlagen, nie automatisch zugeordnet
 
 ### Requirement: Massenzuordnung (sollte)
 Das System MUSS (SHALL) mehrere ausgewählte ungebuchte Kontobewegungen in einem Schritt einem Sachkonto, einer Sphäre und einer Kostenstelle zuordnen; gebuchte Buchungen DÜRFEN nur durch Stornos geändert werden.
@@ -183,4 +187,85 @@ Das System MUSS (SHALL) den Verwendungszweck jeder Lastschrift aus der Vorlage d
 #### Scenario: Mitgliedsnummer im Verwendungszweck
 - **WHEN** die Vorlage "Beitrag {{mitgliedsnummer}} {{rechnungsnummer}}" lautet und ein Lastschriftlauf erzeugt wird
 - **THEN** lautet der Ustrd jeder Lastschrift "Beitrag <Mitgliedsnummer> <Rechnungsnummer>"
+
+### Requirement: Final mandates and sequence state
+The system SHALL know the mandate status `final` (the last debit was made); a final mandate SHALL never be collected. Each mandate SHALL record whether it was collected before (first use); recurrent mandates SHALL be collected as RCUR whether or not they were used before, and imported mandates SHALL keep their reference and signature date unchanged in pain.008.
+
+#### Scenario: Imported mandate in pain.008
+- **WHEN** a mandate imported with reference "CAMPAI/0001 (A)" and signature date 2019-03-14 is collected
+- **THEN** the pain.008 item carries `<MndtId>CAMPAI/0001 (A)</MndtId>`, `<DtOfSgntr>2019-03-14</DtOfSgntr>`, the club's creditor ID and sequence type RCUR
+
+#### Scenario: Final or pending mandate
+- **WHEN** a debit run is prepared for payers whose imported mandate is `final` or whose signature is missing
+- **THEN** their invoices show "no mandate" and are not collected
+
+### Requirement: Signature state as a choice
+The mandate form SHALL offer the signature state as two choices that each say whether the mandate is collected: signed (collected in the next run) or signature missing (saved, not collected, listed in "Mandat unvollständig"). Mandates taken over from another system SHALL be marked "Aus <source> übernommen mit Referenz und Unterschriftsdatum", and earlier mandates SHALL be listed with status, dates and last collection.
+
+#### Scenario: Signature missing
+- **WHEN** a treasurer saves a mandate with "Unterschrift fehlt noch"
+- **THEN** the mandate is stored as pending and the record says it is not collected until the signature is there
+
+### Requirement: Asking for a missing mandate
+"Mandat anfordern" in a member's warning and in the fee-run issue "no mandate" SHALL start the mandate request (the form to fill in and sign, by e-mail or as a letter to print), the same flow as the "SEPA-Mandat" menu; it SHALL NOT open a free-text mail instead.
+
+#### Scenario: From the fee run
+- **WHEN** a treasurer with SEPA and communication write rights chooses "Mandat anfordern" on the issue "no mandate" of a fee-run preview
+- **THEN** the mandate request opens for exactly those members, and sending it queues the request mail with the form attached and lists those without an e-mail address for printing
+
+### Requirement: Mandatsformular
+Das System MUSS (SHALL) für ein Mitglied ein Mandatsformular als PDF-Brief erzeugen: Verein mit Gläubiger-ID, Mitglied, Mandatstext, Kontoinhaber:in und Anschrift vorausgefüllt (aus dem aktuellen Mandat oder dem Mitglied), leere Felder für Bankdaten, Ort, Datum und Unterschrift. Es DARF weder IBAN noch Mandatsreferenz enthalten; die Referenz kommt mit der Vorabankündigung. Ohne Gläubiger-ID MUSS es das Formular verweigern.
+
+#### Scenario: Formular ohne Bankdaten
+- **WHEN** für ein Mitglied mit aktivem Mandat ein Mandatsformular erzeugt wird
+- **THEN** enthält das PDF den Namen der Kontoinhaber:in, aber weder IBAN noch Mandatsreferenz
+
+#### Scenario: Gläubiger-ID fehlt
+- **WHEN** der Verein keine Gläubiger-ID eingetragen hat
+- **THEN** wird kein Formular erzeugt und auf die Vereinseinstellungen verwiesen
+
+### Requirement: Mandat anfordern
+Das System MUSS (SHALL) das Mandatsformular für ein oder mehrere Mitglieder per E-Mail als Anhang verschicken können. Mitglieder, die Briefe bevorzugen oder keine zustellbare Adresse haben, MÜSSEN auf einer Druckliste erscheinen, die als ein PDF gedruckt werden kann (nach Postleitzahl sortiert, für Duplexdruck). Jede Anforderung MUSS mit dem Weg (E-Mail, Brief, PDF) im Verlauf des Mitglieds protokolliert werden.
+
+#### Scenario: Versand nach Kanal
+- **WHEN** drei Mitglieder angefordert werden und eines davon Briefe bevorzugt
+- **THEN** gehen zwei E-Mails mit Formular in die Warteschlange und das dritte Mitglied steht auf der Druckliste
+
+#### Scenario: Doppelklick
+- **WHEN** dieselbe Anforderung zweimal hintereinander abgeschickt wird, bevor die erste E-Mail versendet ist
+- **THEN** geht an jedes Mitglied nur eine E-Mail
+
+### Requirement: Mandat mitteilen
+Das System MUSS (SHALL) Mitgliedern die Daten ihres aktuellen Mandats per E-Mail oder PDF-Brief mitteilen (Druckliste wie beim Anfordern): Gläubiger-ID, Mandatsreferenz, Kontoinhaber:in, IBAN bis auf die letzten vier Ziffern verdeckt, Unterschriftsdatum. Mitglieder ohne aktives oder auf die Unterschrift wartendes Mandat MÜSSEN ausgelassen und benannt werden; jede Mitteilung MUSS im Verlauf des Mitglieds stehen.
+
+#### Scenario: Mitteilung per E-Mail
+- **WHEN** einem Mitglied mit Mandat dessen Daten per E-Mail mitgeteilt werden
+- **THEN** enthält die E-Mail Mandatsreferenz und Gläubiger-ID, die IBAN aber nur verdeckt
+
+#### Scenario: Mitglied ohne Mandat
+- **WHEN** zwei Mitglieder ausgewählt sind und eines kein Mandat hat
+- **THEN** geht nur an das andere eine Mitteilung, und das Mitglied ohne Mandat wird als ausgelassen genannt
+
+### Requirement: Neue Bankverbindung zum bestehenden Mandat
+Wechselt bei **gleicher Kontoinhaber:in** nur die Bankverbindung, MUSS (SHALL) das System die neue IBAN in das bestehende Mandat übernehmen können, ohne ein neues anzulegen: Die Mandatsreferenz bleibt, eine neue Unterschrift ist nicht nötig. Es MUSS denselben Weg (SMNDA nach EPC132-17 §2.5) nutzen wie die Bankänderung aus dem Portal. Beim Anlegen eines neuen Mandats SOLLTE (SHOULD) die Oberfläche auf diese Aktion hinweisen, wenn schon ein aktives Mandat besteht.
+
+#### Scenario: Bankfusion bei bekanntem Mandat
+- **WHEN** für ein aktives, bereits eingezogenes Mandat eine neue IBAN übernommen wird
+- **THEN** bleibt die Mandatsreferenz erhalten, und der nächste Einzug trägt die Änderung (SMNDA) mit dem bisherigen Konto
+
+#### Scenario: Konto gewechselt, bevor je eingezogen wurde
+- **WHEN** für ein Mandat, das die Bank noch nie gesehen hat, eine neue IBAN übernommen wird
+- **THEN** wird nur das Konto ausgetauscht, ohne eine Änderung anzukündigen
+
+#### Scenario: Widerrufenes Mandat
+- **WHEN** für ein widerrufenes Mandat eine neue Bankverbindung übernommen werden soll
+- **THEN** wird die Aktion abgelehnt und auf ein neues Mandat verwiesen
+
+#### Scenario: Mandat in einem laufenden Einzug
+- **WHEN** ein erzeugter, heruntergeladener oder eingereichter Einzug das Mandat enthält
+- **THEN** wird die neue Bankverbindung mit 409 abgelehnt, bis der Einzug freigegeben oder gutgeschrieben ist
+
+#### Scenario: Zahler:in ohne Mitgliedschaft
+- **WHEN** das Mandat einer Person ohne Mitgliedschaft gehört und der Zugang nur für einzelne Abteilungen gilt
+- **THEN** wird die Aktion mit 403 abgelehnt; nur ein Zugang für den ganzen Verein darf sie ausführen
 

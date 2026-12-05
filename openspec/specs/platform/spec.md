@@ -55,11 +55,15 @@ Das System MUSS (SHALL) die Hintergrund-Jobs der Nutzer:in in einer Leiste in de
 - **THEN** zeigt die Leiste den Zustand `failed`, eine deutsche Fehlermeldung und eine Schaltfläche zum erneuten Versuchen
 
 ### Requirement: Sich selbst abhakende Checkliste für die Ersteinrichtung
-Das System MUSS (SHALL) eine Ersteinrichtungs-Checkliste zeigen, die sich aus echten Daten selbst abhakt: Stammdaten und Briefkopf, SMTP-Test, Kontenplan, Bankkonten und Gläubiger-ID, Gruppen und Beitragspläne, Mitglieder importiert/erfasst, Antragsformular online, erste Beitragslauf-Vorschau, erster Kontoauszug importiert, Backup-Ziel gesetzt. Eine Vereinsart-Vorlage (Sport, Kultur, Soziales, Förderverein) MUSS nur Gruppen, Beitragsplan-Vorlagen und Konten vorauswählen, ohne Marketingfragen.
+Das System MUSS (SHALL) eine Ersteinrichtungs-Checkliste zeigen, die sich aus echten Daten selbst abhakt: Stammdaten und Briefkopf, SMTP-Test, Kontenplan, Bankkonten und Gläubiger-ID, Gruppen und Beitragspläne, Mitglieder importiert/erfasst, Antragsformular online, erste Beitragslauf-Vorschau, erster Kontoauszug importiert, Backup-Ziel gesetzt. Eine Vereinsart-Vorlage (Sport, Kultur, Soziales, Förderverein) MUSS nur Gruppen, Beitragsplan-Vorlagen und Konten vorauswählen, ohne Marketingfragen. Auf der Übersicht MUSS die Checkliste eine Zeile sein, „Einrichtung: noch X von Y Schritten“, die den nächsten offenen Schritt nennt und darauf verlinkt; die Zeile MUSS verschwinden, sobald alle Schritte erledigt sind.
 
 #### Scenario: Punkt hakt sich selbst ab
 - **WHEN** der erste Kontoauszug importiert wird
 - **THEN** wird der Checklistenpunkt „erster Kontoauszug importiert“ ohne Zutun der Nutzer:in als erledigt angezeigt
+
+#### Scenario: Einrichtungszeile verschwindet
+- **WHEN** der letzte offene Einrichtungsschritt erledigt ist
+- **THEN** zeigt die Übersicht die Zeile „Einrichtung“ nicht mehr
 
 ### Requirement: Demo-Modus
 Das System MUSS (SHALL) einen Demo-Verein bereitstellen (rund 150 Mitglieder, 3 Abteilungen, Haushalte, ein Jahr Buchungen, Mandate mit Test-IBANs), der per `ovctl seed demo` geladen wird, das Laden in eine Instanz mit echten Daten verweigern, auf jeder Seite und in jedem erzeugten Dokument ein dauerhaftes Banner zeigen, das alle Daten als Demodaten kennzeichnet, und eine öffentliche Demo-Instanz unterstützen, die planmäßig und auf Befehl auf den Ausgangszustand zurückgesetzt wird.
@@ -130,11 +134,15 @@ Das System MUSS (SHALL) Einzelwerte direkt an Ort und Stelle bearbeiten (Klick o
 - **THEN** wird der Name über die API gespeichert, die Seitenleiste zeigt den neuen Namen, und die Änderung wird im Audit-Protokoll erfasst
 
 ### Requirement: Sicherheit der öffentlichen Demo
-Das System MUSS (SHALL) im Demo-Modus Änderungen an Benutzerkonten, Rollen, API-Schlüsseln, Datei-Uploads und Mailserver-Einstellungen verweigern und DARF keine E-Mail außerhalb des Servers zustellen.
+Das System MUSS (SHALL) im Demo-Modus Änderungen an Benutzerkonten, Rollen, API-Schlüsseln, Datei-Uploads und Mailserver-Einstellungen verweigern und DARF keine E-Mail außerhalb des Servers zustellen. Die einzige Ausnahme ist der Beleg einer Auslagenerstattung aus dem Portal: Der Upload wird wie üblich geprüft, aber das System MUSS statt der hochgeladenen Bytes ein erzeugtes Platzhalter-PDF speichern, damit sich der Erstattungsablauf ausprobieren lässt, ohne dass die Demo Dateien von Besucher:innen vorhält.
 
 #### Scenario: Besucher:in versucht, andere auszusperren
 - **WHEN** eine Besucher:in auf der öffentlichen Demo versucht, eine Benutzer:in oder einen API-Schlüssel anzulegen
 - **THEN** wird die Anfrage mit dem Hinweis verweigert, dass dies in der Demo gesperrt ist
+
+#### Scenario: Erstattungsbeleg in der Demo
+- **WHEN** eine Besucher:in im Demo-Portal ein Belegfoto für eine Auslagenerstattung hochlädt
+- **THEN** gelingt der Upload, die gespeicherte Datei ist das Platzhalter-PDF, und die Erstattung kann eingereicht werden
 
 ### Requirement: Lange Vorgänge laufen als Jobs
 Das System MUSS (SHALL) lange Vorgänge (beginnend mit dem Vollexport) als Hintergrund-Jobs ausführen, die sofort zurückkehren, ihren Fortschritt melden, ein geschlossenes Tab überstehen und mit den aktuellen Berechtigungen der startenden Nutzer:in laufen.
@@ -218,4 +226,52 @@ Das System MUSS (SHALL) der Betreiber:in erlauben, einen Verein mit allen Daten 
 #### Scenario: Falsche Bestätigung
 - **WHEN** die Bestätigung nicht dem Hostnamen des Vereins entspricht
 - **THEN** wird nichts gelöscht
+
+### Requirement: Betrieb hinter einem vorhandenen Reverse Proxy
+Das System MUSS (SHALL) mit `REVERSE_PROXY=external` den mitgelieferten Caddy nicht starten und die App stattdessen per HTTP auf `APP_BIND_ADDRESS:APP_PORT` (Standard `127.0.0.1:3300`) bereitstellen, während `ovctl` (`install`, `backup`, `restore`, `update`, `doctor`) unverändert funktioniert. Ohne die Einstellung MUSS es sich wie bisher mit Caddy verhalten. `X-Forwarded-For` MUSS nur von der in `TRUST_PROXY` genannten Adresse akzeptiert werden.
+
+#### Scenario: Installation ohne Caddy
+- **WHEN** eine Betreiber:in `REVERSE_PROXY=external ./ovctl install` ausführt
+- **THEN** startet der Stack nur App und Datenbank, die App ist auf `127.0.0.1:3300` erreichbar, und die Einstellung steht in `deploy/.env`
+
+#### Scenario: Spätere Befehle erkennen den Modus
+- **WHEN** die Betreiber:in danach `ovctl doctor` oder `ovctl backup` ausführt
+- **THEN** verwenden sie den Modus aus `deploy/.env`, `doctor` meldet keinen fehlenden Caddy und prüft das Zertifikat über die Domain
+
+#### Scenario: Proxy auf anderem Rechner ohne vertrauenswürdige Adresse
+- **WHEN** `ovctl install` mit `REVERSE_PROXY=external` und einer `APP_BIND_ADDRESS` außer `127.0.0.1` läuft, aber ohne `TRUST_PROXY`
+- **THEN** bricht es mit einer Fehlermeldung ab, bevor `deploy/.env` entsteht
+
+#### Scenario: Ungültiger Modus
+- **WHEN** `REVERSE_PROXY` weder `caddy` noch `external` ist
+- **THEN** bricht `ovctl` mit einer Fehlermeldung ab und startet nichts
+
+### Requirement: Grouped navigation with waiting counts
+The admin rail SHALL show Übersicht and Aufgaben, then the labelled groups "Verein" (Mitglieder, Anträge, Gruppen, Termine, Versammlungen, Kommunikation, Dokumente) and "Finanzen" (Beiträge, Rechnungen, Bank, Buchhaltung, Spenden), with Einstellungen in the rail foot. Entries with waiting work SHALL show the count as a plain number at their right edge. The counts SHALL come from one endpoint, `GET /api/v1/overview/counts`, which returns a count only for modules the user may read for the whole club (and, for finance, only once the second factor is set up when it is required).
+
+#### Scenario: Counts follow permissions
+- **WHEN** a user without finance access loads the counts
+- **THEN** the invoice, bank and fee-run counts are null and the rail shows no number next to Rechnungen, Bank or Beiträge
+
+#### Scenario: Count in the rail
+- **WHEN** two bank movements are unmatched
+- **THEN** the Bank entry shows "2" and its accessible name reads "Bank 2 offen"
+
+### Requirement: Bottom tab bar on phones
+Below 860px the admin app SHALL show a bottom tab bar with Übersicht, Mitglieder, Finanzen and Mehr instead of a drawer. Finanzen and Mehr SHALL open a sheet listing their entries with their counts; every route of the rail SHALL be reachable from the bar or its sheets.
+
+#### Scenario: Reach the bank on a phone
+- **WHEN** a treasurer on a 390px screen taps Finanzen
+- **THEN** a sheet lists Beiträge, Rechnungen, Bank, Buchhaltung and Spenden, and tapping Bank opens the bank page
+
+### Requirement: Overview as a list of waiting work
+The overview SHALL lead with "Jetzt dran", one row per kind of waiting work the user may see (overdue invoices with their open total, unmatched bank movements, a fee-run preview with its warnings, new online applications, applicants, the user's open tasks), each with what waits, how much, and a link to the page or filtered view that resolves it. A missing bank account or creditor ID SHALL appear as a row with the reason it blocks money work. When nothing waits, the list SHALL say so.
+
+#### Scenario: Overdue invoices row
+- **WHEN** three receivable invoices are past their due date
+- **THEN** the overview shows "3 Rechnungen sind überfällig" with their open total and links to the invoice list filtered to overdue
+
+#### Scenario: Missing creditor ID
+- **WHEN** a treasurer's club has no creditor ID
+- **THEN** the overview shows a row saying direct debits need it, linking to the club settings
 

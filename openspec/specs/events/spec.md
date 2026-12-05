@@ -31,6 +31,10 @@ Das System MUSS (SHALL) Monats-, Wochen-, Tages- und Listenansichten mit einem S
 - **WHEN** ein:e Benutzer:in ohne Recht auf das Geburtsdatum die Geburtstagsebene einschaltet
 - **THEN** werden keine Geburtstage angezeigt
 
+#### Scenario: Geburtstagsebene wieder ausschalten
+- **WHEN** ein:e Benutzer:in die Geburtstagsebene einschaltet und danach wieder ausschaltet
+- **THEN** werden keine Geburtstage mehr angezeigt
+
 ### Requirement: ICS-Feeds und Import
 Das System MUSS (SHALL) persönliche und kalenderbezogene ICS-Feeds veröffentlichen, die über rotierbare geheime Token adressiert werden, und externe Kalender aus ICS importieren.
 
@@ -118,4 +122,11 @@ Das System MUSS (SHALL) ohne Verbindung erfasste Anwesenheitsmarkierungen auf de
 #### Scenario: Halle ohne Empfang
 - **WHEN** ein:e Trainer:in ein Mitglied offline als anwesend markiert
 - **THEN** erscheint die Markierung sofort mit einem Warte-Hinweis und wird nach Rückkehr der Verbindung auf dem Server gespeichert
+
+### Requirement: Event import from CSV
+The calendar import SHALL accept, besides ICS, a CSV event list such as Campai's event export with title, start, end (date and time in one column or in separate columns), location and description, matched case-insensitively in English and German. Events SHALL keep a stable import id (the id column, else title and start), so a second import skips them; rows without title or valid start SHALL be reported and skipped.
+
+#### Scenario: Campai event list
+- **WHEN** an admin imports a CSV with „Title;Start;End;Location“ into a calendar
+- **THEN** the events appear in that calendar and a second import reports them as already there
 
