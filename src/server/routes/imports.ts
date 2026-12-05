@@ -75,6 +75,15 @@ const splitGroups = (v?: string) => [...new Map((v ?? '').split(/[,;|\n]/).map((
 /** Group columns and the kind of group a new name becomes (PM: tags → segment groups, M08). */
 const groupColumns = (preset: Preset): [Target, GroupKind][] => [['departments', 'division'], ['groups', preset === 'campai' ? 'team' : 'segment'], ['tags', 'segment']];
 
+/** debtor.number allows up to 999 999 999; an imported number must leave the counter room for the next one. */
+const MAX_DEBTOR = 999_999_999;
+
+/** Locks the club's debtor counter (ov_assign_debtor_number takes the same row lock), creating it first so a club without invoices locks too. */
+async function lockDebtorCounter(tx: Db, organizationId: string) {
+  await sql`insert into number_sequence (organization_id, kind, year, next_value) values (${organizationId}, 'debtor', 0, 10000) on conflict do nothing`.execute(tx);
+  await sql`select 1 from number_sequence where organization_id = ${organizationId} and kind = 'debtor' and year = 0 for update`.execute(tx);
+}
+
 /** Takes over a debtor number from the old system; the counter continues above it (callers hold the counter lock). */
 async function takeOverDebtorNumber(tx: Db, actor: Actor, personId: string, n: number, source: string) {
   await tx.insertInto('debtor').values({ person_id: personId, organization_id: actor.organizationId, number: n }).execute();
@@ -164,8 +173,9 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       if (row.exitReason && !row.exitDate) notes.push('Austrittsgrund ohne Austrittsdatum wird nicht übernommen.');
       let debtorNumber: number | undefined;
       if (row.debtorNumber) {
-        if (/^\d{1,9}$/.test(row.debtorNumber) && Number(row.debtorNumber) > 0) debtorNumber = Number(row.debtorNumber);
-        else errors.push(`Debitornummer „${row.debtorNumber}“ ist keine Zahl (höchstens neun Ziffern).`);
+        const n = /^\d{1,9}$/.test(row.debtorNumber) ? Number(row.debtorNumber) : 0;
+        if (n > 0 && n < MAX_DEBTOR) debtorNumber = n;
+        else errors.push(n ? `Debitornummer ${n} ist zu groß: Danach wäre keine neue Debitornummer mehr frei.` : `Debitornummer „${row.debtorNumber}“ ist keine Zahl (höchstens neun Ziffern).`);
       }
       const custom: Record<string, unknown> = {};
       for (const [id, v] of Object.entries(rawCustom)) {
@@ -278,7 +288,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     const result = await db.transaction().execute(async (tx) => {
       // One import at a time per club; the plan is recomputed under the lock and must match the dry run.
       await sql`select pg_advisory_xact_lock(hashtext(${`import:${actor.organizationId}`}))`.execute(tx);
-      await sql`select 1 from number_sequence where organization_id = ${actor.organizationId} and kind = 'debtor' for update`.execute(tx);
+      await lockDebtorCounter(tx, actor.organizationId);
       // Lock the matched members and persons (in id order) before the plan is checked: an edit between the check and
       // the row's write would otherwise be overwritten with the file's older value.
       const matched = (await plan(tx, actor, req.body)).planned.filter((r) => r.action === 'update');
@@ -523,8 +533,9 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       const notes: string[] = [];
       let debtorNumber: number | undefined;
       if (row.debtorNumber) {
-        if (/^\d{1,9}$/.test(row.debtorNumber) && Number(row.debtorNumber) > 0) debtorNumber = Number(row.debtorNumber);
-        else errors.push(`Debitornummer „${row.debtorNumber}“ ist keine Zahl (höchstens neun Ziffern).`);
+        const n = /^\d{1,9}$/.test(row.debtorNumber) ? Number(row.debtorNumber) : 0;
+        if (n > 0 && n < MAX_DEBTOR) debtorNumber = n;
+        else errors.push(n ? `Debitornummer ${n} ist zu groß: Danach wäre keine neue Debitornummer mehr frei.` : `Debitornummer „${row.debtorNumber}“ ist keine Zahl (höchstens neun Ziffern).`);
       }
       // Who pays: by debtor number (already taken over) or by membership number.
       const byDebtor = debtorNumber ? await q.selectFrom('debtor').select('person_id').where('organization_id', '=', actor.organizationId).where('number', '=', debtorNumber).executeTakeFirst() : undefined;
@@ -626,7 +637,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     const result = await db.transaction().execute(async (tx) => {
       await sql`select pg_advisory_xact_lock(hashtext(${`import:${actor.organizationId}`}))`.execute(tx);
       // Debtor numbers are handed out under this lock too (ov_assign_debtor_number locks the same counter row).
-      await sql`select 1 from number_sequence where organization_id = ${actor.organizationId} and kind = 'debtor' for update`.execute(tx);
+      await lockDebtorCounter(tx, actor.organizationId);
       const p = await planMandates(tx, actor, req.body);
       if (p.planHash !== req.body.planHash) throw new Problem(409, 'plan-changed', 'Datei oder Einstellungen haben sich seit dem Probelauf geändert.', 'Starte den Probelauf neu.');
       const run = await tx.insertInto('import_run').values({ organization_id: actor.organizationId, kind: 'mandates', file_name: req.body.fileName ?? null, file_sha256: createHash('sha256').update(req.body.content).digest('hex'), preset: req.body.source, created_by: actor.userId }).returningAll().executeTakeFirstOrThrow();

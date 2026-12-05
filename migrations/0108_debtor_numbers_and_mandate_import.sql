@@ -26,6 +26,8 @@ begin
   if n is not null then return n; end if;
   insert into number_sequence (organization_id, kind, year, next_value) values (p_org, 'debtor', 0, 10000) on conflict do nothing;
   select next_value into n from number_sequence where organization_id = p_org and kind = 'debtor' and year = 0 for update;
+  -- A concurrent call for the same person may have assigned one while this one waited for the counter.
+  if exists (select 1 from debtor where person_id = p_person) then return (select number from debtor where person_id = p_person); end if;
   while exists (select 1 from debtor where organization_id = p_org and number = n) loop n := n + 1; end loop;
   update number_sequence set next_value = n + 1 where organization_id = p_org and kind = 'debtor' and year = 0;
   insert into debtor (person_id, organization_id, number) values (p_person, p_org, n) on conflict (person_id) do nothing;

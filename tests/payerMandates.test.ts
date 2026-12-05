@@ -1,4 +1,5 @@
 import { inflateRawSync } from 'node:zlib';
+import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { addBusinessDays } from '../src/server/sepa/pain.ts';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
@@ -78,6 +79,29 @@ describe('debtor numbers', () => {
     const d = await member('Dachs', '4');
     await issue(d.id);
     expect(await debtorNumber(d.personId)).toBe(10502);
+  });
+
+  it('refuses a number that leaves no room, and never burns a number for a payer who got one while waiting', async () => {
+    await member('Alt', '1');
+    const big = await admin.post('/imports/mandates/preview', { content: 'Mitgliedsnummer;Debitornummer\n1;999999999\n' });
+    expect(big.body.rows[0]).toMatchObject({ action: 'error', messages: ['Debitornummer 999999999 ist zu groß: Danach wäre keine neue Debitornummer mehr frei.'] });
+
+    // Two assignments for the same person: the second waits for the counter and must not move it again.
+    const p = await member('Bald', '2');
+    const org = (await admin.get('/auth/me')).body.organization.id as string;
+    const counter = async () => (await sql<{ v: number }>`select next_value as v from number_sequence where organization_id = ${org} and kind = 'debtor'`.execute(ctx.db)).rows[0]?.v;
+    const { second } = await ctx.db.transaction().execute(async (tx) => {
+      await sql`select ov_assign_debtor_number(${org}::uuid, ${p.personId}::uuid)`.execute(tx);
+      const second = sql<{ n: number }>`select ov_assign_debtor_number(${org}::uuid, ${p.personId}::uuid) as n`.execute(ctx.db);
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like '%ov_assign_debtor_number%'`.execute(ctx.db);
+        if (rows[0]!.n) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return { second };
+    });
+    expect((await second).rows[0]!.n).toBe(10000);
+    expect(await counter()).toBe(10001);
   });
 });
 
