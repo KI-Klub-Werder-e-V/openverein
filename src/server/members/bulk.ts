@@ -29,7 +29,9 @@ const DRY_RUN = Symbol('dry run');
  */
 export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bulkBody>, hooks: { before?: (tx: Db) => Promise<void>; after?: (tx: Db, result: z.infer<typeof bulkResult>) => Promise<void> } = {}) {
   const today = await orgToday(db, actor.organizationId);
-  const { ids, action, groupId, date: on, paymentMethod } = input;
+  const { action, groupId, date: on, paymentMethod } = input;
+  // A repeated id would change the member twice and count twice.
+  const ids = [...new Set(input.ids)];
   const module = action === 'set_payment_method' ? 'fees' : 'members';
   if (module === 'fees' && !can(actor, 'fees', 'write')) throw forbidden('fees:write');
   const skipped: { id: string; reason: string }[] = [];

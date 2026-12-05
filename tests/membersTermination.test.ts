@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
@@ -113,6 +114,43 @@ describe('termination with consequences (M02)', () => {
 });
 
 describe('mass edit (M09)', () => {
+  it('takes the fee lock before the member lock, like fee runs and fee edits do', async () => {
+    const m = await member('Lock');
+    const plan = await admin.post('/fee-plans', { name: 'Erwachsene', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } });
+    await admin.post(`/members/${m}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' });
+    const org = (await admin.get('/auth/me')).body.organization.id as string;
+    // A fee run holds the fee lock; the resignation waits for it without holding the member row meanwhile.
+    const { pending, memberFree } = await ctx.db.transaction().execute(async (tx) => {
+      await sql`select pg_advisory_xact_lock(hashtext(${`fees:${org}`}))`.execute(tx);
+      const pending = admin.post(`/members/${m}/resign`, { noticeDate: '2026-12-04', exitDate: '2029-12-31', exitReason: 'Umzug' });
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like '%pg_advisory_xact_lock%'`.execute(ctx.db);
+        if (rows[0]!.n) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const memberFree = await ctx.db.transaction().execute(async (t2) => {
+        try {
+          await sql`select id from member where id = ${m} for update nowait`.execute(t2);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      return { pending, memberFree };
+    });
+    expect(memberFree).toBe(true);
+    expect((await pending).status).toBe(200);
+  });
+
+  it('changes a member listed twice in a bulk action once', async () => {
+    const a = await member('Doppelt');
+    await ctx.db.updateTable('member').set({ payment_method: 'direct_debit' }).where('id', '=', a).execute();
+    const run = await admin.post('/members/bulk', { ids: [a, a], action: 'set_payment_method', paymentMethod: 'transfer' });
+    expect(run.body).toMatchObject({ succeeded: 1, skipped: [] });
+    expect(run.body.changes).toHaveLength(1);
+    expect(await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'member.payment_method').where('entity_id', '=', a).execute()).toHaveLength(1);
+  });
+
   it('previews a payment-method change per member without writing, then applies it with an audit event each', async () => {
     const a = await member('Becker');
     const b = await member('Braun');

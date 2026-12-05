@@ -22,6 +22,7 @@ import {
 import { audit, diffOf } from '../audit.ts';
 import { assertGroup, BULK_INLINE_MAX, memberBulk } from '../members/bulk.ts';
 import { jobDto, jobSchema } from './jobs.ts';
+import { lockFees } from '../fees/lock.ts';
 import { memberListPdf, vcard } from '../members/lists.ts';
 import { membershipCertificate } from '../members/certificate.ts';
 import { requireActor } from '../auth/session.ts';
@@ -375,10 +376,13 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     action: string,
     /** runs after the status change in the same transaction; what it returns joins the audit diff */
     after?: (tx: Db, row: Awaited<ReturnType<typeof loadMemberRow>>['row'], values: Record<string, unknown>) => Promise<Record<string, unknown> | void>,
+    /** `after` changes fee assignments: take the fee lock before the member lock, in the order fee runs and fee edits use */
+    feeLock = false,
   ) {
     requirePermission(actor, 'members', 'write');
     const { row, today } = await loadMemberRow(db, actor, id, 'write');
     await db.transaction().execute(async (tx) => {
+      if (feeLock) await lockFees(tx, actor.organizationId);
       // Re-read the status under a row lock: two parallel actions (admit and reject) cannot both pass.
       const locked = await tx.selectFrom('member').select('status').where('id', '=', row.id).forUpdate().executeTakeFirstOrThrow();
       if (!allowed.includes(locked.status)) {
@@ -417,6 +421,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
         await tx.updateTable('member').set({ termination_ended: JSON.stringify(ended) }).where('id', '=', row.id).execute();
         return { endedGroups: ended.groups.length, endedFees: ended.fees.length };
       },
+      true,
     );
     const warn = exitDate < statutory ? [`Das Austrittsdatum liegt vor dem frühesten Termin laut Satzung (${statutory}).`] : [];
     return memberDetail(db, actor, req.params.id, warn);
@@ -435,6 +440,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
         await restoreAfterRevoke(tx, actor.organizationId, row.id, row.exit_date!, m.termination_ended as TerminationEnded | null);
         await tx.updateTable('member').set({ termination_ended: null }).where('id', '=', row.id).execute();
       },
+      true,
     );
     return memberDetail(db, actor, req.params.id);
   });
