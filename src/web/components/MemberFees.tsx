@@ -11,7 +11,7 @@ import { MoneyField } from './MoneyField.tsx';
 
 interface Fees {
   paymentMethod: (typeof PAYMENT_METHODS)[number];
-  assignments: { id: string; feePlanId: string; planName: string; isMain: boolean; validFrom: string; validTo: string | null; overrideCents: number | null; overrideReason: string | null }[];
+  assignments: { id: string; feePlanId: string; planName: string; isMain: boolean; validFrom: string; validTo: string | null; firstPeriodStart: string | null; overrideCents: number | null; overrideReason: string | null; billed: boolean }[];
 }
 interface Calc { lines: { key: string; text: string; amountCents: number; explanation: string; catchUp: boolean }[]; skipped: { reason: string }[]; totalCents: number }
 
@@ -24,6 +24,7 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
   const [until, setUntil] = useState(`${todayLocal().slice(0, 4)}-12-31`);
   const calc = useQuery({ queryKey: ['fee-calc', memberId, until, fees.data], queryFn: () => api<Calc>(`/members/${memberId}/fee-calculator?until=${until}`), enabled: !!fees.data?.assignments.length });
   const [adding, setAdding] = useState(false);
+  const [editingA, setEditingA] = useState<string | null>(null);
   const [error, setError] = useState<ApiError>();
   // Fee changes touch the member record too (payment method): the sheet reloads its version.
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['member-fees', memberId] }), qc.invalidateQueries({ queryKey: ['member', memberId] })]);
@@ -52,6 +53,18 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
     if (ok) setAdding(false);
   }
 
+  async function edit(e: FormEvent<HTMLFormElement>, id: string) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const override = f.get('overrideCents');
+    if (override === 'NaN') return;
+    const ok = await call(() => api(`/fee-assignments/${id}`, {
+      method: 'PATCH',
+      body: { validFrom: f.get('validFrom'), firstPeriodStart: f.get('firstPeriodStart') || null, validTo: f.get('validTo') || null, overrideCents: override ? Number(override) : null, overrideReason: f.get('overrideReason') || null },
+    }));
+    if (ok) setEditingA(null);
+  }
+
   const f = fees.data;
   return (
     <section className="sheet-section" aria-labelledby="s-fees">
@@ -77,10 +90,35 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
                   <strong>{a.planName}</strong> <span className="muted">{a.isMain ? 'Hauptbeitrag' : 'Zusatzbeitrag'} · ab {formatDate(a.validFrom)}{a.validTo && ` bis ${formatDate(a.validTo)}`}</span>
                   {a.overrideCents !== null && <div className="meta">Individuell {euro(a.overrideCents)}: {a.overrideReason}</div>}
                 </span>
-                {canWrite && !a.validTo && <button className="btn btn-ghost" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'PATCH', body: { validTo: todayLocal() } }))}>Beenden</button>}
+                {canWrite && (
+                  <span className="inline-edit" style={{ gap: 'var(--s-2)' }}>
+                    {!a.billed && <button type="button" className="linklike" onClick={() => { setAdding(false); setEditingA(editingA === a.id ? null : a.id); }}>Bearbeiten</button>}
+                    {!a.billed && <button type="button" className="linklike" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'DELETE' }))}>Löschen</button>}
+                    {!a.validTo && <button type="button" className="btn btn-ghost" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'PATCH', body: { validTo: todayLocal() } }))}>Beenden</button>}
+                  </span>
+                )}
               </li>
             ))}
           </ol>
+          {editingA && (() => {
+            const a = f.assignments.find((x) => x.id === editingA);
+            if (!a) return null;
+            return (
+              <form className="inline-form" noValidate onSubmit={(e) => void edit(e, a.id)} aria-label={`${a.planName} bearbeiten`}>
+                <p className="meta">Beginn, Startzeitraum und Betrag lassen sich nur ändern, solange nichts abgerechnet ist.</p>
+                <div className="form-row">
+                  <Field label="ab" name="validFrom" type="date" defaultValue={a.validFrom} />
+                  <Field label="bis (optional)" name="validTo" type="date" defaultValue={a.validTo ?? ''} />
+                </div>
+                <div className="form-row">
+                  <Field label="Erster Zeitraum ab (optional)" name="firstPeriodStart" type="date" defaultValue={a.firstPeriodStart ?? ''} />
+                  <MoneyField label="Individueller Betrag (optional)" name="overrideCents" defaultCents={a.overrideCents ?? undefined} />
+                </div>
+                <Field label="Grund für den individuellen Betrag" name="overrideReason" defaultValue={a.overrideReason ?? ''} placeholder="z. B. Ermäßigung laut Vorstandsbeschluss" error={error?.fieldError('overrideReason')} />
+                <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Speichern</button><button type="button" className="btn btn-ghost" onClick={() => setEditingA(null)}>Abbrechen</button></div>
+              </form>
+            );
+          })()}
           {canWrite && !adding && <div className="actions-row"><button className="btn" onClick={() => setAdding(true)}>Beitrag zuordnen</button></div>}
           {adding && (
             <form className="inline-form" noValidate onSubmit={add}>
