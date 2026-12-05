@@ -38,6 +38,10 @@ The system SHALL offer global search over name, member number, e-mail and city w
 - **WHEN** a user without invoice read rights loads the member list
 - **THEN** the items carry no open amount and the list no open total
 
+#### Scenario: Finance columns follow each module's scope
+- **WHEN** a user reads all members but fees, SEPA and invoices only for the group "Fußball" (or has finance write rights without a second factor)
+- **THEN** fee plan, payment method, mandate and open amount appear only on members of "Fußball" (none without the second factor), the open total sums only those, and a money facet (mandate, open balance, payment method) narrows the list to them
+
 ### Requirement: Bulk actions over all filter results
 The system SHALL let a user select all members matching the current filter, confirm a bulk action after seeing what changes per member (before and after, each member deselectable), and run actions over more than 100 members as a background job with a per-record result. A dry run SHALL go through the same checks as the real run without writing. Bulk actions SHALL include adding to and ending a group membership and changing the payment method; a payment-method change needs fee write rights, writes one audit event per member and can be undone by the same action with the previous values.
 

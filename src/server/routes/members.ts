@@ -93,9 +93,12 @@ const listFilter = (q: z.infer<typeof memberListQuery>, actor: Actor, today: str
   }
   // Facets reveal what they filter on: each needs the right to see that data (403, never a silently wider list).
   if ((q.ageFrom !== undefined || q.ageTo !== undefined) && restrictedFields(actor).has('birth_date')) throw forbidden('members.field.birth_date');
-  if (q.mandate && !can(actor, 'sepa', 'read')) throw forbidden('sepa:read');
-  if (q.openBalance && !can(actor, 'invoices', 'read')) throw forbidden('invoices:read');
-  if (q.paymentMethod && !can(actor, 'fees', 'read')) throw forbidden('fees:read');
+  // A money facet also narrows the list to that module's scope, so it never answers for members outside it.
+  for (const [on, m] of [[q.mandate, 'sepa'], [q.openBalance, 'invoices'], [q.paymentMethod, 'fees']] as const) {
+    if (!on) continue;
+    requirePermission(actor, m, 'read');
+    query = query.where(applyScope(actor, today, 'read', m));
+  }
   // Facets combine with AND; ages are completed years on today's date (members without birth date drop out).
   if (q.paymentMethod) query = query.where('member.payment_method', '=', q.paymentMethod);
   if (q.ageFrom !== undefined) query = query.where(sql<boolean>`person.birth_date <= (${today}::date - make_interval(years => ${q.ageFrom}))`);
@@ -149,16 +152,23 @@ const listFilter = (q: z.infer<typeof memberListQuery>, actor: Actor, today: str
 /** Open receivables of the member in the outer query (the same kinds as the open-balance facet). */
 const OPEN_OF_MEMBER = sql<number>`(select coalesce(sum(i.total_cents - i.paid_cents), 0) from invoice i where (i.member_id = member.id or i.recipient_person_id = member.person_id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee'))`;
 
+/** Read access to a finance module, with the second-factor rule requirePermission applies. */
+const seesMoney = (actor: Actor, m: 'fees' | 'sepa' | 'invoices') => can(actor, m, 'read') && !(actor.mfa?.required && !actor.mfa.enrolled);
+
 /** Fee, payment and open amount for the list columns, each only with the right to see it. */
 async function listMoney(db: Db, actor: Actor, ids: string[], today: string) {
   const out = new Map<string, Partial<MemberListItem>>(ids.map((id) => [id, {}]));
   if (ids.length === 0) return out;
-  const fees = can(actor, 'fees', 'read');
-  const sepa = can(actor, 'sepa', 'read');
-  const invoices = can(actor, 'invoices', 'read');
+  const fees = seesMoney(actor, 'fees');
+  const sepa = seesMoney(actor, 'sepa');
+  const invoices = seesMoney(actor, 'invoices');
   if (!fees && !sepa && !invoices) return out;
   const rows = await db.selectFrom('member').select((eb) => [
     'member.id',
+    // Each column only for members inside that module's own scope, not merely the members scope.
+    sql<boolean>`${applyScope(actor, today, 'read', 'fees')(eb)}`.as('in_fees'),
+    sql<boolean>`${applyScope(actor, today, 'read', 'sepa')(eb)}`.as('in_sepa'),
+    sql<boolean>`${applyScope(actor, today, 'read', 'invoices')(eb)}`.as('in_invoices'),
     'member.payment_method',
     // The main fee running today; the household payer's mandate counts for its members (as in the warnings).
     eb.selectFrom('fee_assignment as a').innerJoin('fee_plan as p', 'p.id', 'a.fee_plan_id').select('p.name').whereRef('a.member_id', '=', 'member.id').where('a.valid_from', '<=', today).where((w) => w.or([w('a.valid_to', 'is', null), w('a.valid_to', '>=', today)])).orderBy('a.is_main', 'desc').orderBy('a.valid_from').limit(1).as('fee_plan'),
@@ -167,9 +177,9 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string) {
   ]).where('member.id', 'in', ids).execute();
   for (const r of rows) {
     out.set(r.id, {
-      ...(fees ? { feePlan: r.fee_plan ?? null, paymentMethod: r.payment_method } : {}),
-      ...(sepa ? { mandate: r.has_mandate ? 'active' : 'none' } : {}),
-      ...(invoices ? { openCents: Number(r.open_cents) } : {}),
+      ...(fees && r.in_fees ? { feePlan: r.fee_plan ?? null, paymentMethod: r.payment_method } : {}),
+      ...(sepa && r.in_sepa ? { mandate: r.has_mandate ? 'active' : 'none' } : {}),
+      ...(invoices && r.in_invoices ? { openCents: Number(r.open_cents) } : {}),
     } as Partial<MemberListItem>);
   }
   return out;
@@ -201,8 +211,8 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const total = Number(rows[0]?.total ?? (offset === 0 ? 0 : (await listFilter(req.query, actor, today)(db).select(sql<number>`count(*)`.as('n')).executeTakeFirstOrThrow()).n));
     const next = offset + rows.length < total ? Buffer.from(String(offset + rows.length)).toString('base64url') : null;
     const money = await listMoney(db, actor, rows.map((r) => r.id), today);
-    const openTotalCents = offset === 0 && can(actor, 'invoices', 'read')
-      ? Number((await listFilter(req.query, actor, today)(db).select(sql<number>`coalesce(sum(${OPEN_OF_MEMBER}), 0)`.as('n')).executeTakeFirstOrThrow()).n)
+    const openTotalCents = offset === 0 && seesMoney(actor, 'invoices')
+      ? Number((await listFilter(req.query, actor, today)(db).where(applyScope(actor, today, 'read', 'invoices')).select(sql<number>`coalesce(sum(${OPEN_OF_MEMBER}), 0)`.as('n')).executeTakeFirstOrThrow()).n)
       : undefined;
     return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
   });
