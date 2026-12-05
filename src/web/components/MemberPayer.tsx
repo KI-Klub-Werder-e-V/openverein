@@ -41,6 +41,7 @@ export function MemberPayer({ memberId, canSeeInvoices }: { memberId: string; ca
       {canSeeInvoices && (
         <details className="payer-statement" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
           <summary className="linklike">Kontoauszug ansehen</summary>
+          {statement.error && <p className="muted" role="alert">{statement.error.message}</p>}
           {statement.data && (statement.data.lines.length === 0 ? <p className="muted">Noch keine Rechnungen oder Zahlungen.</p> : (
             <div className="table-wrap">
               <table className="table" aria-label={`Kontoauszug ${statement.data.name}`}>
