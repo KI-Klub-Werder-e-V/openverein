@@ -7,20 +7,30 @@ import { MANDATE_STATUS_LABEL, type Mandate } from '../../shared/sepa.ts';
 import { api, ApiError } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { Field } from './Field.tsx';
+import { closeMenu, downloadPdf, MandateLetters, MandateMenu, problemText, type MandateLetterKind } from './MandateLetters.tsx';
 
 const origin = (m: Mandate) => (m.importedFrom ? `Aus ${m.importedFrom} übernommen mit Referenz und Unterschriftsdatum` : null);
 
-/** SEPA mandate of the member: show, record a signed one, revoke. IBANs only for those allowed to see them. */
-export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePayer }: { memberId: string; holder: string; firstName: string; canWrite: boolean; canSeePayer: boolean }) {
+/**
+ * SEPA mandate of the member: show, record a signed one, revoke, ask for one (form) or tell the member its data.
+ * IBANs only for those allowed to see them. `ask` opens the request straight away (the "Mandat anfordern" fix).
+ */
+export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePayer, canMail, ask = false }: { memberId: string; holder: string; firstName: string; canWrite: boolean; canSeePayer: boolean; canMail: boolean; ask?: boolean }) {
   const qc = useQueryClient();
   const mandates = useQuery({ queryKey: ['mandates', memberId], queryFn: () => api<Mandate[]>(`/members/${memberId}/mandates`) });
   const payer = useQuery({ queryKey: ['member-payer', memberId], queryFn: () => api<PayerSummary>(`/members/${memberId}/payer`), enabled: canSeePayer });
-  const [form, setForm] = useState<'new' | 'revoke' | null>(null);
+  const [form, setForm] = useState<'new' | 'account' | 'revoke' | MandateLetterKind | null>(ask && canWrite ? 'request' : null);
   const [signed, setSigned] = useState(true);
   const [error, setError] = useState<ApiError>();
+  const [formError, setFormError] = useState<string>();
   const current = mandates.data?.find((m) => m.status === 'active' || m.status === 'pending_evidence');
   const earlier = mandates.data?.filter((m) => m !== current) ?? [];
   const other = payer.data && !payer.data.payer.self ? payer.data.payer : null;
+
+  function pdf(file: string) {
+    setFormError(undefined);
+    downloadPdf(`/api/v1/members/${memberId}/${file}`).catch((e: unknown) => setFormError(problemText(e)));
+  }
 
   async function call(path: string, body: unknown) {
     setError(undefined);
@@ -67,10 +77,21 @@ export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePay
       )}
       {canWrite && !form && (
         <div className="actions-row">
-          <button className="btn" onClick={() => { setSigned(true); setForm('new'); }}>{current ? 'Neues Mandat (z. B. neue IBAN)' : 'Mandat erfassen'}</button>
+          <button className="btn" onClick={() => { setSigned(true); setForm('new'); }}>{current ? 'Neues Mandat' : 'Mandat erfassen'}</button>
+          {current && <button className="btn" onClick={() => setForm('account')}>Neue Bankverbindung</button>}
           {current?.status === 'pending_evidence' && <button className="btn" onClick={() => void call(`/mandates/${current.id}/activate`, {})}>Unterschrift liegt vor</button>}
           {current && <button className="btn btn-ghost btn-danger" onClick={() => setForm('revoke')}>Widerrufen</button>}
+          <MandateMenu>
+            {canMail && <button type="button" onClick={(e) => { closeMenu(e); setForm('request'); }}>Mandat per E-Mail anfordern …</button>}
+            <button type="button" onClick={(e) => { closeMenu(e); pdf('mandate-form.pdf'); }}>Mandatsformular als PDF</button>
+            {current && canMail && <button type="button" onClick={(e) => { closeMenu(e); setForm('notice'); }}>Mandat per E-Mail mitteilen …</button>}
+            {current && <button type="button" onClick={(e) => { closeMenu(e); pdf('mandate-notice.pdf'); }}>Mitteilung als PDF</button>}
+          </MandateMenu>
         </div>
+      )}
+      {formError && <div className="alert alert-error" role="alert">{formError}</div>}
+      {(form === 'request' || form === 'notice') && (
+        <MandateLetters kind={form} memberIds={[memberId]} prompt={form === 'request' ? 'Mandatsformular per E-Mail schicken?' : 'Mandatsreferenz, Gläubiger-ID und Bankverbindung (IBAN verdeckt) per E-Mail mitteilen?'} canMail={canMail} onClose={() => setForm(null)} />
       )}
       {form === 'new' && (
         <form className="inline-form" noValidate onSubmit={submit}>
@@ -87,8 +108,18 @@ export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePay
             <label><input type="radio" name="signature" value="signed" checked={signed} onChange={() => setSigned(true)} /><span className="o">Unterschrift liegt vor</span><span className="d">Das Mandat gilt sofort und wird im nächsten Einzug verwendet.</span></label>
             <label><input type="radio" name="signature" value="missing" checked={!signed} onChange={() => setSigned(false)} /><span className="o">Unterschrift fehlt noch</span><span className="d">Das Mandat wird gespeichert, aber nicht eingezogen. {firstName} steht bis dahin in der Ansicht „Mandat unvollständig“.</span></label>
           </fieldset>
-          {current && <p className="meta">Das bisherige Mandat {current.reference} wird dabei widerrufen.</p>}
+          {current && <p className="meta">Das bisherige Mandat {current.reference} wird dabei widerrufen. Hat sich nur die Bankverbindung bei gleicher Kontoinhaber:in geändert (z. B. Bankfusion)? Dann nutze „Neue Bankverbindung“ – das behält die Referenz und erspart eine neue Unterschrift.</p>}
           <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Mandat speichern</button><button type="button" className="btn btn-ghost" onClick={() => setForm(null)}>Abbrechen</button></div>
+        </form>
+      )}
+      {form === 'account' && current && (
+        <form className="inline-form" noValidate onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void call(`/mandates/${current.id}/account`, { iban: f.get('iban'), bic: f.get('bic') || null }); }}>
+          <p className="meta">Gleiche Kontoinhaber:in ({current.accountHolder}), nur die Bankverbindung ändert sich. Die Mandatsreferenz {current.reference} bleibt; eine neue Unterschrift ist nicht nötig. Die nächste Lastschrift kommt vom neuen Konto.</p>
+          <div className="form-row">
+            <Field label="Neue IBAN" name="iban" autoComplete="off" error={error?.fieldError('iban')} />
+            <Field label="BIC (optional)" name="bic" error={error?.fieldError('bic')} />
+          </div>
+          <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Übernehmen</button><button type="button" className="btn btn-ghost" onClick={() => setForm(null)}>Abbrechen</button></div>
         </form>
       )}
       {form === 'revoke' && current && (

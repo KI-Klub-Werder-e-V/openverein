@@ -15,6 +15,7 @@ import { GroupBadge } from '../components/GroupBadge.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { bytes } from '../lib/format.ts';
 import { useTitle } from '../lib/useTitle.ts';
+import type { PortalFeature } from '../../shared/organization.ts';
 
 interface PortalMember {
   /** managed as the household's payer */
@@ -35,11 +36,11 @@ interface PortalMember {
   city: string | null;
   groups: { name: string; color: string }[];
   mandate: { reference: string; ibanLast4: string; signedOn: string; status: string; accountHolder: string } | null;
-  features: Record<'profile' | 'bank' | 'invoices' | 'mandate' | 'resignation' | 'contact', boolean>;
+  features: Record<PortalFeature, boolean>;
   pending: { field: string; value: string; requestedAt: string }[];
   resignationProposal: string | null;
 }
-interface PortalMe { email: string; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
+interface PortalMe { email: string; documents: boolean; agentTokens: boolean; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
 interface PortalInvoice { id: string; number: string; kind: string; status: string; issueDate: string; dueDate: string | null; totalCents: number; openCents: number; directDebit: boolean }
 
 const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
@@ -66,9 +67,9 @@ export function PortalApp() {
         <Route path="/portal" element={<PortalHome me={me.data} />} />
         <Route path="/portal/daten/:id" element={<PortalData me={me.data} />} />
         <Route path="/portal/rechnungen" element={<PortalInvoices />} />
-        <Route path="/portal/dokumente" element={<PortalDocuments />} />
-        <Route path="/portal/auslagen" element={<PortalExpenses me={me.data} />} />
-        <Route path="/portal/agenten" element={<PortalAgents />} />
+        <Route path="/portal/dokumente" element={me.data.documents ? <PortalDocuments /> : <Navigate to="/portal" replace />} />
+        <Route path="/portal/auslagen" element={me.data.members.some((m) => m.features.expenses) ? <PortalExpenses me={me.data} /> : <Navigate to="/portal" replace />} />
+        <Route path="/portal/agenten" element={me.data.members.some((m) => m.features.agents) || me.data.agentTokens ? <PortalAgents canCreate={me.data.members.some((m) => m.features.agents)} /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/profil/:id" element={<PortalProfile />} />
         <Route path="*" element={<Navigate to="/portal" replace />} />
       </Routes>
@@ -116,9 +117,9 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
       <nav className="portal-tabs" aria-label="Mitgliederportal">
         <NavLink to="/portal" end><Home size={20} aria-hidden /><span>Übersicht</span></NavLink>
         {me.members.some((m) => m.features.invoices) && <NavLink to="/portal/rechnungen"><Receipt size={20} aria-hidden /><span>Rechnungen</span></NavLink>}
-        <NavLink to="/portal/dokumente"><FileText size={20} aria-hidden /><span>Dokumente</span></NavLink>
-        <NavLink to="/portal/auslagen"><Wallet size={20} aria-hidden /><span>Auslagen</span></NavLink>
-        <NavLink to="/portal/agenten"><Bot size={20} aria-hidden /><span>Agenten</span></NavLink>
+        {me.documents && <NavLink to="/portal/dokumente"><FileText size={20} aria-hidden /><span>Dokumente</span></NavLink>}
+        {me.members.some((m) => m.features.expenses) && <NavLink to="/portal/auslagen"><Wallet size={20} aria-hidden /><span>Auslagen</span></NavLink>}
+        {(me.members.some((m) => m.features.agents) || me.agentTokens) && <NavLink to="/portal/agenten"><Bot size={20} aria-hidden /><span>Agenten</span></NavLink>}
       </nav>
     </div>
   );
@@ -250,7 +251,7 @@ function MembershipCard({ m, several }: { m: PortalMember; several: boolean }) {
       {m.pending.filter((p) => p.field !== 'resignation').length > 0 && <p className="meta">Änderungen warten auf den Verein: {m.pending.filter((p) => p.field !== 'resignation').map((p) => FIELD_LABEL[p.field] ?? p.field).join(', ')}.</p>}
       <div className="actions-row">
         {(m.features.profile || m.features.bank) && <button className="btn" onClick={() => navigate(`/portal/daten/${m.memberId}`)}>Daten ändern</button>}
-        {m.features.profile && <button className="btn" onClick={() => navigate(`/portal/profil/${m.memberId}`)}>Profil</button>}
+        {m.features.profilePage && <button className="btn" onClick={() => navigate(`/portal/profil/${m.memberId}`)}>Profil</button>}
         <a className="btn btn-ghost" href={`/api/v1/portal/members/${m.memberId}/certificate.pdf`} target="_blank" rel="noreferrer">Mitgliedsbescheinigung</a>
         {m.features.resignation && m.status !== 'resigned' && !pendingResignation && !confirm && !(m.managed && m.email) && <button className="btn btn-ghost" onClick={() => setConfirm(true)}>Kündigen …</button>}
       </div>
@@ -616,13 +617,15 @@ function PollAnswer({ poll, memberId, current, label }: { poll: PortalPoll; memb
   );
 }
 
-function PortalAgents() {
+function PortalAgents({ canCreate }: { canCreate: boolean }) {
   useTitle('Agenten');
   return (
     <>
       <h1 className="portal-h1">Agenten</h1>
-      <p className="muted" style={{ marginBottom: 'var(--s-5)' }}>Lass Claude, ChatGPT oder ein Skript für Dich nachsehen: Rechnungen, Termine, Deine Daten. Der Agent sieht genau, was Du hier siehst, nicht mehr.</p>
-      <AgentTokens base="/portal/tokens" whoAmI="/portal/me" />
+      <p className="muted" style={{ marginBottom: 'var(--s-5)' }}>{canCreate
+        ? 'Lass Claude, ChatGPT oder ein Skript für Dich nachsehen: Rechnungen, Dokumente, Deine Daten. Der Agent sieht genau, was Du hier siehst, nicht mehr.'
+        : 'Dein Verein bietet keine neuen Agenten-Tokens mehr an. Deine bestehenden Tokens siehst Du hier und kannst sie widerrufen.'}</p>
+      <AgentTokens base="/portal/tokens" whoAmI="/portal/me" canCreate={canCreate} />
     </>
   );
 }

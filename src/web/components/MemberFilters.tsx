@@ -20,6 +20,7 @@ export const FILTERS = {
   austritt_bis: 'exitTo',
   mandat: 'mandate',
   haushalt: 'household',
+  email: 'email',
   offen: 'openBalance',
   feld: 'cf',
 } as const;
@@ -181,6 +182,7 @@ export function FilterChips({ me, params, onApply, aside }: { me: Me; params: UR
     { id: 'alter', label: 'Alter', keys: ['alter_von', 'alter_bis'], kind: 'number', may: !me.restricted.includes('birth_date') },
     { id: 'eintritt', label: 'Eintritt', keys: ['eintritt_von', 'eintritt_bis'], kind: 'date' },
     { id: 'austritt', label: 'Austritt', keys: ['austritt_von', 'austritt_bis'], kind: 'date' },
+    { id: 'email', label: 'E-Mail-Adresse', keys: ['email'], kind: 'options', options: [['present', 'vorhanden'], ['missing', 'fehlt'], ...((me.permissions.communication ?? 'none') !== 'none' ? [['undeliverable', 'unzustellbar (Bounce oder gesperrt)']] : [])], may: !me.restricted.includes('email') },
     { id: 'haushalt', label: 'Haushalt', keys: ['haushalt'], kind: 'options', options: [['yes', 'im Haushalt'], ['no', 'einzeln']] },
     { id: 'offen', label: 'Offene Posten', keys: ['offen'], kind: 'flag', may: (me.permissions.invoices ?? 'none') !== 'none' },
     { id: 'feld', label: 'Eigenes Feld', keys: ['feld'], kind: 'custom', may: liveFields.length > 0 },

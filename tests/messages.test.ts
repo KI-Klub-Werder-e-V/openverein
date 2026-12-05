@@ -122,6 +122,24 @@ describe('messages', () => {
     expect((await inbox('kai@example.org'))[0]!.Subject).toContain('Dein Zugang');
   });
 
+  it('offers a {{portal}} placeholder for the sign-in link (preview, bulk and system mails)', async () => {
+    const id = await member('Portal', 'portal@example.org');
+    // Preview resolves the link from the installation's public URL.
+    const pv = await admin.post('/messages/preview', { subject: 'Hallo', body: 'Portal: {{portal}}', memberId: id });
+    expect(pv.status, JSON.stringify(pv.body)).toBe(200);
+    expect(pv.body.body).toContain('/portal/anmelden');
+    // Bulk mails fill it from the worker's base URL.
+    await admin.post('/messages', { subject: 'Anmeldung', body: 'Melde Dich an: {{portal}}', filter: { mode: 'all' } });
+    await processQueue(ctx.db, { baseUrl: 'https://verein.example' });
+    const bulk = await (await fetch(`${MAILPIT}/api/v1/message/${(await inbox('portal@example.org'))[0]!.ID}`)).json();
+    expect(String(bulk.Text)).toContain('https://verein.example/portal/anmelden');
+    // System mails (here the invitation) fill it too.
+    await admin.put('/mail-templates/invitation', { name: 'Zugang', subject: 'Dein Zugang', body: 'Portal: {{portal}}' });
+    await admin.post('/users', { name: 'Kai Kasse', email: 'kai@example.org', grants: [{ roleId: (await admin.get('/roles')).body[1].id }] });
+    const sys = await (await fetch(`${MAILPIT}/api/v1/message/${(await inbox('kai@example.org'))[0]!.ID}`)).json();
+    expect(String(sys.Text)).toContain('/portal/anmelden');
+  });
+
   it('uses edited system texts, sends dunning only for open invoices, and lets admins block and unblock addresses', async () => {
     await admin.patch('/organization', { street: 'Weg 1', postalCode: '12345', city: 'Musterstadt' });
     expect((await admin.put('/mail-templates/dunning', { name: 'x', subject: 'Erinnerung {{rechnungsnummer}}: {{offen}} offen', body: 'Hallo {{vorname}}' })).status).toBe(200);

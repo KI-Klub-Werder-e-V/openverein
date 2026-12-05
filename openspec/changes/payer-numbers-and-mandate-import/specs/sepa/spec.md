@@ -17,3 +17,10 @@ The mandate form SHALL offer the signature state as two choices that each say wh
 #### Scenario: Signature missing
 - **WHEN** a treasurer saves a mandate with "Unterschrift fehlt noch"
 - **THEN** the mandate is stored as pending and the record says it is not collected until the signature is there
+
+### Requirement: Asking for a missing mandate
+"Mandat anfordern" in a member's warning and in the fee-run issue "no mandate" SHALL start the mandate request (the form to fill in and sign, by e-mail or as a letter to print), the same flow as the "SEPA-Mandat" menu; it SHALL NOT open a free-text mail instead.
+
+#### Scenario: From the fee run
+- **WHEN** a treasurer with SEPA and communication write rights chooses "Mandat anfordern" on the issue "no mandate" of a fee-run preview
+- **THEN** the mandate request opens for exactly those members, and sending it queues the request mail with the form attached and lists those without an e-mail address for printing

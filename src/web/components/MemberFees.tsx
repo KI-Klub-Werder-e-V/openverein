@@ -11,7 +11,7 @@ import { MoneyField } from './MoneyField.tsx';
 
 interface Fees {
   paymentMethod: (typeof PAYMENT_METHODS)[number];
-  assignments: { id: string; feePlanId: string; planName: string; isMain: boolean; validFrom: string; validTo: string | null; overrideCents: number | null; overrideReason: string | null; adjustments: FeeAdjustment[] }[];
+  assignments: { id: string; feePlanId: string; planName: string; isMain: boolean; validFrom: string; validTo: string | null; firstPeriodStart: string | null; overrideCents: number | null; overrideReason: string | null; adjustments: FeeAdjustment[]; billed: boolean }[];
 }
 interface Calc { lines: { key: string; text: string; amountCents: number; explanation: string; catchUp: boolean }[]; skipped: { reason: string }[]; totalCents: number }
 
@@ -26,6 +26,8 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
   const [adding, setAdding] = useState(false);
   /** assignment whose pause/reduction form is open */
   const [adjusting, setAdjusting] = useState<string | null>(null);
+  /** assignment whose correction form is open (only while nothing is billed) */
+  const [editingA, setEditingA] = useState<string | null>(null);
   const [error, setError] = useState<ApiError>();
   // Fee changes touch the member record too (payment method): the sheet reloads its version.
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['member-fees', memberId] }), qc.invalidateQueries({ queryKey: ['member', memberId] })]);
@@ -52,6 +54,18 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
       body: { feePlanId: f.get('feePlanId'), isMain: f.get('isMain') === 'main', validFrom: f.get('validFrom'), overrideCents: override ? Number(override) : null, overrideReason: f.get('overrideReason') || null },
     }));
     if (ok) setAdding(false);
+  }
+
+  async function edit(e: FormEvent<HTMLFormElement>, id: string) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const override = f.get('overrideCents');
+    if (override === 'NaN') return;
+    const ok = await call(() => api(`/fee-assignments/${id}`, {
+      method: 'PATCH',
+      body: { validFrom: f.get('validFrom'), firstPeriodStart: f.get('firstPeriodStart') || null, validTo: f.get('validTo') || null, overrideCents: override ? Number(override) : null, overrideReason: f.get('overrideReason') || null },
+    }));
+    if (ok) setEditingA(null);
   }
 
   const f = fees.data;
@@ -93,16 +107,37 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
                     </ul>
                   )}
                 </span>
-                {canWrite && !a.validTo && (
+                {canWrite && (
                   <span className="actions-inline">
-                    {adjusting !== a.id && <button className="btn btn-ghost" onClick={() => { setError(undefined); setAdjusting(a.id); }}>Pausieren oder ermäßigen</button>}
-                    <button className="btn btn-ghost" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'PATCH', body: { validTo: todayLocal() } }))}>Beenden</button>
+                    {!a.billed && <button className="btn btn-ghost" onClick={() => { setError(undefined); setAdding(false); setAdjusting(null); setEditingA(editingA === a.id ? null : a.id); }}>Bearbeiten</button>}
+                    {!a.billed && <button className="btn btn-ghost" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'DELETE', body: {} }))}>Löschen</button>}
+                    {!a.validTo && adjusting !== a.id && <button className="btn btn-ghost" onClick={() => { setError(undefined); setEditingA(null); setAdjusting(a.id); }}>Pausieren oder ermäßigen</button>}
+                    {!a.validTo && <button className="btn btn-ghost" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'PATCH', body: { validTo: todayLocal() } }))}>Beenden</button>}
                   </span>
                 )}
                 {adjusting === a.id && <AdjustmentForm planName={a.planName} error={error} onCancel={() => setAdjusting(null)} onSave={async (body) => { if (await call(() => api(`/fee-assignments/${a.id}/adjustments`, { method: 'POST', body }))) setAdjusting(null); }} />}
               </li>
             ))}
           </ol>
+          {editingA && (() => {
+            const a = f.assignments.find((x) => x.id === editingA);
+            if (!a) return null;
+            return (
+              <form className="inline-form" noValidate onSubmit={(e) => void edit(e, a.id)} aria-label={`${a.planName} bearbeiten`}>
+                <p className="meta">Beginn, Startzeitraum und Betrag lassen sich nur ändern, solange nichts abgerechnet ist.</p>
+                <div className="form-row">
+                  <Field label="ab" name="validFrom" type="date" defaultValue={a.validFrom} />
+                  <Field label="bis (optional)" name="validTo" type="date" defaultValue={a.validTo ?? ''} />
+                </div>
+                <div className="form-row">
+                  <Field label="Erster Zeitraum ab (optional)" name="firstPeriodStart" type="date" defaultValue={a.firstPeriodStart ?? ''} />
+                  <MoneyField label="Individueller Betrag (optional)" name="overrideCents" defaultCents={a.overrideCents ?? undefined} />
+                </div>
+                <Field label="Grund für den individuellen Betrag" name="overrideReason" defaultValue={a.overrideReason ?? ''} placeholder="z. B. Ermäßigung laut Vorstandsbeschluss" error={error?.fieldError('overrideReason')} />
+                <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Speichern</button><button type="button" className="btn btn-ghost" onClick={() => setEditingA(null)}>Abbrechen</button></div>
+              </form>
+            );
+          })()}
           {canWrite && !adding && <div className="actions-row"><button className="btn" onClick={() => setAdding(true)}>Beitrag zuordnen</button></div>}
           {adding && (
             <form className="inline-form" noValidate onSubmit={add}>

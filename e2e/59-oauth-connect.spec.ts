@@ -83,6 +83,8 @@ test('oauth: a member who signs in to the portal during the flow comes back to t
   await signIn(admin);
   const email = `oauth-${Date.now()}@example.org`;
   await admin.request.post('/api/v1/members', { data: { firstName: 'Olga', lastName: 'Oauth', email, joinDate: '2024-01-01' } });
+  // Members may connect KI clients only where the club switched agent tokens on (off by default).
+  await admin.request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: { portalFeatures: { agents: true } } });
   await admin.close();
 
   const page = await (await browser.newContext()).newPage();

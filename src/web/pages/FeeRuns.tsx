@@ -5,6 +5,7 @@ import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro, PAYMENT_METHOD_LABEL, type FeeRun, type WarningCode } from '../../shared/fees.ts';
 import { Field } from '../components/Field.tsx';
+import { MandateLetters } from '../components/MandateLetters.tsx';
 import { SendInvoiceMail } from '../components/SendInvoiceMail.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { todayLocal, useGroups } from '../lib/hooks.ts';
@@ -123,6 +124,7 @@ export function FeeRunDetail({ me }: { me: Me }) {
   const [error, setError] = useState<ApiError>();
   const [busy, setBusy] = useState(false);
   const [fixed, setFixed] = useState(false);
+  const [askMandate, setAskMandate] = useState<string[]>();
   const r = run.data;
 
   const included = useMemo(() => {
@@ -293,12 +295,13 @@ export function FeeRunDetail({ me }: { me: Me }) {
                 <span className="acts">
                   <button className="btn" aria-pressed={filter === code} onClick={() => { setFilter(filter === code ? 'all' : code); setLimit(PAGE); }}>{filter === code ? 'Alle zeigen' : 'Anzeigen'}</button>
                   {canWrite && code === 'no_payment_method' && <button className="btn" disabled={busy || fixed} onClick={() => void setTransfer(ms)}>Auf Überweisung setzen</button>}
-                  {canMail && code === 'no_mandate' && <button className="btn" onClick={() => navigate('/kommunikation', { state: { memberIds: ms.map((m) => m.memberId) } })}>Mandat anfordern</button>}
+                  {me.permissions.sepa === 'write' && me.permissions.communication === 'write' && code === 'no_mandate' && <button className="btn" onClick={() => setAskMandate(ms.map((m) => m.memberId))}>Mandat anfordern</button>}
                 </span>
               </li>
             ))}
             <li data-ok><span className="n">{clean.length}</span><span className="what">Ohne Hinweis</span><span className="why">{methods.length ? `${methods.join(', ')}.` : 'Keine.'}</span></li>
           </ul>
+          {askMandate && <MandateLetters kind="request" memberIds={askMandate} prompt={askMandate.length === 1 ? 'Mandatsformular per E-Mail schicken?' : `${askMandate.length} Mitgliedern das Mandatsformular schicken?`} canMail onClose={() => setAskMandate(undefined)} />}
         </section>
       )}
 

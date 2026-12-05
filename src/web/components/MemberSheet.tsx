@@ -43,6 +43,8 @@ export function MemberSheet({ id, onClose, canWrite, permissions = {} }: { id: s
   const navigate = useNavigate();
   const { data: m, error } = useQuery({ queryKey: ['member', id], queryFn: () => api<MemberDetail>(`/members/${id}`), enabled: !!id });
   const [tab, setTab] = useState<Tab>('overview');
+  // Bumped by the "Mandat anfordern" fix: remounts the mandate section with the request open.
+  const [askMandate, setAskMandate] = useState(0);
   const [terminating, setTerminating] = useState(false);
   // The termination form lives in the body; its buttons sit in the sheet foot and name the exit date.
   const [termLabel, setTermLabel] = useState('Kündigung speichern');
@@ -80,7 +82,7 @@ export function MemberSheet({ id, onClose, canWrite, permissions = {} }: { id: s
 
   /** A warning carries its fix (P5). */
   function fix(w: string) {
-    if (w.includes('Mandat') && sees('sepa')) return <><button type="button" className="btn" onClick={() => setTab('fees')}>Mandat erfassen</button>{m?.email && permissions.communication === 'write' && <button type="button" className="btn btn-ghost" onClick={() => navigate('/kommunikation', { state: { memberIds: [m.id] } })}>Mandat anfordern</button>}</>;
+    if (w.includes('Mandat') && sees('sepa')) return <><button type="button" className="btn" onClick={() => { setAskMandate(0); setTab('fees'); }}>Mandat erfassen</button>{permissions.sepa === 'write' && permissions.communication === 'write' && <button type="button" className="btn btn-ghost" onClick={() => { setAskMandate((n) => n + 1); setTab('fees'); }}>Mandat anfordern</button>}</>;
     if (w.includes('Zahlungsart') && sees('fees')) return <button type="button" className="btn" onClick={() => setTab('fees')}>Zahlweise festlegen</button>;
     if (/Kontaktdaten|E-Mail-Adresse|Anschrift/.test(w) && canWrite) return <button type="button" className="btn" onClick={() => document.getElementById('s-contact')?.scrollIntoView({ block: 'start' })}>Kontakt ergänzen</button>;
     return null;
@@ -228,7 +230,7 @@ export function MemberSheet({ id, onClose, canWrite, permissions = {} }: { id: s
             {tab === 'fees' && (
               <>
                 {sees('fees') && <MemberPayer memberId={m.id} canSeeInvoices={sees('invoices')} />}
-                {sees('sepa') && <MemberMandate memberId={m.id} holder={displayName(m).split(', ').reverse().join(' ')} firstName={m.firstName ?? displayName(m)} canWrite={permissions.sepa === 'write'} canSeePayer={sees('fees')} />}
+                {sees('sepa') && <MemberMandate key={askMandate} memberId={m.id} holder={displayName(m).split(', ').reverse().join(' ')} firstName={m.firstName ?? displayName(m)} canWrite={permissions.sepa === 'write'} canSeePayer={sees('fees')} canMail={permissions.communication === 'write'} ask={askMandate > 0} />}
                 {sees('fees') && <MemberFees memberId={m.id} joinDate={m.joinDate} canWrite={permissions.fees === 'write'} canSeeInvoices={sees('invoices')} />}
                 {!sees('sepa') && !sees('fees') && <p className="muted">Beiträge und Mandate siehst Du mit Beitragsrechten.</p>}
               </>

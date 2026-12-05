@@ -11,7 +11,7 @@ const time = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-di
  * Personal tokens for agents, shared by the admin settings and the portal: create (shown once), connected agents
  * with their last calls, revoke. The token acts as the signed-in person: `whoAmI` is the call that proves it.
  */
-export function AgentTokens({ base, whoAmI, modules }: { base: '/personal-tokens' | '/portal/tokens'; whoAmI: string; modules?: { key: string; label: string }[] }) {
+export function AgentTokens({ base, whoAmI, modules, canCreate = true }: { base: '/personal-tokens' | '/portal/tokens'; whoAmI: string; modules?: { key: string; label: string }[]; canCreate?: boolean }) {
   const qc = useQueryClient();
   const key = ['agent-tokens', base];
   const tokens = useQuery({ queryKey: key, queryFn: () => api<PersonalTokenDto[]>(base) });
@@ -69,7 +69,7 @@ export function AgentTokens({ base, whoAmI, modules }: { base: '/personal-tokens
         </section>
       )}
 
-      <form className="inline-form agents-form" onSubmit={create} noValidate aria-label="Neues Agenten-Token">
+      {canCreate && <form className="inline-form agents-form" onSubmit={create} noValidate aria-label="Neues Agenten-Token">
         {error && !error.problem.errors && <div className="alert alert-error" role="alert">{error.problem.detail ?? error.problem.title}</div>}
         <Field label="Für welchen Agenten?" name="name" placeholder="Claude auf meinem Laptop" required error={error?.fieldError('name')} />
         <fieldset className="agents-access">
@@ -98,7 +98,7 @@ export function AgentTokens({ base, whoAmI, modules }: { base: '/personal-tokens
           <select id="agent-days" name="days" className="select" defaultValue="90"><option value="30">30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select>
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary" disabled={busy}>Token erstellen</button></div>
-      </form>
+      </form>}
 
       <section aria-labelledby="agents-live-h">
         <h3 id="agents-live-h" className="agents-h">Verbundene Agenten</h3>

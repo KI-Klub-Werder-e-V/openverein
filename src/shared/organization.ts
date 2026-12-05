@@ -105,18 +105,26 @@ export function fillRemittance(template: string, values: Partial<Record<keyof ty
 /** Member portal functions the club can switch off; each group can allow or deny one for its members. */
 export const PORTAL_FEATURES = {
   profile: 'Eigene Daten ändern',
+  profilePage: 'Profil pflegen',
   bank: 'Bankverbindung ändern',
   invoices: 'Rechnungen ansehen',
   mandate: 'Lastschriftmandat anzeigen',
+  documents: 'Dokumente ansehen',
+  expenses: 'Auslagen einreichen',
+  agents: 'Agenten-Tokens',
   resignation: 'Kündigen',
   contact: 'Kontakt zum Verein anzeigen',
 } as const;
 export type PortalFeature = keyof typeof PORTAL_FEATURES;
 export const PORTAL_FEATURE_KEYS = Object.keys(PORTAL_FEATURES) as [PortalFeature, ...PortalFeature[]];
+/** The club setting when it has never been touched. On by default, except agent tokens: handing portal access to an AI agent is off until the club turns it on. */
+export const PORTAL_FEATURE_DEFAULTS: Record<PortalFeature, boolean> = { profile: true, profilePage: true, bank: true, invoices: true, mandate: true, documents: true, expenses: true, agents: false, resignation: true, contact: true };
 export const portalFeatures = z.object(Object.fromEntries(PORTAL_FEATURE_KEYS.map((k) => [k, z.boolean()])) as Record<PortalFeature, z.ZodBoolean>);
 export const portalOverrides = z.partialRecord(z.enum(PORTAL_FEATURE_KEYS), z.enum(['allow', 'deny']));
 
-/** A member gets a function if one of their current groups allows it and none denies it; otherwise the club setting applies. */
+/** A member gets a function if one of their current groups allows it and none denies it; otherwise the club setting, and failing that the default. */
 export function resolvePortalFeatures(club: Partial<Record<string, boolean>>, groups: Partial<Record<string, string>>[]): Record<PortalFeature, boolean> {
-  return Object.fromEntries(PORTAL_FEATURE_KEYS.map((k) => [k, groups.some((g) => g[k] === 'deny') ? false : groups.some((g) => g[k] === 'allow') || (club[k] ?? true)])) as Record<PortalFeature, boolean>;
+  // The profile page used to hang on `profile`: where `profilePage` was never stored, the old switch still decides.
+  const get = <T,>(o: Partial<Record<string, T>>, k: PortalFeature) => o[k] ?? (k === 'profilePage' ? o.profile : undefined);
+  return Object.fromEntries(PORTAL_FEATURE_KEYS.map((k) => [k, groups.some((g) => get(g, k) === 'deny') ? false : groups.some((g) => get(g, k) === 'allow') || (get(club, k) ?? PORTAL_FEATURE_DEFAULTS[k])])) as Record<PortalFeature, boolean>;
 }

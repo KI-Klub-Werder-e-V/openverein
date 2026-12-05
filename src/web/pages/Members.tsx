@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowRight, ChevronDown, Download, Mail, Plus, Search, Shapes, Wallet, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, Download, Landmark, Mail, Plus, Search, Shapes, Wallet, X } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { displayName, type MemberDetail, type MemberListItem } from '../../shared/members.ts';
@@ -12,6 +12,7 @@ import { Field } from '../components/Field.tsx';
 import { GroupBadge } from '../components/GroupBadge.tsx';
 import { MemberSheet } from '../components/MemberSheet.tsx';
 import { PageHead } from '../components/PageHead.tsx';
+import { closeMenu, MandateLetters, MandateMenu, type MandateLetterKind } from '../components/MandateLetters.tsx';
 import { Sheet } from '../components/Sheet.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { api, ApiError } from '../lib/api.ts';
@@ -44,6 +45,7 @@ export function Members({ me }: { me: Me }) {
   // Outlives the bulk bar, which disappears with the cleared selection.
   const [bulkResult, setBulkResult] = useState<{ text: string; undo?: () => Promise<void> }>();
   const [editing, setEditing] = useState<BulkAction>();
+  const [mandate, setMandate] = useState<MandateLetterKind>();
   const [creating, setCreating] = useState(params.get('neu') === '1');
   const facets = activeFacets(params);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -158,7 +160,7 @@ export function Members({ me }: { me: Me }) {
       </div>
       <FilterChips me={me} params={params} onApply={apply} aside={current && <>Gespeichert, {sharedText(current)}</>} />
 
-      {selected.size > 0 && (
+      {selected.size > 0 && !mandate && (
         <div className="bulkbar" role="toolbar" aria-label="Auswahl">
           <strong>{selected.size} ausgewählt</strong>
           {selected.size < total && <button type="button" className="linklike" onClick={() => void selectAll()}>Alle {total}<span className="lbl-long"> auswählen</span></button>}
@@ -166,9 +168,26 @@ export function Members({ me }: { me: Me }) {
             {me.permissions.communication === 'write' && <button className="btn" onClick={() => navigate('/kommunikation', { state: { memberIds: [...selected] } })}><Mail size={16} aria-hidden /><span className="lbl">E-Mail schreiben</span></button>}
             {canFees && <button className="btn" onClick={() => setEditing('set_payment_method')}><Wallet size={16} aria-hidden /><span className="lbl">Zahlweise ändern</span></button>}
             <button className="btn" onClick={() => setEditing('add_to_group')}><Shapes size={16} aria-hidden /><span className="lbl">Gruppe</span></button>
+            {me.permissions.sepa === 'write' && (
+              <MandateMenu end icon={<Landmark size={16} aria-hidden />}>
+                <button type="button" onClick={(e) => { closeMenu(e); setMandate('request'); }}>SEPA-Mandat anfordern …</button>
+                <button type="button" onClick={(e) => { closeMenu(e); setMandate('notice'); }}>SEPA-Mandat mitteilen …</button>
+              </MandateMenu>
+            )}
           </span>
           <kbd className="hide-sm" aria-hidden>Esc</kbd>
-          <button type="button" className="icon-btn" aria-label="Auswahl aufheben" onClick={() => { setSelected(new Set()); setAllSample(undefined); }}><X size={18} aria-hidden /></button>
+          <button type="button" className="icon-btn" aria-label="Auswahl aufheben" onClick={() => { setSelected(new Set()); setAllSample(undefined); setMandate(undefined); }}><X size={18} aria-hidden /></button>
+        </div>
+      )}
+      {mandate && selected.size > 0 && (
+        <div className="bulkbar" role="region" aria-label={mandate === 'request' ? 'SEPA-Mandat anfordern' : 'SEPA-Mandat mitteilen'}>
+          <MandateLetters
+            kind={mandate}
+            memberIds={[...selected]}
+            prompt={`${selected.size === 1 ? 'Einem Mitglied' : `${selected.size} Mitgliedern`} ${mandate === 'request' ? 'das Mandatsformular schicken' : 'die Daten ihres Mandats mitteilen'}:`}
+            canMail={me.permissions.communication === 'write'}
+            onClose={() => setMandate(undefined)}
+          />
         </div>
       )}
       {bulkResult && (

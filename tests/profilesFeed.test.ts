@@ -21,6 +21,8 @@ beforeEach(async () => {
   await reset(ctx.db);
   adminCookie = (await setupClub(ctx.app)).cookie;
   admin = client(ctx.app, { cookie: adminCookie });
+  // Member agent tokens are off by default; this suite creates them.
+  await admin.patch('/organization', { portalFeatures: { agents: true } });
   org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
   expect((await admin.put('/profile-types', { types: [{ key: 'enthusiast', label: 'KI-Enthusiast' }, { key: 'profi', label: 'KI-Profi' }] })).status).toBe(200);
 });

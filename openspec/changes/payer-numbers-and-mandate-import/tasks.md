@@ -9,7 +9,7 @@
 
 ## 3. UI
 - [x] 3.1 Beiträge tab: "Wer zahlt" with debtor number and statement, mandate with radio cards, earlier mandates with origin
-- [x] 3.2 Built-in view "Mandat unvollständig"; "Mandat anfordern" in the member warning and fee-run issues
+- [x] 3.2 Built-in view "Mandat unvollständig"; "Mandat anfordern" in the member warning and fee-run issues, wired to the mandate request of `sepa-mandatsformular`
 - [x] 3.3 Import page: mode "Debitoren und Mandate"
 
 ## 4. Tests

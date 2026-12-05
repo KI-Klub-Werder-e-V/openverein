@@ -13,6 +13,8 @@ let org: string;
 beforeEach(async () => {
   await reset(ctx.db);
   cookie = (await setupClub(ctx.app)).cookie;
+  // Member agent tokens (and thus member OAuth consent) are off by default; this suite needs them on.
+  await client(ctx.app, { cookie }).patch('/organization', { portalFeatures: { agents: true } });
   org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
 });
 

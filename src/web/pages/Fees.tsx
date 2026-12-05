@@ -179,6 +179,7 @@ function PlanSheet({ me, plan, canWrite, onClose }: { me: Me; plan: Plan | null;
   const qc = useQueryClient();
   const revenueOpts = useRevenueOptions(me);
   const [adding, setAdding] = useState(false);
+  const [editingV, setEditingV] = useState<string | null>(null);
   const [error, setError] = useState<ApiError>();
   const refresh = () => qc.invalidateQueries({ queryKey: ['fee-plans'] });
   const call = async (fn: () => Promise<unknown>) => {
@@ -224,16 +225,37 @@ function PlanSheet({ me, plan, canWrite, onClose }: { me: Me; plan: Plan | null;
             <h3 id="pv">Preise</h3>
             <ol className="timeline">
               {[...plan.versions].reverse().map((v) => (
-                <li key={v.id} style={{ gridTemplateColumns: '6.5rem 1fr' }}>
+                <li key={v.id} style={{ gridTemplateColumns: canWrite && !plan.billed ? '6.5rem 1fr auto' : '6.5rem 1fr' }}>
                   <time>ab {formatDate(v.validFrom)}</time>
                   <span>
                     <strong className="num">{euro(v.amountCents)}</strong> {INTERVAL_LABEL(v.intervalMonths)}
                     <span className="muted"> · {v.anchor === 'calendar' ? 'am Kalender' : 'ab Eintritt'}, {v.proration === 'month' ? 'anteilig' : 'voller Betrag'}{v.admissionFeeCents > 0 && ` · Aufnahmegebühr ${euro(v.admissionFeeCents)}`}{v.ageBrackets.length > 0 && ` · ${v.ageBrackets.map((b) => `bis ${b.upToAge} Jahre ${euro(b.amountCents)}`).join(', ')}`}</span>
                   </span>
+                  {canWrite && !plan.billed && (
+                    <span className="inline-edit" style={{ gap: 'var(--s-2)' }}>
+                      <button type="button" className="linklike" onClick={() => { setAdding(false); setEditingV(editingV === v.id ? null : v.id); }}>Bearbeiten</button>
+                      {plan.versions.length > 1 && <button type="button" className="linklike" onClick={() => void call(() => api(`/fee-plans/${plan.id}/versions/${v.id}`, { method: 'DELETE' }))}>Löschen</button>}
+                    </span>
+                  )}
                 </li>
               ))}
             </ol>
-            {canWrite && !adding && <div className="actions-row"><button className="btn" onClick={() => setAdding(true)}>Neuer Preis ab Datum</button></div>}
+            {plan.billed && <p className="meta">Für diese Beitragsart wurde schon abgerechnet: Preise sind eingefroren, Korrekturen nur über einen neuen Preis ab einem Datum danach.</p>}
+            {editingV && (() => {
+              const v = plan.versions.find((x) => x.id === editingV);
+              if (!v) return null;
+              return (
+                <form className="inline-form" noValidate onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); if (await call(() => api(`/fee-plans/${plan.id}/versions/${v.id}`, { method: 'PATCH', body: versionFrom(f) }))) setEditingV(null); }}>
+                  <p className="meta">Preisfassung korrigieren (nur solange nicht abgerechnet).</p>
+                  <VersionFields error={error} defaults={v} />
+                  <div className="actions-row" style={{ marginTop: 0 }}>
+                    <button className="btn btn-primary">Änderung speichern</button>
+                    <button type="button" className="btn btn-ghost" onClick={() => setEditingV(null)}>Abbrechen</button>
+                  </div>
+                </form>
+              );
+            })()}
+            {canWrite && !adding && !editingV && <div className="actions-row"><button className="btn" onClick={() => setAdding(true)}>Neuer Preis ab Datum</button></div>}
             {adding && (
               <form className="inline-form" noValidate onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); if (await call(() => api(`/fee-plans/${plan.id}/versions`, { method: 'POST', body: versionFrom(f) }))) setAdding(false); }}>
                 <p className="meta">Bereits abgerechnete Zeiträume behalten ihren Preis.</p>
@@ -249,8 +271,9 @@ function PlanSheet({ me, plan, canWrite, onClose }: { me: Me; plan: Plan | null;
             <section className="sheet-section">
               <div className="actions-row" style={{ marginTop: 0 }}>
                 <button className="btn" onClick={() => void call(() => api(`/fee-plans/${plan.id}/retire`, { method: 'POST' }))}>{plan.status === 'active' ? 'Stilllegen' : 'Wieder aktivieren'}</button>
-                {plan.assignedMembers === 0 && <button className="btn btn-ghost btn-danger" onClick={async () => { if (await call(() => api(`/fee-plans/${plan.id}`, { method: 'DELETE' }))) onClose(); }}>Löschen</button>}
+                {!plan.billed && <button className="btn btn-ghost btn-danger" onClick={async () => { if (await call(() => api(`/fee-plans/${plan.id}`, { method: 'DELETE' }))) onClose(); }}>Löschen</button>}
               </div>
+              {!plan.billed && plan.assignedMembers > 0 && <p className="meta">Löschen entfernt auch die {plan.assignedMembers} Zuordnung(en) dieser Beitragsart.</p>}
             </section>
           )}
         </>
