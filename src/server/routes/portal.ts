@@ -221,12 +221,15 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---------- Agents: the member's own tokens (they act as this portal sign-in) ----------
 
-  /** Managing tokens needs the member at the keyboard (the cookie), never a token, and the club must offer agent tokens. */
-  async function portalPerson(req: FastifyRequest, reply: FastifyReply) {
+  /**
+   * Managing tokens needs the member at the keyboard (the cookie), never a token. Granting new access (a token, an
+   * OAuth consent) also needs the club to offer agent tokens; listing and revoking existing ones always works.
+   */
+  async function portalPerson(req: FastifyRequest, reply: FastifyReply, grant = false) {
     const u = await portalUser(req, reply);
     if (u.session.viaToken) throw new Problem(403, 'person-required', 'Tokens verwaltest Du nur angemeldet im Portal, nicht mit einem Token.');
     // Agent tokens act for the whole sign-in, so one membership that may use them is enough.
-    if (!u.members.some((m) => m.features.agents)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
+    if (grant && !u.members.some((m) => m.features.agents)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
     return { u, owner: { organizationId: u.organizationId, email: u.email.toLowerCase() } };
   }
 
@@ -236,7 +239,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   app.post('/portal/tokens', { schema: { tags, summary: 'Agenten-Token erstellen (wird nur einmal angezeigt; sieht und darf, was Du im Portal siehst und darfst)', security: [], body: memberTokenCreate, response: { 201: tokenCreated } } }, async (req, reply) => {
-    const { owner } = await portalPerson(req, reply);
+    const { owner } = await portalPerson(req, reply, true);
     const b = req.body;
     const { prefix, token } = newToken('member');
     const id = await db.transaction().execute(async (tx) => {
@@ -261,7 +264,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   app.get('/portal/oauth/request', { schema: { tags, summary: 'Eine OAuth-Anfrage für die Zustimmungsseite prüfen', security: [], querystring: z.record(z.string(), z.string()) } }, async (req, reply) => {
-    await portalPerson(req, reply);
+    await portalPerson(req, reply, true);
     const c = checkRequest(req.query, (await hostBase(db, req)).resource);
     if (!c.ok) throw new Problem(400, 'oauth-request', c.description);
     reply.header('cache-control', 'private, no-store');
@@ -269,7 +272,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   app.post('/portal/oauth/consent', { schema: { tags, summary: 'Einem MCP-Client erlauben (oder ablehnen), zu sehen, was Du im Portal siehst; gibt die Weiterleitung zurück', security: [], body: consentInput } }, async (req, reply) => {
-    const { owner } = await portalPerson(req, reply);
+    const { owner } = await portalPerson(req, reply, true);
     return decide(db, req, { org: owner.organizationId, kind: 'member', sub: owner.email, actor: null }, req.body);
   });
 
@@ -290,9 +293,12 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const sharedDocs = u.members.some((m) => m.features.documents) && !!(await db.selectFrom('file').innerJoin('folder', 'folder.id', 'file.folder_id').select('file.id').where('file.organization_id', '=', u.organizationId).where('folder.share_with_members', '=', true).where('file.superseded_at', 'is', null).limit(1).executeTakeFirst());
     const ownPersonIds = u.members.filter((m) => !m.viaHousehold).map((m) => m.personId);
     const hasReceipts = ownPersonIds.length ? !!(await db.selectFrom('donation_receipt').select('id').where('organization_id', '=', u.organizationId).where('person_id', 'in', ownPersonIds).limit(1).executeTakeFirst()) : false;
+    // Live agent tokens keep the Agenten tab even when the club no longer offers them, so they can be revoked.
+    const agentTokens = !!(await db.selectFrom('personal_token').select('id').where('organization_id', '=', u.organizationId).where('email', '=', u.email.toLowerCase()).where('revoked_at', 'is', null).where('expires_at', '>', new Date()).limit(1).executeTakeFirst());
     return {
       email: u.email,
       documents: sharedDocs || hasReceipts,
+      agentTokens,
       // The contact shows if it is on for any of the memberships under this address.
       club: { name: org.name, email: u.members.some((m) => m.features.contact) ? org.email : null, isDemo: org.is_demo },
       members: u.members.map((m) => ({

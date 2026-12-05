@@ -15,6 +15,14 @@ Das System MUSS (SHALL) einem Mitglied eine Portalfunktion nur gewähren, wenn e
 - **WHEN** der Verein nichts einstellt und ein Mitglied im Portal ein Agenten-Token anlegen will
 - **THEN** wird es mit 403 abgelehnt, bis der Verein die Agenten-Tokens einschaltet
 
+#### Scenario: Bestehende Agenten-Tokens bleiben widerrufbar
+- **WHEN** der Verein die Agenten-Tokens abschaltet und ein Mitglied noch ein gültiges Token hat
+- **THEN** sieht das Mitglied seine Tokens weiter im Portal und kann sie widerrufen, nur neue Tokens werden mit 403 abgelehnt
+
+#### Scenario: Alte Einstellung „Eigene Daten ändern“ hält die Profilseite aus
+- **WHEN** ein Verein „Eigene Daten ändern“ abgeschaltet hatte, bevor es „Profil pflegen“ gab, und „Profil pflegen“ nie gespeichert hat
+- **THEN** bleibt die Profilseite aus, bis der Verein „Profil pflegen“ selbst einstellt
+
 #### Scenario: Profilseite getrennt von „Eigene Daten ändern“
 - **WHEN** der Verein „Profil pflegen“ abschaltet, „Eigene Daten ändern“ aber anlässt
 - **THEN** lehnt das Portal den Profilzugriff mit 403 ab, während Datenänderungen weiter möglich sind

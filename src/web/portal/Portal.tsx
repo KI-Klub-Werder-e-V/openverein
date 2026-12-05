@@ -40,7 +40,7 @@ interface PortalMember {
   pending: { field: string; value: string; requestedAt: string }[];
   resignationProposal: string | null;
 }
-interface PortalMe { email: string; documents: boolean; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
+interface PortalMe { email: string; documents: boolean; agentTokens: boolean; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
 interface PortalInvoice { id: string; number: string; kind: string; status: string; issueDate: string; dueDate: string | null; totalCents: number; openCents: number; directDebit: boolean }
 
 const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
@@ -69,7 +69,7 @@ export function PortalApp() {
         <Route path="/portal/rechnungen" element={<PortalInvoices />} />
         <Route path="/portal/dokumente" element={me.data.documents ? <PortalDocuments /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/auslagen" element={me.data.members.some((m) => m.features.expenses) ? <PortalExpenses me={me.data} /> : <Navigate to="/portal" replace />} />
-        <Route path="/portal/agenten" element={me.data.members.some((m) => m.features.agents) ? <PortalAgents /> : <Navigate to="/portal" replace />} />
+        <Route path="/portal/agenten" element={me.data.members.some((m) => m.features.agents) || me.data.agentTokens ? <PortalAgents canCreate={me.data.members.some((m) => m.features.agents)} /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/profil/:id" element={<PortalProfile />} />
         <Route path="*" element={<Navigate to="/portal" replace />} />
       </Routes>
@@ -119,7 +119,7 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
         {me.members.some((m) => m.features.invoices) && <NavLink to="/portal/rechnungen"><Receipt size={20} aria-hidden /><span>Rechnungen</span></NavLink>}
         {me.documents && <NavLink to="/portal/dokumente"><FileText size={20} aria-hidden /><span>Dokumente</span></NavLink>}
         {me.members.some((m) => m.features.expenses) && <NavLink to="/portal/auslagen"><Wallet size={20} aria-hidden /><span>Auslagen</span></NavLink>}
-        {me.members.some((m) => m.features.agents) && <NavLink to="/portal/agenten"><Bot size={20} aria-hidden /><span>Agenten</span></NavLink>}
+        {(me.members.some((m) => m.features.agents) || me.agentTokens) && <NavLink to="/portal/agenten"><Bot size={20} aria-hidden /><span>Agenten</span></NavLink>}
       </nav>
     </div>
   );
@@ -544,13 +544,15 @@ function PollAnswer({ poll, memberId, current, label }: { poll: PortalPoll; memb
   );
 }
 
-function PortalAgents() {
+function PortalAgents({ canCreate }: { canCreate: boolean }) {
   useTitle('Agenten');
   return (
     <>
       <h1 className="portal-h1">Agenten</h1>
-      <p className="muted" style={{ marginBottom: 'var(--s-5)' }}>Lass Claude, ChatGPT oder ein Skript für Dich nachsehen: Rechnungen, Dokumente, Deine Daten. Der Agent sieht genau, was Du hier siehst, nicht mehr.</p>
-      <AgentTokens base="/portal/tokens" whoAmI="/portal/me" />
+      <p className="muted" style={{ marginBottom: 'var(--s-5)' }}>{canCreate
+        ? 'Lass Claude, ChatGPT oder ein Skript für Dich nachsehen: Rechnungen, Dokumente, Deine Daten. Der Agent sieht genau, was Du hier siehst, nicht mehr.'
+        : 'Dein Verein bietet keine neuen Agenten-Tokens mehr an. Deine bestehenden Tokens siehst Du hier und kannst sie widerrufen.'}</p>
+      <AgentTokens base="/portal/tokens" whoAmI="/portal/me" canCreate={canCreate} />
     </>
   );
 }

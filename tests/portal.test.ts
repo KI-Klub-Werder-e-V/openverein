@@ -334,6 +334,45 @@ describe('member portal', () => {
     expect((await get('/portal/me', cookie)).json().documents).toBe(true);
   });
 
+  it('keeps existing agent tokens listable and revocable when the club switches agent tokens off', async () => {
+    await admin.post('/members', { firstName: 'Tom', lastName: 'Token', email: 'tom@example.org', joinDate: '2024-01-01' });
+    const org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
+    const token = randomBytes(32).toString('base64url');
+    await ctx.db.insertInto('portal_session').values({ token_hash: sha256(token), organization_id: org, email: 'tom@example.org', expires_at: new Date(Date.now() + 86_400_000) }).execute();
+    const cookie = `${PORTAL_COOKIE}=${token}`;
+    await admin.patch('/organization', { portalFeatures: { agents: true } });
+    const created = await post('/portal/tokens', { name: 'Claude' }, cookie);
+    expect(created.statusCode).toBe(201);
+
+    await admin.patch('/organization', { portalFeatures: { agents: false } });
+    expect((await post('/portal/tokens', { name: 'Noch eins' }, cookie)).statusCode).toBe(403);
+    expect((await get('/portal/me', cookie)).json().agentTokens).toBe(true);
+    const list = await get('/portal/tokens', cookie);
+    expect(list.statusCode).toBe(200);
+    expect(list.json().map((t: { name: string }) => t.name)).toEqual(['Claude']);
+    const id = created.json().personalToken.id as string;
+    const revoked = await post(`/portal/tokens/${id}/revoke`, {}, cookie);
+    expect(revoked.statusCode).toBe(200);
+    expect(revoked.json().revoked).toBe(true);
+    expect((await get('/portal/me', cookie)).json().agentTokens).toBe(false);
+  });
+
+  it('keeps the profile page off for clubs that had switched the old profile switch off', async () => {
+    const m = (await admin.post('/members', { firstName: 'Ola', lastName: 'Alt', email: 'ola@example.org', joinDate: '2024-01-01' })).body;
+    // Stored before `profilePage` existed: only the old keys.
+    await ctx.db.updateTable('organization').set({ portal_features: JSON.stringify({ profile: false, bank: true }) as never }).execute();
+    const org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
+    const token = randomBytes(32).toString('base64url');
+    await ctx.db.insertInto('portal_session').values({ token_hash: sha256(token), organization_id: org, email: 'ola@example.org', expires_at: new Date(Date.now() + 86_400_000) }).execute();
+    const cookie = `${PORTAL_COOKIE}=${token}`;
+    expect((await get('/portal/me', cookie)).json().members[0].features).toMatchObject({ profile: false, profilePage: false });
+    expect((await get(`/portal/profiles/${m.id}`, cookie)).statusCode).toBe(403);
+    expect((await admin.get('/organization')).body.portalFeatures).toMatchObject({ profile: false, profilePage: false });
+    // Once the club sets the new switch, it decides on its own.
+    await admin.patch('/organization', { portalFeatures: { profile: false, profilePage: true } });
+    expect((await get(`/portal/profiles/${m.id}`, cookie)).statusCode).toBe(200);
+  });
+
   it('Codex review #9: only admins issue portal codes', async () => {
     const m = (await admin.post('/members', { firstName: 'Paul', lastName: 'Portal', email: 'paul@example.org', joinDate: '2020-01-01' })).body.id;
     const lead = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Abteilungsleitung') });
