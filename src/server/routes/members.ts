@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { sql } from 'kysely';
+import { sql, type Expression } from 'kysely';
 import { z } from 'zod';
 import { proposeExitDate } from '../../shared/dates.ts';
 import {
@@ -153,6 +153,14 @@ const listFilter = (q: z.infer<typeof memberListQuery>, actor: Actor, today: str
 /** Open receivables of the member in the outer query (the same kinds as the open-balance facet). */
 const openOfMember = (actor: Actor, today: string) => sql<number>`(select coalesce(sum(i.total_cents - i.paid_cents), 0) from invoice i where (i.member_id = member.id or i.recipient_person_id = member.person_id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)})`;
 
+/** Each open invoice of the listed members once, even when it shows on both the child's and the payer's row. */
+async function openTotal(db: Db, actor: Actor, today: string, listed: Expression<unknown>) {
+  const r = await sql<{ n: string }>`select coalesce(sum(i.total_cents - i.paid_cents), 0) as n from invoice i
+    where i.organization_id = ${actor.organizationId} and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)}
+      and exists (select 1 from (${listed}) m where m.mid = i.member_id or m.pid = i.recipient_person_id)`.execute(db);
+  return Number(r.rows[0]!.n);
+}
+
 /**
  * Invoices scope on the invoice's own member: a parent who pays for a child outside the scope must not reveal the
  * child's invoices. An invoice without a member (addressed to a non-member payer) needs a club-wide grant.
@@ -223,7 +231,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const next = offset + rows.length < total ? Buffer.from(String(offset + rows.length)).toString('base64url') : null;
     const money = await listMoney(db, actor, rows.map((r) => r.id), today);
     const openTotalCents = offset === 0 && seesMoney(actor, 'invoices')
-      ? Number((await listFilter(req.query, actor, today)(db).where(applyScope(actor, today, 'read', 'invoices')).select(sql<number>`coalesce(sum(${openOfMember(actor, today)}), 0)`.as('n')).executeTakeFirstOrThrow()).n)
+      ? await openTotal(db, actor, today, listFilter(req.query, actor, today)(db).where(applyScope(actor, today, 'read', 'invoices')).select(['member.id as mid', 'member.person_id as pid']))
       : undefined;
     return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
   });

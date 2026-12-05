@@ -78,7 +78,7 @@ describe('member list money columns', () => {
     // A money facet answers only inside the module scope too.
     expect((await u.get('/members?openBalance=true')).body.items.map((x: { id: string }) => x.id)).toEqual([ma.id]);
     // Admin (club-wide) sees both.
-    expect((await admin.get('/members?limit=50')).body.openTotalCents).toBe(23000); // the household invoice counts on child and payer rows alike (existing behaviour)
+    expect((await admin.get('/members?limit=50')).body.openTotalCents).toBe(20000); // the household invoice counts once, though it shows on child and payer rows
 
     // Finance write obliges TOTP; without it, no finance columns and no money facets.
     const noTotp = await userWith('kasse-ohne@example.org', [{ perms: { members: 'read', invoices: 'write' } }], false);
