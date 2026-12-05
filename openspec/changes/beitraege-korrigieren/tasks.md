@@ -8,9 +8,8 @@
 - [x] `DELETE /members/:id/fee-assignments/:aid`: nur wenn kein nicht-storniertes `assessment` auf die Zuordnung verweist; Audit `member.fee_removed`
 - [x] `DELETE /fee-plans/:id`: Guard von „irgendeine Zuordnung" auf „abgerechnet" lockern
 
-## Stilllegen stoppt Abrechnung (Bugfix)
-- [x] `fees/service.ts` `loadInputs`: Zuordnungen mit `fee_plan.status = 'retired'` aus der Abrechnung ausnehmen (Vorschau + Lauf); Reaktivieren nimmt sie wieder auf
-- [x] Doku/Summary der Routen angleichen (retire = keine weitere Abrechnung)
+## Stilllegen
+- [x] Verhalten bleibt: bestehende Zuordnungen einer stillgelegten Beitragsart rechnen weiter ab (kein Eingriff in `fees/service.ts`)
 
 ## Web
 - [x] Beiträge-Maske: Preisfassung bearbeiten/löschen (nach Abrechnung deaktiviert + Hinweis)
@@ -19,5 +18,5 @@
 ## Tests & Abschluss
 - [x] `fees/engine.test.ts`/Routen-Tests: Fassung ändern/löschen vor Abrechnung ok, nach Abrechnung 409; letzte Fassung nicht löschbar
 - [x] Zuordnung: validFrom nach hinten → kein catch-up; Löschen vor/nach Abrechnung; abgerechnet schneidet validFrom-Rückdatierung ab
-- [x] retired-Beitragsart erzeugt keine Vorschau-Position; Reaktivieren erzeugt wieder
+- [x] retired-Beitragsart rechnet bestehende Zuordnungen weiter ab; Preisfassung mit schon vorhandenem Startdatum gibt 409
 - [x] OpenAPI-Snapshot aktualisieren; `typecheck`, `lint`, volle Suite grün, `openspec validate beitraege-korrigieren --strict`, Diff zur Freigabe

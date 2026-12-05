@@ -154,8 +154,8 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
   }
 
   /** A live (non-cancelled) assessment on any of the plan's assignments: its prices are frozen, corrections go forward. */
-  async function planBilled(planId: string) {
-    return !!(await db
+  async function planBilled(conn: Db, planId: string) {
+    return !!(await conn
       .selectFrom('assessment')
       .innerJoin('fee_assignment', 'fee_assignment.id', 'assessment.assignment_id')
       .select('assessment.id')
@@ -164,11 +164,11 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       .executeTakeFirst());
   }
   /** Any assessment at all (even cancelled) — a hard block for deleting a plan or assignment (GoBD + the assessment FK). */
-  async function planEverBilled(planId: string) {
-    return !!(await db.selectFrom('assessment').innerJoin('fee_assignment', 'fee_assignment.id', 'assessment.assignment_id').select('assessment.id').where('fee_assignment.fee_plan_id', '=', planId).executeTakeFirst());
+  async function planEverBilled(conn: Db, planId: string) {
+    return !!(await conn.selectFrom('assessment').innerJoin('fee_assignment', 'fee_assignment.id', 'assessment.assignment_id').select('assessment.id').where('fee_assignment.fee_plan_id', '=', planId).executeTakeFirst());
   }
-  async function assignmentEverBilled(assignmentId: string) {
-    return !!(await db.selectFrom('assessment').select('id').where('assignment_id', '=', assignmentId).executeTakeFirst());
+  async function assignmentEverBilled(conn: Db, assignmentId: string) {
+    return !!(await conn.selectFrom('assessment').select('id').where('assignment_id', '=', assignmentId).executeTakeFirst());
   }
 
   app.patch('/fee-plans/:id', { schema: { tags, summary: 'Name oder Positionstext ändern', params: idParam, body: planPatch, response: { 200: plan } } }, async (req) => {
@@ -222,9 +222,11 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       const p = await planDto(actor, req.params.id);
       const v = p.versions.find((x) => x.id === req.params.versionId);
       if (!v) throw notFound('Preisfassung');
-      if (await planBilled(p.id)) throw new Problem(409, 'billed-period', 'Für diese Beitragsart wurde schon abgerechnet. Lege stattdessen einen neuen Preis ab einem Datum danach an.');
       await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
+        if (await planBilled(tx, p.id)) throw new Problem(409, 'billed-period', 'Für diese Beitragsart wurde schon abgerechnet. Lege stattdessen einen neuen Preis ab einem Datum danach an.');
+        const clash = await tx.selectFrom('fee_plan_version').select('id').where('fee_plan_id', '=', p.id).where('valid_from', '=', req.body.validFrom).where('id', '<>', v.id).executeTakeFirst();
+        if (clash) throw new Problem(409, 'version-exists', 'Für diese Beitragsart gibt es schon einen Preis ab diesem Datum. Wähle ein anderes Datum oder bearbeite den vorhandenen Preis.');
         await tx.updateTable('fee_plan_version').set({ valid_from: req.body.validFrom, amount_cents: req.body.amountCents, interval_months: req.body.intervalMonths, anchor: req.body.anchor, proration: req.body.proration, admission_fee_cents: req.body.admissionFeeCents, age_brackets: JSON.stringify(req.body.ageBrackets) }).where('id', '=', v.id).where('fee_plan_id', '=', p.id).execute();
         await audit(tx, actor.organizationId, actor, { action: 'fee_plan.version_changed', entityType: 'fee_plan', entityId: p.id, diff: { version: [v, req.body] } });
       });
@@ -242,9 +244,9 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       const v = p.versions.find((x) => x.id === req.params.versionId);
       if (!v) throw notFound('Preisfassung');
       if (p.versions.length <= 1) throw new Problem(409, 'last-version', 'Eine Beitragsart braucht mindestens einen Preis. Lege die Beitragsart still oder lösche sie ganz.');
-      if (await planBilled(p.id)) throw new Problem(409, 'billed-period', 'Für diese Beitragsart wurde schon abgerechnet. Die Preisfassung lässt sich nicht mehr löschen.');
       await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
+        if (await planBilled(tx, p.id)) throw new Problem(409, 'billed-period', 'Für diese Beitragsart wurde schon abgerechnet. Die Preisfassung lässt sich nicht mehr löschen.');
         await tx.deleteFrom('fee_plan_version').where('id', '=', v.id).where('fee_plan_id', '=', p.id).execute();
         await audit(tx, actor.organizationId, actor, { action: 'fee_plan.version_deleted', entityType: 'fee_plan', entityId: p.id, diff: { version: [v, null] } });
       });
@@ -269,9 +271,9 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requirePermission(actor, 'fees', 'write');
     const p = await planDto(actor, req.params.id);
-    if (await planEverBilled(p.id)) throw new Problem(409, 'plan-billed', 'Für diesen Beitrag wurde schon abgerechnet. Lege ihn still, statt ihn zu löschen.');
     await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
+      if (await planEverBilled(tx, p.id)) throw new Problem(409, 'plan-billed', 'Für diesen Beitrag wurde schon abgerechnet. Lege ihn still, statt ihn zu löschen.');
       await tx.deleteFrom('fee_assignment').where('fee_plan_id', '=', p.id).execute();
       await tx.deleteFrom('fee_plan_version').where('fee_plan_id', '=', p.id).execute();
       await tx.deleteFrom('fee_plan').where('id', '=', p.id).execute();
@@ -395,9 +397,9 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     const a = await db.selectFrom('fee_assignment').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
     if (!a) throw notFound('Beitragszuordnung');
     await loadMemberRow(db, actor, a.member_id, 'write', 'fees');
-    if (await assignmentEverBilled(a.id)) throw new Problem(409, 'assignment-billed', 'Für diese Zuordnung wurde schon abgerechnet. Setze stattdessen ein Ende.');
     await db.transaction().execute(async (tx) => {
       await lockFees(tx, actor.organizationId);
+      if (await assignmentEverBilled(tx, a.id)) throw new Problem(409, 'assignment-billed', 'Für diese Zuordnung wurde schon abgerechnet. Setze stattdessen ein Ende.');
       await tx.deleteFrom('fee_assignment').where('id', '=', a.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'member.fee_removed', entityType: 'member', entityId: a.member_id, diff: { plan: [a.fee_plan_id, null], validFrom: [a.valid_from, null] } });
     });

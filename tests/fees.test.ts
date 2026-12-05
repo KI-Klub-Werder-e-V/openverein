@@ -413,16 +413,23 @@ describe('correcting fees before billing (#138)', () => {
     expect((await admin.get(`/members/${memberId}/fees`)).body.assignments).toHaveLength(0);
   });
 
-  it('stops billing a retired plan and resumes on reactivation', async () => {
+  it('keeps billing existing assignments of a retired plan', async () => {
     const { planId, memberId } = await setup({ join: '2026-01-01' });
     expect((await admin.get(`/members/${memberId}/fee-calculator?until=2026-12-31`)).body.totalCents).toBe(12000);
 
+    // Retiring only stops new assignments; members already on the plan keep paying until their assignment ends.
     expect((await admin.post(`/fee-plans/${planId}/retire`)).status).toBe(200);
-    expect((await admin.get(`/members/${memberId}/fee-calculator?until=2026-12-31`)).body.totalCents).toBe(0);
-    const run = await admin.post('/fee-runs', { until: '2026-12-31', issueDate: '2026-06-01' });
-    expect(run.body.totals.lines).toBe(0);
-
-    expect((await admin.post(`/fee-plans/${planId}/retire`)).status).toBe(200); // toggles back to active
     expect((await admin.get(`/members/${memberId}/fee-calculator?until=2026-12-31`)).body.totalCents).toBe(12000);
+    const run = await admin.post('/fee-runs', { until: '2026-12-31', issueDate: '2026-06-01' });
+    expect(run.body.totals.lines).toBeGreaterThan(0);
+  });
+
+  it('refuses a price version whose start another version of the plan already has', async () => {
+    const { planId } = await setup();
+    const v1 = (await admin.get('/fee-plans')).body.find((x: any) => x.id === planId).versions[0];
+    const v2 = (await admin.post(`/fee-plans/${planId}/versions`, { validFrom: '2027-01-01', amountCents: 15000, intervalMonths: 12 })).body.versions.find((v: any) => v.validFrom === '2027-01-01').id;
+    const res = await admin.patch(`/fee-plans/${planId}/versions/${v2}`, { validFrom: v1.validFrom, amountCents: 15000, intervalMonths: 12 });
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.title).toContain('Preis ab diesem Datum');
   });
 });

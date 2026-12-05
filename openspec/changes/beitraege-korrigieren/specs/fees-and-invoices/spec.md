@@ -22,13 +22,9 @@ Das System MUSS (SHALL) erlauben, bei einer Beitragszuordnung `validFrom`, `firs
 - **WHEN** eine Forderung aus dieser Zuordnung gebucht ist und die Kasse sie löschen will
 - **THEN** wird es mit 409 abgelehnt
 
-### Requirement: Stillgelegte Beitragsart rechnet nicht weiter ab
-Das System MUSS (SHALL) sicherstellen, dass eine stillgelegte (`retired`) Beitragsart in Vorschau und Beitragslauf keine neuen Positionen mehr erzeugt, auch keine Nachberechnung aus bestehenden Zuordnungen. Reaktivieren nimmt die Abrechnung wieder auf. Bereits gebuchte Forderungen bleiben unverändert.
+### Requirement: Stillgelegte Beitragsart rechnet bestehende Zuordnungen weiter ab
+Das System MUSS (SHALL) bestehende Zuordnungen einer stillgelegten (`retired`) Beitragsart in Vorschau und Beitragslauf weiter abrechnen, bis ihr Ende gesetzt ist. Stilllegen verhindert nur neue Zuordnungen.
 
 #### Scenario: Vorschau nach dem Stilllegen
 - **WHEN** eine Beitragsart mit bestehenden Zuordnungen stillgelegt ist und ein Beitragslauf als Vorschau erstellt wird
-- **THEN** enthält die Vorschau keine Position aus dieser Beitragsart
-
-#### Scenario: Reaktivieren nimmt die Abrechnung wieder auf
-- **WHEN** dieselbe Beitragsart wieder aktiviert wird und erneut eine Vorschau erstellt wird
-- **THEN** erscheinen ihre fälligen Positionen wieder
+- **THEN** enthält die Vorschau weiter die fälligen Positionen dieser Zuordnungen
