@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
 import { CONTACT_VISIBILITY_LABEL, type ProfileDto } from '../../shared/profiles.ts';
+import { MembersNav } from '../components/MemberFilters.tsx';
 import { PageHead } from '../components/PageHead.tsx';
 import { Sheet } from '../components/Sheet.tsx';
 import { api, ApiError } from '../lib/api.ts';
@@ -29,6 +30,7 @@ export function Profiles({ me }: { me: Me }) {
   return (
     <div className="page">
       <PageHead title="Profile" intro={<>Was Mitglieder für die Website des Vereins über sich schreiben. Öffentlich wird ein Profil erst, wenn Ihr genau diese Fassung freigebt. Die Profilarten legst Du unter <Link to="/einstellungen/profile">Einstellungen → Profile</Link> fest.</>} />
+      <MembersNav />
       <div className="toolbar">
         <div className="segmented" role="group" aria-label="Status">
           {TABS.map(([k, label]) => <button key={k} aria-pressed={status === k} onClick={() => setParams(k === 'waiting' ? {} : { status: k })}>{label}</button>)}

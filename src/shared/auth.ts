@@ -47,9 +47,24 @@ export const acceptInviteBody = z.object({
 });
 export type Me = z.infer<typeof me>;
 
-/** Sections of the overview a user can order and hide. */
-export const OVERVIEW_SECTIONS = { figures: 'Mitglieder in Zahlen', changes: 'Änderungswünsche', tasks: 'Deine Aufgaben', steps: 'Erste Schritte' } as const;
+/** Sections of the overview a user can order and hide. `steps` once held "Erste Schritte"; the key stays so saved layouts remain valid. */
+export const OVERVIEW_SECTIONS = { steps: 'Jetzt dran', changes: 'Änderungswünsche', tasks: 'Deine Aufgaben', figures: 'Stand heute' } as const;
 export type OverviewSection = keyof typeof OVERVIEW_SECTIONS;
 const sectionKey = z.enum(Object.keys(OVERVIEW_SECTIONS) as [OverviewSection, ...OverviewSection[]]);
 export const overviewLayout = z.object({ order: z.array(sectionKey).max(20), hidden: z.array(sectionKey).max(20) });
 export type OverviewLayout = z.infer<typeof overviewLayout>;
+
+/** Waiting work for the overview and the rail. null = the user may not see that module for the whole club. */
+export const overviewCounts = z.object({
+  invoicesOverdue: z.object({ count: z.number().int(), openCents: z.number().int() }).nullable(),
+  bankUnmatched: z.number().int().nullable(),
+  feeRunPreview: z.object({ id: z.uuid(), until: z.string(), warnings: z.number().int() }).nullable(),
+  applications: z.number().int().nullable(),
+  applicants: z.number().int().nullable(),
+  myTasks: z.number().int(),
+  /** Required persons by status of their extended police certificate (§ 72a SGB VIII). */
+  policeChecks: z.object({ missing: z.number().int(), overdue: z.number().int(), entry: z.number().int(), due: z.number().int() }).nullable(),
+  setup: z.object({ clubDetails: z.boolean(), groups: z.boolean().nullable(), members: z.boolean().nullable(), users: z.boolean().nullable() }),
+  missing: z.object({ bankAccount: z.boolean().nullable(), creditorId: z.boolean().nullable() }),
+});
+export type OverviewCounts = z.infer<typeof overviewCounts>;

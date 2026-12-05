@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 import { addDays, formatDate } from '../../shared/dates.ts';
 import type { PaymentMethod } from '../db.ts';
-import type { Db, InvoiceKind } from '../db.ts';
+import type { Db, InvoiceKind, Sphere } from '../db.ts';
 import { Problem } from '../http/problem.ts';
 import { fillInvoiceText, grossFromNet } from '../../shared/invoices.ts';
 import { nextNumber } from '../members/numbers.ts';
@@ -205,11 +205,14 @@ export async function storedPdf(db: Db, organizationId: string, invoiceId: strin
 
 const euroText = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 
+/** A line to store; `articleId` copies the article's revenue account, sphere and cost centre unless the line sets an account. */
+export type InvoiceLineInput = { text: string; quantity: number; unitCents: number; taxRate: number; net?: boolean; assessmentId?: string | null; discount?: boolean; accountId?: string | null; sphere?: Sphere | null; costCenterId?: string | null; articleId?: string | null };
+
 /** Creates a draft invoice with lines. Quantities may be fractional (e.g. 1.5 hours); totals round to cents. */
 export async function createDraft(
   tx: Db,
   v: { organizationId: string; kind: InvoiceKind; personId: string; memberId: string | null; dueDate?: string | null; coverText?: string | null; closingText?: string | null; feeRunId?: string | null; cancelsInvoiceId?: string | null; createdBy: string | null },
-  lines: { text: string; quantity: number; unitCents: number; taxRate: number; net?: boolean; assessmentId?: string | null; discount?: boolean }[],
+  lines: InvoiceLineInput[],
 ) {
   const inv = await tx
     .insertInto('invoice')
@@ -248,9 +251,12 @@ export function assertNetLine(l: { quantity: number; unitCents: number; taxRate:
   }
 }
 
-export async function insertLines(tx: Db, organizationId: string, invoiceId: string, lines: { text: string; quantity: number; unitCents: number; taxRate: number; net?: boolean; assessmentId?: string | null; discount?: boolean }[]) {
+export async function insertLines(tx: Db, organizationId: string, invoiceId: string, lines: InvoiceLineInput[]) {
   let position = 1;
+  const articleIds = [...new Set(lines.map((l) => l.articleId).filter((x): x is string => !!x))];
+  const articles = articleIds.length ? await tx.selectFrom('article').select(['id', 'account_id', 'sphere', 'cost_center_id']).where('organization_id', '=', organizationId).where('id', 'in', articleIds).execute() : [];
   for (const l of lines) {
+    const art = !l.accountId && l.articleId ? articles.find((a) => a.id === l.articleId) : undefined;
     assertNetLine(l, position - 1);
     const unitCents = l.net ? grossFromNet(l.unitCents, l.taxRate) : l.unitCents;
     await tx
@@ -266,6 +272,9 @@ export async function insertLines(tx: Db, organizationId: string, invoiceId: str
         tax_rate: l.taxRate,
         assessment_id: l.assessmentId ?? null,
         discount: l.discount ?? false,
+        account_id: art ? art.account_id : (l.accountId ?? null),
+        sphere: art ? art.sphere : (l.sphere ?? null),
+        cost_center_id: art ? art.cost_center_id : (l.costCenterId ?? null),
       })
       .execute();
   }
@@ -292,7 +301,7 @@ export async function cancelInvoice(tx: Db, organizationId: string, invoiceId: s
   const cancelId = await createDraft(
     tx,
     { organizationId, kind: 'cancellation', personId: inv.recipient_person_id, memberId: inv.member_id, cancelsInvoiceId: inv.id, feeRunId: inv.fee_run_id, createdBy },
-    lines.map((l) => ({ text: l.text, quantity: Number(l.quantity), unitCents: l.unit_cents, taxRate: Number(l.tax_rate), discount: l.discount })),
+    lines.map((l) => ({ text: l.text, quantity: Number(l.quantity), unitCents: l.unit_cents, taxRate: Number(l.tax_rate), discount: l.discount, accountId: l.account_id, sphere: l.sphere, costCenterId: l.cost_center_id })),
   );
   const issued = await issueInvoice(tx, organizationId, cancelId, issueDate);
   await tx.updateTable('invoice').set({ status: 'cancelled', updated_at: new Date() }).where('id', '=', inv.id).execute();

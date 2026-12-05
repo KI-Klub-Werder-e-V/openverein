@@ -26,5 +26,5 @@ test('bank booking: two fee movements booked to one expense account in one step'
   const res = await booked;
   expect(res.status(), await res.text()).toBe(200);
   await page.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Gebucht' }).click();
-  await expect(page.getByRole('table', { name: 'Kontobewegungen' })).toContainText('Buchung Nr.');
+  await expect(page.getByRole('list', { name: 'Kontobewegungen' })).toContainText('Buchung Nr.');
 });

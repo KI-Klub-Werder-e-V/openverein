@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { ageOn } from '../fees/engine.ts';
+import { parseEventCsv } from '../events/csvImport.ts';
 import { parseIcs } from '../events/icsImport.ts';
 import { csvCell } from './members.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -308,13 +309,19 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   // The schema allows 2 MB of ICS text: the body limit must, too (the default is 1 MiB).
-  app.post('/calendars/:id/import', { bodyLimit: 3 * 1024 * 1024, schema: { tags, summary: 'Termine aus einer ICS-Datei übernehmen (z. B. aus Google- oder Outlook-Kalender); schon übernommene werden übersprungen', params: idParam, body: z.object({ content: z.string().min(1).max(2_000_000) }), response: { 200: z.object({ imported: z.number(), duplicates: z.number(), notes: z.array(z.object({ title: z.string(), note: z.string() })) }) } } }, async (req) => {
+  app.post('/calendars/:id/import', { bodyLimit: 3 * 1024 * 1024, schema: { tags, summary: 'Termine aus einer ICS-Datei (z. B. Google, Outlook, Campai-Kalenderabo) oder einer CSV-Terminliste (z. B. Campai-Export: Titel, Beginn, Ende, Ort, Beschreibung) übernehmen; schon übernommene werden übersprungen', params: idParam, body: z.object({ content: z.string().min(1).max(2_000_000) }), response: { 200: z.object({ imported: z.number(), duplicates: z.number(), notes: z.array(z.object({ title: z.string(), note: z.string() })) }) } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'events', 'write');
     const cal = await writableCalendar(actor, req.params.id);
     const { timeZone } = await localNow(db, actor.organizationId);
-    const { events, skipped } = parseIcs(req.body.content, timeZone);
-    if (!events.length && !skipped.length) throw new Problem(400, 'validation', 'In der Datei steht kein Termin.', 'Erwartet wird eine ICS-Datei (BEGIN:VCALENDAR … BEGIN:VEVENT).');
+    let parsed: ReturnType<typeof parseIcs>;
+    try {
+      parsed = /^\uFEFF?\s*BEGIN:VCALENDAR/i.test(req.body.content) ? parseIcs(req.body.content, timeZone) : parseEventCsv(req.body.content);
+    } catch (err) {
+      throw new Problem(400, 'validation', 'Die Datei lässt sich nicht lesen.', (err as Error).message);
+    }
+    const { events, skipped } = parsed;
+    if (!events.length && !skipped.length) throw new Problem(400, 'validation', 'In der Datei steht kein Termin.', 'Erwartet wird eine ICS-Datei (BEGIN:VCALENDAR … BEGIN:VEVENT) oder eine CSV-Terminliste mit Titel und Beginn.');
     if (events.length > 2000) throw new Problem(400, 'validation', 'Höchstens 2.000 Termine auf einmal.');
     const notes = skipped.map((s) => ({ title: s.title, note: s.reason }));
     let imported = 0;

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
+import { MembersNav } from '../components/MemberFilters.tsx';
 import { PageHead } from '../components/PageHead.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { useTitle } from '../lib/useTitle.ts';
@@ -56,6 +57,7 @@ export function Duplicates({ me }: { me: Me }) {
     <div className="page">
       <p style={{ marginBottom: 'var(--s-4)' }}><Link to="/mitglieder">← Mitglieder</Link></p>
       <PageHead title="Dubletten" intro="Personen, die vermutlich doppelt erfasst sind. Übereinstimmungen sind markiert. Archiviert wird nur, wer keine Rechnungen, Mandate oder Spenden hat." />
+      <MembersNav />
       <div className="toolbar">
         <label htmlFor="threshold">Ab {slider} % Übereinstimmung</label>
         <input id="threshold" type="range" min={60} max={100} step={5} value={slider} onChange={(e) => setSlider(Number(e.target.value))} style={{ width: 200 }} />

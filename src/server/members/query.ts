@@ -5,6 +5,7 @@ import type { MemberDetail, MemberListItem } from '../../shared/members.ts';
 import { notFound } from '../http/problem.ts';
 import { fieldsFor, visibleDiffKeys, visibleValues } from './custom.ts';
 import { versionOf } from '../http/concurrency.ts';
+import { policeCheckRows, policeCheckWarning } from './policeChecks.ts';
 
 /** Drops custom-field values the viewer may not see today (sensitive, archived, deleted, not in their fields). */
 export const maskCustom = (diff: unknown, keys: Set<string>) => (diff && typeof diff === 'object' && !Array.isArray(diff) ? Object.fromEntries(Object.entries(diff).filter(([k]) => !k.startsWith('custom.') || keys.has(k))) : diff);
@@ -165,6 +166,12 @@ export async function memberDetail(db: Db, actor: Actor, id: string, extraWarnin
   if (row.email) {
     const user = await db.selectFrom('app_user').select('id').where('organization_id', '=', actor.organizationId).where('status', '=', 'active').where(sql<boolean>`lower(email) = lower(${row.email})`).executeTakeFirst();
     if (user) warnings.push('Hat einen Zugang zur Verwaltung.');
+  }
+  // § 72a SGB VIII: only for those who may see police checks.
+  if (level(actor, 'proofs') !== 'none') {
+    const [check] = await policeCheckRows(db, actor.organizationId, today, { scope: scopeOf(actor, 'proofs', 'read'), personId: row.person_id });
+    const w = check && policeCheckWarning(check);
+    if (w) warnings.push(w);
   }
 
   // Custom values in old diffs follow today's visibility: sensitive, archived or deleted fields are dropped.

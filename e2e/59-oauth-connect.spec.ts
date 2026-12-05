@@ -2,9 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { codeAt, currentStep } from '../src/server/auth/totp.ts';
-import { ADMIN, signIn } from './helpers.ts';
+import { ADMIN, mailedCode, signIn } from './helpers.ts';
 
-const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
 const REDIRECT = 'http://127.0.0.1:53682/callback';
 test.setTimeout(90_000);
 
@@ -18,7 +17,7 @@ async function freshCode(secret: string) {
 async function startFlow(page: Page) {
   const reg = await (await page.request.post('/oauth/register', { data: { client_name: 'Claude', redirect_uris: [REDIRECT] } })).json();
   const challenge = createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url');
-  const base = new URL(page.url() === 'about:blank' ? 'http://localhost:3399' : page.url()).origin;
+  const base = new URL(page.url() === 'about:blank' ? `http://localhost:${process.env.E2E_PORT ?? 3399}` : page.url()).origin;
   return `/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: 'S256', state: 'st-1', scope: 'read', resource: `${base}/mcp` })}`;
 }
 
@@ -94,13 +93,7 @@ test('oauth: a member who signs in to the portal during the flow comes back to t
   await page.getByLabel('E-Mail').fill(email);
   await page.getByRole('button', { name: 'Code schicken' }).click();
   await expect(page.getByLabel('Code')).toBeVisible();
-  let code = '';
-  await expect.poll(async () => {
-    const found = await (await page.request.get(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
-    if (!found.messages?.length) return '';
-    code = String((await (await page.request.get(`${MAILPIT}/api/v1/message/${found.messages[0].ID}`)).json()).Text).match(/\b(\d{6})\b/)?.[1] ?? '';
-    return code;
-  }).toMatch(/^\d{6}$/);
+  const code = await mailedCode(page.request, email);
   await page.getByLabel('Code').fill(code);
   await page.getByRole('button', { name: 'Anmelden' }).click();
   await expect(page).toHaveURL(/\/portal\/verbinden\?/);

@@ -21,6 +21,54 @@ describe('periods', () => {
   });
 });
 
+describe('pause and reduction', () => {
+  const pause = (start: string, end: string) => ({ kind: 'pause' as const, start, end, reductionCents: null, reductionPercent: null, reason: 'Elternzeit' });
+  const reduction = (start: string, end: string, r: { cents?: number; percent?: number }) => ({ kind: 'reduction' as const, start, end, reductionCents: r.cents ?? null, reductionPercent: r.percent ?? null, reason: 'Studium' });
+
+  it('bills nothing for paused months and prorates a yearly fee by the months left', () => {
+    const monthly = run([assignment({ adjustments: [pause('2026-03-01', '2026-05-31')] })], [plan({ amountCents: 1000, intervalMonths: 1 })], { until: '2026-07-31' });
+    expect(monthly.lines.map((l) => l.periodStart)).toEqual(['2026-01-01', '2026-02-01', '2026-06-01', '2026-07-01']);
+    expect(monthly.skipped.map((x) => x.reason)).toEqual(['Pausiert bis 31.05.2026: Elternzeit.', 'Pausiert bis 31.05.2026: Elternzeit.', 'Pausiert bis 31.05.2026: Elternzeit.']);
+    // Without proration too: a pause cuts the period like an already billed part.
+    const yearly = run([assignment({ adjustments: [pause('2026-04-01', '2026-06-30')] })], [plan({ proration: 'none' })]);
+    expect(yearly.lines.map((l) => [l.periodStart, l.periodEnd, l.amountCents])).toEqual([['2026-01-01', '2026-03-31', 3000], ['2026-07-01', '2026-12-31', 6000]]);
+  });
+
+  it('lowers periods that start inside a reduction by an amount or a percentage, never below 0', () => {
+    const monthly = (r: { cents?: number; percent?: number }) => run([assignment({ adjustments: [reduction('2026-02-01', '2026-03-31', r)] })], [plan({ amountCents: 1000, intervalMonths: 1 })], { until: '2026-04-30' }).lines.map((l) => l.amountCents);
+    expect(monthly({ percent: 50 })).toEqual([1000, 500, 500, 1000]);
+    expect(monthly({ cents: 300 })).toEqual([1000, 700, 700, 1000]);
+    expect(monthly({ cents: 5000 })).toEqual([1000, 0, 0, 1000]);
+    const r = run([assignment({ adjustments: [reduction('2026-01-01', '2026-12-31', { percent: 25 })] })], [plan()]);
+    expect(r.lines[0]!.amountCents).toBe(9000);
+    expect(r.lines[0]!.explanation).toContain('ermäßigt um 25 % bis 31.12.2026 (Studium)');
+  });
+
+  it('a pause inside one month never bills that month twice', () => {
+    const total = (adjustments: ReturnType<typeof pause>[], v: PlanVersion, until: string) =>
+      run([assignment({ adjustments })], [v], { until }).lines.reduce((sum, l) => sum + l.amountCents, 0);
+    const monthly = plan({ amountCents: 1000, intervalMonths: 1 });
+    expect(total([pause('2026-01-10', '2026-01-20')], monthly, '2026-01-31')).toBe(1000);
+    expect(total([pause('2026-01-05', '2026-01-08'), pause('2026-01-15', '2026-01-20')], monthly, '2026-01-31')).toBe(1000);
+    expect(total([pause('2026-03-10', '2026-03-20')], plan(), '2026-12-31')).toBe(12000);
+    expect(total([pause('2026-03-10', '2026-03-20')], plan({ proration: 'none' }), '2026-12-31')).toBe(12000);
+    // Entry-anchored month 15 Jan–14 Feb: both parts lie in the period's one month.
+    const entry = run([assignment({ validFrom: '2026-01-15', adjustments: [pause('2026-01-20', '2026-01-25')] })], [plan({ amountCents: 1000, intervalMonths: 1, anchor: 'entry' })], { until: '2026-02-10' });
+    expect(entry.lines.reduce((sum, l) => sum + l.amountCents, 0)).toBe(1000);
+    // Rounded once over the period, not per part.
+    expect(total([pause('2026-06-10', '2026-06-20')], plan({ amountCents: 10001 }), '2026-12-31')).toBe(10001);
+  });
+
+  it('applies to a one-off fee at its charge date', () => {
+    const oneOff = plan({ amountCents: 1000, intervalMonths: null });
+    const paused = run([assignment({ adjustments: [pause('2026-01-01', '2026-01-31')] })], [oneOff]);
+    expect(paused.lines).toEqual([]);
+    expect(paused.skipped[0]!.reason).toBe('Pausiert bis 31.01.2026: Elternzeit.');
+    expect(run([assignment({ adjustments: [reduction('2026-01-01', '2026-01-31', { percent: 50 })] })], [oneOff]).lines[0]!.amountCents).toBe(500);
+    expect(run([assignment({ adjustments: [pause('2026-02-01', '2026-02-28')] })], [oneOff]).lines[0]!.amountCents).toBe(1000);
+  });
+});
+
 describe('assess', () => {
   it('picks the age bracket by the age at the start of each period; an individual amount wins', () => {
     const brackets = { ageBrackets: [{ upToAge: 17, amountCents: 6000 }] };

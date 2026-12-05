@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { sql } from 'kysely';
+import { sql, type Expression } from 'kysely';
 import { z } from 'zod';
 import { proposeExitDate } from '../../shared/dates.ts';
 import {
@@ -14,12 +14,15 @@ import {
   memberPatch,
   postalCodeProblem,
   resignBody,
+  terminationPreview,
   STATUS_LABEL,
+  type MemberListItem,
   type MemberStatus,
 } from '../../shared/members.ts';
 import { audit, diffOf } from '../audit.ts';
 import { assertGroup, BULK_INLINE_MAX, memberBulk } from '../members/bulk.ts';
 import { jobDto, jobSchema } from './jobs.ts';
+import { lockFees } from '../fees/lock.ts';
 import { memberListPdf, vcard } from '../members/lists.ts';
 import { membershipCertificate } from '../members/certificate.ts';
 import { requireActor } from '../auth/session.ts';
@@ -28,6 +31,7 @@ import { forbidden, Problem } from '../http/problem.ts';
 import { nextNumber } from '../members/numbers.ts';
 import { applyScope, currentGroups, loadMemberRow, memberColumns, memberDetail, orgToday, toListItem } from '../members/query.ts';
 import { statusForJoin } from '../members/status.ts';
+import { endWithMembership, exitDates, restoreAfterRevoke, terminationPreview as terminationPreviewFor, type TerminationEnded } from '../members/termination.ts';
 import { fieldsFor, seesSensitive, writeCustom } from '../members/custom.ts';
 import { assertIfMatch, setETag, versionOf } from '../http/concurrency.ts';
 import { customText } from '../../shared/customFields.ts';
@@ -90,9 +94,12 @@ const listFilter = (q: z.infer<typeof memberListQuery>, actor: Actor, today: str
   }
   // Facets reveal what they filter on: each needs the right to see that data (403, never a silently wider list).
   if ((q.ageFrom !== undefined || q.ageTo !== undefined) && restrictedFields(actor).has('birth_date')) throw forbidden('members.field.birth_date');
-  if (q.mandate && !can(actor, 'sepa', 'read')) throw forbidden('sepa:read');
-  if (q.openBalance && !can(actor, 'invoices', 'read')) throw forbidden('invoices:read');
-  if (q.paymentMethod && !can(actor, 'fees', 'read')) throw forbidden('fees:read');
+  // A money facet also narrows the list to that module's scope, so it never answers for members outside it.
+  for (const [on, m] of [[q.mandate, 'sepa'], [q.openBalance, 'invoices'], [q.paymentMethod, 'fees']] as const) {
+    if (!on) continue;
+    requirePermission(actor, m, 'read');
+    query = query.where(applyScope(actor, today, 'read', m));
+  }
   // Facets combine with AND; ages are completed years on today's date (members without birth date drop out).
   if (q.paymentMethod) query = query.where('member.payment_method', '=', q.paymentMethod);
   if (q.ageFrom !== undefined) query = query.where(sql<boolean>`person.birth_date <= (${today}::date - make_interval(years => ${q.ageFrom}))`);
@@ -102,11 +109,12 @@ const listFilter = (q: z.infer<typeof memberListQuery>, actor: Actor, today: str
   if (q.exitFrom) query = query.where('member.exit_date', '>=', q.exitFrom);
   if (q.exitTo) query = query.where('member.exit_date', '<=', q.exitTo);
   if (q.mandate) {
-    const has = sql<boolean>`exists (select 1 from sepa_mandate s where s.person_id = person.id and s.status = 'active')`;
+    // The household payer's mandate counts for its members, as in the member warnings.
+    const has = sql<boolean>`exists (select 1 from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), person.id))`;
     query = query.where(q.mandate === 'active' ? has : sql<boolean>`not ${has}`);
   }
   if (q.household) query = query.where('member.household_id', q.household === 'yes' ? 'is not' : 'is', null);
-  if (q.openBalance) query = query.where(sql<boolean>`exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee'))`);
+  if (q.openBalance) query = query.where(sql<boolean>`exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)})`);
   if (q.cf) {
     const [id, value] = [q.cf.slice(0, 36), q.cf.slice(37)];
     const like = `%${value.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
@@ -142,6 +150,60 @@ const listFilter = (q: z.infer<typeof memberListQuery>, actor: Actor, today: str
   return query;
 };
 
+/** Open receivables of the member in the outer query (the same kinds as the open-balance facet). */
+const openOfMember = (actor: Actor, today: string) => sql<number>`(select coalesce(sum(i.total_cents - i.paid_cents), 0) from invoice i where (i.member_id = member.id or i.recipient_person_id = member.person_id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)})`;
+
+/** Each open invoice of the listed members once, even when it shows on both the child's and the payer's row. */
+async function openTotal(db: Db, actor: Actor, today: string, listed: Expression<unknown>) {
+  const r = await sql<{ n: string }>`select coalesce(sum(i.total_cents - i.paid_cents), 0) as n from invoice i
+    where i.organization_id = ${actor.organizationId} and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)}
+      and exists (select 1 from (${listed}) m where m.mid = i.member_id or m.pid = i.recipient_person_id)`.execute(db);
+  return Number(r.rows[0]!.n);
+}
+
+/**
+ * Invoices scope on the invoice's own member: a parent who pays for a child outside the scope must not reveal the
+ * child's invoices. An invoice without a member (addressed to a non-member payer) needs a club-wide grant.
+ */
+function invoiceInScope(actor: Actor, today: string) {
+  const groups = scopeOf(actor, 'invoices', 'read');
+  if (groups === null) return sql<boolean>`true`;
+  return sql<boolean>`exists (select 1 from group_membership gm where gm.member_id = i.member_id and gm.group_id = any(${groups}::uuid[]) and (gm.valid_to is null or gm.valid_to >= ${today}::date - interval '12 months'))`;
+}
+
+/** Read access to a finance module, with the second-factor rule requirePermission applies. */
+const seesMoney = (actor: Actor, m: 'fees' | 'sepa' | 'invoices') => can(actor, m, 'read') && !(actor.mfa?.required && !actor.mfa.enrolled);
+
+/** Fee, payment and open amount for the list columns, each only with the right to see it. */
+async function listMoney(db: Db, actor: Actor, ids: string[], today: string) {
+  const out = new Map<string, Partial<MemberListItem>>(ids.map((id) => [id, {}]));
+  if (ids.length === 0) return out;
+  const fees = seesMoney(actor, 'fees');
+  const sepa = seesMoney(actor, 'sepa');
+  const invoices = seesMoney(actor, 'invoices');
+  if (!fees && !sepa && !invoices) return out;
+  const rows = await db.selectFrom('member').select((eb) => [
+    'member.id',
+    // Each column only for members inside that module's own scope, not merely the members scope.
+    sql<boolean>`${applyScope(actor, today, 'read', 'fees')(eb)}`.as('in_fees'),
+    sql<boolean>`${applyScope(actor, today, 'read', 'sepa')(eb)}`.as('in_sepa'),
+    sql<boolean>`${applyScope(actor, today, 'read', 'invoices')(eb)}`.as('in_invoices'),
+    'member.payment_method',
+    // The main fee running today; the household payer's mandate counts for its members (as in the warnings).
+    eb.selectFrom('fee_assignment as a').innerJoin('fee_plan as p', 'p.id', 'a.fee_plan_id').select('p.name').whereRef('a.member_id', '=', 'member.id').where('a.valid_from', '<=', today).where((w) => w.or([w('a.valid_to', 'is', null), w('a.valid_to', '>=', today)])).orderBy('a.is_main', 'desc').orderBy('a.valid_from').limit(1).as('fee_plan'),
+    sql<boolean>`exists (select 1 from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id))`.as('has_mandate'),
+    openOfMember(actor, today).as('open_cents'),
+  ]).where('member.id', 'in', ids).execute();
+  for (const r of rows) {
+    out.set(r.id, {
+      ...(fees && r.in_fees ? { feePlan: r.fee_plan ?? null, paymentMethod: r.payment_method } : {}),
+      ...(sepa && r.in_sepa ? { mandate: r.has_mandate ? 'active' : 'none' } : {}),
+      ...(invoices && r.in_invoices ? { openCents: Number(r.open_cents) } : {}),
+    } as Partial<MemberListItem>);
+  }
+  return out;
+}
+
 export const csvCell = (v: unknown) => {
   let s = v === null || v === undefined ? '' : String(v);
   // Formula injection: spreadsheet software must show these as text.
@@ -167,7 +229,11 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const hidden = restrictedFields(actor);
     const total = Number(rows[0]?.total ?? (offset === 0 ? 0 : (await listFilter(req.query, actor, today)(db).select(sql<number>`count(*)`.as('n')).executeTakeFirstOrThrow()).n));
     const next = offset + rows.length < total ? Buffer.from(String(offset + rows.length)).toString('base64url') : null;
-    return { items: rows.map((r) => toListItem(r, groups.get(r.id) ?? [], hidden)), total, nextCursor: next };
+    const money = await listMoney(db, actor, rows.map((r) => r.id), today);
+    const openTotalCents = offset === 0 && seesMoney(actor, 'invoices')
+      ? await openTotal(db, actor, today, listFilter(req.query, actor, today)(db).where(applyScope(actor, today, 'read', 'invoices')).select(['member.id as mid', 'member.person_id as pid']))
+      : undefined;
+    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
   });
 
   app.get('/members/ids', { schema: { tags, summary: 'Alle Treffer eines Filters auswählen: IDs (höchstens 5.000) und die ersten fünf Namen zur Bestätigung', querystring: memberListQuery.omit({ cursor: true, limit: true }), response: { 200: z.object({ ids: z.array(z.uuid()), total: z.number(), sample: z.array(z.string()) }) } } }, async (req) => {
@@ -336,11 +402,15 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     allowed: MemberStatus[],
     change: (row: Awaited<ReturnType<typeof loadMemberRow>>['row'], today: string) => Record<string, unknown> & { status: MemberStatus },
     action: string,
-    after?: (tx: Db, row: Awaited<ReturnType<typeof loadMemberRow>>['row'], values: Record<string, unknown>) => Promise<void>,
+    /** runs after the status change in the same transaction; what it returns joins the audit diff */
+    after?: (tx: Db, row: Awaited<ReturnType<typeof loadMemberRow>>['row'], values: Record<string, unknown>) => Promise<Record<string, unknown> | void>,
+    /** `after` changes fee assignments: take the fee lock before the member lock, in the order fee runs and fee edits use */
+    feeLock = false,
   ) {
     requirePermission(actor, 'members', 'write');
     const { row, today } = await loadMemberRow(db, actor, id, 'write');
     await db.transaction().execute(async (tx) => {
+      if (feeLock) await lockFees(tx, actor.organizationId);
       // Re-read the status under a row lock: two parallel actions (admit and reject) cannot both pass.
       const locked = await tx.selectFrom('member').select('status').where('id', '=', row.id).forUpdate().executeTakeFirstOrThrow();
       if (!allowed.includes(locked.status)) {
@@ -348,16 +418,22 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       const values = change({ ...row, status: locked.status }, today);
       await tx.updateTable('member').set({ ...values, updated_at: new Date() }).where('id', '=', row.id).execute();
-      await after?.(tx, row, values);
-      await audit(tx, actor.organizationId, actor, { action, entityType: 'member', entityId: row.id, diff: diffOf(row as Record<string, unknown>, values) });
+      const extra = await after?.(tx, row, values);
+      await audit(tx, actor.organizationId, actor, { action, entityType: 'member', entityId: row.id, diff: { ...diffOf(row as Record<string, unknown>, values), ...extra } });
     });
   }
 
-  app.post('/members/:id/resign', { schema: { tags, summary: 'Kündigung erfassen: Eingang der Kündigung und Austrittsdatum', params: idParam, body: resignBody, response: { 200: memberDetailSchema } } }, async (req) => {
+  app.get('/members/:id/termination-preview', { schema: { tags, summary: 'Vor dem Speichern einer Kündigung: Austrittstermine nach Satzung und Kulanz, Gründe und was am Austrittsdatum endet', params: idParam, querystring: z.object({ noticeDate: date, exitDate: date.optional() }), response: { 200: terminationPreview } } }, async (req) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'members', 'write');
+    const { row } = await loadMemberRow(db, actor, req.params.id, 'write');
+    return terminationPreviewFor(db, actor, row, req.query.noticeDate, req.query.exitDate);
+  });
+
+  app.post('/members/:id/resign', { schema: { tags, summary: 'Kündigung erfassen: Eingang, Austrittsdatum, Grund; beendet die gewählten Gruppen und Beiträge zum Austritt (ohne Auswahl: alle)', params: idParam, body: resignBody, response: { 200: memberDetailSchema } } }, async (req) => {
     const actor = requireActor(req);
     const { noticeDate, exitDate, exitReason } = req.body;
-    const org = await db.selectFrom('organization').select(['notice_weeks', 'exit_at']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    const proposal = proposeExitDate(noticeDate, org.notice_weeks, org.exit_at);
+    const { statutory } = await exitDates(db, actor.organizationId, noticeDate);
     await transition(
       actor,
       req.params.id,
@@ -367,14 +443,19 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
         return { status: exitDate < today ? 'former' : 'resigned', notice_date: noticeDate, exit_date: exitDate, exit_reason: exitReason };
       },
       'member.resigned',
-      // Group memberships end with the membership.
-      (tx, row) => tx.updateTable('group_membership').set({ valid_to: exitDate }).where('member_id', '=', row.id).where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>', exitDate)])).where('valid_from', '<=', exitDate).execute().then(() => undefined),
+      // Group memberships and fee assignments end with the membership; what ended is kept for an exact revoke.
+      async (tx, row) => {
+        const ended = await endWithMembership(tx, actor.organizationId, row.id, exitDate, { groups: req.body.endGroupMembershipIds, fees: req.body.endFeeAssignmentIds });
+        await tx.updateTable('member').set({ termination_ended: JSON.stringify(ended) }).where('id', '=', row.id).execute();
+        return { endedGroups: ended.groups.length, endedFees: ended.fees.length };
+      },
+      true,
     );
-    const warn = exitDate < proposal ? [`Das Austrittsdatum liegt vor dem frühesten Termin laut Satzung (${proposal}).`] : [];
+    const warn = exitDate < statutory ? [`Das Austrittsdatum liegt vor dem frühesten Termin laut Satzung (${statutory}).`] : [];
     return memberDetail(db, actor, req.params.id, warn);
   });
 
-  app.post('/members/:id/withdraw-resignation', { schema: { tags, summary: 'Kündigung zurücknehmen', params: idParam, body: z.object({}).optional(), response: { 200: memberDetailSchema } } }, async (req) => {
+  app.post('/members/:id/withdraw-resignation', { schema: { tags, summary: 'Kündigung zurücknehmen: Gruppen und Beiträge, die die Kündigung beendet hat, laufen wie vorher weiter', params: idParam, body: z.object({}).optional(), response: { 200: memberDetailSchema } } }, async (req) => {
     const actor = requireActor(req);
     await transition(
       actor,
@@ -382,8 +463,12 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       ['resigned'],
       (row, today) => ({ status: statusForJoin(row.join_date!, today), notice_date: null, exit_date: null, exit_reason: null }),
       'member.resignation_withdrawn',
-      // Reopen the group memberships that the resignation closed.
-      (tx, row) => tx.updateTable('group_membership').set({ valid_to: null }).where('member_id', '=', row.id).where('valid_to', '=', row.exit_date!).execute().then(() => undefined),
+      async (tx, row) => {
+        const m = await tx.selectFrom('member').select('termination_ended').where('id', '=', row.id).executeTakeFirstOrThrow();
+        await restoreAfterRevoke(tx, actor.organizationId, row.id, row.exit_date!, m.termination_ended as TerminationEnded | null);
+        await tx.updateTable('member').set({ termination_ended: null }).where('id', '=', row.id).execute();
+      },
+      true,
     );
     return memberDetail(db, actor, req.params.id);
   });
@@ -400,11 +485,12 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     return memberDetail(db, actor, req.params.id);
   });
 
-  app.post('/members/bulk', { schema: { tags, summary: 'Gruppenzugehörigkeit für viele Mitglieder auf einmal ändern (über 100 Mitglieder als Hintergrundaufgabe, Antwort 202)', body: bulkBody, response: { 200: bulkResult, 202: jobSchema } } }, async (req, reply) => {
+  app.post('/members/bulk', { schema: { tags, summary: 'Viele Mitglieder auf einmal ändern: Gruppe hinzufügen oder beenden, Zahlweise setzen (fees:write). dryRun zeigt die Änderungen je Mitglied, ohne zu speichern. Über 100 Mitglieder als Hintergrundaufgabe, Antwort 202', body: bulkBody, response: { 200: bulkResult, 202: jobSchema } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'write');
-    await assertGroup(db, actor, req.body.groupId);
-    if (req.body.ids.length > BULK_INLINE_MAX) {
+    if (req.body.groupId) await assertGroup(db, actor, req.body.groupId);
+    if (req.body.action === 'set_payment_method') requirePermission(actor, 'fees', 'write');
+    if (!req.body.dryRun && req.body.ids.length > BULK_INLINE_MAX) {
       // The selection is frozen now; the job re-checks the starting user's rights and scope when it runs.
       const job = await db.insertInto('job').values({ organization_id: actor.organizationId, kind: 'member_bulk', created_by: actor.userId, token_id: actor.tokenId ?? null, params: JSON.stringify(req.body) }).returningAll().executeTakeFirstOrThrow();
       reply.status(202);
@@ -420,7 +506,7 @@ export async function insertMember(tx: Db, actor: Actor, body: z.output<typeof m
   const org = await tx.selectFrom('organization').select('member_number_pattern').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
   const person = await tx
     .insertInto('person')
-    .values({ organization_id: actor.organizationId, ...(personValues(body) as { last_name: string }), import_run_id: importRunId })
+    .values({ organization_id: actor.organizationId, ...(personValues(body) as { last_name: string }), contact_type: 'member', import_run_id: importRunId })
     .returning('id')
     .executeTakeFirstOrThrow();
   await writeCustom(tx, actor, person.id, body.custom, requireCustom ? 'create' : 'patch');

@@ -11,6 +11,7 @@ import { Setup } from './pages/Setup.tsx';
 import { AcceptInvite } from './pages/AcceptInvite.tsx';
 import { Unsubscribe } from './pages/Unsubscribe.tsx';
 import { Groups } from './pages/Groups.tsx';
+import { PoliceChecks } from './pages/PoliceChecks.tsx';
 import { FeePlans } from './pages/Fees.tsx';
 import { FeeRunDetail, FeeRuns } from './pages/FeeRuns.tsx';
 import { Articles, Dunning, Invoices, Offers } from './pages/Invoices.tsx';
@@ -19,6 +20,7 @@ import { Events } from './pages/Events.tsx';
 import { Communication } from './pages/Communication.tsx';
 import { Documents } from './pages/Documents.tsx';
 import { Accounts, EuerReport, Journal, LedgerExports, LedgerSettings } from './pages/Ledger.tsx';
+import { LedgerImport } from './pages/LedgerImport.tsx';
 import { DonationReceipts, Donations, DonationSettingsPage } from './pages/Donations.tsx';
 import { Households } from './pages/Households.tsx';
 import { CashBookPage, Receipts } from './pages/Receipts.tsx';
@@ -40,7 +42,8 @@ import { Webhooks } from './pages/settings/Webhooks.tsx';
 import { CustomFieldSettings } from './pages/settings/CustomFieldSettings.tsx';
 import { SecuritySettings } from './pages/settings/SecuritySettings.tsx';
 import { Applications } from './pages/Applications.tsx';
-import { BankAccounts, CollectionRunDetail, Collections, Reconciliation } from './pages/Bank.tsx';
+import { BankAccounts, CollectionRunDetail, Collections } from './pages/Bank.tsx';
+import { BankRules, Reconciliation } from './pages/BankReconciliation.tsx';
 import { Members } from './pages/Members.tsx';
 import { CalendarWidget } from './pages/CalendarWidget.tsx';
 import { Agents } from './pages/settings/Agents.tsx';
@@ -119,6 +122,7 @@ function AdminApp() {
         <Route path="/mitglieder/:id" element={<Members me={me.data} />} />
         <Route path="/gruppen" element={<Groups me={me.data} />} />
         <Route path="/gruppen/:id" element={<Groups me={me.data} />} />
+        <Route path="/fuehrungszeugnisse" element={<PoliceChecks me={me.data} />} />
         <Route path="/termine" element={<Events me={me.data} />} />
         <Route path="/termine/:id/:date" element={<Events me={me.data} />} />
         <Route path="/buchhaltung" element={<Journal me={me.data} />} />
@@ -126,6 +130,7 @@ function AdminApp() {
         <Route path="/buchhaltung/konten" element={<Accounts me={me.data} />} />
         <Route path="/buchhaltung/einstellungen" element={<LedgerSettings me={me.data} />} />
         <Route path="/buchhaltung/export" element={<LedgerExports me={me.data} />} />
+        <Route path="/buchhaltung/import" element={<LedgerImport me={me.data} />} />
         <Route path="/buchhaltung/belege" element={<Receipts me={me.data} />} />
         <Route path="/buchhaltung/kassenbuch" element={<CashBookPage me={me.data} />} />
         <Route path="/buchhaltung/pauschalen" element={<Allowances me={me.data} />} />
@@ -157,6 +162,7 @@ function AdminApp() {
         <Route path="/bank" element={<BankAccounts me={me.data} />} />
         <Route path="/bank/abgleich" element={<Reconciliation me={me.data} />} />
         <Route path="/bank/lastschriften" element={<Collections me={me.data} />} />
+        <Route path="/bank/regeln" element={<BankRules me={me.data} />} />
         <Route path="/bank/lastschriften/:id" element={<CollectionRunDetail me={me.data} />} />
         <Route path="/einstellungen" element={<SettingsLayout me={me.data} />}>
           <Route index element={<ClubSettings me={me.data} />} />

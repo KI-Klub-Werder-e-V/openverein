@@ -1,7 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
-
-const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
+import { mailedCode, signIn } from './helpers.ts';
 
 test('portal profile: a member writes a profile, adds a link and keeps it unpublished', async ({ page, browser }) => {
   await signIn(page);
@@ -11,13 +9,7 @@ test('portal profile: a member writes a profile, adds a link and keeps it unpubl
   await member.goto('/portal');
   await member.getByLabel('E-Mail').fill(email);
   await member.getByRole('button', { name: 'Code schicken' }).click();
-  let code = '';
-  await expect.poll(async () => {
-    const found = await (await member.request.get(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
-    if (!found.messages?.length) return '';
-    code = String((await (await member.request.get(`${MAILPIT}/api/v1/message/${found.messages[0].ID}`)).json()).Text).match(/\b(\d{6})\b/)?.[1] ?? '';
-    return code;
-  }).toMatch(/^\d{6}$/);
+  const code = await mailedCode(member.request, email);
   await member.getByLabel('Code').fill(code);
   await member.getByRole('button', { name: 'Anmelden' }).click();
   await member.getByRole('button', { name: 'Profil', exact: true }).click();

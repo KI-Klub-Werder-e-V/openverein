@@ -20,6 +20,8 @@ export const groupFields = z.object({
   nextGroupId: z.uuid().nullish(),
   nextGroupAge: z.number().int().min(1).max(120).nullish(),
   nextGroupOn: z.enum(['birthday', 'year_start']).nullish(),
+  /** Everyone in the group needs an extended police certificate (§ 72a SGB VIII). */
+  requiresPoliceCheck: z.boolean().default(false),
 });
 
 export const groupPatch = groupFields.partial().extend({ portalOverrides: portalOverrides.optional() });
@@ -37,6 +39,7 @@ export const group = z.object({
   nextGroupAge: z.number().nullable(),
   nextGroupOn: z.enum(['birthday', 'year_start']).nullable(),
   portalOverrides: z.record(z.string(), z.enum(['allow', 'deny'])),
+  requiresPoliceCheck: z.boolean(),
   archived: z.boolean(),
   memberCount: z.number(),
 });

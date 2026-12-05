@@ -3,7 +3,7 @@
  * already billed and a cut-off date, it returns the lines to bill and why. The database exclusion
  * constraint on `assessment` is the second line of defence against billing a day twice.
  */
-import { addDays, addMonths, addMonthsKeepDay, formatDate, maxDate, minDate, monthDiff, monthsTouched } from '../../shared/dates.ts';
+import { addDays, addMonths, addMonthsKeepDay, formatDate, maxDate, minDate, monthDiff } from '../../shared/dates.ts';
 
 export interface PlanVersion {
   validFrom: string;
@@ -27,6 +27,23 @@ export interface Assignment {
   validTo: string | null;
   firstPeriodStart: string | null;
   overrideCents: number | null;
+  /** pauses and time-limited reductions of this assignment */
+  adjustments?: Adjustment[];
+}
+
+/** A pause bills nothing for its days; a reduction lowers the price of periods that start inside it. */
+export interface Adjustment {
+  kind: 'pause' | 'reduction';
+  start: string;
+  end: string;
+  reductionCents: number | null;
+  reductionPercent: number | null;
+  reason: string;
+}
+
+/** Full-period price after a reduction, never below 0. */
+export function reduce(cents: number, r: Pick<Adjustment, 'reductionCents' | 'reductionPercent'>) {
+  return r.reductionPercent ? Math.round((cents * (100 - r.reductionPercent)) / 100) : Math.max(0, cents - (r.reductionCents ?? 0));
 }
 
 export interface BilledRange {
@@ -111,13 +128,6 @@ function monthDiffDays(origin: string, date: string) {
   return m;
 }
 
-/** "YYYY-MM" of every month touched by [start, end]. */
-function monthsOf(start: string, end: string) {
-  const out: string[] = [];
-  for (let m = 0; m < monthsTouched(start, end); m++) out.push(addMonths(start, m).slice(0, 7));
-  return out;
-}
-
 /** Parts of [start, end] not covered by any of the ranges. */
 export function uncovered(start: string, end: string, ranges: { start: string; end: string }[]): [string, string][] {
   let parts: [string, string][] = [[start, end]];
@@ -156,6 +166,8 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
     const versions = input.versions.get(a.planId) ?? [];
     const slot = slotOf(a);
     const billed = input.billed.filter((b) => b.slot === slot);
+    const pauses = (a.adjustments ?? []).filter((x) => x.kind === 'pause');
+    const reductions = (a.adjustments ?? []).filter((x) => x.kind === 'reduction');
     const start = maxDate(a.firstPeriodStart ?? a.validFrom, a.validFrom);
     const ends = [a.validTo, input.exitDate].filter((d): d is string => !!d);
     const last = ends.length ? ends.reduce(minDate) : null;
@@ -205,7 +217,12 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
 
       if (v.intervalMonths === null) {
         // One-off: billed exactly once, on the assignment's start.
+        // Adjustments apply at the charge date: a pause skips the charge, a reduction lowers it.
+        const pause = pauses.find((p) => p.start <= start && start <= p.end);
+        const red = reductions.find((r) => r.start <= start && start <= r.end);
         if (billed.some((b) => b.assignmentId === a.id || (!b.assignmentId && b.start === start))) skipped.push({ slot, periodStart: start, periodEnd: start, reason: 'Einmalbeitrag bereits berechnet.' });
+        else if (pause) skipped.push({ slot, periodStart: start, periodEnd: start, reason: `Pausiert bis ${formatDate(pause.end)}: ${pause.reason}.` });
+        else if (red) lines.push(line(a, slot, start, start, reduce(full, red), full, `Einmalbeitrag ${euro(full)}, ermäßigt (${red.reason}) auf ${euro(reduce(full, red))}.`));
         else lines.push(line(a, slot, start, start, full, full, `Einmalbeitrag ${euro(full)}.`));
         break;
       }
@@ -217,27 +234,46 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
       const change = v.proration === 'month' ? versions.map((x) => (x.validFrom.endsWith('-01') ? x.validFrom : addMonths(`${x.validFrom.slice(0, 7)}-01`, 1))).filter((d) => d > cursor && d <= pe).sort()[0] : undefined;
       const periodEnd = change ? addDays(change, -1) : pe;
       const segEnd = last ? minDate(periodEnd, last) : periodEnd;
-      const parts = uncovered(cursor, segEnd, billed);
-      if (parts.length === 0) {
+      if (uncovered(cursor, segEnd, billed).length === 0) {
         skipped.push({ slot, periodStart: cursor, periodEnd: segEnd, reason: 'Zeitraum bereits berechnet.' });
       }
+      // Paused days are cut out like billed ones: the rest of the period is prorated by the months it touches.
+      for (const p of pauses) {
+        if (p.end < cursor || p.start > segEnd) continue;
+        skipped.push({ slot, periodStart: maxDate(p.start, cursor), periodEnd: minDate(p.end, segEnd), reason: `Pausiert bis ${formatDate(p.end)}: ${p.reason}.` });
+      }
+      const parts = uncovered(cursor, segEnd, [...billed, ...pauses]);
       const { amount: periodFull, bracket } = ageFull(ps);
+      // Proration counts the period's own months (from its start, so entry-anchored periods count right), each once:
+      // a pause inside one month splits it into parts that must not both charge it, and months billed before are out.
+      const monthStart = (k: number) => (v.anchor === 'calendar' ? addMonths(ps, k) : addMonthsKeepDay(start, monthDiffDays(start, ps) + k));
+      const periodMonths = (s: string, e: string) => Array.from({ length: n }, (_, k) => k).filter((k) => monthStart(k) <= e && s <= addDays(monthStart(k + 1), -1));
+      const counted = new Set(billed.flatMap((b) => periodMonths(b.start, b.end)));
+      // Rounded once over the period: each part gets the rounded running total minus what earlier parts got.
+      let exact = 0;
+      let charged = 0;
       for (const [s, e] of parts) {
         const whole = s === ps && e === pe;
-        const trimmedByBilling = s !== cursor || e !== segEnd;
-        let amount = periodFull;
+        const trimmed = s !== cursor || e !== segEnd;
+        const red = reductions.find((r) => r.start <= s && s <= r.end);
+        const base = red ? reduce(periodFull, red) : periodFull;
+        let amount = base;
         let why = `${euro(periodFull)} je ${n === 1 ? 'Monat' : `${n} Monate`}${bracket ? ` (Altersstufe bis ${bracket.upToAge} Jahre)` : ''}`;
-        if (!whole && (v.proration === 'month' || trimmedByBilling)) {
+        if (red) why += `, ermäßigt um ${red.reductionPercent ? `${red.reductionPercent} %` : euro(red.reductionCents ?? 0)} bis ${formatDate(red.end)} (${red.reason}) auf ${euro(base)}`;
+        if (!whole && (v.proration === 'month' || trimmed)) {
           // A month already (partly) billed in this slot, e.g. at a mid-month plan switch, is not charged again.
-          const billedMonths = new Set(billed.flatMap((b) => monthsOf(b.start, b.end)));
-          const months = Math.min(monthsOf(s, e).filter((m) => !billedMonths.has(m)).length, n);
-          amount = Math.round((periodFull * months) / n);
+          const fresh = periodMonths(s, e).filter((m) => !counted.has(m));
+          fresh.forEach((m) => counted.add(m));
+          const months = fresh.length;
+          exact += base * months;
+          amount = Math.round(exact / n) - charged;
+          charged += amount;
           why += `, anteilig ${months} von ${n} Monaten`;
         } else if (!whole) {
           why += ', voller Beitrag (keine anteilige Berechnung)';
         }
         if (a.overrideCents !== null) why += ', individueller Betrag';
-        lines.push(line(a, slot, s, e, amount, periodFull, why + '.'));
+        lines.push(line(a, slot, s, e, amount, base, why + '.'));
       }
       cursor = change ?? addDays(pe, 1);
     }

@@ -37,12 +37,22 @@ test('groups and members: create a division, add a member, find and resign them'
   await page.getByRole('option', { name: /Musterfrau, Johanna/ }).click();
   await expect(detail).toBeVisible();
 
+  // Termination: radio cards with the statutory date, consequences before saving, then revoke.
   await detail.getByRole('button', { name: 'Kündigung erfassen' }).click();
-  await detail.getByLabel('Kündigung eingegangen am').fill('2026-05-10');
-  await detail.getByLabel('Kündigung eingegangen am').blur();
-  await expect(detail.getByLabel('Austritt zum')).toHaveValue('2026-06-30');
-  await detail.getByLabel('Austritt zum').fill('2030-12-31');
-  await detail.getByRole('button', { name: 'Kündigung speichern' }).click();
+  const term = page.getByRole('dialog', { name: 'Kündigung erfassen' });
+  await term.getByLabel('Kündigung eingegangen am').fill('2026-05-10');
+  await expect(term.getByRole('radio', { name: /30\.06\.2026/ })).toBeChecked();
+  await term.getByRole('radio', { name: 'Anderes Datum' }).check();
+  await term.getByLabel('Austrittsdatum').fill('2030-12-31');
+  await expect(term.getByRole('heading', { name: 'Das ändert sich am 31.12.2030' })).toBeVisible();
+  await expect(term.getByRole('checkbox', { name: 'Gruppe Fußball zum Austritt beenden' })).toBeChecked();
+  await term.getByLabel('Grund').selectOption('Umzug');
+  await term.getByRole('button', { name: 'Kündigung zum 31.12.2030 speichern' }).click();
   await expect(detail.getByText('Gekündigt', { exact: true })).toBeVisible();
+  await expect(detail.getByText('31.12.2030 · Umzug')).toBeVisible();
   await expect(detail.getByText('Kündigung erfasst')).toBeVisible();
+
+  await detail.getByRole('button', { name: 'Kündigung zurücknehmen' }).click();
+  await detail.getByRole('group', { name: 'Kündigung zurücknehmen' }).getByRole('button', { name: 'Kündigung zurücknehmen' }).click();
+  await expect(detail.getByText('Aktiv', { exact: true })).toBeVisible();
 });

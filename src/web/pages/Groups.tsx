@@ -167,6 +167,11 @@ function GroupSheet({ group, canWrite, onClose }: { group: Group | null; canWrit
               <dd>
                 <label className="check"><input type="checkbox" disabled={!canWrite} checked={!group.visibleToMembers} onChange={(e) => void save({ visibleToMembers: !e.target.checked })} /> Nur für die Verwaltung</label>
               </dd>
+              <dt>Führungszeugnis</dt>
+              <dd>
+                <label className="check"><input type="checkbox" disabled={!canWrite} checked={group.requiresPoliceCheck} onChange={(e) => void save({ requiresPoliceCheck: e.target.checked })} /> Alle in dieser Gruppe brauchen ein erweitertes Führungszeugnis</label>
+                <p className="meta">Für Gruppen, die mit Kindern und Jugendlichen arbeiten (§ 72a SGB VIII), etwa die Übungsleitung der Jugend. Fehlende und abgelaufene Zeugnisse erscheinen in der Übersicht.</p>
+              </dd>
             </dl>
             <div className="actions-row">
               {canMail && !group.archived && <Link className="btn" to="/kommunikation" state={{ groupId: group.id }}>E-Mail an die Gruppe</Link>}

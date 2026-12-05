@@ -22,6 +22,7 @@ export interface OrganizationTable {
   member_number_pattern: Generated<string>;
   notice_weeks: Generated<number>;
   exit_at: Generated<ExitAt>;
+  exit_reasons: Generated<string[]>;
   street: string | null;
   postal_code: string | null;
   city: string | null;
@@ -73,6 +74,7 @@ export interface OrganizationTable {
   offer_number_pattern: Generated<string>;
   birthday_greetings: Generated<'off' | 'round' | 'all'>;
   anniversary_greetings: Generated<boolean>;
+  police_check_valid_years: Generated<number>;
   hostname: string | null;
   oidc_enabled: Generated<boolean>;
   oidc_issuer: string | null;
@@ -163,6 +165,20 @@ export interface PersonTable {
   einvoice_address: string | null;
   vat_id: string | null;
   legal_hold_reason: string | null;
+  contact_type: Generated<ContactType>;
+  /** system and id a person was imported from (migration 0110) */
+  source_system: string | null;
+  source_id: string | null;
+}
+
+export type ContactType = 'member' | 'address' | 'customer' | 'sponsor' | 'contributor' | 'employee' | 'supplier';
+
+/** Fixed DATEV debtor number of a payer (migration 0108); assigned with the first issued invoice or imported. */
+export interface DebtorTable {
+  person_id: string;
+  organization_id: string;
+  number: number;
+  created_at: Generated<Date>;
 }
 
 export interface MemberTable {
@@ -176,6 +192,7 @@ export interface MemberTable {
   notice_date: string | null;
   exit_date: string | null;
   exit_reason: string | null;
+  termination_ended: unknown;
   payment_method: Generated<PaymentMethod>;
   created_at: Timestamp;
   updated_at: Timestamp;
@@ -201,6 +218,7 @@ export interface ClubGroupTable {
   updated_at: Timestamp;
   import_run_id: Generated<string | null>;
   portal_overrides: Generated<unknown>;
+  requires_police_check: Generated<boolean>;
 }
 
 export interface GroupMembershipTable {
@@ -266,6 +284,9 @@ export interface FeePlanTable {
   status: Generated<'active' | 'retired'>;
   created_at: Timestamp;
   updated_at: Timestamp;
+  account_id: Generated<string | null>;
+  sphere: Generated<Sphere | null>;
+  cost_center_id: Generated<string | null>;
 }
 
 export interface FeePlanVersionTable {
@@ -294,6 +315,20 @@ export interface FeeAssignmentTable {
   override_cents: number | null;
   override_reason: string | null;
   created_at: Timestamp;
+}
+
+export interface FeeAdjustmentTable {
+  id: Generated<string>;
+  organization_id: string;
+  assignment_id: string;
+  kind: 'pause' | 'reduction';
+  starts_on: string;
+  ends_on: string;
+  reduction_cents: number | null;
+  reduction_percent: number | null;
+  reason: string;
+  created_by: string | null;
+  created_at: Generated<Date>;
 }
 
 export interface FeeRunTable {
@@ -352,6 +387,9 @@ export interface InvoiceLineTable {
   tax_rate: ColumnType<string, string | number | undefined, string | number>;
   assessment_id: string | null;
   discount: Generated<boolean>;
+  account_id: Generated<string | null>;
+  sphere: Generated<Sphere | null>;
+  cost_center_id: Generated<string | null>;
 }
 
 export interface AssessmentTable {
@@ -383,6 +421,8 @@ export interface AllocationTable {
   reversed_at: Date | null;
   bank_transaction_id: Generated<string | null>;
   collection_item_id: Generated<string | null>;
+  import_run_id: Generated<string | null>;
+  journal_entry_id: string | null;
 }
 
 export interface DunningEventTable {
@@ -424,7 +464,7 @@ export interface SepaMandateTable {
   iban_last4: string;
   bic: string | null;
   type: Generated<'recurrent' | 'one_off'>;
-  status: Generated<'pending_evidence' | 'active' | 'revoked' | 'expired'>;
+  status: Generated<'pending_evidence' | 'active' | 'revoked' | 'expired' | 'final'>;
   first_collected: Generated<boolean>;
   amended_from_iban_encrypted: string | null;
   amendment_pending: Generated<boolean>;
@@ -434,6 +474,9 @@ export interface SepaMandateTable {
   created_at: Timestamp;
   updated_at: Timestamp;
   import_run_id: Generated<string | null>;
+  imported_from: string | null;
+  imported_first_collected: Generated<boolean>;
+  imported_last_collected_on: string | null;
 }
 
 export interface CollectionRunTable {
@@ -529,6 +572,23 @@ export interface BankTransactionTable {
   note: string | null;
   created_at: Timestamp;
   journal_entry_id: string | null;
+}
+
+export interface BankRuleTable {
+  id: Generated<string>;
+  organization_id: string;
+  name: string;
+  counterparty_contains: string | null;
+  iban_hash: string | null;
+  iban_masked: string | null;
+  purpose_contains: string | null;
+  account_id: string | null;
+  sphere: Sphere | null;
+  cost_center_id: string | null;
+  person_id: string | null;
+  auto_book: Generated<boolean>;
+  created_by: string | null;
+  created_at: Generated<Timestamp>;
 }
 
 export interface ReturnDebitTable {
@@ -748,7 +808,7 @@ export interface ApplicationTable {
 export interface ImportRunTable {
   id: Generated<string>;
   organization_id: string;
-  kind: Generated<'members'>;
+  kind: Generated<'members' | 'datev' | 'mandates'>;
   file_name: string | null;
   file_sha256: string;
   preset: string | null;
@@ -840,6 +900,7 @@ export interface JournalEntryTable {
   reverses_id: string | null;
   created_by: string | null;
   created_at: Generated<Date>;
+  import_key: Generated<string | null>;
 }
 
 export interface JournalLineTable {
@@ -873,6 +934,21 @@ export interface ContactLogTable {
   file_id: string | null;
   private: Generated<boolean>;
   created_by: string;
+  created_at: Generated<Date>;
+}
+
+export interface PoliceCheckTable {
+  id: Generated<string>;
+  organization_id: string;
+  person_id: string;
+  kind: Generated<'police_check'>;
+  inspected_on: string;
+  issued_on: string;
+  inspected_by: string;
+  relevant_entry: boolean;
+  valid_until: string;
+  note: string | null;
+  created_by: string | null;
   created_at: Generated<Date>;
 }
 
@@ -954,6 +1030,7 @@ export interface Database {
   audit_event: AuditEventTable;
   number_sequence: NumberSequenceTable;
   person: PersonTable;
+  debtor: DebtorTable;
   member: MemberTable;
   club_group: ClubGroupTable;
   group_membership: GroupMembershipTable;
@@ -963,6 +1040,7 @@ export interface Database {
   fee_plan: FeePlanTable;
   fee_plan_version: FeePlanVersionTable;
   fee_assignment: FeeAssignmentTable;
+  fee_adjustment: FeeAdjustmentTable;
   fee_run: FeeRunTable;
   invoice: InvoiceTable;
   invoice_line: InvoiceLineTable;
@@ -977,6 +1055,7 @@ export interface Database {
   collection_item_invoice: CollectionItemInvoiceTable;
   bank_statement_import: BankStatementImportTable;
   bank_transaction: BankTransactionTable;
+  bank_rule: BankRuleTable;
   return_debit: ReturnDebitTable;
   calendar: CalendarTable;
   event: EventTable;
@@ -1043,6 +1122,7 @@ export interface Database {
   inventory_item: InventoryItemTable;
   inventory_loan: InventoryLoanTable;
   contact_log: ContactLogTable;
+  police_check: PoliceCheckTable;
   offer: OfferTable;
   offer_line: OfferLineTable;
   task: TaskTable;
@@ -1166,6 +1246,9 @@ export interface ArticleTable {
   tax_rate: Generated<number>;
   archived_at: Date | null;
   created_at: Generated<Date>;
+  account_id: Generated<string | null>;
+  sphere: Generated<Sphere | null>;
+  cost_center_id: Generated<string | null>;
 }
 
 export interface AssemblyTable {

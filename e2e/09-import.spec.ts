@@ -4,7 +4,7 @@ import { signIn } from './helpers.ts';
 test('import: easyVerein CSV with dry run, import and rollback', async ({ page }) => {
   await signIn(page);
   await page.goto('/einstellungen/import');
-  await page.getByLabel('CSV-Datei').setInputFiles('tests/fixtures/easyverein-members.csv');
+  await page.getByLabel('CSV- oder XLSX-Datei').setInputFiles('tests/fixtures/easyverein-members.csv');
   await page.getByRole('button', { name: 'Probelauf' }).click();
   await expect(page.getByRole('table', { name: 'Spaltenzuordnung' })).toBeVisible();
   await expect(page.getByLabel('Ziel für Lieblingsfarbe')).toHaveValue('');

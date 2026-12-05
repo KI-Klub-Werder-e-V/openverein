@@ -143,7 +143,8 @@ describe('rate limit', () => {
     await hit();
     const third = await hit();
     expect(third.statusCode).toBe(429);
-    expect(third.json().title).toBe('Zu viele Anfragen. Bitte warte einen Moment.');
+    expect(third.json().title).toBe('Zu viele Anfragen.');
+    expect(third.json().detail).toMatch(/^Bitte warte noch \d+ Sekunden und versuch es dann noch einmal\.$/);
     await strict.close();
   });
 
