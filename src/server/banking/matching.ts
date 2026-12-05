@@ -97,8 +97,9 @@ export async function processReturn(tx: Db, t: Tx, itemId: string, actor: AuditA
   const item = await tx.selectFrom('collection_item').selectAll().where('id', '=', itemId).forUpdate().executeTakeFirstOrThrow();
   if (!['included', 'settled'].includes(item.status)) throw new Problem(409, 'not-returnable', 'Diese Einzugsposition ist schon zurückgegeben oder zurückgezogen.');
   if (-t.amount_cents < item.amount_cents) throw new Problem(409, 'amount-mismatch', 'Die Belastung ist kleiner als der eingezogene Betrag. Prüfe die Zuordnung von Hand.');
-  const allocations = await tx.selectFrom('allocation').select(['id', 'invoice_id']).where('collection_item_id', '=', itemId).where('status', '=', 'confirmed').execute();
-  // Item first, then its invoices in id order: the same order as settleItems.
+  // Lock order item → allocations → invoices, each in id order, as settleItems and every payment reversal. The locked
+  // read rechecks the status, so a payment taken back meanwhile is left alone.
+  const allocations = await tx.selectFrom('allocation').select(['id', 'invoice_id']).where('collection_item_id', '=', itemId).where('status', '=', 'confirmed').orderBy('id').forUpdate().execute();
   if (allocations.length) await tx.selectFrom('invoice').select('id').where('id', 'in', allocations.map((a) => a.invoice_id)).orderBy('id').forUpdate().execute();
   for (const a of allocations) {
     await tx.updateTable('allocation').set({ status: 'reversed', reversed_at: new Date() }).where('id', '=', a.id).execute();
