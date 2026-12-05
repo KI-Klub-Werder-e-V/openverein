@@ -9,7 +9,7 @@ import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { assertCashNotNegative, bookingLines, lockJournal, postEntry, reverseEntry, syncAllocations, unpostedPayments } from '../ledger/service.ts';
 import { orgToday } from '../members/query.ts';
-import { requireClubWide, requirePermission, requireStepUp, type Actor } from '../policy.ts';
+import { requireClubWide, requireStepUp, type Actor } from '../policy.ts';
 import { refreshPayment } from '../invoices/service.ts';
 
 const tags = ['ledger'];
@@ -309,7 +309,7 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
     if (await db.selectFrom('bank_transaction').select('id').where('journal_entry_id', '=', req.params.id).executeTakeFirst()) throw new Problem(409, 'bank-entry', 'Diese Buchung gehört zu einer Kontobewegung.', 'Nimm sie unter Bank bei der Bewegung zurück; die Buchung wird dabei storniert.');
     // A DATEV entry that paid an invoice takes that payment back with it, so the invoice is open again.
     const paysInvoice = original.source === 'import' && !!(await db.selectFrom('allocation').select('id').where('journal_entry_id', '=', req.params.id).where('status', '=', 'confirmed').executeTakeFirst());
-    if (paysInvoice) requirePermission(actor, 'invoices', 'write');
+    if (paysInvoice) requireClubWide(actor, 'invoices', 'write');
     if (original.source === 'donation') throw new Problem(409, 'donation-entry', 'Diese Buchung gehört zu einer Spende.', 'Mach die Spende unter Spenden ungültig; die Buchung wird dabei storniert.');
     const date = req.body?.date ?? today;
     if (date < original.entry_date) throw new Problem(400, 'validation', 'Das Storno kann nicht vor der Buchung liegen.');

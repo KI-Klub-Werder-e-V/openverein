@@ -226,6 +226,16 @@ describe('DATEV Buchungsstapel import', () => {
     // open period: the reversal takes the invoice payment back with it.
     expect((await admin.post('/ledger/lock', { lockDate: '2026-03-31' })).status).toBe(200);
     expect((await admin.post(`/ledger/imports/${run.body.id}/rollback`, {})).status).toBe(409);
+    // Taking back an invoice payment needs invoice rights for the whole club, not for a group.
+    const group = (await admin.post('/groups', { name: 'Fußball', shortCode: 'FB', kind: 'division', color: 'gruen' })).body.id;
+    const keys = Object.keys(((await admin.get('/roles')).body as { permissions: Record<string, string> }[])[0]!.permissions);
+    const role = async (name: string, perms: Record<string, string>) => (await admin.post('/roles', { name, permissions: { ...Object.fromEntries(keys.map((k) => [k, 'none'])), ...perms } })).body.id;
+    const invited = await admin.post('/users', { name: 'Kasse', email: 'kasse@example.org', grants: [{ roleId: await role('Buchhaltung', { ledger: 'write' }), scopeGroupIds: null }, { roleId: await role('Rechnungen FB', { invoices: 'write' }), scopeGroupIds: [group] }] });
+    const accepted = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token: invited.body.inviteToken, password: 'ein-sehr-langes-passwort' } });
+    const kasseCookie = `ov_session=${accepted.cookies.find((c) => c.name === 'ov_session')!.value}`;
+    if (accepted.json().mfa?.required) await enrollTotp(ctx.app, kasseCookie);
+    expect((await client(ctx.app, { cookie: kasseCookie }).post(`/ledger/entries/${entry('Beitrag Anna')}/reverse`, {})).status).toBe(403);
+
     const reverse = await admin.post(`/ledger/entries/${entry('Beitrag Anna')}/reverse`, {});
     expect(reverse.status, JSON.stringify(reverse.body)).toBe(201);
     expect((await admin.get(`/invoices/${inv.id}`)).body).toMatchObject({ status: 'open' });
