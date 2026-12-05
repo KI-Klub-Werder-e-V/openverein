@@ -61,7 +61,7 @@ Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgab
 
 Mitglieder melden sich unter `/portal` mit einem Code an, den sie per E-Mail bekommen. Kommt die Mail nicht an, gibt ein Admin im Mitglied einen „Portal-Code“ aus.
 
-Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre Zuwendungsbestätigungen und die freigegebenen Dokumente. Sie können Auslagen einreichen, an Umfragen teilnehmen und kündigen. Was sie im Portal dürfen, stellst Du unter Einstellungen → Verein → Mitgliederportal ein; jede Gruppe kann einzelne Punkte erlauben oder verbieten. Änderungen an Name, Adresse oder Bankverbindung prüft der Verein, bevor sie gelten. Sie stehen auf der Übersicht.
+Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre Zuwendungsbestätigungen und die freigegebenen Dokumente. Unter „Termine“ sehen sie außerdem die für sie sichtbaren Termine der nächsten Monate, sagen bei kostenlosen Terminen zu oder ab und abonnieren ihren persönlichen Kalender in Google, Apple oder Outlook. Sie können Auslagen einreichen, an Umfragen teilnehmen und kündigen. Was sie im Portal dürfen, stellst Du unter Einstellungen → Verein → Mitgliederportal ein; jede Gruppe kann einzelne Punkte erlauben oder verbieten. Änderungen an Name, Adresse oder Bankverbindung prüft der Verein, bevor sie gelten. Sie stehen auf der Übersicht.
 
 ## 9. Datenschutz
 
