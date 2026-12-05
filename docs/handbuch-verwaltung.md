@@ -35,6 +35,8 @@ Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgab
 
 - **Kalender** (Termine → „Kalender“): zum Beispiel Training für alle oder Vorstand nur für den Vorstand. Je Kalender gibt es einen Abo-Link für Google, Apple oder Outlook, und auf Wunsch einen öffentlichen Kalender für die Vereinswebsite.
 - **Termine** mit Wiederholung, Höchstzahl, Warteliste und Teilnahmegebühr. Für Kinder bis zu einem Alter ist auch eine ermäßigte Gebühr möglich. Mit Gebühr bekommt jede Zusage automatisch eine Rechnung.
+- **Termin ohne Rückmeldung**: Beim Anlegen kannst Du „Rückmeldungen einsammeln“ abwählen. Dann steht der Termin einfach fest — kein Zu- und Absagen, keine Teilnehmerliste. Passt für Sommerfest, Hallendienst oder Mitgliederversammlung.
+- **Später ändern**: „Bearbeiten …“ im Termin öffnet Titel, Kalender, Datum, Ort, Wiederholung und Beschreibung. Dort schaltest Du Rückmeldungen auch nachträglich ein oder aus; vorhandene Antworten bleiben erhalten und erscheinen wieder, sobald Du sie erneut einschaltest. Bei einer Serie wählst Du, ob die Änderung nur diesen Termin, diesen und alle folgenden oder die ganze Serie betrifft.
 - **ICS importieren**: Termine aus einer Kalenderdatei übernehmen, zum Beispiel den Hallenplan. Ein zweiter Import derselben Datei legt nichts doppelt an.
 - **Anwesenheit** trägst Du ab Beginn eines Termins ein. „Anwesenheit {Jahr}“ im Kalender lädt die Liste für Zuschussanträge herunter.
 - **Ohne Netz in der Halle**: Öffne den Termin, solange Du noch Verbindung hast. Was Du danach ohne Verbindung einträgst, wartet auf dem Gerät und wird gesendet, sobald wieder Netz da ist. Lass den Browser bis dahin offen.
