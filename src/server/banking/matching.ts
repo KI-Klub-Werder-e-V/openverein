@@ -58,7 +58,8 @@ async function allocate(tx: Db, t: Tx, invoiceId: string, amountCents: number, m
  */
 async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: AuditActor | null): Promise<boolean> {
   const plan: { itemId: string; invoiceId: string; amount: number }[] = [];
-  // Invoices are locked in id order everywhere (collection runs, bank allocation, DATEV import), so two writers never deadlock.
+  // Lock order: collection items, then their invoices, each in id order (as processReturn and every other invoice writer).
+  await tx.selectFrom('collection_item').select('id').where('id', 'in', itemIds).orderBy('id').forUpdate().execute();
   await tx.selectFrom('invoice').select('id').where('id', 'in', tx.selectFrom('collection_item_invoice').select('invoice_id').where('item_id', 'in', itemIds).where('live', '=', true)).orderBy('id').forUpdate().execute();
   for (const itemId of itemIds) {
     const item = await tx.selectFrom('collection_item').select(['status', 'amount_cents']).where('id', '=', itemId).forUpdate().executeTakeFirstOrThrow();
@@ -97,6 +98,8 @@ export async function processReturn(tx: Db, t: Tx, itemId: string, actor: AuditA
   if (!['included', 'settled'].includes(item.status)) throw new Problem(409, 'not-returnable', 'Diese Einzugsposition ist schon zurückgegeben oder zurückgezogen.');
   if (-t.amount_cents < item.amount_cents) throw new Problem(409, 'amount-mismatch', 'Die Belastung ist kleiner als der eingezogene Betrag. Prüfe die Zuordnung von Hand.');
   const allocations = await tx.selectFrom('allocation').select(['id', 'invoice_id']).where('collection_item_id', '=', itemId).where('status', '=', 'confirmed').execute();
+  // Item first, then its invoices in id order: the same order as settleItems.
+  if (allocations.length) await tx.selectFrom('invoice').select('id').where('id', 'in', allocations.map((a) => a.invoice_id)).orderBy('id').forUpdate().execute();
   for (const a of allocations) {
     await tx.updateTable('allocation').set({ status: 'reversed', reversed_at: new Date() }).where('id', '=', a.id).execute();
     await refreshPayment(tx, a.invoice_id);
