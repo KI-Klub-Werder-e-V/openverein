@@ -47,3 +47,11 @@ Wechselt bei **gleicher Kontoinhaber:in** nur die Bankverbindung, MUSS (SHALL) d
 #### Scenario: Widerrufenes Mandat
 - **WHEN** für ein widerrufenes Mandat eine neue Bankverbindung übernommen werden soll
 - **THEN** wird die Aktion abgelehnt und auf ein neues Mandat verwiesen
+
+#### Scenario: Mandat in einem laufenden Einzug
+- **WHEN** ein erzeugter, heruntergeladener oder eingereichter Einzug das Mandat enthält
+- **THEN** wird die neue Bankverbindung mit 409 abgelehnt, bis der Einzug freigegeben oder gutgeschrieben ist
+
+#### Scenario: Zahler:in ohne Mitgliedschaft
+- **WHEN** das Mandat einer Person ohne Mitgliedschaft gehört und der Zugang nur für einzelne Abteilungen gilt
+- **THEN** wird die Aktion mit 403 abgelehnt; nur ein Zugang für den ganzen Verein darf sie ausführen

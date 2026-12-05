@@ -132,7 +132,10 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!m) throw notFound('Mandat');
       if (m.status !== 'active' && m.status !== 'pending_evidence') throw new Problem(409, 'not-active', 'Nur ein aktives Mandat lässt sich auf eine neue Bankverbindung umstellen.', 'Für ein widerrufenes Mandat brauchst Du ein neues Mandat mit Unterschrift.');
       const member = await tx.selectFrom('member').select('id').where('person_id', '=', m.person_id).executeTakeFirst();
+      // A payer without a membership sits in no division: only a club-wide grant may change its account.
       if (member) await loadMemberRow(tx, actor, member.id, 'write', 'sepa');
+      else requireClubWide(actor, 'write');
+      await assertNotInLiveRun(tx, m.id);
       await amendMandateIban(tx, actor, m, req.body.iban, req.body.bic ?? null);
       const after = await tx.selectFrom('sepa_mandate').selectAll().where('id', '=', m.id).executeTakeFirstOrThrow();
       return mandateDto(actor, after);

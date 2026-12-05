@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { decrypt } from '../src/server/crypto.ts';
-import { client, reset, setupClub, testApp } from './helpers.ts';
+import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -9,9 +9,11 @@ const OLD_IBAN = 'DE89370400440532013000';
 const NEW_IBAN = 'DE02120300000000202051';
 
 let admin: ReturnType<typeof client>;
+let adminCookie: string;
 beforeEach(async () => {
   await reset(ctx.db);
-  admin = client(ctx.app, { cookie: (await setupClub(ctx.app)).cookie });
+  adminCookie = (await setupClub(ctx.app)).cookie;
+  admin = client(ctx.app, { cookie: adminCookie });
   await admin.patch('/organization', { creditorId: 'DE98ZZZ09999999999' });
 });
 
@@ -61,5 +63,31 @@ describe('neue Bankverbindung zum bestehenden Mandat', () => {
     const m = await mandate(await member());
     const res = await admin.post(`/mandates/${m.id}/account`, { iban: 'DE00000000000000000000' });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('neue Bankverbindung: Sperren', () => {
+  it('weist die Umstellung ab, solange ein Einzug mit dem Mandat läuft', async () => {
+    const m = await mandate(await member());
+    const org = (await row(m.id)).organization_id;
+    const bank = await ctx.db.insertInto('bank_account').values({ organization_id: org, name: 'Konto', iban: OLD_IBAN, opening_date: '2024-01-01' }).returning('id').executeTakeFirstOrThrow();
+    const run = await ctx.db.insertInto('collection_run').values({ organization_id: org, kind: 'debit', bank_account_id: bank.id, collection_date: '2030-01-02', status: 'generated' }).returning('id').executeTakeFirstOrThrow();
+    await ctx.db.insertInto('collection_item').values({ organization_id: org, run_id: run.id, mandate_id: m.id, person_id: (await row(m.id)).person_id, end_to_end_id: 'E2E-1', amount_cents: 1000 }).execute();
+    const res = await admin.post(`/mandates/${m.id}/account`, { iban: NEW_IBAN });
+    expect(res.status).toBe(409);
+    expect(res.body.type).toContain('mandate-in-run');
+    expect(decrypt((await row(m.id)).iban_encrypted)).toBe(OLD_IBAN);
+  });
+
+  it('verlangt für Zahler:innen ohne Mitgliedschaft einen Zugang für den ganzen Verein', async () => {
+    const m = await mandate(await member());
+    const before = await row(m.id);
+    const payer = await ctx.db.insertInto('person').values({ organization_id: before.organization_id, first_name: 'Paul', last_name: 'Zahler' }).returning('id').executeTakeFirstOrThrow();
+    await ctx.db.updateTable('sepa_mandate').set({ person_id: payer.id }).where('id', '=', m.id).execute();
+    const tennis = (await admin.post('/groups', { name: 'Tennis', shortCode: 'TEN', kind: 'division' })).body.id as string;
+    const lead = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Kassenwart', [tennis]) });
+    expect((await lead.post(`/mandates/${m.id}/account`, { iban: NEW_IBAN })).status).toBe(403);
+    expect(decrypt((await row(m.id)).iban_encrypted)).toBe(OLD_IBAN);
+    expect((await admin.post(`/mandates/${m.id}/account`, { iban: NEW_IBAN })).status).toBe(200);
   });
 });
