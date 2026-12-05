@@ -347,11 +347,11 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       for (const r of p.planned) {
         if (r.action !== 'create') continue;
-        await postEntry(tx, org, { date: r.date, text: r.text, source: 'import', sourceId: run.id, createdBy: actor.userId, importKey: r.key, lines: r.lines.map((l) => (l.accountId === SALDO ? { ...l, accountId: saldo } : l)) });
+        const entry = await postEntry(tx, org, { date: r.date, text: r.text, source: 'import', sourceId: run.id, createdBy: actor.userId, importKey: r.key, lines: r.lines.map((l) => (l.accountId === SALDO ? { ...l, accountId: saldo } : l)) });
         if (r.invoiceId) {
           // The entry above carries the money; the allocation only settles the invoice (see syncAllocations).
           const money = r.lines[0]!.accountId;
-          const a = await tx.insertInto('allocation').values({ organization_id: org, invoice_id: r.invoiceId, amount_cents: r.amountCents, booked_on: r.date, method: money === p.cashAccountId ? 'cash' : 'transfer', note: `DATEV-Import${req.body.fileName ? ` ${req.body.fileName}` : ''}, Zeile ${r.line}`.slice(0, 500), created_by: actor.userId, import_run_id: run.id }).returning('id').executeTakeFirstOrThrow();
+          const a = await tx.insertInto('allocation').values({ organization_id: org, invoice_id: r.invoiceId, amount_cents: r.amountCents, booked_on: r.date, method: money === p.cashAccountId ? 'cash' : 'transfer', note: `DATEV-Import${req.body.fileName ? ` ${req.body.fileName}` : ''}, Zeile ${r.line}`.slice(0, 500), created_by: actor.userId, import_run_id: run.id, journal_entry_id: entry.id }).returning('id').executeTakeFirstOrThrow();
           await refreshPayment(tx, r.invoiceId);
           await audit(tx, org, actor, { action: 'invoice.payment', entityType: 'invoice', entityId: r.invoiceId, diff: { allocation: [null, a.id], amountCents: [null, r.amountCents], source: [null, `import ${run.id}`] } });
         }
