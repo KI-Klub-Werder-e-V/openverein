@@ -63,6 +63,8 @@ async function bookMovements(tx: Db, organizationId: string, userId: string | nu
 
 /** Pays invoices from an open incoming movement; the caller checks the sum. */
 async function allocateInvoices(tx: Db, organizationId: string, userId: string | null, t: { id: string; booking_date: string }, allocations: { invoiceId: string; amountCents: number }[]) {
+  // Invoices are locked in id order everywhere (DATEV import, collection runs), so two payers never deadlock.
+  if (allocations.length) await tx.selectFrom('invoice').select('id').where('organization_id', '=', organizationId).where('id', 'in', allocations.map((a) => a.invoiceId)).orderBy('id').forUpdate().execute();
   for (const a of allocations) {
     const inv = await tx.selectFrom('invoice').select(['id', 'status', 'total_cents', 'paid_cents', 'kind']).where('id', '=', a.invoiceId).where('organization_id', '=', organizationId).forUpdate().executeTakeFirst();
     if (!inv || !['open', 'partially_paid'].includes(inv.status) || inv.kind === 'credit_note') throw new Problem(409, 'not-open', 'Eine der Rechnungen ist nicht offen.');

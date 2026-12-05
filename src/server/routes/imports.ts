@@ -75,8 +75,8 @@ const splitGroups = (v?: string) => [...new Map((v ?? '').split(/[,;|\n]/).map((
 /** Group columns and the kind of group a new name becomes (PM: tags → segment groups, M08). */
 const groupColumns = (preset: Preset): [Target, GroupKind][] => [['departments', 'division'], ['groups', preset === 'campai' ? 'team' : 'segment'], ['tags', 'segment']];
 
-/** debtor.number allows up to 999 999 999; an imported number must leave the counter room for the next one. */
-const MAX_DEBTOR = 999_999_999;
+/** debtor.number allows nine digits; imported numbers stay at eight so the counter above them never runs out. */
+const MAX_DEBTOR = 99_999_999;
 
 /** Locks the club's debtor counter (ov_assign_debtor_number takes the same row lock), creating it first so a club without invoices locks too. */
 async function lockDebtorCounter(tx: Db, organizationId: string) {
@@ -174,8 +174,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       let debtorNumber: number | undefined;
       if (row.debtorNumber) {
         const n = /^\d{1,9}$/.test(row.debtorNumber) ? Number(row.debtorNumber) : 0;
-        if (n > 0 && n < MAX_DEBTOR) debtorNumber = n;
-        else errors.push(n ? `Debitornummer ${n} ist zu groß: Danach wäre keine neue Debitornummer mehr frei.` : `Debitornummer „${row.debtorNumber}“ ist keine Zahl (höchstens neun Ziffern).`);
+        if (n > 0 && n <= MAX_DEBTOR) debtorNumber = n;
+        else errors.push(n ? `Debitornummer ${n} ist zu groß: Übernommen werden höchstens acht Ziffern, damit neue Debitornummern frei bleiben.` : `Debitornummer „${row.debtorNumber}“ ist keine Zahl (höchstens acht Ziffern).`);
       }
       const custom: Record<string, unknown> = {};
       for (const [id, v] of Object.entries(rawCustom)) {
@@ -540,8 +540,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       let debtorNumber: number | undefined;
       if (row.debtorNumber) {
         const n = /^\d{1,9}$/.test(row.debtorNumber) ? Number(row.debtorNumber) : 0;
-        if (n > 0 && n < MAX_DEBTOR) debtorNumber = n;
-        else errors.push(n ? `Debitornummer ${n} ist zu groß: Danach wäre keine neue Debitornummer mehr frei.` : `Debitornummer „${row.debtorNumber}“ ist keine Zahl (höchstens neun Ziffern).`);
+        if (n > 0 && n <= MAX_DEBTOR) debtorNumber = n;
+        else errors.push(n ? `Debitornummer ${n} ist zu groß: Übernommen werden höchstens acht Ziffern, damit neue Debitornummern frei bleiben.` : `Debitornummer „${row.debtorNumber}“ ist keine Zahl (höchstens acht Ziffern).`);
       }
       // Who pays: by debtor number (already taken over) or by membership number.
       const byDebtor = debtorNumber ? await q.selectFrom('debtor').select('person_id').where('organization_id', '=', actor.organizationId).where('number', '=', debtorNumber).executeTakeFirst() : undefined;

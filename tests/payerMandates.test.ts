@@ -2,7 +2,7 @@ import { inflateRawSync } from 'node:zlib';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { addBusinessDays } from '../src/server/sepa/pain.ts';
-import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, lowerInvoiceHeldWhileWaiting, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -83,8 +83,9 @@ describe('debtor numbers', () => {
 
   it('refuses a number that leaves no room, and never burns a number for a payer who got one while waiting', async () => {
     await member('Alt', '1');
-    const big = await admin.post('/imports/mandates/preview', { content: 'Mitgliedsnummer;Debitornummer\n1;999999999\n' });
-    expect(big.body.rows[0]).toMatchObject({ action: 'error', messages: ['Debitornummer 999999999 ist zu groß: Danach wäre keine neue Debitornummer mehr frei.'] });
+    const big = await admin.post('/imports/mandates/preview', { content: 'Mitgliedsnummer;Debitornummer\n1;100000000\n' });
+    expect(big.body.rows[0]).toMatchObject({ action: 'error', messages: ['Debitornummer 100000000 ist zu groß: Übernommen werden höchstens acht Ziffern, damit neue Debitornummern frei bleiben.'] });
+    expect((await admin.post('/imports/mandates/preview', { content: 'Mitgliedsnummer;Debitornummer\n1;99999999\n' })).body.rows[0].action).toBe('update');
 
     // Two assignments for the same person: the second waits for the counter and must not move it again.
     const p = await member('Bald', '2');
@@ -187,6 +188,18 @@ describe('mandate import', () => {
     expect((await admin.post(`/collection-runs/${r.body.id}/release`, { reason: 'Falsches Datum', confirmNotSubmitted: true })).status).toBe(200);
     expect((await admin.get(`/members/${a.id}/mandates`)).body[0]).toMatchObject({ firstCollected: true, lastCollectedOn: '2025-02-03' });
     expect((await admin.get(`/members/${b.id}/mandates`)).body[0]).toMatchObject({ firstCollected: false, lastCollectedOn: null });
+  });
+
+  it('locks the invoices of a collection run in id order', async () => {
+    const [a, b] = [await member('Eins', '1'), await member('Zwei', '2')];
+    for (const m of [a, b]) {
+      await admin.patch(`/members/${m.id}/payment-method`, { paymentMethod: 'direct_debit' });
+      await admin.post(`/members/${m.id}/mandates`, { signedOn: '2024-01-15', accountHolder: 'Test', iban: 'DE02120300000000202051' });
+    }
+    const ids: [string, string] = [await issue(a.id), await issue(b.id)];
+    const { held, result } = await lowerInvoiceHeldWhileWaiting(ctx.db, ids, (order) => admin.post('/collection-runs', { bankAccountId: accountId, collectionDate: addBusinessDays(today(), 5), invoiceIds: order }));
+    expect(held).toBe(true);
+    expect((result as { status: number; body: unknown }).status, JSON.stringify((result as { body: unknown }).body)).toBe(201);
   });
 
   it('needs sepa write and the right to see IBANs, and stays inside the club', async () => {
