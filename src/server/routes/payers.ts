@@ -7,8 +7,8 @@ import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
 import { FONT, FONT_BOLD } from '../invoices/pdf.ts';
-import { loadMemberRow } from '../members/query.ts';
-import { requirePermission } from '../policy.ts';
+import { applyScope, loadMemberRow } from '../members/query.ts';
+import { requireClubWide, requirePermission } from '../policy.ts';
 
 const tags = ['members'];
 const idParam = z.object({ id: z.uuid() });
@@ -62,6 +62,8 @@ export const payerRoutes: FastifyPluginAsyncZod = async (app) => {
       .$if(!!household, (q) => q.where('member.household_id', '=', household!.id))
       .$if(!household, (q) => q.where('member.id', '=', row.id))
       .where('member.status', 'not in', ['former', 'rejected'])
+      // Household members outside a group-limited fees grant stay hidden, with their fee plans.
+      .where(applyScope(actor, today, 'read', 'fees'))
       .orderBy('member.membership_number')
       .execute();
     return {
@@ -73,14 +75,15 @@ export const payerRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/members/:id/statement', { schema: { tags, summary: 'Kontoauszug der zahlenden Person: Rechnungen, Gutschriften und Zahlungen mit Saldo (positiv = offen gegenüber dem Verein)', params: idParam, response: { 200: statement } } }, async (req) => {
     const actor = requireActor(req);
-    requirePermission(actor, 'invoices', 'read');
+    // The statement covers every invoice of the payer, also those of household members outside a group scope.
+    requireClubWide(actor, 'invoices', 'read');
     const { row } = await loadMemberRow(db, actor, req.params.id, 'read', 'invoices');
     return buildStatement(db, actor.organizationId, (await payerOf(db, row.id)).personId);
   });
 
   app.get('/members/:id/statement.pdf', { schema: { tags, summary: 'Kontoauszug der zahlenden Person als PDF', params: idParam } }, async (req, reply) => {
     const actor = requireActor(req);
-    requirePermission(actor, 'invoices', 'read');
+    requireClubWide(actor, 'invoices', 'read');
     const { row, today } = await loadMemberRow(db, actor, req.params.id, 'read', 'invoices');
     const s = await buildStatement(db, actor.organizationId, (await payerOf(db, row.id)).personId);
     const org = await db.selectFrom('organization').select(['name', 'is_demo']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();

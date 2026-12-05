@@ -385,9 +385,11 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
       await audit(tx, actor.organizationId, actor, { action: 'bank_transaction.allocated', entityType: 'bank_transaction', entityId: t.id, diff: { allocations: [null, req.body.allocations] } });
       // "Künftig Zahlungen von diesem Konto … vorschlagen": a payer rule for this IBAN, once.
       if (req.body.remember && t.counterparty_iban_hash) {
-        const inv = await tx.selectFrom('invoice').innerJoin('person', 'person.id', 'invoice.recipient_person_id').select(['invoice.recipient_person_id', 'person.first_name', 'person.last_name', 'person.company_name']).where('invoice.id', '=', req.body.allocations[0]!.invoiceId).executeTakeFirstOrThrow();
+        const { recipient_person_id } = await tx.selectFrom('invoice').select('recipient_person_id').where('invoice.id', '=', req.body.allocations[0]!.invoiceId).executeTakeFirstOrThrow();
+        // Shared lock against a concurrent anonymisation (which deletes payer rules under its row lock).
+        const inv = { recipient_person_id, ...(await tx.selectFrom('person').select(['first_name', 'last_name', 'company_name', 'anonymised_at']).where('id', '=', recipient_person_id).forShare().executeTakeFirstOrThrow()) };
         const known = await tx.selectFrom('bank_rule').select('id').where('organization_id', '=', actor.organizationId).where('iban_hash', '=', t.counterparty_iban_hash).where('person_id', '=', inv.recipient_person_id).executeTakeFirst();
-        if (!known) {
+        if (!known && !inv.anonymised_at) {
           const name = `Zahlungen für ${inv.company_name ?? [inv.first_name, inv.last_name].filter(Boolean).join(' ')}`.slice(0, 100);
           const r = await tx.insertInto('bank_rule').values({ organization_id: actor.organizationId, name, iban_hash: t.counterparty_iban_hash, iban_masked: t.counterparty_iban_encrypted ? maskIban(decrypt(t.counterparty_iban_encrypted)) : null, person_id: inv.recipient_person_id, created_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
           await audit(tx, actor.organizationId, actor, { action: 'bank_rule.created', entityType: 'bank_rule', entityId: r.id, diff: { name: [null, name], learnedFrom: [null, t.id] } });
@@ -569,6 +571,11 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     };
   }
 
+  /** Shared lock on a rule's payer: an anonymisation (which deletes payer rules under its row lock) cannot interleave. */
+  async function lockPayer(tx: Db, personId: string | null) {
+    if (personId && !(await tx.selectFrom('person').select('id').where('id', '=', personId).where('anonymised_at', 'is', null).forShare().executeTakeFirst())) throw invalid('personId', 'Person nicht gefunden.');
+  }
+
   app.get('/bank-rules', { schema: { tags, summary: 'Buchungsregeln für Kontobewegungen', response: { 200: z.array(bankRule) } } }, async (req) => {
     const actor = requireActor(req);
     requireBanking(actor, 'read');
@@ -580,6 +587,7 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     requireBanking(actor, 'write');
     const { values } = await ruleValues(actor, req.body);
     const id = await db.transaction().execute(async (tx) => {
+      await lockPayer(tx, values.person_id);
       const r = await tx.insertInto('bank_rule').values({ organization_id: actor.organizationId, ...values, created_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
       await audit(tx, actor.organizationId, actor, { action: 'bank_rule.created', entityType: 'bank_rule', entityId: r.id, diff: { name: [null, values.name], accountId: [null, values.account_id], personId: [null, values.person_id], autoBook: [null, values.auto_book] } });
       return r.id;
@@ -595,6 +603,7 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!old) throw notFound('Regel');
     const { values } = await ruleValues(actor, req.body, old);
     await db.transaction().execute(async (tx) => {
+      await lockPayer(tx, values.person_id);
       await tx.updateTable('bank_rule').set(values).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).execute();
       await audit(tx, actor.organizationId, actor, { action: 'bank_rule.updated', entityType: 'bank_rule', entityId: req.params.id, diff: { name: [null, values.name], accountId: [null, values.account_id], autoBook: [null, values.auto_book] } });
     });

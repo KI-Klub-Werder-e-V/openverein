@@ -73,7 +73,7 @@ const refresh = () =>
     pruneJobs(db),
     runGreetings(db).then((n) => n && app.log.info(`${n} greeting mails sent`)),
     pruneGreetings(db),
-    prunePoliceChecks(db).then((n) => n && app.log.info(`police check records of ${n} persons deleted (§ 72a)`)),
+    prunePoliceChecks(db).then((n) => n && app.log.info(`${n} police check records deleted (§ 72a)`)),
     runFeeSchedules(db).then((n) => n && app.log.info(`${n} scheduled fee-run previews created`)),
   ]).catch((err) => app.log.error(err));
 await refresh();

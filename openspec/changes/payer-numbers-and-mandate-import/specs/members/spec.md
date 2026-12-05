@@ -12,7 +12,7 @@ The system SHALL give a person a numeric debtor number when the first invoice ad
 - **THEN** the new payer gets 10501
 
 ### Requirement: Payer summary and account statement
-The system SHALL show for a member who pays (the household payer or the member), the payer's debtor number, the household, and the members whose fees the payer pays, to users who may read fees. Users who may read invoices SHALL see the payer's account statement: issued invoices, credit notes and cancellations and confirmed payments in date order with debit, credit and running balance (positive: owed to the club), as a table on the member and as PDF.
+The system SHALL show for a member who pays (the household payer or the member), the payer's debtor number, the household, and the members whose fees the payer pays (only those inside the user's fees scope), to users who may read fees. Users who may read invoices for the whole club SHALL see the payer's account statement (it spans every member the payer pays for, so a grant limited to groups is refused): issued invoices, credit notes and cancellations and confirmed payments in date order with debit, credit and running balance (positive: owed to the club), as a table on the member and as PDF.
 
 #### Scenario: Child in a household
 - **WHEN** a board member opens the fees tab of a child whose parent pays for the household

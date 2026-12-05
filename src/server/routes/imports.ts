@@ -13,7 +13,7 @@ import { notFound, Problem } from '../http/problem.ts';
 import { campaiReport, campaiReportDto, campaiReportInput } from '../imports/campai.ts';
 import { fieldsFor, writeCustom } from '../members/custom.ts';
 import { orgToday } from '../members/query.ts';
-import { requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
+import { requireClubWide, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
 import { insertMember } from './members.ts';
 import { insertMandate } from './sepa.ts';
 
@@ -429,6 +429,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       const run = await tx.selectFrom('import_run').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).where('kind', 'in', ['members', 'mandates']).forUpdate().executeTakeFirst();
       if (!run) throw notFound('Import');
       if (run.rolled_back_at) throw new Problem(409, 'rolled-back', 'Dieser Import ist schon rückgängig gemacht.');
+      // Deleting mandates needs the same rights as importing them (mandate runs, and member runs with an IBAN column).
+      if (run.kind === 'mandates' || (await tx.selectFrom('sepa_mandate').select('id').where('import_run_id', '=', run.id).executeTakeFirst())) mandateGuard(actor);
       const members = tx.selectFrom('member').select('id').where('import_run_id', '=', run.id);
       const persons = tx.selectFrom('person').select('id').where('import_run_id', '=', run.id);
       const groupsOfRun = tx.selectFrom('club_group').select('id').where('import_run_id', '=', run.id);
@@ -468,6 +470,10 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     requirePermission(actor, 'imports', 'read');
     requirePermission(actor, 'members', 'read');
     if (scopeOf(actor, 'members', 'read') !== null) throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', 'Der Abnahmebericht zählt den ganzen Verein.', { permission: 'members:read (ganzer Verein)' });
+    // Each section reads its own finance module: mandates, fee assignments, open invoices.
+    if (req.body.members || req.body.mandates) requireClubWide(actor, 'sepa', 'read');
+    if (req.body.subscriptions) requireClubWide(actor, 'fees', 'read');
+    if (req.body.openItems) requireClubWide(actor, 'invoices', 'read');
     return campaiReport(db, actor.organizationId, await orgToday(db, actor.organizationId), req.body);
   });
 
