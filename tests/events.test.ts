@@ -216,6 +216,10 @@ describe('events', () => {
     expect((await admin.put(`/events/${ev.eventId}/occurrences/${d}/participants/${m}`, { status: 'yes' })).status).toBe(200);
     expect((await admin.patch(`/events/${ev.eventId}`, { rsvp: false })).body.rsvp).toBe(false);
     expect((await admin.put(`/events/${ev.eventId}/occurrences/${d}/participants/${m}`, { status: 'no' })).status).toBe(409);
+    // Switching answers off only hides them: the earlier "yes" is still there when they are switched back on.
+    expect((await admin.patch(`/events/${ev.eventId}`, { rsvp: true })).body.rsvp).toBe(true);
+    const back = await admin.get(`/events/${ev.eventId}/occurrences/${d}`);
+    expect(back.body.participants.find((p: { memberId: string }) => p.memberId === m).status).toBe('yes');
   });
 
   it('Codex review #6: a single occurrence cannot take a new rule', async () => {
