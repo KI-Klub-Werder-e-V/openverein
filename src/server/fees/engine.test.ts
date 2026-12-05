@@ -52,6 +52,11 @@ describe('pause and reduction', () => {
     expect(total([pause('2026-01-05', '2026-01-08'), pause('2026-01-15', '2026-01-20')], monthly, '2026-01-31')).toBe(1000);
     expect(total([pause('2026-03-10', '2026-03-20')], plan(), '2026-12-31')).toBe(12000);
     expect(total([pause('2026-03-10', '2026-03-20')], plan({ proration: 'none' }), '2026-12-31')).toBe(12000);
+    // Entry-anchored month 15 Jan–14 Feb: both parts lie in the period's one month.
+    const entry = run([assignment({ validFrom: '2026-01-15', adjustments: [pause('2026-01-20', '2026-01-25')] })], [plan({ amountCents: 1000, intervalMonths: 1, anchor: 'entry' })], { until: '2026-02-10' });
+    expect(entry.lines.reduce((sum, l) => sum + l.amountCents, 0)).toBe(1000);
+    // Rounded once over the period, not per part.
+    expect(total([pause('2026-06-10', '2026-06-20')], plan({ amountCents: 10001 }), '2026-12-31')).toBe(10001);
   });
 
   it('applies to a one-off fee at its charge date', () => {
