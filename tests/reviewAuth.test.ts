@@ -90,6 +90,20 @@ describe('payer statement', () => {
     const treasurer = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Kassenwart') });
     expect((await treasurer.get(`/members/${child.id}/statement`)).body.balanceCents).toBe(12000);
   });
+
+  it('lists only household members inside the fees scope', async () => {
+    const a = (await admin.post('/groups', { name: 'Fußball', shortCode: 'FB' })).body;
+    const b = (await admin.post('/groups', { name: 'Tennis', shortCode: 'TN' })).body;
+    const parent = await member('Eltern');
+    const inA = await member('KindA', a.id);
+    const inB = await member('KindB', b.id);
+    expect((await admin.post('/households', { name: 'Familie', payerPersonId: parent.personId, memberIds: [parent.id, inA.id, inB.id] })).status).toBe(201);
+    const ids = (r: { body: { paysFor: { memberId: string }[] } }) => r.body.paysFor.map((x) => x.memberId).sort();
+    const scoped = await userWith('abt-fees@example.org', [{ perms: { members: 'read', fees: 'read' }, scope: [a.id] }]);
+    expect(ids(await scoped.get(`/members/${inA.id}/payer`))).toEqual([inA.id]);
+    expect((await scoped.get(`/members/${inB.id}/payer`)).status).toBe(404);
+    expect(ids(await admin.get(`/members/${inA.id}/payer`))).toEqual([parent.id, inA.id, inB.id].sort());
+  });
 });
 
 describe('import rollback and Campai report', () => {

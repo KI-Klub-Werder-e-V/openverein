@@ -7,7 +7,7 @@ import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
 import { FONT, FONT_BOLD } from '../invoices/pdf.ts';
-import { loadMemberRow } from '../members/query.ts';
+import { applyScope, loadMemberRow } from '../members/query.ts';
 import { requireClubWide, requirePermission } from '../policy.ts';
 
 const tags = ['members'];
@@ -62,6 +62,8 @@ export const payerRoutes: FastifyPluginAsyncZod = async (app) => {
       .$if(!!household, (q) => q.where('member.household_id', '=', household!.id))
       .$if(!household, (q) => q.where('member.id', '=', row.id))
       .where('member.status', 'not in', ['former', 'rejected'])
+      // Household members outside a group-limited fees grant stay hidden, with their fee plans.
+      .where(applyScope(actor, today, 'read', 'fees'))
       .orderBy('member.membership_number')
       .execute();
     return {
