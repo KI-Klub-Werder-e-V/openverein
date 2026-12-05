@@ -327,6 +327,17 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
       const p = await planDatev(tx, actor, req.body);
       if (p.planHash !== req.body.planHash) throw new Problem(409, 'plan-changed', 'Datei, Kontenplan oder Sperrdatum haben sich seit dem Probelauf geändert.', 'Starte den Probelauf neu.');
       if (!p.counts.create) throw new Problem(409, 'nothing-to-import', 'In der Datei ist nichts Neues zu buchen.');
+      // The plan read the invoices unlocked: lock the matched ones (by id, like every invoice lock) and check they are still as planned.
+      const matched = p.planned.filter((r) => r.action === 'create' && r.invoiceId);
+      if (matched.length) {
+        const locked = new Map((await tx.selectFrom('invoice').select(['id', 'status', 'total_cents', 'paid_cents']).where('organization_id', '=', org).where('id', 'in', matched.map((r) => r.invoiceId!)).orderBy('id').forUpdate().execute()).map((i) => [i.id, i]));
+        for (const r of matched) {
+          const i = locked.get(r.invoiceId!);
+          if (!i || !['open', 'partially_paid'].includes(i.status) || Number(i.total_cents) - Number(i.paid_cents) !== r.amountCents || (await isLive(tx, i.id))) {
+            throw new Problem(409, 'plan-changed', 'Eine zugeordnete Rechnung wurde inzwischen bezahlt, geändert oder in einen Lastschrifteinzug genommen.', 'Starte den Probelauf neu.');
+          }
+        }
+      }
       const run = await tx.insertInto('import_run').values({ organization_id: org, kind: 'datev', file_name: req.body.fileName ?? null, file_sha256: sha(req.body.content), preset: 'datev-extf', counts: JSON.stringify(p.counts), created_by: actor.userId }).returningAll().executeTakeFirstOrThrow();
       let saldo = '';
       if (p.newAccount) {

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { syncAllocations } from '../src/server/ledger/service.ts';
 import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
@@ -184,6 +185,44 @@ describe('DATEV Buchungsstapel import', () => {
     expect(await syncAllocations(ctx.db, org)).toBe(0);
     expect((await admin.get('/ledger/reports/euer?from=2026-01-01&to=2026-12-31')).body.totals.incomeCents).toBe(0);
     expect(await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'invoice.payment_reversed').execute()).toHaveLength(1);
+  });
+
+  it('rechecks matched invoices under lock and keeps an import payment out of single-entry reversal', async () => {
+    await importChart();
+    const m = (await admin.post('/members', { lastName: 'Anna', firstName: 'Alex', joinDate: '2020-01-01' })).body as { id: string; personId: string };
+    const draft = await admin.post('/invoices', { memberId: m.id, lines: [{ text: 'Beitrag', unitCents: 5000 }] });
+    const inv = (await admin.post(`/invoices/${draft.body.id}/issue`, {})).body as { id: string };
+    const debtor = (await ctx.db.selectFrom('debtor').select('number').where('person_id', '=', m.personId).executeTakeFirstOrThrow()).number;
+    const file = ['"EXTF";700;21;"Buchungsstapel";13;;;;;;1;1;20260101;4;20260101;20261231', 'Umsatz;Soll/Haben-Kennzeichen;WKZ Umsatz;Konto;Gegenkonto;BU-Schlüssel;Belegdatum;Buchungstext', `50,00;S;EUR;1800;${debtor};;1502;Beitrag Anna`].join('\r\n');
+    const preview = await admin.post('/ledger/imports/datev/preview', { content: file });
+    expect(preview.body.counts.create).toBe(1);
+
+    // The invoice is paid elsewhere while the import waits for its lock: the import refuses instead of paying twice.
+    const { pending } = await ctx.db.transaction().execute(async (tx) => {
+      await tx.selectFrom('invoice').select('id').where('id', '=', inv.id).forUpdate().execute();
+      const pending = admin.post('/ledger/imports/datev', { content: file, planHash: preview.body.planHash });
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%from "invoice"%for update%'`.execute(ctx.db);
+        if (rows[0]!.n) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await tx.updateTable('invoice').set({ paid_cents: 5000, status: 'paid' }).where('id', '=', inv.id).execute();
+      return { pending };
+    });
+    const raced = await pending;
+    expect(raced.status, JSON.stringify(raced.body)).toBe(409);
+    expect(JSON.stringify(raced.body)).toContain('Starte den Probelauf neu.');
+
+    // Undo the race; now the import pays the invoice, and its entry is only undone with the whole import.
+    await ctx.db.updateTable('invoice').set({ paid_cents: 0, status: 'open' }).where('id', '=', inv.id).execute();
+    const again = await admin.post('/ledger/imports/datev/preview', { content: file });
+    const run = await admin.post('/ledger/imports/datev', { content: file, planHash: again.body.planHash });
+    expect(run.status, JSON.stringify(run.body)).toBe(201);
+    const entry = await ctx.db.selectFrom('journal_entry').select('id').where('source', '=', 'import').where('source_id', '=', run.body.id).executeTakeFirstOrThrow();
+    const reverse = await admin.post(`/ledger/entries/${entry.id}/reverse`, {});
+    expect(reverse.status).toBe(409);
+    expect(reverse.body.type).toContain('import-payment-entry');
+    expect((await admin.post(`/ledger/imports/${run.body.id}/rollback`, {})).status).toBe(200);
   });
 
   it('never writes into the closed period and refuses a rollback once the period is closed', async () => {
