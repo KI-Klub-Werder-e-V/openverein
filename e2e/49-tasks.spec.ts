@@ -9,6 +9,8 @@ test('tasks: add a task for myself, see it on the overview, tick it off', async 
   await form.getByRole('button', { name: 'Aufgabe anlegen' }).click();
   await expect(page.getByRole('list', { name: 'Aufgaben' })).toContainText('Hallenzeiten für 2027 beantragen');
   await page.goto('/');
+  // The rail counts the open task assigned to me.
+  await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Aufgaben 1 offen' })).toBeVisible();
   const mine = page.getByRole('list', { name: 'Deine Aufgaben' });
   await mine.getByRole('checkbox', { name: 'Hallenzeiten für 2027 beantragen erledigt' }).click();
   // Done tasks leave "Deine Aufgaben" and show under "Erledigt".

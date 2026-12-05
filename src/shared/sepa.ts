@@ -4,7 +4,8 @@ import { isValidBic, isValidIban, normalizeIban } from './iban.ts';
 const iban = z.string().trim().max(42).transform(normalizeIban).refine(isValidIban, 'Diese IBAN ist nicht gültig (Prüfziffer).');
 const bic = z.string().trim().max(11).nullish().transform((v) => (v ? v.replace(/\s+/g, '').toUpperCase() : null)).refine((v) => !v || isValidBic(v), 'Diese BIC ist nicht gültig.');
 
-export const MANDATE_STATUS_LABEL = { pending_evidence: 'Unterschrift fehlt', active: 'Aktiv', revoked: 'Widerrufen', expired: 'Abgelaufen' } as const;
+export const MANDATE_STATUS_LABEL = { pending_evidence: 'Unterschrift fehlt', active: 'Aktiv', revoked: 'Widerrufen', expired: 'Abgelaufen', final: 'Letzte Lastschrift erfolgt' } as const;
+export const MANDATE_STATUSES = ['pending_evidence', 'active', 'revoked', 'expired', 'final'] as const;
 
 export const mandateCreate = z.object({
   reference: z.string().trim().regex(/^[A-Za-z0-9/?:().,'+ -]{1,35}$/, 'Höchstens 35 Zeichen: Buchstaben, Ziffern und / - ? : ( ) . , \' +').optional(),
@@ -30,8 +31,13 @@ export const mandate = z.object({
   iban: z.string().optional(),
   bic: z.string().nullable(),
   type: z.enum(['recurrent', 'one_off']),
-  status: z.enum(['pending_evidence', 'active', 'revoked', 'expired']),
+  status: z.enum(MANDATE_STATUSES),
   lastCollectedOn: z.string().nullable(),
+  /** false until the first debit: OpenVerein collects recurrent mandates as RCUR either way (rulebook since 2016) */
+  firstCollected: z.boolean(),
+  /** system the mandate was taken over from, reference and signature date unchanged */
+  importedFrom: z.string().nullable(),
+  createdAt: z.string(),
   revokedOn: z.string().nullable(),
   revokeReason: z.string().nullable(),
 });
@@ -112,10 +118,15 @@ export const importResult = z.object({
   duplicates: z.number(),
   autoMatched: z.number(),
   returns: z.number(),
+  /** movements booked by a rule marked "automatisch buchen" */
+  autoBooked: z.number(),
   warnings: z.array(z.string()),
 });
 
-export const suggestion = z.object({ invoiceId: z.uuid(), number: z.string(), recipientName: z.string(), openCents: z.number(), score: z.number(), rule: z.string() });
+export const suggestion = z.object({ invoiceId: z.uuid(), number: z.string(), recipientName: z.string(), personId: z.uuid(), openCents: z.number(), score: z.number(), rule: z.string(), reasons: z.array(z.string()) });
+const sphere = z.enum(['ideell', 'vermoegen', 'zweck', 'wirtschaft']);
+/** The booking rule that fits an open movement (account rules only; payer rules show up as suggestions). */
+export const ruleHint = z.object({ id: z.uuid(), name: z.string(), accountId: z.uuid(), accountLabel: z.string(), sphere: sphere.nullable(), costCenterId: z.uuid().nullable(), autoBook: z.boolean() });
 export const bankTx = z.object({
   id: z.uuid(),
   bankAccountId: z.uuid(),
@@ -132,15 +143,59 @@ export const bankTx = z.object({
   journalNumber: z.number().nullable(),
   allocations: z.array(z.object({ invoiceId: z.uuid(), number: z.string().nullable(), amountCents: z.number() })),
   suggestions: z.array(suggestion),
+  rule: ruleHint.nullable(),
 });
 export type BankTx = z.infer<typeof bankTx>;
-export const allocateInput = z.object({ allocations: z.array(z.object({ invoiceId: z.uuid(), amountCents: z.number().int().positive() })).min(1).max(100) });
+export const allocateInput = z.object({
+  allocations: z.array(z.object({ invoiceId: z.uuid(), amountCents: z.number().int().positive() })).min(1).max(100),
+  /** store a payer rule: later payments from this IBAN suggest the first invoice's recipient and household */
+  remember: z.boolean().optional(),
+});
 
 /** Several bank movements without invoice to one ledger account, sphere and cost centre (all income or all expense). */
 export const bankBookInput = z.object({
   transactionIds: z.array(z.uuid()).min(1).max(500),
   accountId: z.uuid(),
-  sphere: z.enum(['ideell', 'vermoegen', 'zweck', 'wirtschaft']).optional(),
+  sphere: sphere.optional(),
   costCenterId: z.uuid().nullish(),
   taxRateId: z.uuid().nullish(),
 });
+
+/** One movement split across invoices and/or ledger postings; the parts add up to the amount exactly. */
+export const splitInput = z
+  .object({
+    allocations: z.array(z.object({ invoiceId: z.uuid(), amountCents: z.number().int().positive() })).max(100).default([]),
+    postings: z.array(z.object({ accountId: z.uuid(), amountCents: z.number().int().positive(), sphere: sphere.nullish(), costCenterId: z.uuid().nullish(), taxRateId: z.uuid().nullish(), text: z.string().trim().max(200).nullish() })).max(20).default([]),
+  })
+  .refine((b) => b.allocations.length + b.postings.length >= 1, 'Mindestens ein Teil.');
+
+const contains = z.string().trim().min(2, 'Mindestens 2 Zeichen.').max(140).nullish().transform((v) => v || null);
+/** A booking rule: conditions (all given ones must hold) and one target, a ledger account or a payer. */
+export const bankRuleInput = z.object({
+  name: z.string().trim().min(1, 'Pflichtfeld.').max(100),
+  counterpartyContains: contains,
+  purposeContains: contains,
+  /** a typed IBAN, or the IBAN of a movement via fromTransactionId (the UI only sees masked IBANs) */
+  iban: iban.nullish(),
+  fromTransactionId: z.uuid().nullish(),
+  accountId: z.uuid().nullish(),
+  sphere: sphere.nullish(),
+  costCenterId: z.uuid().nullish(),
+  personId: z.uuid().nullish(),
+  autoBook: z.boolean().default(false),
+});
+export const bankRule = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  counterpartyContains: z.string().nullable(),
+  purposeContains: z.string().nullable(),
+  ibanMasked: z.string().nullable(),
+  accountId: z.uuid().nullable(),
+  accountLabel: z.string().nullable(),
+  sphere: sphere.nullable(),
+  costCenterId: z.uuid().nullable(),
+  personId: z.uuid().nullable(),
+  personName: z.string().nullable(),
+  autoBook: z.boolean(),
+});
+export type BankRule = z.infer<typeof bankRule>;

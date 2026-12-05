@@ -2,6 +2,7 @@ import { customText } from '../../shared/customFields.ts';
 import { baseUrlOf, tenantForRequest } from '../tenant.ts';
 import { uploadName } from '../http/upload.ts';
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import PDFDocument from 'pdfkit';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { correction, generate } from 'lean-qr';
@@ -26,7 +27,7 @@ import { deleteChain, deletionBlocker, lockChain } from '../files/chain.ts';
 import { imageTypeOf, profileOf, saveProfile, setPhoto, stripPhotoMetadata } from '../profiles/service.ts';
 import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, profileDto, profileInput } from '../../shared/profiles.ts';
 import { notFound, Problem } from '../http/problem.ts';
-import { epcPayload } from '../invoices/pdf.ts';
+import { epcPayload, FONT, FONT_BOLD } from '../invoices/pdf.ts';
 import { storedPdf, type IssueSnapshot } from '../invoices/service.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { orgToday } from '../members/query.ts';
@@ -36,6 +37,23 @@ import { eligibleMembers, pollResults } from './polls.ts';
 import { addDays as addDaysIso } from '../../shared/dates.ts';
 
 export const PORTAL_COOKIE = 'ov_portal';
+
+let standIn: Promise<Buffer> | undefined;
+/** The receipt the public demo stores instead of a visitor's upload (rendered once per process). */
+function demoReceipt() {
+  standIn ??= new Promise<Buffer>((resolve) => {
+    const doc = new PDFDocument({ size: 'A6', info: { Title: 'Musterbeleg (Demo)' } });
+    const chunks: Buffer[] = [];
+    doc.on('data', (c: Buffer) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.registerFont('text', FONT);
+    doc.registerFont('bold', FONT_BOLD);
+    doc.font('bold').fontSize(16).fillColor('#14202e').text('Musterbeleg (Demo)');
+    doc.moveDown(0.6).font('text').fontSize(10).text('Die öffentliche Demo speichert keine hochgeladenen Dateien. An dieser Stelle läge im echten Verein Dein Beleg.');
+    doc.end();
+  });
+  return standIn;
+}
 const PORTAL_IDLE_MS = 30 * 24 * 60 * 60 * 1000; // members stay signed in on their phone for 30 days of use
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
@@ -149,7 +167,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/portal/auth/request-code',
-    { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } }, schema: { tags, summary: 'Anmeldecode per E-Mail anfordern (antwortet immer gleich, damit niemand Adressen ausprobieren kann)', security: [], body: z.object({ email: emailSchema }) } },
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } }, schema: { tags, summary: 'Anmeldecode per E-Mail anfordern (antwortet immer gleich, damit niemand Adressen ausprobieren kann)', security: [], body: z.object({ email: emailSchema }) } },
     async (req) => {
       const email = req.body.email.trim().toLowerCase();
       const org = await tenantForRequest(db, req);
@@ -284,7 +302,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const groups = ids.length
       ? await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.name', 'club_group.color']).where('group_membership.member_id', 'in', ids).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute()
       : [];
-    const mandates = ids.length ? await db.selectFrom('sepa_mandate').select(['person_id', 'reference', 'iban_last4', 'signed_on', 'status']).where('person_id', 'in', u.members.map((m) => m.personId)).where('status', 'in', ['active', 'pending_evidence']).execute() : [];
+    const mandates = ids.length ? await db.selectFrom('sepa_mandate').select(['person_id', 'reference', 'iban_last4', 'signed_on', 'status', 'account_holder']).where('person_id', 'in', u.members.map((m) => m.personId)).where('status', 'in', ['active', 'pending_evidence']).execute() : [];
     // Only fields the club shows to members, never sensitive ones (one address can hold several people); values as text.
     const shown = await db.selectFrom('custom_field').select(['id', 'key', 'label', 'type']).where('organization_id', '=', u.organizationId).where('visible_to_member', '=', true).where('sensitive', '=', false).where('archived_at', 'is', null).orderBy('position').orderBy('label').execute();
     const pending = ids.length ? await db.selectFrom('change_request').select(['member_id', 'field', 'new_value', 'requested_at']).where('member_id', 'in', ids).where('status', '=', 'pending').execute() : [];
@@ -320,7 +338,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
         groups: groups.filter((g) => g.member_id === m.memberId).map((g) => ({ name: g.name, color: g.color })),
         custom: shown.map((f) => ({ key: f.key, label: f.label, value: customText(f.type, m.custom[f.id]) })),
         features: m.features,
-        mandate: !m.features.mandate ? null : mandates.filter((x) => x.person_id === m.personId).map((x) => ({ reference: x.reference, ibanLast4: x.iban_last4, signedOn: x.signed_on, status: x.status }))[0] ?? null,
+        mandate: !m.features.mandate ? null : mandates.filter((x) => x.person_id === m.personId).map((x) => ({ reference: x.reference, ibanLast4: x.iban_last4, signedOn: x.signed_on, status: x.status, accountHolder: x.account_holder }))[0] ?? null,
         pending: pending.filter((p) => p.member_id === m.memberId).map((p) => ({ field: p.field, value: pendingText(p.field, p.new_value), requestedAt: p.requested_at.toISOString() })),
         resignationProposal: m.status === 'resigned' ? null : proposeExitDate(today, org.notice_weeks, org.exit_at),
       })),
@@ -370,7 +388,8 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     // A payer manages children's memberships; an adult with their own address gets their certificate themselves.
     if (m.viaHousehold && m.email) throw new Problem(403, 'own-access', 'Die Bescheinigung holt sich das Mitglied selbst.', `${m.first_name ?? 'Das Mitglied'} hat eine eigene E-Mail-Adresse und kann sich selbst im Portal anmelden.`);
     const { pdf } = await membershipCertificate(db, u.organizationId, m.memberId, { birthDate: !m.viaHousehold });
-    return reply.header('content-type', 'application/pdf').header('content-disposition', 'attachment; filename="Mitgliedsbescheinigung.pdf"').header('cache-control', 'private, no-store').send(pdf);
+    // Inline: a forced download gives no visible feedback on phones and in the installed portal.
+    return reply.header('content-type', 'application/pdf').header('content-disposition', 'inline; filename="Mitgliedsbescheinigung.pdf"').header('cache-control', 'private, no-store').send(pdf);
   });
 
   app.get('/portal/invoices/:id/qr.svg', { schema: { tags, summary: 'GiroCode zum Bezahlen per Banking-App (nur offene Rechnungen)', security: [], params: z.object({ id: z.uuid() }) } }, async (req, reply) => {
@@ -430,14 +449,17 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const u = await portalUser(req, reply);
     // Choosing the membership comes with the claim; uploading needs only that some membership may submit expenses.
     if (!u.members.some((m) => m.features.expenses)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
-    const bytes = req.body as Buffer;
+    let bytes = req.body as Buffer;
     if (!Buffer.isBuffer(bytes) || !bytes.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');
     if (bytes.length > 10 * 1024 * 1024) throw new Problem(413, 'too-large', 'Die Datei ist größer als 10 MB.');
-    const type = String(req.headers['x-file-type'] ?? '');
+    let type = String(req.headers['x-file-type'] ?? '');
     if (!EXPENSE_FILE_TYPES.includes(type)) throw new Problem(415, 'file-type', 'Bitte ein PDF oder ein Foto (JPG, PNG) hochladen.');
+    let name = uploadName(req, req.query.name, 200);
+    // The public demo hosts no visitors' files: the checked upload is replaced by a stand-in, so the flow still ends.
+    if (config.demoMode) [bytes, type, name] = [await demoReceipt(), 'application/pdf', 'Musterbeleg (Demo).pdf'];
     const sha = await putBlob(bytes);
     // Temporary until a claim uses it; abandoned uploads expire like other temporary files.
-    const f = await db.insertInto('file').values({ organization_id: u.organizationId, folder_id: null, member_id: null, purpose: 'receipt', sha256: sha, size_bytes: bytes.length, mime_type: type, name: uploadName(req, req.query.name, 200), retention_class: 'temporary', retain_until: null, uploaded_by: null }).returning('id').executeTakeFirstOrThrow();
+    const f = await db.insertInto('file').values({ organization_id: u.organizationId, folder_id: null, member_id: null, purpose: 'receipt', sha256: sha, size_bytes: bytes.length, mime_type: type, name, retention_class: 'temporary', retain_until: null, uploaded_by: null }).returning('id').executeTakeFirstOrThrow();
     reply.status(201);
     return { id: f.id };
   });
@@ -525,14 +547,22 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const b = req.body;
     // Money already spent: a future date is a typo (and would pick the wrong year and tax rate).
     if (b.spentOn > (await orgToday(db, u.organizationId))) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'spentOn', message: 'Das Datum liegt in der Zukunft.' }] });
+    // Refund to the account the club already debits: holder and IBAN come from the member's own current mandate.
+    let account = { holder: b.accountHolder ?? '', iban: b.iban ? encrypt(b.iban) : '' };
+    if (b.payout === 'mandate') {
+      requireFeature(m, 'mandate');
+      const mandate = await db.selectFrom('sepa_mandate').select(['account_holder', 'iban_encrypted']).where('organization_id', '=', u.organizationId).where('person_id', '=', m.personId).where('status', 'in', ['active', 'pending_evidence']).orderBy('signed_on', 'desc').executeTakeFirst();
+      if (!mandate) throw new Problem(409, 'no-mandate', 'Für Dich ist kein Konto hinterlegt.', 'Gib bitte die IBAN für die Erstattung ein.');
+      account = { holder: mandate.account_holder, iban: mandate.iban_encrypted };
+    }
     const id = await db.transaction().execute(async (tx) => {
       // Only a fresh, unused upload of this club: a claim cannot pick up somebody else's receipt.
       const f = await tx.selectFrom('file').select('id').where('id', '=', b.fileId).where('organization_id', '=', u.organizationId).where('purpose', '=', 'receipt').where('uploaded_by', 'is', null).where('retention_class', '=', 'temporary').where('created_at', '>', new Date(Date.now() - 3_600_000)).forUpdate().executeTakeFirst();
       if (!f) throw new Problem(409, 'file-gone', 'Der Beleg ist nicht mehr da. Lade ihn bitte noch einmal hoch.');
-      const c = await tx.insertInto('expense_claim').values({ organization_id: u.organizationId, member_id: m.memberId, person_id: m.personId, purpose: b.purpose, spent_on: b.spentOn, amount_cents: b.amountCents, account_holder: b.accountHolder, iban_encrypted: encrypt(b.iban), file_id: f.id }).returning('id').executeTakeFirstOrThrow();
+      const c = await tx.insertInto('expense_claim').values({ organization_id: u.organizationId, member_id: m.memberId, person_id: m.personId, purpose: b.purpose, spent_on: b.spentOn, amount_cents: b.amountCents, account_holder: account.holder, iban_encrypted: account.iban, file_id: f.id }).returning('id').executeTakeFirstOrThrow();
       // Kept like any receipt once claimed (8 years from the end of the year).
       await tx.updateTable('file').set({ retention_class: 'voucher', retain_until: `${Number(b.spentOn.slice(0, 4)) + 8}-12-31` }).where('id', '=', f.id).execute();
-      await audit(tx, u.organizationId, null, { action: 'expense_claim.submitted', entityType: 'expense_claim', entityId: c.id, diff: { amountCents: [null, b.amountCents] } });
+      await audit(tx, u.organizationId, null, { action: 'expense_claim.submitted', entityType: 'expense_claim', entityId: c.id, diff: { amountCents: [null, b.amountCents], payout: [null, b.payout] } });
       return c.id;
     });
     reply.status(201);

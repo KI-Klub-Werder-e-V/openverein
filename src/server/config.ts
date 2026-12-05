@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 const env = process.env;
 
 export const config = {
@@ -22,7 +23,7 @@ export const config = {
   dataKey: env.DATA_KEY || (env.NODE_ENV === 'production' ? '' : 'b3BlbnZlcmVpbi1kZXZlbG9wbWVudC1rZXktbm90LXNlY3JldA=='),
   // Webhooks to private addresses or plain http: only for development and tests (SSRF guard).
   webhooksAllowPrivate: env.WEBHOOKS_ALLOW_PRIVATE === 'true',
-  webDist: env.WEB_DIST ?? new URL('../../dist/web', import.meta.url).pathname,
+  webDist: env.WEB_DIST ?? fileURLToPath(new URL('../../dist/web', import.meta.url)),
   /** Managed hosting: several clubs, each under its own host name; clubs are created through the operator API. */
   multiTenant: env.MULTI_TENANT === 'true',
   /** Secret for the operator API (header X-Operator-Token), at least 32 characters; only used with MULTI_TENANT. */

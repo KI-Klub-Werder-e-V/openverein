@@ -59,12 +59,19 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
   const today = await orgToday(tx, organizationId);
   await tx
     .updateTable('person')
-    .set({ kind: 'natural', first_name: null, last_name: ANONYMOUS, company_name: null, birth_date: null, email: null, phone: null, street: null, postal_code: null, city: null, note: null, custom: sql`'{}'::jsonb`, einvoice_format: 'none', buyer_reference: null, gender: null, einvoice_address: null, vat_id: null, preferred_channel: 'none', anonymised_at: new Date(), updated_at: new Date() })
+    .set({ kind: 'natural', first_name: null, last_name: ANONYMOUS, company_name: null, birth_date: null, email: null, phone: null, street: null, postal_code: null, city: null, note: null, custom: sql`'{}'::jsonb`, einvoice_format: 'none', buyer_reference: null, gender: null, einvoice_address: null, vat_id: null, preferred_channel: 'none', source_system: null, source_id: null, anonymised_at: new Date(), updated_at: new Date() })
     .where('id', '=', personId)
     .execute();
   // The person's agent tokens (keyed by the address) go with the address: trigger member_tokens_follow_email.
   // Notes about the person go entirely (before member files, which an entry may point to).
   await tx.deleteFrom('contact_log').where('person_id', '=', personId).execute();
+  // Police check records have no reason to outlive the person (§ 72a (5) SGB VIII).
+  const checkIds = (await tx.deleteFrom('police_check').where('person_id', '=', personId).returning('id').execute()).map((r) => r.id);
+  // Payer rules name the person and hold their account; creating one locks the person row, so none slips in after this.
+  const ruleIds = (await tx.deleteFrom('bank_rule').where('person_id', '=', personId).returning('id').execute()).map((r) => r.id);
+  // Rules deleted earlier still name the person in their audit trail; every payer-rule event records the personId.
+  const pastRules = await tx.selectFrom('audit_event').select('entity_id').distinct().where('organization_id', '=', organizationId).where('entity_type', '=', 'bank_rule').where(sql<boolean>`diff->'personId' ? ${personId}`).execute();
+  ruleIds.push(...pastRules.flatMap((r) => (r.entity_id ? [r.entity_id] : [])));
   // Expense claims stay as vouchers, but the payout details are no longer needed.
   await tx.updateTable('expense_claim').set({ account_holder: ANONYMOUS, iban_encrypted: encrypt('') }).where('person_id', '=', personId).execute();
   const members = (await tx.selectFrom('member').select('id').where('person_id', '=', personId).execute()).map((m) => m.id);
@@ -111,7 +118,7 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
   }
   // Audit entries keep what happened and when, not the values (the trigger allows exactly this inside the scrub).
   await sql`select set_config('ov.scrub', 'on', true)`.execute(tx);
-  await tx.updateTable('audit_event').set({ diff: null }).where('organization_id', '=', organizationId).where('entity_id', 'in', [personId, ...members, ...fileIds, ...taskIds]).where('diff', 'is not', null).execute();
+  await tx.updateTable('audit_event').set({ diff: null }).where('organization_id', '=', organizationId).where('entity_id', 'in', [personId, ...members, ...fileIds, ...taskIds, ...checkIds, ...ruleIds]).where('diff', 'is not', null).execute();
   await sql`select set_config('ov.scrub', 'off', true)`.execute(tx);
   // Full exports contain the person; they are recreated on demand, never kept past an erasure.
   await tx.deleteFrom('file').where('organization_id', '=', organizationId).where('purpose', '=', 'export').execute();

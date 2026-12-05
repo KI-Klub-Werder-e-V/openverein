@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const port = 3399;
+const port = Number(process.env.E2E_PORT ?? 3399);
 const dbUrl = process.env.E2E_DATABASE_URL ?? 'postgres://openverein:openverein@localhost:54329/openverein_e2e';
 
 export default defineConfig({

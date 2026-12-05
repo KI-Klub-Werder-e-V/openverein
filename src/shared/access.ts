@@ -17,6 +17,7 @@ export const MODULE_LABEL: Record<string, string> = {
   audit: 'Protokoll',
   imports: 'Import und Export',
   api: 'API',
+  proofs: 'Führungszeugnisse',
 };
 export const FIELD_LABEL: Record<string, string> = { iban: 'IBAN', note: 'Notizen', birth_date: 'Geburtsdatum', email: 'E-Mail', phone: 'Telefon', gender: 'Geschlecht' };
 export const LEVEL_LABEL = { none: 'Kein Zugriff', read: 'Lesen', write: 'Schreiben' } as const;
@@ -147,7 +148,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'fee_plan.retired': 'Beitragsart stillgelegt',
   'fee_plan.reactivated': 'Beitragsart reaktiviert',
   'fee_run.cancelled': 'Beitragslauf aufgehoben',
-  'fee_run.posted': 'Beitragslauf gebucht',
+  'fee_run.posted': 'Beitragslauf: Rechnungen ausgestellt',
   'fee_run.previewed': 'Beitragslauf-Vorschau erstellt',
   'invoice.cancelled': 'Rechnung storniert',
   'invoice.draft_deleted': 'Entwurf gelöscht',
@@ -167,7 +168,14 @@ export const ACTION_LABEL: Record<string, string> = {
   'mandate.notified': 'SEPA-Mandat mitgeteilt',
   'member.fee_assigned': 'Beitrag zugeordnet',
   'member.fee_ended': 'Beitrag beendet',
+  'member.fee_paused': 'Beitrag pausiert',
+  'member.fee_reduced': 'Beitrag befristet ermäßigt',
+  'member.fee_adjustment_removed': 'Pause oder Ermäßigung entfernt',
   'member.fee_updated': 'Beitragszuordnung geändert',
   'member.fee_removed': 'Beitragszuordnung gelöscht',
   'member.payment_method': 'Zahlungsart geändert',
+  'police_check.recorded': 'Führungszeugnis eingesehen',
+  'police_check.deleted': 'Führungszeugnis-Einsicht gelöscht',
+  'police_check.expired': 'Führungszeugnis-Einsichten gelöscht (Frist § 72a)',
+  'police_check.settings': 'Gültigkeit Führungszeugnis geändert',
 };

@@ -91,10 +91,13 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
         const missing = [...new Map(lines.filter((l) => !l.datev_number || l.datev_number.length !== s.datev_account_length).map((l) => [l.number, `${l.number} ${l.name}`])).values()];
         if (missing.length) throw new Problem(409, 'datev-mapping', `Für den Export fehlen DATEV-Kontonummern mit ${s.datev_account_length} Stellen.`, `Ergänze sie im Kontenplan: ${missing.join(', ')}.`, { accounts: missing });
         const byEntry = Map.groupBy(lines, (l) => l.entry_id);
+        // Payments on invoices carry the payer's debtor number.
+        const paymentIds = entries.filter((e) => (e.source === 'allocation' || e.source === 'allocation_reversal') && e.source_id).map((e) => e.source_id!);
+        const debtorOf = new Map(paymentIds.length ? (await tx.selectFrom('allocation').innerJoin('invoice', 'invoice.id', 'allocation.invoice_id').innerJoin('debtor', 'debtor.person_id', 'invoice.recipient_person_id').select(['allocation.id', 'debtor.number']).where('allocation.id', 'in', paymentIds).execute()).map((a) => [a.id, a.number]) : []);
         const rows: DatevLine[] = [];
         for (const e of entries) {
           for (const r of pairLines((byEntry.get(e.id) ?? []).map((l) => ({ account: l.datev_number!, debitCents: Number(l.debit_cents), creditCents: Number(l.credit_cents), sphere: l.sphere, costCenter: l.cc, isMoney: l.kind === 'money' })))) {
-            rows.push({ entryNumber: e.number, date: e.entry_date, text: e.text, ...r });
+            rows.push({ entryNumber: e.number, date: e.entry_date, text: e.text, debtorNumber: e.source_id ? debtorOf.get(e.source_id) : null, ...r });
           }
         }
         const csv = buchungsstapel({ consultant, client, fiscalYearStart: fy.start, accountLength: s.datev_account_length, from, to, createdAt: new Date() }, rows);
@@ -136,7 +139,8 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
           .where('journal_entry.organization_id', '=', actor.organizationId).where('journal_entry.entry_date', '>=', from).where('journal_entry.entry_date', '<=', to)
           .orderBy('journal_entry.number').orderBy('journal_line.id').execute();
         const accounts = await tx.selectFrom('ledger_account').selectAll().where('organization_id', '=', actor.organizationId).orderBy('number').execute();
-        const invoices = await tx.selectFrom('invoice').innerJoin('person', 'person.id', 'invoice.recipient_person_id').select(['invoice.number', 'invoice.kind', 'invoice.issue_date', 'invoice.total_cents', 'invoice.paid_cents', 'invoice.status', 'person.id as person', 'person.first_name', 'person.last_name', 'person.company_name']).where('invoice.organization_id', '=', actor.organizationId).where('invoice.issue_date', '>=', from).where('invoice.issue_date', '<=', to).orderBy('invoice.number').execute();
+        // The debtor key is the payer's fixed debtor number (the person id only for invoices from before numbers existed).
+        const invoices = await tx.selectFrom('invoice').innerJoin('person', 'person.id', 'invoice.recipient_person_id').leftJoin('debtor', 'debtor.person_id', 'person.id').select(['invoice.number', 'invoice.kind', 'invoice.issue_date', 'invoice.total_cents', 'invoice.paid_cents', 'invoice.status', sql<string>`coalesce(debtor.number::text, person.id::text)`.as('person'), 'person.first_name', 'person.last_name', 'person.company_name']).where('invoice.organization_id', '=', actor.organizationId).where('invoice.issue_date', '>=', from).where('invoice.issue_date', '<=', to).orderBy('invoice.number').execute();
         return { entries, reversed, lines, accounts, invoices };
       });
       const numberOf = new Map(entries.map((e) => [e.id, e.number]));

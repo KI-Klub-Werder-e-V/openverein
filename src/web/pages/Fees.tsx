@@ -5,6 +5,7 @@ import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro, INTERVAL_LABEL, type Plan } from '../../shared/fees.ts';
+import { RevenueFields, revenueText, useRevenueOptions } from '../components/RevenueFields.tsx';
 import { Field } from '../components/Field.tsx';
 import { InlineEdit } from '../components/InlineEdit.tsx';
 import { MoneyField } from '../components/MoneyField.tsx';
@@ -118,7 +119,7 @@ export function FeePlans({ me }: { me: Me }) {
     const f = new FormData(e.currentTarget);
     setError(undefined);
     try {
-      await api('/fee-plans', { method: 'POST', body: { name: f.get('name'), version: versionFrom(f) } });
+      await api('/fee-plans', { method: 'POST', body: { name: f.get('name'), version: versionFrom(f), accountId: f.get('accountId') || null, sphere: f.get('sphere') || null, costCenterId: f.get('costCenterId') || null } });
       await qc.invalidateQueries({ queryKey: ['fee-plans'] });
       setCreating(false);
     } catch (err) {
@@ -138,6 +139,7 @@ export function FeePlans({ me }: { me: Me }) {
           {error && !error.problem.errors && <div className="alert alert-error" role="alert">{error.problem.detail ?? error.problem.title}</div>}
           <Field label="Name" name="name" placeholder="Erwachsene" autoFocus required error={error?.fieldError('name')} />
           <VersionFields error={error} />
+          <RevenueFields me={me} defaultLabel={DEFAULT_ACCOUNT} />
           <div className="actions-row" style={{ marginTop: 0 }}>
             <button className="btn btn-primary">Anlegen</button>
             <button type="button" className="btn btn-ghost" onClick={() => setCreating(false)}>Abbrechen</button>
@@ -166,13 +168,16 @@ export function FeePlans({ me }: { me: Me }) {
           </table>
         )}
       </div>
-      <PlanSheet plan={plans.data?.find((p) => p.id === id) ?? null} canWrite={canWrite} onClose={() => navigate('/beitraege')} />
+      <PlanSheet me={me} plan={plans.data?.find((p) => p.id === id) ?? null} canWrite={canWrite} onClose={() => navigate('/beitraege')} />
     </FeesLayout>
   );
 }
 
-function PlanSheet({ plan, canWrite, onClose }: { plan: Plan | null; canWrite: boolean; onClose: () => void }) {
+const DEFAULT_ACCOUNT = 'Standard: Beitragskonto der Buchhaltung';
+
+function PlanSheet({ me, plan, canWrite, onClose }: { me: Me; plan: Plan | null; canWrite: boolean; onClose: () => void }) {
   const qc = useQueryClient();
+  const revenueOpts = useRevenueOptions(me);
   const [adding, setAdding] = useState(false);
   const [editingV, setEditingV] = useState<string | null>(null);
   const [error, setError] = useState<ApiError>();
@@ -207,6 +212,15 @@ function PlanSheet({ plan, canWrite, onClose }: { plan: Plan | null; canWrite: b
               <dd>{plan.assignedMembers}</dd>
             </dl>
           </section>
+          {revenueOpts && (
+            <section className="sheet-section" aria-labelledby="pb">
+              <h3 id="pb">Buchung</h3>
+              <p className="meta" style={{ marginBottom: 'var(--s-3)' }}>Wohin die Beiträge gebucht werden, sobald sie bezahlt sind. Gilt für Rechnungen, die ab jetzt ausgestellt werden.</p>
+              {canWrite
+                ? <RevenueFields me={me} defaultLabel={DEFAULT_ACCOUNT} value={plan} onChange={(patch) => void call(() => api(`/fee-plans/${plan.id}`, { method: 'PATCH', body: patch }))} />
+                : <p>{revenueText(plan, revenueOpts, DEFAULT_ACCOUNT)}</p>}
+            </section>
+          )}
           <section className="sheet-section" aria-labelledby="pv">
             <h3 id="pv">Preise</h3>
             <ol className="timeline">

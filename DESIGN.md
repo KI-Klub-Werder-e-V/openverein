@@ -157,6 +157,18 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink-2}"
     height: "56px"
+  tabbar:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink-2}"
+    height: "56px"
+  filter-chip:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink-2}"
+    rounded: "{rounded.md}"
+    height: "32px"
+  radio-card-selected:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.md}"
 ---
 
 # Designsystem: OpenVerein
@@ -236,7 +248,7 @@ blau, gruen, rot, gelb, orange, tuerkis, grau, schwarz. Eine Gruppe oder ein Kal
 - **Seitenkopf:** h1 und einzeilige Einleitung oben links, Aktionen oben rechts (an flex-end ausgerichtet, bricht um), 32px Abstand zum Inhalt.
 - **Rhythmus:** 8px-Raster mit 4px-Halbschritt (s-1 bis s-8). Abschnitte stehen 48px auseinander; h2 eines Abschnitts hat 16px Abstand darunter.
 - **Höhe von Bedienelementen:** 36px, bei groben Zeigegeräten 44px.
-- **Breakpoints:** 860px (die Leiste wird zur Off-Canvas-Schublade mit 56px-Kopfleiste in Hallenblau und Scrim; die Anmeldung stapelt sich), 760px (`hide-sm`-Spalten entfallen, Statusbeschriftungen werden 13px und dürfen umbrechen, Kalendertermine werden zu 4px-Balken, siehe Bekannte Ausnahmen), 560px (Formularzeilen stapeln sich, Agendazeilen stapeln sich), 900px (Editor stapelt sich über der Vorschau), 720px (Portal-Tabs wandern von unten in eine obere Reihe).
+- **Breakpoints:** 860px (die Leiste weicht einer 56px-Kopfleiste in Hallenblau und einer Tab-Leiste unten; die Anmeldung stapelt sich; die Seitenspalte der Übersicht rutscht nach unten), 760px (`hide-sm`-Spalten entfallen, Statusbeschriftungen werden 13px und dürfen umbrechen, Kalendertermine werden zu 4px-Balken, siehe Bekannte Ausnahmen), 560px (Formularzeilen stapeln sich, Agendazeilen stapeln sich), 900px (Editor stapelt sich über der Vorschau), 720px (Portal-Tabs wandern von unten in eine obere Reihe).
 - **Formulare:** Spalte mit 16px Abständen; zweispaltige Zeilen, die unter 560px zusammenfallen.
 - **Portal und Antragsformular:** eine zentrierte Spalte, höchstens 600px, Innenabstand 24px/16px.
 
@@ -246,8 +258,8 @@ Standardmäßig flach. Tiefe entsteht aus der Stufe zwischen ground und surface 
 
 ### Schatten-Vokabular
 - **Sheet-Kante** (`box-shadow: -12px 0 32px rgb(20 32 46 / 0.12)`): nur das Sheet rechts.
-- **Pop** (`box-shadow: 0 12px 32px rgb(20 32 46 / 0.18)`): die Befehlspalette und die geöffnete mobile Leisten-Schublade.
-- Hintergründe: Dialog `rgb(20 32 46 / 0.35)`, mobiler Scrim `rgb(20 32 46 / 0.4)`.
+- **Pop** (`box-shadow: 0 12px 32px rgb(20 32 46 / 0.18)`): die Befehlspalette.
+- Hintergründe: Dialog `rgb(20 32 46 / 0.35)`.
 
 ### Benannte Regeln
 **Die Der-Boden-ist-flach-Regel.** Tabellen, Karten, Banner und Buttons tragen nie einen Schatten. Was auf dem Boden liegt, wird mit einer 1px-Haarlinie umrandet.
@@ -297,9 +309,10 @@ Der Wert ist ein Button mit gepunkteter Unterstreichung in Bedienkante und Text-
 Nativer Dialog, höchstens 640px, 12vh vom oberen Rand, 6px Radius, Schatten Pop. 56px-Eingabefeld ohne Rahmen mit 18px und einer Haarlinie darunter; Ergebniszeilen mit 4px Radius, ausgewählte Zeile Abgelaufener Boden mit 2px eingelassenem Akzent links; Metaangaben rechtsbündig; Fußzeile mit kbd-Hinweisen in 13px ink-3.
 
 ### Navigation
-- **Leiste:** Hallenblau, Vereinsname in der Display-Schrift mit 13px gedämpfter Unterzeile, ein „Suchen“-Auslöser für die Palette mit kbd-Hinweis (umrandet mit 22 % Leisten-Kreide), dann Links in Bedienhöhe mit 18px-Lucide-Icons. Hover: Text in Leisten-Kreide auf 6 % weißer Lasur. Aktuell: Füllung Leisten-Anhebung, weißer Text und eine 24px-Akzent-Spielfeldlinie unter der Beschriftung. Abmelden sitzt im Fuß unter einer Haarlinie.
+- **Leiste:** Hallenblau, Vereinsname in der Display-Schrift mit 13px gedämpfter Unterzeile, ein „Suchen“-Auslöser für die Palette mit kbd-Hinweis (umrandet mit 22 % Leisten-Kreide), dann Links in Bedienhöhe mit 18px-Lucide-Icons. Hover: Text in Leisten-Kreide auf 6 % weißer Lasur. Aktuell: Füllung Leisten-Anhebung, weißer Text und eine 24px-Akzent-Spielfeldlinie unter der Beschriftung. Einstellungen und Abmelden sitzen im Fuß unter einer Haarlinie.
+- **Gruppen und Zahlen in der Leiste:** Übersicht und Aufgaben stehen allein oben; der Rest liegt in zwei Gruppen, „Verein“ und „Finanzen“, jeweils unter einer 13px-Beschriftung in Leisten-Dunst (`.rail-group`, einfacher Text, keine Großbuchstaben). Einträge mit wartender Arbeit zeigen die Anzahl als schlichte 13px-Tabellenziffer am rechten Rand (`.rail-count`, Leisten-Kreide), nie als Punkt oder Badge: eine Zahl sagt, wie viel. Screenreader hören „Bank 6 offen“. Die Zahlen kommen aus `GET /api/v1/overview/counts`; eine Null zeigt nichts. Neue Module tragen ihren Eintrag mit `group` in `src/web/lib/nav.ts` ein.
 - **Unternavigation:** Tabs in 14px/600 ink-2 auf einer Haarlinie; aktueller Tab ink mit 2px Akzent-Unterstreichung.
-- **Mobil:** 56px-Kopfleiste in Hallenblau mit Menü-Icon-Button; die Leiste fährt als Schublade herein.
+- **Mobil (unter 860px):** 56px-Kopfleiste in Hallenblau mit Vereinsname und Suche; keine Schublade. Eine Tab-Leiste unten (`.tabbar`, gleiche Maße wie im Portal: 56px, weiß, Haarlinie oben, Safe-Area-bewusst, aktueller Tab ink/600 mit 3px-Akzentbalken an der Oberkante) enthält Übersicht, Mitglieder, Finanzen und Mehr. Finanzen und Mehr öffnen das Sheet mit einer Liste aus 56px-Zeilen mit ihren Einträgen und Zahlen (`.tab-sheet-list`); Mehr enthält Aufgaben, den Rest von Verein, Einstellungen und Abmelden. Anders als im Portal bleibt die Leiste bis 860px unten.
 
 ### Spielfeldlinien (Markenzeichen)
 - **Gruppen-Badge:** ein 14×2px-Strich in der Gruppenfarbe, 6px Abstand, dann der Gruppenname in 14px. In Tabellen, Sheets und im Portal.
@@ -308,10 +321,21 @@ Nativer Dialog, höchstens 640px, 12vh vom oberen Rand, 6px Radius, Schatten Pop
 - **Anmeldepanel:** dezente Spielfeldmarkierungen als SVG über dem Hallenblau-Seitenpanel (dekorativ, `aria-hidden`).
 
 ### Status
-Ein 7px-Punkt in der Zustandsfarbe plus die Beschriftung in derselben Farbe mit 14px: aktiv ok, künftig court-blau, Antrag/gekündigt warn, ehemalig ink-3, abgelehnt danger. `data-s` wählt einen dieser Farbplätze; Rechnungen, Mandate, Zustellungen, SEPA-Posten und Importzeilen bilden ihre eigenen Zustände auf dieselben Plätze ab.
+Ein 7px-Punkt in der Zustandsfarbe plus die Beschriftung in derselben Farbe mit 14px: aktiv ok, künftig court-blau, Antrag/gekündigt warn, ehemalig ink-3, abgelehnt danger. `data-s` wählt einen dieser Farbplätze; Rechnungen, Mandate, Zustellungen, SEPA-Posten und Importzeilen bilden ihre eigenen Zustände auf dieselben Plätze ab. In einer ausgewählten Zeile (Akzent-Lasur) wird die Beschriftung „aktiv“ ink und nur ihr Punkt bleibt ok-grün, denn ok auf accent-soft hat nur 4.48:1.
 
 ### Hinweise und Checkliste
-Hinweise: 4px Radius, helle Lasur, kräftiger Text, 14px, kein Icon-Kasten. Checkliste in der Übersicht: durch Haarlinien getrennte Zeilen mit einem 18px-Kreis als Häkchen; erledigte Zeilen füllen das Häkchen ok-grün und streichen die Beschriftung in ink-2 durch.
+Hinweise: 4px Radius, helle Lasur, kräftiger Text, 14px, kein Icon-Kasten. Checkliste (`.checklist`): durch Haarlinien getrennte Zeilen mit einem 18px-Kreis als Häkchen; erledigte Zeilen füllen das Häkchen ok-grün und streichen die Beschriftung in ink-2 durch.
+
+### Aufgabenliste der Übersicht
+„Jetzt dran“ (`.waiting`): durch Haarlinien getrennte Zeilen, jede mit dem, was wartet (600), dem Grund in 14px ink-2 (höchstens 62ch) und einem 148px-Standard-Button, der die Aktion nennt, rechtsbündig über beide Zeilen. Die Zeilen entstehen aus den Zahlen in `src/web/lib/waiting.ts`; die Einrichtung wird eine Zeile („Einrichtung: noch 2 von 4 Schritten“), und Lücken, die Geldarbeit blockieren (kein Bankkonto, keine Gläubiger-ID), sind Zeilen mit ihrem Grund. Auf dem Telefon ist die ganze Zeile der Link und der Button schrumpft zu einem Chevron. Die Seitenspalte „Stand heute“ (`.ledger`) ist eine zweispaltige Faktenliste in 14px: links die Beschriftung mit optionaler 13px-Unterzeile in ink-3, rechts der Wert in Tabellenziffern; unter 860px rutscht sie unter die Liste.
+
+### Redesign-Muster (gemeinsame Klassen in `app.css`)
+Alle nutzen nur Tokens und liegen im Block `redesign-shell-overview` am Ende von `app.css`. Verwende die Klassennamen wie angegeben; gestalte sie nicht pro Seite um.
+
+- **Filter-Chips** (Reihe `.filters`, Chip `.fchip`, `.fchip-add` für „+ Filter“): 32px hoch (44px bei groben Zeigegeräten), 4px Radius, 1px Rahmen in Bedienkante, weiß, 14px ink-2 mit dem Wert in `<strong>` ink. Keine Pillen. Das Entfernen ist ein 24px-Icon-Button im Chip (`<button aria-label="Filter … entfernen">`). „+ Filter“ ist derselbe Chip mit gestricheltem Rahmen. Markup: `<div class="filters"><span class="fchip">Status <strong>aktiv</strong><button aria-label="Filter Status entfernen"><X/></button></span><button class="fchip fchip-add"><Plus/> Filter</button></div>`.
+- **Auswahlkarten** (`fieldset.choice`): ein umrandetes Label pro Option, Radio links, Optionstext `.o` (600) und seine Folge in `.d` (14px ink-2) in der zweiten Zeile. Die gewählte Karte bekommt einen Akzentrahmen (1px Akzentring innen): das ist „aktuelle Auswahl“ im Sinne der Ein-Signal-Regel. Markup: `<fieldset class="choice"><legend>…</legend><label><input type="radio" name="…"><span class="o">Zum 31.12.2027</span><span class="d">Frist nach Satzung.</span></label>…</fieldset>`.
+- **Folgenliste** (`ul.effects`, Überschrift „Das ändert sich“): eine Haarlinien-Zeile pro Folge. Spalte eins enthält eine Checkbox, wenn die Zeile optional ist, sonst `<span class="fixed">` mit einem 16px-Icon. `.obj` nennt die Sache (600, 15px); `.delta` zeigt `<del>vorher</del> → <ins>nachher</ins>` (vorher ink-3, nachher ink/600); `.need` (warn) sagt, was noch fehlt.
+- **Schrittlinie** (`ol.steps`, ein `<li data-state="done|now|todo"><span>Beschriftung</span></li>` pro Schritt): ein mehrstufiger Ablauf als eine gestrichelte Spielfeldlinie mit einer 3×9px-Marke pro Schritt; erledigte Schritte ink, der aktuelle Schritt Akzent und 600, der Rest Bedienkante. Die Nummern kommen aus einem CSS-Zähler. Unter 860px zeigt sich nur der aktuelle Schritt.
 
 ### Mitgliederportal
 Telefon zuerst. Kopfleiste in Hallenblau mit dem Vereinsnamen und einem 44px-Abmelden. Eine Spalte bis 600px. Untere Tab-Leiste (3 Tabs, 56px, weiß, Haarlinie oben, berücksichtigt die Safe Area); der aktuelle Tab ist ink/600 mit einem 3px-Akzentbalken an seiner Oberkante. Ab 720px wandern die Tabs in eine zentrierte obere Reihe mit dem Balken unter dem aktuellen Tab. Der Inhalt verwendet weiße Karten (1px Haarlinie, 4px Radius, 16px Innenabstand) und Haarlinien-Listen mit 56px hohen, antippbaren Zeilen; eine fällige Zahlung erscheint als Zeile, die mit einer kurzen Akzentlinie beginnt.
@@ -340,6 +364,7 @@ Telefon zuerst. Kopfleiste in Hallenblau mit dem Vereinsnamen und einem 44px-Abm
 - **Keine** Emojis oder Textzeichen als Icons; Icons sind Lucide-SVGs mit 14-18px.
 - **Keine** Schriften, Tracker oder CDNs von Dritten laden; Schriften kommen über @fontsource.
 - **Keine** erfundenen Statistiken oder Testimonials; Zahlen in der Übersicht sind Live-Zählungen.
+- **Keine** farbigen Punkte oder Badges in der Navigation; wartende Arbeit ist eine schlichte Zahl.
 - **Farbe nie** allein Bedeutung tragen lassen; jeder Status und jede Spielfeldfarbe bekommt Text dazu.
 
 ## Bekannte Ausnahmen

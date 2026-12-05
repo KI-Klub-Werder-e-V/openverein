@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
 import { FileDown, Plus, Search } from 'lucide-react';
@@ -9,6 +9,7 @@ import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, type InvoiceDetail, type Invo
 import { displayName, type MemberListItem } from '../../shared/members.ts';
 import { Field } from '../components/Field.tsx';
 import { MoneyField } from '../components/MoneyField.tsx';
+import { RevenueFields, revenueText, useRevenueOptions, type Revenue } from '../components/RevenueFields.tsx';
 import { SendInvoiceMail } from '../components/SendInvoiceMail.tsx';
 import { useMe } from '../lib/session.tsx';
 import { PageHead } from '../components/PageHead.tsx';
@@ -303,7 +304,7 @@ function CreateInvoice({ onClose, onCreated, offer = false }: { onClose: () => v
   const [term, setTerm] = useState('');
   const found = useQuery({ queryKey: ['member-pick', term], queryFn: () => api<{ items: MemberListItem[] }>(`/members?q=${encodeURIComponent(term)}&limit=6`), enabled: term.length >= 2 && !member });
   // A catalogue price is gross: such a line stays gross whatever the price mode (`gross`), until its price is edited.
-  const [lines, setLines] = useState<{ text: string; quantity: string; price: string; taxRate: string; gross?: boolean }[]>([{ text: '', quantity: '1', price: '', taxRate: '0' }]);
+  const [lines, setLines] = useState<{ text: string; quantity: string; price: string; taxRate: string; gross?: boolean; articleId?: string }[]>([{ text: '', quantity: '1', price: '', taxRate: '0' }]);
   const [net, setNet] = useState(false);
   const articles = useArticles();
   const [error, setError] = useState<ApiError>();
@@ -319,7 +320,7 @@ function CreateInvoice({ onClose, onCreated, offer = false }: { onClose: () => v
         ...base,
         coverText: f.get('coverText') || null,
         closingText: f.get('closingText') || null,
-        lines: lines.map((l) => ({ text: l.text, quantity: Number(l.quantity.replace(',', '.')), unitCents: parseEuro(l.price) ?? NaN, taxRate: Number(l.taxRate), net: net && !l.gross })),
+        lines: lines.map((l) => ({ text: l.text, quantity: Number(l.quantity.replace(',', '.')), unitCents: parseEuro(l.price) ?? NaN, taxRate: Number(l.taxRate), net: net && !l.gross, articleId: l.articleId ?? null })),
       };
       const path = offer ? '/offers' : '/invoices';
       const inv = await api<{ id: string }>(path, { method: 'POST', body });
@@ -373,7 +374,7 @@ function CreateInvoice({ onClose, onCreated, offer = false }: { onClose: () => v
               <select className="select" aria-label="Artikel einfügen" value="" onChange={(e) => {
                 const a = articles.data!.find((x) => x.id === e.target.value);
                 // An empty first line is replaced; otherwise the article is added below.
-                if (a) setLines([...lines.filter((l) => l.text || l.price), { text: a.name, quantity: '1', price: euroInput(a.unitCents), taxRate: String(a.taxRate), gross: true }]);
+                if (a) setLines([...lines.filter((l) => l.text || l.price), { text: a.name, quantity: '1', price: euroInput(a.unitCents), taxRate: String(a.taxRate), gross: true, articleId: a.id }]);
               }}>
                 <option value="">Artikel einfügen …</option>
                 {articles.data.map((a) => <option key={a.id} value={a.id}>{a.name} · {euroInput(a.unitCents)} €</option>)}
@@ -438,8 +439,10 @@ export function Dunning({ me }: { me: Me }) {
   );
 }
 
-export interface Article { id: string; name: string; unitCents: number; taxRate: 0 | 7 | 19; archived: boolean }
+export interface Article extends Revenue { id: string; name: string; unitCents: number; taxRate: 0 | 7 | 19; archived: boolean }
 const useArticles = (includeArchived = false) => useQuery({ queryKey: ['articles', includeArchived], queryFn: () => api<Article[]>(`/articles${includeArchived ? '?includeArchived=true' : ''}`) });
+
+const ARTICLE_DEFAULT = 'Standard: Konto für sonstige Rechnungen';
 
 /** Article catalogue: recurring invoice items. Invoices copy text and price, so changes never touch issued invoices. */
 export function Articles({ me }: { me: Me }) {
@@ -449,6 +452,10 @@ export function Articles({ me }: { me: Me }) {
   const canWrite = me.permissions.invoices === 'write';
   const [error, setError] = useState<ApiError>();
   const [formKey, setFormKey] = useState(0);
+  const [editing, setEditing] = useState<string | null>(null);
+  const revenueOpts = useRevenueOptions(me);
+  // PUT replaces the whole article, so every save carries its booking fields.
+  const full = (a: Article) => ({ name: a.name, unitCents: a.unitCents, taxRate: a.taxRate, archived: a.archived, accountId: a.accountId, sphere: a.sphere, costCenterId: a.costCenterId });
   async function save(body: Record<string, unknown>, id?: string) {
     setError(undefined);
     try {
@@ -464,25 +471,35 @@ export function Articles({ me }: { me: Me }) {
       <p className="muted" style={{ maxWidth: '72ch', marginBottom: 'var(--s-4)' }}>Wiederkehrende Positionen wie Trikots, Hallenmiete oder Kursgebühren. Beim Schreiben einer Rechnung wählst Du sie unter „Artikel einfügen“; die Rechnung übernimmt Text und Preis.</p>
       {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{error.problem.errors?.map((x) => x.message).join(' ') ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
       {canWrite && (
-        <form key={formKey} className="age-rule" style={{ marginBottom: 'var(--s-5)' }} aria-label="Neuer Artikel" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void save({ name: f.get('name'), unitCents: Number(f.get('unitCents')), taxRate: Number(f.get('taxRate')) }); }}>
+        <form key={formKey} className="age-rule" style={{ marginBottom: 'var(--s-5)' }} aria-label="Neuer Artikel" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void save({ name: f.get('name'), unitCents: Number(f.get('unitCents')), taxRate: Number(f.get('taxRate')), accountId: f.get('accountId') || null, sphere: f.get('sphere') || null, costCenterId: f.get('costCenterId') || null }); }}>
           <input name="name" className="input" aria-label="Bezeichnung" placeholder="z. B. Vereinstrikot" style={{ width: 260 }} />
           <div style={{ width: 120 }}><MoneyField label="Preis" name="unitCents" /></div>
           <select name="taxRate" className="select" aria-label="Umsatzsteuer" defaultValue="0"><option value="0">0 %</option><option value="7">7 %</option><option value="19">19 %</option></select>
           <button className="btn btn-primary">Anlegen</button>
+          <div style={{ flexBasis: '100%' }}><RevenueFields me={me} defaultLabel={ARTICLE_DEFAULT} /></div>
         </form>
       )}
       <div className="table-wrap">
         {list.data?.length === 0 ? <p className="empty">Noch keine Artikel.</p> : (
           <table className="table" aria-label="Artikel">
-            <thead><tr><th scope="col">Bezeichnung</th><th scope="col" className="num">Preis (brutto)</th><th scope="col" className="num">USt.</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+            <thead><tr><th scope="col">Bezeichnung</th><th scope="col" className="num">Preis (brutto)</th><th scope="col" className="num">USt.</th>{revenueOpts && <th scope="col" className="hide-sm">Buchung</th>}<th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
               {list.data?.map((a) => (
-                <tr key={a.id} data-archived={a.archived || undefined}>
-                  <td>{a.name}{a.archived && <span className="meta"> · archiviert</span>}</td>
-                  <td className="num">{euro(a.unitCents)}</td>
-                  <td className="num">{a.taxRate} %</td>
-                  <td>{canWrite && <button className="btn btn-ghost" onClick={() => void save({ name: a.name, unitCents: a.unitCents, taxRate: a.taxRate, archived: !a.archived }, a.id)}>{a.archived ? 'Wiederherstellen' : 'Archivieren'}</button>}</td>
-                </tr>
+                <Fragment key={a.id}>
+                  <tr data-archived={a.archived || undefined}>
+                    <td>{a.name}{a.archived && <span className="meta"> · archiviert</span>}</td>
+                    <td className="num">{euro(a.unitCents)}</td>
+                    <td className="num">{a.taxRate} %</td>
+                    {revenueOpts && <td className="hide-sm meta">{revenueText(a, revenueOpts, ARTICLE_DEFAULT)}</td>}
+                    <td>{canWrite && (
+                      <span className="actions-inline">
+                        {revenueOpts && <button className="btn btn-ghost" aria-expanded={editing === a.id} onClick={() => setEditing(editing === a.id ? null : a.id)}>Buchung</button>}
+                        <button className="btn btn-ghost" onClick={() => void save({ ...full(a), archived: !a.archived }, a.id)}>{a.archived ? 'Wiederherstellen' : 'Archivieren'}</button>
+                      </span>
+                    )}</td>
+                  </tr>
+                  {editing === a.id && <tr><td colSpan={5}><RevenueFields me={me} defaultLabel={ARTICLE_DEFAULT} value={a} onChange={(patch) => void save({ ...full(a), ...patch }, a.id)} /></td></tr>}
+                </Fragment>
               ))}
             </tbody>
           </table>

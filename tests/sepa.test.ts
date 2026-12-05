@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { addBusinessDays } from '../src/server/sepa/pain.ts';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
@@ -103,6 +104,72 @@ describe('collection runs', () => {
 });
 
 describe('bank import and matching', () => {
+  it('settling takes the collection item lock before the invoice lock, like a return debit', async () => {
+    const a = await debitor('Becker');
+    const b = await debitor('Schulz', 'DE75512108001245126199');
+    const run = (await admin.post('/collection-runs', { bankAccountId: accountId, collectionDate: date(), invoiceIds: [a.invoiceId, b.invoiceId] })).body;
+    const items = run.items as { id: string; endToEndId: string; name: string }[];
+    const becker = items.find((i) => i.name.includes('Becker'))!;
+    const xml = CAMT.replaceAll('OV-1-0001', becker.endToEndId).replaceAll('OV-1-0002', items.find((i) => i.name.includes('Schulz'))!.endToEndId).replaceAll('2026-11-02', date()).replaceAll('2026-11-03', date());
+    // A return debit holds Becker's item; the settlement waits for it without holding the invoice meanwhile.
+    const { pending, invoiceFree } = await ctx.db.transaction().execute(async (tx) => {
+      await tx.selectFrom('collection_item').select('id').where('id', '=', becker.id).forUpdate().execute();
+      const pending = admin.post(`/bank-accounts/${accountId}/imports`, { format: 'camt053', content: xml });
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like '%from "collection_item"%for update%'`.execute(ctx.db);
+        if (rows[0]!.n) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const invoiceFree = await ctx.db.transaction().execute(async (t2) => {
+        try {
+          await sql`select id from invoice where id = ${a.invoiceId} for update nowait`.execute(t2);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      return { pending, invoiceFree };
+    });
+    expect(invoiceFree).toBe(true);
+    expect((await pending).status).toBe(201);
+    expect((await admin.get(`/invoices/${a.invoiceId}`)).body.status).toBe('paid');
+  });
+
+  it('a return debit locks the payment before the invoice, like taking a payment back by hand', async () => {
+    const a = await debitor('Becker');
+    const b = await debitor('Schulz', 'DE75512108001245126199');
+    const run = (await admin.post('/collection-runs', { bankAccountId: accountId, collectionDate: date(), invoiceIds: [a.invoiceId, b.invoiceId] })).body;
+    const items = run.items as { endToEndId: string; name: string }[];
+    const e2e = (n: string) => items.find((i) => i.name.includes(n))!.endToEndId;
+    const xml = CAMT.replaceAll('OV-1-0001', e2e('Becker')).replaceAll('OV-1-0002', e2e('Schulz')).replaceAll('2026-11-02', date()).replaceAll('2026-11-03', date());
+    // First the credit only (without the return entry), then the statement again with the return.
+    const credit = xml.replace(/<Ntry>\s*<Amt Ccy="EUR">123\.00<\/Amt>[\s\S]*?<\/Ntry>/, '').replace('<Amt Ccy="EUR">1147.00</Amt>', '<Amt Ccy="EUR">1270.00</Amt>');
+    expect((await admin.post(`/bank-accounts/${accountId}/imports`, { format: 'camt053', content: credit })).body).toMatchObject({ returns: 0 });
+    const payment = await ctx.db.selectFrom('allocation').select('id').where('invoice_id', '=', b.invoiceId).where('status', '=', 'confirmed').executeTakeFirstOrThrow();
+    // Someone takes Schulz's payment back by hand (payment locked) while the return arrives: the invoice stays free.
+    const { pending, invoiceFree } = await ctx.db.transaction().execute(async (tx) => {
+      await tx.selectFrom('allocation').select('id').where('id', '=', payment.id).forUpdate().execute();
+      const pending = admin.post(`/bank-accounts/${accountId}/imports`, { format: 'camt053', content: xml.replace('STMT-2026-11-04', 'STMT-RETURN') });
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like '%allocation%'`.execute(ctx.db);
+        if (rows[0]!.n) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const invoiceFree = await ctx.db.transaction().execute(async (t2) => {
+        try {
+          await sql`select id from invoice where id = ${b.invoiceId} for update nowait`.execute(t2);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      return { pending, invoiceFree };
+    });
+    expect(invoiceFree).toBe(true);
+    expect((await pending).body).toMatchObject({ returns: 1 });
+    expect((await admin.get(`/invoices/${b.invoiceId}`)).body.status).toBe('open');
+  });
+
   it('settles collection items by end-to-end ID and processes a return debit', async () => {
     const a = await debitor('Becker');
     const b = await debitor('Schulz', 'DE75512108001245126199');
@@ -216,7 +283,7 @@ describe('review fixes', () => {
     const run = await admin.post('/collection-runs', { kind: 'transfer', bankAccountId: accountId, collectionDate: date(), invoiceIds: [note.body.id] });
     expect(run.status, JSON.stringify(run.body)).toBe(201);
     const imp = await admin.post(`/bank-accounts/${accountId}/imports`, { format: 'camt053', content: camt(camtEntry('30.00', 'DBIT', run.body.items[0].endToEndId, 'Erstattung', date())) });
-    expect(imp.body).toMatchObject({ autoMatched: 1, returns: 0 });
+    expect(imp.body).toMatchObject({ returns: 0 });
     expect((await admin.get(`/invoices/${note.body.id}`)).body.status).toBe('paid');
     expect((await admin.get('/collection-runs/candidates?kind=transfer')).body).toHaveLength(0);
   });

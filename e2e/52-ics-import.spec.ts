@@ -8,6 +8,6 @@ test('ics import: events from a calendar file land in a club calendar', async ({
   await page.goto('/termine');
   await page.getByRole('button', { name: 'Kalender', exact: true }).click();
   const ics = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:e2e-1\r\nDTSTART;VALUE=DATE:20261205\r\nSUMMARY:Weihnachtsfeier\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
-  await page.getByLabel('ICS-Datei in Hallenbelegung importieren').setInputFiles({ name: 'hallen.ics', mimeType: 'text/calendar', buffer: Buffer.from(ics) });
+  await page.getByLabel('Termine aus ICS- oder CSV-Datei (z. B. Campai) in Hallenbelegung importieren').setInputFiles({ name: 'hallen.ics', mimeType: 'text/calendar', buffer: Buffer.from(ics) });
   await expect(page.getByRole('status').filter({ hasText: 'übernommen' })).toContainText('Ein Termin übernommen');
 });

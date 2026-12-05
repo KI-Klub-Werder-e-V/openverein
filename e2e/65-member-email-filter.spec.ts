@@ -2,11 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { signIn } from './helpers.ts';
 
+/** Sets the "E-Mail-Adresse" chip: added from "+ Filter" the first time, changed in place afterwards. */
 const filterBy = async (page: Page, option: string) => {
-  await page.getByRole('button', { name: /^Filter/ }).click();
-  const sheet = page.getByRole('dialog', { name: 'Filter' });
-  await sheet.getByLabel('E-Mail-Adresse').selectOption({ label: option });
-  await sheet.getByRole('button', { name: 'Anwenden' }).click();
+  const chips = page.getByRole('group', { name: 'Aktive Filter' });
+  const chip = chips.getByLabel('Filter E-Mail-Adresse ändern');
+  if (await chip.count()) await chip.click();
+  else {
+    await chips.getByText('Filter', { exact: true }).click();
+    await chips.getByRole('button', { name: 'E-Mail-Adresse' }).click();
+  }
+  await chips.getByRole('list', { name: 'E-Mail-Adresse' }).getByRole('button', { name: new RegExp(`^${option}`) }).click();
 };
 
 test('member list: filter by e-mail address (present, missing, undeliverable)', async ({ page }) => {
@@ -27,7 +32,7 @@ test('member list: filter by e-mail address (present, missing, undeliverable)', 
 
   await filterBy(page, 'vorhanden');
   await expect(page).toHaveURL(/email=present/);
-  await expect(page.getByRole('button', { name: 'Filter (1)' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Aktive Filter' })).toContainText('E-Mail-Adresse vorhanden');
   await expect(table).toContainText('Postfachmit, Paula');
   await expect(table).not.toContainText('Postfachohne');
   await expect(table).not.toContainText('Postfachtot');

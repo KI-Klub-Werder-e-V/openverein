@@ -1,7 +1,7 @@
 import type { Db, Level } from './db.ts';
 import { forbidden, Problem } from './http/problem.ts';
 
-export const MODULES = ['members', 'groups', 'fees', 'invoices', 'sepa', 'banking', 'ledger', 'donations', 'communication', 'documents', 'events', 'settings', 'audit', 'imports', 'api'] as const;
+export const MODULES = ['members', 'groups', 'fees', 'invoices', 'sepa', 'banking', 'ledger', 'donations', 'communication', 'documents', 'events', 'settings', 'audit', 'imports', 'api', 'proofs'] as const;
 export type Module = (typeof MODULES)[number];
 
 /** Fields a role can hide. Restricted fields are left out of API responses, exports and search. */

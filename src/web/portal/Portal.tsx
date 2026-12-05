@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
-import { Bot, FileText, Home, LogOut, Receipt, Wallet } from 'lucide-react';
+import { Bot, Camera, FileText, Home, LogOut, Receipt, ReceiptText, Wallet } from 'lucide-react';
 import { EXPENSE_STATUS_LABEL } from '../../shared/expenses.ts';
 import { AgentTokens } from '../components/AgentTokens.tsx';
 import { PortalProfile } from './Profile.tsx';
@@ -35,7 +35,7 @@ interface PortalMember {
   postalCode: string | null;
   city: string | null;
   groups: { name: string; color: string }[];
-  mandate: { reference: string; ibanLast4: string; signedOn: string; status: string } | null;
+  mandate: { reference: string; ibanLast4: string; signedOn: string; status: string; accountHolder: string } | null;
   features: Record<PortalFeature, boolean>;
   pending: { field: string; value: string; requestedAt: string }[];
   resignationProposal: string | null;
@@ -252,7 +252,7 @@ function MembershipCard({ m, several }: { m: PortalMember; several: boolean }) {
       <div className="actions-row">
         {(m.features.profile || m.features.bank) && <button className="btn" onClick={() => navigate(`/portal/daten/${m.memberId}`)}>Daten ändern</button>}
         {m.features.profilePage && <button className="btn" onClick={() => navigate(`/portal/profil/${m.memberId}`)}>Profil</button>}
-        <a className="btn btn-ghost" href={`/api/v1/portal/members/${m.memberId}/certificate.pdf`} download>Mitgliedsbescheinigung</a>
+        <a className="btn btn-ghost" href={`/api/v1/portal/members/${m.memberId}/certificate.pdf`} target="_blank" rel="noreferrer">Mitgliedsbescheinigung</a>
         {m.features.resignation && m.status !== 'resigned' && !pendingResignation && !confirm && !(m.managed && m.email) && <button className="btn btn-ghost" onClick={() => setConfirm(true)}>Kündigen …</button>}
       </div>
       {pendingResignation && <p className="meta">Deine Kündigung zum {formatDate(pendingResignation.value)} ist eingegangen; der Vorstand bestätigt sie.</p>}
@@ -417,26 +417,55 @@ function PortalDocuments() {
 }
 
 interface PortalExpense { id: string; memberId: string; purpose: string; spentOn: string; amountCents: number; status: keyof typeof EXPENSE_STATUS_LABEL; rejectReason: string | null; createdAt: string }
+const EXPENSE_DOT = { submitted: 'future', approved: 'active', rejected: 'rejected' } as const;
+const today = () => new Date().toLocaleDateString('sv-SE');
 
-/** Expense claims: what a member paid for the club, with the receipt, for reimbursement. */
+/** Expense claims: what a member paid for the club, with the receipt, for reimbursement. Receipt first (R12c). */
 function PortalExpenses({ me }: { me: PortalMe }) {
   useTitle('Auslagen');
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['portal-expenses'], queryFn: () => api<PortalExpense[]>('/portal/expenses') });
   const [error, setError] = useState<ApiError>();
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<string>();
   const [formKey, setFormKey] = useState(0);
-  const first = me.members[0];
+  const [prefill, setPrefill] = useState<Pick<PortalExpense, 'memberId' | 'purpose' | 'amountCents' | 'spentOn'>>();
+  const [memberId, setMemberId] = useState(me.members[0]?.memberId);
+  const [file, setFile] = useState<File | null>(null);
+  const [cents, setCents] = useState<number | null>(null);
+  const member = me.members.find((m) => m.memberId === memberId) ?? me.members[0];
+  const mandate = member?.mandate ?? null;
+  const [payout, setPayout] = useState<'mandate' | 'other'>(mandate ? 'mandate' : 'other');
+  const usesMandate = !!mandate && payout === 'mandate';
+  const camera = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (done) doneRef.current?.focus(); }, [done]);
+
+  function pick(e: ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    if (f) { setFile(f); setError(undefined); }
+    e.target.value = '';
+  }
+  function resubmit(x: PortalExpense) {
+    setPrefill(x);
+    setMemberId(x.memberId);
+    setCents(x.amountCents);
+    setFile(null);
+    setDone(undefined);
+    setError(undefined);
+    setFormKey((k) => k + 1);
+    requestAnimationFrame(() => { formRef.current?.scrollIntoView({ block: 'start' }); formRef.current?.querySelector('button')?.focus(); });
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const file = f.get('file') as File | null;
     setError(undefined);
-    setDone(false);
-    if (!file || !file.size) {
-      setError(new ApiError({ type: 'validation', title: 'Bitte den Beleg anhängen (PDF oder Foto).', status: 400 }));
+    setDone(undefined);
+    if (!file) {
+      setError(new ApiError({ type: 'validation', title: 'Bitte zuerst den Beleg anhängen: ein Foto oder ein PDF.', status: 400 }));
       return;
     }
     setBusy(true);
@@ -444,48 +473,92 @@ function PortalExpenses({ me }: { me: PortalMe }) {
       const up = await fetch('/api/v1/portal/expenses/files', { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-file-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name.slice(0, 200)) }, body: file, credentials: 'same-origin' });
       if (!up.ok) throw new ApiError(await up.json());
       const { id: fileId } = (await up.json()) as { id: string };
-      await api('/portal/expenses', { method: 'POST', body: { memberId: f.get('memberId') ?? first?.memberId, purpose: f.get('purpose'), spentOn: f.get('spentOn'), amountCents: Number(f.get('amountCents')), accountHolder: f.get('accountHolder'), iban: f.get('iban'), fileId } });
+      const account = usesMandate ? { payout: 'mandate' } : { payout: 'other', accountHolder: f.get('accountHolder'), iban: f.get('iban') };
+      await api('/portal/expenses', { method: 'POST', body: { memberId: member?.memberId, purpose: f.get('purpose'), spentOn: f.get('spentOn'), amountCents: Number(f.get('amountCents')), fileId, ...account } });
       await qc.invalidateQueries({ queryKey: ['portal-expenses'] });
-      setDone(true);
+      setDone(`${cents !== null ? euro(cents) : 'Deine Auslage'} für „${String(f.get('purpose'))}“ ist eingereicht.`);
+      setPrefill(undefined);
+      setFile(null);
+      setCents(null);
       setFormKey((k) => k + 1);
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError({ type: 'network', title: 'Das hat nicht geklappt.', status: 0 }));
+      setError(err instanceof ApiError ? err : new ApiError({ type: 'network', title: 'Das hat nicht geklappt. Prüf Deine Verbindung und versuch es noch einmal.', status: 0 }));
     } finally {
       setBusy(false);
     }
   }
 
+  const general = error && (!error.problem.errors?.length ? [error.problem.title, error.problem.detail].filter(Boolean).join(' ') : undefined);
   return (
     <>
-      <h1 className="portal-h1">Auslagen</h1>
-      <p className="muted" style={{ marginBottom: 'var(--s-5)' }}>Du hast etwas für den Verein bezahlt? Reich den Beleg hier ein; die Kasse prüft ihn und überweist Dir den Betrag.</p>
-      <form key={formKey} className="portal-card form" onSubmit={submit} aria-label="Auslage einreichen" noValidate>
-        {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
-        {done && <div className="alert alert-ok" role="status">Eingereicht. Du siehst unten, wann sie angenommen ist.</div>}
+      <h1 className="portal-h1">Auslage einreichen</h1>
+      <p className="muted" style={{ marginBottom: 'var(--s-5)' }}>Du hast etwas für den Verein bezahlt? Schick uns den Beleg, die Kasse überweist Dir das Geld.</p>
+      {done && (
+        <div className="alert alert-ok exp-done" role="status" tabIndex={-1} ref={doneRef}>
+          <strong>{done}</strong> Die Kasse prüft den Beleg. Du bekommst eine E-Mail, sobald sie entschieden hat; den Stand siehst Du unten.
+        </div>
+      )}
+      <form key={formKey} ref={formRef} className="portal-card form" onSubmit={submit} aria-label="Auslage einreichen" noValidate>
+        {general && <div className="alert alert-error" role="alert">{general}</div>}
+        <div className="field">
+          <span className="label" id="exp-receipt">Beleg</span>
+          {file ? (
+            <div className="exp-attach">
+              <span className="exp-thumb" aria-hidden><ReceiptText size={20} /></span>
+              <span className="exp-file">{file.name}<span className="meta">{file.type === 'application/pdf' ? 'PDF' : 'Foto'}, {bytes(file.size)}</span></span>
+              <button type="button" className="linklike exp-remove" onClick={() => setFile(null)}>Entfernen</button>
+            </div>
+          ) : null}
+          <div className="exp-add" role="group" aria-labelledby="exp-receipt">
+            <button type="button" className="btn" onClick={() => camera.current?.click()}><Camera size={16} aria-hidden /> {file ? 'Neues Foto' : 'Foto aufnehmen'}</button>
+            <button type="button" className="btn btn-ghost" onClick={() => picker.current?.click()}>{file ? 'Andere Datei' : 'Datei wählen'}</button>
+          </div>
+          {/* capture opens the camera on phones; desktops fall back to the file dialog. */}
+          <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="Foto vom Beleg" onChange={pick} />
+          <input ref={picker} type="file" accept="application/pdf,image/*" hidden aria-label="Beleg (PDF oder Foto)" onChange={pick} />
+          <span className="hint">{me.club.isDemo ? 'Demo: Wir speichern statt Deiner Datei einen Musterbeleg.' : 'Foto oder PDF, höchstens 10 MB.'}</span>
+        </div>
         {me.members.length > 1 && (
           <div className="field">
             <label htmlFor="exp-member">Für</label>
-            <select id="exp-member" name="memberId" className="select">{me.members.map((m) => <option key={m.memberId} value={m.memberId}>{m.name}</option>)}</select>
+            <select id="exp-member" className="select" value={member?.memberId} onChange={(e) => { setMemberId(e.target.value); setPayout(me.members.find((m) => m.memberId === e.target.value)?.mandate ? 'mandate' : 'other'); }}>{me.members.map((m) => <option key={m.memberId} value={m.memberId}>{m.name}</option>)}</select>
           </div>
         )}
-        <Field label="Wofür" name="purpose" required maxLength={200} placeholder="z. B. Bälle für das Training" error={error?.fieldError('purpose')} />
-        <Field label="Bezahlt am" name="spentOn" type="date" required max={new Date().toLocaleDateString('sv-SE')} error={error?.fieldError('spentOn')} />
-        <MoneyField label="Betrag" name="amountCents" error={error?.fieldError('amountCents')} />
-        <Field label="Kontoinhaber:in" name="accountHolder" required defaultValue={first?.name ?? ''} autoComplete="name" error={error?.fieldError('accountHolder')} />
-        <Field label="IBAN für die Erstattung" name="iban" required autoComplete="off" inputMode="text" error={error?.fieldError('iban')} />
-        <div className="field">
-          <label htmlFor="exp-file">Beleg (PDF oder Foto)</label>
-          <input id="exp-file" name="file" type="file" accept="application/pdf,image/*" className="input input-file" />
+        <Field label="Wofür" name="purpose" required maxLength={200} defaultValue={prefill?.purpose} placeholder="z. B. Bälle für das Training" error={error?.fieldError('purpose')} />
+        <div className="form-row exp-two">
+          <MoneyField label="Betrag laut Beleg" name="amountCents" defaultCents={prefill?.amountCents} onCents={setCents} error={error?.fieldError('amountCents')} />
+          <Field label="Bezahlt am" name="spentOn" type="date" required defaultValue={prefill?.spentOn ?? today()} max={today()} error={error?.fieldError('spentOn')} />
         </div>
-        <button className="btn btn-primary" aria-busy={busy} disabled={busy}>Einreichen</button>
+        {mandate ? (
+          <fieldset className="exp-choice">
+            <legend>Wohin sollen wir überweisen?</legend>
+            <label><input type="radio" name="payout" value="mandate" checked={payout === 'mandate'} onChange={() => setPayout('mandate')} /><span className="o">Mein Konto <span className="num">•••• {mandate.ibanLast4}</span></span><span className="d">{mandate.accountHolder}. Das Konto aus Deinem Lastschriftmandat.</span></label>
+            <label><input type="radio" name="payout" value="other" checked={payout === 'other'} onChange={() => setPayout('other')} /><span className="o">Anderes Konto</span><span className="d">IBAN und Kontoinhaber:in selbst eingeben.</span></label>
+          </fieldset>
+        ) : <p className="exp-legend">Wohin sollen wir überweisen?</p>}
+        {!usesMandate && (
+          <>
+            <Field label="Kontoinhaber:in" name="accountHolder" required autoComplete="name" error={error?.fieldError('accountHolder')} />
+            <Field label="IBAN" name="iban" required autoComplete="off" spellCheck={false} placeholder="DE.." error={error?.fieldError('iban')} />
+          </>
+        )}
+        <button className="btn btn-primary btn-block exp-submit" aria-busy={busy} disabled={busy}>{cents ? `${euro(cents)} einreichen` : 'Auslage einreichen'}</button>
+        <p className="meta" style={{ margin: 0 }}>Danach prüft die Kasse den Beleg. Ob er angenommen ist, siehst Du unten. Deine Bankdaten sieht nur, wer im Verein die Finanzen führt.</p>
       </form>
       {data && data.length > 0 && (
-        <section style={{ marginTop: 'var(--s-6)' }} aria-labelledby="exp-list">
-          <h2 id="exp-list">Eingereicht</h2>
+        <section aria-labelledby="exp-list">
+          <h2 id="exp-list" className="exp-h2">Deine Auslagen</h2>
           <ul className="portal-list">
             {data.map((x) => (
               <li key={x.id} className="portal-row">
-                <span><span className="name">{x.purpose}</span><div className="meta">{formatDate(x.spentOn)} · {EXPENSE_STATUS_LABEL[x.status]}{x.rejectReason ? `: ${x.rejectReason}` : ''}</div></span>
+                <span>
+                  <span className="name">{x.purpose}</span>
+                  <div className="meta">
+                    {formatDate(x.spentOn)} · <span className="status" data-s={EXPENSE_DOT[x.status]}>{EXPENSE_STATUS_LABEL[x.status]}</span>
+                    {x.rejectReason && <> {x.rejectReason}</>}
+                    {x.status === 'rejected' && <> <button type="button" className="linklike exp-again" onClick={() => resubmit(x)}>Neu einreichen</button></>}
+                  </div>
+                </span>
                 <span className="num">{euro(x.amountCents)}</span>
               </li>
             ))}

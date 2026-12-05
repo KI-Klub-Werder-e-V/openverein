@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { LogOut, Menu, Search, UserPlus } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { LayoutGrid, LogOut, Menu, Search, UserPlus, Users, Wallet } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api.ts';
-import { nav } from '../lib/nav.ts';
+import { nav, NAV_GROUPS, navCount, type NavItem } from '../lib/nav.ts';
+import { waitingRows } from '../lib/waiting.ts';
 import type { Command } from '../lib/commands.ts';
-import type { Me } from '../../shared/auth.ts';
+import type { Me, OverviewCounts } from '../../shared/auth.ts';
 import { CommandPalette } from './CommandPalette.tsx';
 import { JobTray } from './JobTray.tsx';
 import { claimLegacyMarks, discardLegacyMarks, useAttendanceSync, useLegacyMarks } from '../lib/offlineAttendance.ts';
 import { StepUpPrompt } from './StepUp.tsx';
+import { Sheet } from './Sheet.tsx';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -18,9 +20,15 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
   const location = useLocation();
   const qc = useQueryClient();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [navOpen, setNavOpen] = useState(false);
+  // Phone tab bar: which sheet (Finanzen or Mehr) is open.
+  const [tabSheet, setTabSheet] = useState<'finanzen' | 'mehr' | null>(null);
+  const { data: counts } = useQuery({ queryKey: ['overview-counts'], queryFn: () => api<OverviewCounts>('/overview/counts') });
 
-  useEffect(() => setNavOpen(false), [location.pathname]);
+  useEffect(() => {
+    setTabSheet(null);
+    // Counts follow the work: each page change asks again, so a matched bank movement drops off the rail.
+    void qc.invalidateQueries({ queryKey: ['overview-counts'] });
+  }, [location.pathname, qc]);
   useAttendanceSync(me.id);
   const legacyMarks = useLegacyMarks();
 
@@ -42,6 +50,13 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
   }, [qc, navigate]);
 
   const items = useMemo(() => nav.filter((n) => !n.module || me.permissions[n.module] !== 'none'), [me.permissions]);
+  const count = (n: NavItem) => (n.path === '/' ? waitingRows(counts).length : navCount(n.path, counts));
+  const inGroup = (g: NavItem['group']) => items.filter((n) => n.group === g);
+  const finance = inGroup('finanzen');
+  // "Mehr" holds everything the four tabs do not: Aufgaben, the rest of Verein, Einstellungen.
+  const more = items.filter((n) => n.group !== 'finanzen' && n.path !== '/' && n.path !== '/mitglieder');
+  const under = (n: NavItem) => n.path !== '/' && (location.pathname === n.path || location.pathname.startsWith(`${n.path}/`));
+  const tabCurrent = location.pathname === '/' ? 'start' : location.pathname.startsWith('/mitglieder') ? 'mitglieder' : finance.some(under) ? 'finanzen' : 'mehr';
   const commands = useMemo<Command[]>(
     () => [
       ...items.map((n) => ({ id: `nav-${n.path}`, label: n.label, hint: 'Gehe zu', icon: n.icon, keywords: n.keywords, run: () => navigate(n.path) })),
@@ -52,9 +67,9 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
   );
 
   return (
-    <div className="shell" data-nav-open={navOpen}>
+    <div className="shell">
       <a href="#main" className="sr-only skip-link">Zum Inhalt springen</a>
-      <aside className="rail" aria-label="Hauptnavigation">
+      <aside className="rail">
         <div className="rail-club">
           {me.organization.name}
           <small>{me.name}</small>
@@ -63,22 +78,22 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
           <Search size={16} aria-hidden /> Suchen
           <kbd>{isMac ? '⌘' : 'Strg'} K</kbd>
         </button>
-        <nav>
-          {items.map((n) => (
-            <NavLink key={n.path} to={n.path} end={n.path === '/'} className="rail-link">
-              <n.icon size={18} aria-hidden />
-              {n.label}
-            </NavLink>
+        <nav aria-label="Hauptnavigation">
+          {inGroup('top').map((n) => <RailLink key={n.path} n={n} count={count(n)} />)}
+          {(['verein', 'finanzen'] as const).map((g) => inGroup(g).length > 0 && (
+            <div key={g} role="group" aria-labelledby={`rail-${g}`}>
+              <div className="rail-group" id={`rail-${g}`}>{NAV_GROUPS[g]}</div>
+              {inGroup(g).map((n) => <RailLink key={n.path} n={n} count={count(n)} />)}
+            </div>
           ))}
         </nav>
         <div className="rail-foot">
+          {inGroup('foot').map((n) => <NavLink key={n.path} to={n.path}><n.icon size={16} aria-hidden /> {n.label}</NavLink>)}
           <button onClick={() => void logout()}>Abmelden</button>
         </div>
       </aside>
-      {navOpen && <button className="scrim" aria-label="Navigation schließen" onClick={() => setNavOpen(false)} />}
       <div className="main">
         <header className="topbar">
-          <button className="icon-btn" aria-label="Navigation öffnen" aria-expanded={navOpen} onClick={() => setNavOpen(true)}><Menu size={20} /></button>
           <strong>{me.organization.name}</strong>
           <button className="icon-btn" aria-label="Suchen" onClick={() => setPaletteOpen(true)}><Search size={20} /></button>
         </header>
@@ -106,9 +121,38 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
           <Outlet />
         </main>
       </div>
+      <nav className="tabbar" aria-label="Hauptbereiche">
+        <Link to="/" aria-current={tabCurrent === 'start' ? 'page' : undefined}><LayoutGrid size={20} aria-hidden />Übersicht</Link>
+        {items.some((n) => n.path === '/mitglieder') && <Link to="/mitglieder" aria-current={tabCurrent === 'mitglieder' ? 'page' : undefined}><Users size={20} aria-hidden />Mitglieder</Link>}
+        {finance.length > 0 && <button aria-haspopup="dialog" aria-expanded={tabSheet === 'finanzen'} aria-current={tabCurrent === 'finanzen' ? 'page' : undefined} onClick={() => setTabSheet('finanzen')}><Wallet size={20} aria-hidden />Finanzen</button>}
+        <button aria-haspopup="dialog" aria-expanded={tabSheet === 'mehr'} aria-current={tabCurrent === 'mehr' ? 'page' : undefined} onClick={() => setTabSheet('mehr')}><Menu size={20} aria-hidden />Mehr</button>
+      </nav>
+      <Sheet title={tabSheet === 'finanzen' ? 'Finanzen' : 'Mehr'} open={tabSheet !== null} onClose={() => setTabSheet(null)}>
+        <ul className="tab-sheet-list">
+          {(tabSheet === 'finanzen' ? finance : more).map((n) => (
+            <li key={n.path}>
+              <Link to={n.path} aria-current={under(n) ? 'page' : undefined}>
+                <n.icon size={18} aria-hidden />{n.label}
+                {count(n) > 0 && <span className="rail-count">{count(n)}<span className="sr-only"> offen</span></span>}
+              </Link>
+            </li>
+          ))}
+          {tabSheet === 'mehr' && <li><button onClick={() => void logout()}><LogOut size={18} aria-hidden />Abmelden</button></li>}
+        </ul>
+      </Sheet>
       <JobTray />
       <StepUpPrompt />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} go={navigate} />
     </div>
+  );
+}
+
+function RailLink({ n, count }: { n: NavItem; count: number }) {
+  return (
+    <NavLink to={n.path} end={n.path === '/'} className="rail-link">
+      <n.icon size={18} aria-hidden />
+      {n.label}
+      {count > 0 && <span className="rail-count">{count}<span className="sr-only"> offen</span></span>}
+    </NavLink>
   );
 }

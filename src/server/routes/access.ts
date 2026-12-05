@@ -23,8 +23,11 @@ import { requireActor, sha256 } from '../auth/session.ts';
 import type { Db, Level } from '../db.ts';
 import { CONSTRAINT_MESSAGES, forbidden, notFound, Problem } from '../http/problem.ts';
 import { visibleDiffKeys } from '../members/custom.ts';
-import { maskCustom, maskDiff } from '../members/query.ts';
-import { type Actor, level, loadGrants, MODULES, requirePermission, requireStepUp, RESTRICTABLE_FIELDS, restrictedFields, scopeOf, requirePerson } from '../policy.ts';
+import { maskCustom, maskDiff, orgToday } from '../members/query.ts';
+import { policeCheckRows } from '../members/policeChecks.ts';
+import { overviewCounts } from '../../shared/auth.ts';
+import { RECEIVABLE_KINDS } from '../invoices/service.ts';
+import { type Actor, can, FINANCE_MODULES, level, loadGrants, MODULES, type Module, requirePermission, requireStepUp, RESTRICTABLE_FIELDS, restrictedFields, scopeOf, requirePerson } from '../policy.ts';
 
 CONSTRAINT_MESSAGES.role_organization_id_name_key = 'Eine Rolle mit diesem Namen gibt es schon.';
 
@@ -411,6 +414,8 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     if (scopeOf(actor, 'audit', 'read') !== null) throw forbidden('audit:read (für den ganzen Verein)');
     let q = db.selectFrom('audit_event').selectAll().where('organization_id', '=', actor.organizationId);
     if (req.query.entityType) q = q.where('entity_type', '=', req.query.entityType);
+    // § 72a SGB VIII: who had a police check is for club-wide proofs readers only.
+    if (!can(actor, 'proofs', 'read') || scopeOf(actor, 'proofs', 'read') !== null) q = q.where('entity_type', '!=', 'police_check');
     if (req.query.entityId) q = q.where('entity_id', '=', req.query.entityId);
     if (req.query.action) q = q.where('action', 'like', `${req.query.action.replace(/[%_]/g, '')}%`);
     if (req.query.cursor) q = q.where('id', '<', req.query.cursor);
@@ -459,6 +464,52 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
       const r = m.rows[0]!;
       const apps = scope === null ? (await db.selectFrom('application').select(sql<number>`count(*)::int`.as('n')).where('organization_id', '=', actor.organizationId).where('status', '=', 'new').executeTakeFirstOrThrow()).n : null;
       return { members: { active: r.active, future: r.future, applicants: r.applicants, resigned: r.resigned, joinedThisYear: r.joined, leftThisYear: r.left }, groups: g.n, onlineApplications: apps, setup };
+    },
+  );
+  app.get(
+    '/overview/counts',
+    { schema: { tags: ['system'], summary: 'Wartende Arbeit für Übersicht und Navigation; null, wo der Zugang das Modul nicht für den ganzen Verein lesen darf', response: { 200: overviewCounts } } },
+    async (req) => {
+      const actor = requireActor(req);
+      const org = actor.organizationId;
+      // shortcut: a grant limited to groups gets no counts, so nothing outside its groups leaks; count per scope if trainers ask for it.
+      const sees = (m: Module, need: 'read' | 'write' = 'read') =>
+        can(actor, m, need) && scopeOf(actor, m, need) === null && !(FINANCE_MODULES.includes(m) && actor.mfa?.required && !actor.mfa.enrolled);
+      const n = (q: { executeTakeFirstOrThrow: () => Promise<{ n: number }> }) => q.executeTakeFirstOrThrow().then((r) => r.n);
+      const count = sql<number>`count(*)::int`.as('n');
+      const today = await orgToday(db, org);
+      const o = await db.selectFrom('organization').select(['street', 'postal_code', 'city', 'email', 'creditor_id']).where('id', '=', org).executeTakeFirstOrThrow();
+      const [invoicesOverdue, bankUnmatched, feeRunPreview, applications, applicants, myTasks, groups, members, users, bankAccounts, checks] = await Promise.all([
+        sees('invoices')
+          ? db.selectFrom('invoice').select([sql<number>`count(*)::int`.as('count'), sql<number>`coalesce(sum(total_cents - paid_cents), 0)::bigint`.as('openCents')])
+              .where('organization_id', '=', org).where('status', 'in', ['open', 'partially_paid']).where('due_date', '<', today).where('kind', 'in', RECEIVABLE_KINDS)
+              .executeTakeFirstOrThrow().then((r) => ({ count: r.count, openCents: Number(r.openCents) }))
+          : null,
+        sees('banking') ? n(db.selectFrom('bank_transaction').select(count).where('organization_id', '=', org).where('status', '=', 'unmatched')) : null,
+        sees('fees')
+          ? db.selectFrom('fee_run').select(['id', 'until', sql<number>`(select count(*) from jsonb_array_elements(preview->'members') m where jsonb_array_length(coalesce(m->'warnings', '[]'::jsonb)) > 0)::int`.as('warnings')])
+              .where('organization_id', '=', org).where('status', '=', 'preview').orderBy('created_at', 'desc').limit(1).executeTakeFirst().then((r) => r ?? null)
+          : null,
+        sees('members') ? n(db.selectFrom('application').select(count).where('organization_id', '=', org).where('status', '=', 'new')) : null,
+        sees('members') ? n(db.selectFrom('member').select(count).where('organization_id', '=', org).where('status', '=', 'applicant')) : null,
+        actor.userId ? n(db.selectFrom('task').select(count).where('organization_id', '=', org).where('assignee_user_id', '=', actor.userId).where('done_at', 'is', null)) : 0,
+        sees('members') ? n(db.selectFrom('club_group').select(count).where('organization_id', '=', org).where('archived_at', 'is', null)) : null,
+        sees('members') ? n(db.selectFrom('member').select(count).where('organization_id', '=', org).where('status', 'in', ['active', 'future', 'resigned'])) : null,
+        level(actor, 'settings') === 'write' ? n(db.selectFrom('app_user').select(count).where('organization_id', '=', org).where('status', '=', 'active')) : null,
+        sees('banking', 'write') ? n(db.selectFrom('bank_account').select(count).where('organization_id', '=', org).where('archived_at', 'is', null)) : null,
+        sees('proofs') ? policeCheckRows(db, org, today, { scope: null }) : null,
+      ]);
+      return {
+        invoicesOverdue,
+        bankUnmatched,
+        feeRunPreview: feeRunPreview && { id: feeRunPreview.id, until: String(feeRunPreview.until), warnings: feeRunPreview.warnings },
+        applications,
+        applicants,
+        myTasks,
+        policeChecks: checks && Object.fromEntries((['missing', 'overdue', 'entry', 'due'] as const).map((k) => [k, checks.filter((c) => c.requiredBy.length > 0 && c.status === k).length])) as Record<'missing' | 'overdue' | 'entry' | 'due', number>,
+        setup: { clubDetails: !!(o.street && o.postal_code && o.city && o.email), groups: groups === null ? null : groups > 0, members: members === null ? null : members > 0, users: users === null ? null : users > 1 },
+        missing: { bankAccount: bankAccounts === null ? null : bankAccounts === 0, creditorId: sees('sepa', 'write') ? !o.creditor_id : null },
+      };
     },
   );
 };

@@ -62,6 +62,9 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
       lastCollectedOn: m.last_collected_on,
       revokedOn: m.revoked_on,
       revokeReason: m.revoke_reason,
+      firstCollected: m.first_collected,
+      importedFrom: m.imported_from,
+      createdAt: m.created_at.toISOString(),
     };
   }
 
@@ -403,6 +406,8 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
         const seq = r.id.replace(/-/g, '').slice(-10);
         const items: { itemId: string; e2e: string; amountCents: number; mandate: Selectable<SepaMandateTable>; remittance: string; name: string }[] = [];
         let n = 0;
+        // Invoices are locked in id order everywhere (DATEV import, bank allocation), so two writers never deadlock.
+        await tx.selectFrom('invoice').select('id').where('organization_id', '=', actor.organizationId).where('id', 'in', invoiceIds).orderBy('id').forUpdate().execute();
         for (const c of chosen as Candidate[]) {
           const inv = await tx.selectFrom('invoice').select(['recipient_person_id', 'total_cents', 'paid_cents', 'status']).where('id', '=', c.invoiceId).forUpdate().executeTakeFirstOrThrow();
           if (!['open', 'partially_paid'].includes(inv.status)) throw new Problem(409, 'not-open', `Rechnung ${c.number} ist nicht mehr offen.`);
@@ -554,10 +559,10 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
         await tx.updateTable('collection_item').set({ status: 'withdrawn' }).where('run_id', '=', r.id).where('status', '=', 'included').execute();
         await tx.updateTable('collection_item_invoice').set({ live: false }).where('item_id', 'in', tx.selectFrom('collection_item').select('id').where('run_id', '=', r.id)).execute();
         await tx.updateTable('collection_run').set({ status: 'released', released_at: new Date(), release_reason: req.body.reason }).where('id', '=', r.id).execute();
-        // A released run never reached the bank: the mandates' last use comes from the remaining runs again.
+        // A released run never reached the bank: the mandates' last use comes from the remaining runs again (and the imported history).
         await sql`update sepa_mandate m set
-            last_collected_on = (select max(cr.collection_date) from collection_item ci join collection_run cr on cr.id = ci.run_id where ci.mandate_id = m.id and cr.kind = 'debit' and cr.status <> 'released'),
-            first_collected = exists (select 1 from collection_item ci join collection_run cr on cr.id = ci.run_id where ci.mandate_id = m.id and cr.kind = 'debit' and cr.status <> 'released')
+            last_collected_on = greatest(m.imported_last_collected_on, (select max(cr.collection_date) from collection_item ci join collection_run cr on cr.id = ci.run_id where ci.mandate_id = m.id and cr.kind = 'debit' and cr.status <> 'released')),
+            first_collected = m.imported_first_collected or exists (select 1 from collection_item ci join collection_run cr on cr.id = ci.run_id where ci.mandate_id = m.id and cr.kind = 'debit' and cr.status <> 'released')
           where m.id in (select mandate_id from collection_item where run_id = ${r.id} and mandate_id is not null)`.execute(tx);
         // The amendment goes back to pending, unless a run submitted after this one was made already told the bank.
         await sql`update sepa_mandate m set amendment_pending = true, amended_from_iban_encrypted = ci.amended_from_iban_encrypted

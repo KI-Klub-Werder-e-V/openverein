@@ -55,11 +55,11 @@ export const PERSON_EXPORT: Record<string, string> = {
   kind: 'Art', first_name: 'Vorname', last_name: 'Nachname', company_name: 'Firma', birth_date: 'Geburtsdatum', gender: 'Geschlecht',
   email: 'E-Mail', phone: 'Telefon', street: 'Straße', postal_code: 'PLZ', city: 'Ort', country: 'Land', preferred_channel: 'Bevorzugter Weg',
   note: 'Notiz', status: 'Status', created_at: 'Erfasst am', einvoice_format: 'E-Rechnung', buyer_reference: 'Käuferreferenz (Leitweg-ID)',
-  einvoice_address: 'E-Rechnungsadresse', vat_id: 'USt-IdNr.', legal_hold_reason: 'Löschsperre',
+  einvoice_address: 'E-Rechnungsadresse', vat_id: 'USt-IdNr.', legal_hold_reason: 'Löschsperre', contact_type: 'Kontaktart', source_system: 'Übernommen aus', source_id: 'ID im bisherigen System',
 };
 /** Technical columns; `custom` goes out as its own section (Weitere Angaben). */
 /** Tables that link to a person or member: each is in the Art. 15 export, or listed here with the reason (a test checks it). */
-export const ART15_TABLES = ['person', 'member', 'group_membership', 'consent', 'invoice', 'sepa_mandate', 'donation', 'donation_receipt', 'participation', 'delivery', 'change_request', 'application', 'file', 'contact_log', 'offer', 'task', 'honour', 'fee_assignment', 'assessment', 'collection_item', 'allowance_payment', 'allowance_declaration', 'expense_claim', 'work_hour_entry', 'work_hour_settlement', 'inventory_loan', 'assembly_attendance', 'poll_vote', 'greeting_sent', 'household', 'member_profile'];
+export const ART15_TABLES = ['person', 'member', 'group_membership', 'consent', 'invoice', 'sepa_mandate', 'donation', 'donation_receipt', 'participation', 'delivery', 'change_request', 'application', 'file', 'contact_log', 'offer', 'task', 'honour', 'fee_assignment', 'assessment', 'collection_item', 'allowance_payment', 'allowance_declaration', 'expense_claim', 'work_hour_entry', 'work_hour_settlement', 'inventory_loan', 'assembly_attendance', 'poll_vote', 'greeting_sent', 'household', 'member_profile', 'bank_rule', 'police_check', 'debtor'];
 export const ART15_NOT_EXPORTED: Record<string, string> = { erasure_log: 'records only that an erasure happened (ids), kept to repeat it after a restore' };
 
 export const PERSON_NOT_EXPORTED = ['id', 'organization_id', 'updated_at', 'import_run_id', 'anonymised_at', 'custom'];
@@ -174,7 +174,7 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
         return '(nicht lesbar)';
       }
     };
-    const [groups, consents, invoices, mandates, donations, receipts, events, mails, changes, applications, files, contacts, offers, tasks, honours, fees, assessments, collections, allowances, declarations, claims, hours, settlements, loans, attendance, votes, greetings, households, agentTokens, profiles] = await Promise.all([
+    const [groups, consents, invoices, mandates, donations, receipts, events, mails, changes, applications, files, contacts, offers, tasks, honours, fees, assessments, collections, allowances, declarations, claims, hours, settlements, loans, attendance, votes, greetings, households, agentTokens, profiles, bankRules, policeChecks] = await Promise.all([
       q(db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['club_group.name as Gruppe', 'group_membership.member_id']).where('group_membership.member_id', 'in', memberIds).execute()),
       q(db.selectFrom('consent').selectAll().where('person_id', '=', p.id).execute()),
       q(db.selectFrom('invoice').select(['number as Nummer', 'kind as Art', 'issue_date as Datum', 'total_cents as Betrag_Cent', 'paid_cents as Bezahlt_Cent', 'status as Status']).where('recipient_person_id', '=', p.id).where('status', '<>', 'draft').execute()),
@@ -191,7 +191,7 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
       q(db.selectFrom('offer').select(['number as Nummer', 'issue_date as Datum', 'total_cents as Betrag_Cent', 'status as Status', 'cover_text as Anschreiben', 'closing_text as Schlusstext', sql<string>`(select string_agg(text, ' | ' order by position) from offer_line where offer_id = offer.id)`.as('Positionen')]).where('person_id', '=', p.id).execute()),
       q(db.selectFrom('task').select(['title as Aufgabe', 'note as Notiz', 'due_on as Fällig', 'done_at as Erledigt', 'created_at as Angelegt']).where('member_id', 'in', memberIds).execute()),
       q(db.selectFrom('honour').select(['title as Ehrung', 'awarded_on as Verliehen', 'decision as Beschluss']).where('member_id', 'in', memberIds).execute()),
-      q(db.selectFrom('fee_assignment').innerJoin('fee_plan', 'fee_plan.id', 'fee_assignment.fee_plan_id').select(['fee_plan.name as Beitrag', 'fee_assignment.valid_from as Ab', 'fee_assignment.valid_to as Bis', 'fee_assignment.override_cents as Abweichend_Cent']).where('fee_assignment.member_id', 'in', memberIds).execute()),
+      q(db.selectFrom('fee_assignment').innerJoin('fee_plan', 'fee_plan.id', 'fee_assignment.fee_plan_id').select(['fee_plan.name as Beitrag', 'fee_assignment.valid_from as Ab', 'fee_assignment.valid_to as Bis', 'fee_assignment.override_cents as Abweichend_Cent', sql<string>`(select string_agg(case kind when 'pause' then 'Pause' else 'Ermäßigung' end || ' ' || starts_on || ' bis ' || ends_on || ': ' || reason, ' | ' order by starts_on) from fee_adjustment where assignment_id = fee_assignment.id)`.as('Pausen_Ermäßigungen')]).where('fee_assignment.member_id', 'in', memberIds).execute()),
       q(db.selectFrom('assessment').select(['period_start as Von', 'period_end as Bis', 'amount_cents as Betrag_Cent', 'status as Status']).where('member_id', 'in', memberIds).orderBy('period_start').execute()),
       q(db.selectFrom('collection_item').select(['end_to_end_id as Referenz', 'amount_cents as Betrag_Cent', 'sequence_type as Art', 'status as Status', 'created_at as Erstellt']).where('person_id', '=', p.id).execute()),
       q(db.selectFrom('allowance_payment').select(['kind as Art', 'paid_on as Gezahlt', 'amount_cents as Betrag_Cent', 'text as Wofür', 'voided_at as Ungültig']).where('person_id', '=', p.id).execute()),
@@ -209,10 +209,12 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
       p.email
         ? q(db.selectFrom('personal_token').select(['name as Token', 'access as Recht', 'created_at as Erstellt', 'expires_at as Gueltig_bis', 'revoked_at as Widerrufen', sql<number>`(select count(*)::int from agent_call where token_id = personal_token.id)`.as('Aufrufe')]).where('organization_id', '=', p.organization_id).where('email', '=', p.email.toLowerCase()).execute())
         : Promise.resolve([]),
+      q(db.selectFrom('bank_rule').select(['name as Regel', 'iban_masked as IBAN', 'created_at as Angelegt']).where('person_id', '=', p.id).execute()),
+      q(db.selectFrom('police_check').select(['inspected_on as Eingesehen', 'issued_on as Ausgestellt', 'inspected_by as Eingesehen_von', 'relevant_entry as Eintrag_nach_72a', 'valid_until as Faellig', 'note as Notiz']).where('person_id', '=', p.id).orderBy('inspected_on').execute()),
     ]);
     const auditRows = await db.selectFrom('audit_event').select(['at as Zeit', 'action as Aktion', 'actor_label as Von', 'diff as Änderung']).where('organization_id', '=', actor.organizationId).where('entity_id', 'in', [p.id, ...memberIds]).orderBy('id').execute();
     const sections: [string, Row[]][] = [
-      ['Stammdaten', [Object.fromEntries(Object.entries(PERSON_EXPORT).map(([col, label]) => [label, p[col as keyof typeof p]]))]],
+      ['Stammdaten', [{ ...Object.fromEntries(Object.entries(PERSON_EXPORT).map(([col, label]) => [label, p[col as keyof typeof p]])), Debitornummer: (await db.selectFrom('debtor').select('number').where('person_id', '=', p.id).executeTakeFirst())?.number ?? null }]],
       // Archived fields included: their values are still stored.
       ['Weitere Angaben', [Object.fromEntries((await db.selectFrom('custom_field').select(['id', 'label', 'type']).where('organization_id', '=', actor.organizationId).orderBy('position').execute()).filter((f) => p.custom[f.id] !== undefined).map((f) => [f.label, customText(f.type, p.custom[f.id])]))]],
       ['Mitgliedschaften', members.map((m) => ({ Nummer: m.membership_number, Status: m.status, Antrag: m.application_date, Eintritt: m.join_date, Kündigung: m.notice_date, Austritt: m.exit_date, Zahlweise: m.payment_method }))],
@@ -238,6 +240,8 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
       ['Haushalte (als zahlende Person)', households as Row[]],
       ['Agenten-Tokens (Mitgliederportal)', agentTokens as Row[]],
       ['Profil', profiles as Row[]],
+      ['Zahlungsregeln (Bank)', bankRules as Row[]],
+      ['Führungszeugnis-Einsichten', policeChecks as Row[]],
       ['SEPA-Mandate', mandates.map(({ iban_encrypted, ...m }) => ({ ...m, IBAN: clear(iban_encrypted) }))],
       ['Spenden', donations as Row[]],
       ['Zuwendungsbestätigungen', receipts as Row[]],

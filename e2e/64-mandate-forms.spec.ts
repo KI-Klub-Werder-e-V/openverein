@@ -18,6 +18,7 @@ test('SEPA: ask members for a mandate and tell them its data, from the member sh
   // One member: the form as PDF, then by e-mail.
   await page.goto(`/mitglieder/${mail.id}`);
   const sheet = page.getByRole('dialog', { name: 'Neubank, Mara' });
+  await sheet.getByRole('tab', { name: 'Beiträge' }).click();
   let download = page.waitForEvent('download');
   await pick(sheet, 'Mandatsformular als PDF');
   expect((await download).suggestedFilename()).toMatch(/^SEPA-Mandat-.+\.pdf$/);
@@ -29,7 +30,7 @@ test('SEPA: ask members for a mandate and tell them its data, from the member sh
   // The signed form came back: record it, then tell the member its data.
   await sheet.getByRole('button', { name: 'Mandat erfassen' }).click();
   await sheet.getByLabel('IBAN').fill('DE02 1203 0000 0000 2020 51');
-  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await sheet.getByRole('button', { name: 'Mandat speichern' }).click();
   await expect(sheet.getByText('Mandatsreferenz')).toBeVisible();
   download = page.waitForEvent('download');
   await pick(sheet, 'Mitteilung als PDF');
@@ -42,7 +43,7 @@ test('SEPA: ask members for a mandate and tell them its data, from the member sh
   await page.goto('/mitglieder?q=Neubank');
   await expect(page.getByRole('table', { name: 'Mitglieder' })).toContainText('Neubankbrief, Bruno');
   await page.getByRole('checkbox', { name: 'Alle sichtbaren auswählen' }).check();
-  const bulk = page.getByRole('form', { name: 'Sammelaktion' });
+  const bulk = page.getByRole('toolbar', { name: 'Auswahl' });
   await pick(bulk, 'SEPA-Mandat anfordern …');
   const ask = page.getByRole('region', { name: 'SEPA-Mandat anfordern' });
   await expect(ask).toContainText('2 Mitgliedern das Mandatsformular schicken');

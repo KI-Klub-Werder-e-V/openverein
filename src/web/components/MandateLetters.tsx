@@ -30,11 +30,11 @@ export const problemText = (err: unknown) => (err instanceof ApiError ? [err.pro
 /** Closes the surrounding disclosure menu (native details) after an item was chosen. */
 export const closeMenu = (e: MouseEvent<HTMLElement>) => e.currentTarget.closest('details')?.removeAttribute('open');
 
-/** The "SEPA-Mandat" disclosure menu; its items are buttons. */
-export function MandateMenu({ end = false, children }: { end?: boolean; children: ReactNode }) {
+/** The "SEPA-Mandat" disclosure menu; its items are buttons. With an icon the label may collapse (the selection bar on phones). */
+export function MandateMenu({ end = false, icon, children }: { end?: boolean; icon?: ReactNode; children: ReactNode }) {
   return (
     <details className={end ? 'menu menu-end' : 'menu'}>
-      <summary className="btn btn-ghost">SEPA-Mandat</summary>
+      <summary className="btn btn-ghost">{icon}{icon ? <span className="lbl">SEPA-Mandat</span> : 'SEPA-Mandat'}</summary>
       <div className="menu-list">{children}</div>
     </details>
   );

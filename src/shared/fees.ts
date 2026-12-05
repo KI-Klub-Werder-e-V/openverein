@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SPHERES } from './ledger.ts';
 
 export const cents = z.number().int().min(0).max(100_000_000);
 const isoDate = z.iso.date('Bitte ein Datum im Format JJJJ-MM-TT angeben.');
@@ -23,12 +24,16 @@ export const versionInput = z.object({
     .default([]),
 });
 
+/** Where the income of a plan or article posts; null = the default account of the invoice kind. */
+export const revenueInput = z.object({ accountId: z.uuid().nullish(), sphere: z.enum(SPHERES).nullish(), costCenterId: z.uuid().nullish() });
+export const revenue = z.object({ accountId: z.uuid().nullable(), sphere: z.enum(SPHERES).nullable(), costCenterId: z.uuid().nullable() });
+
 export const planCreate = z.object({
   name: z.string().trim().min(1, 'Pflichtfeld.').max(120),
   lineText: z.string().trim().min(1).max(200).default('{plan} {period_start}–{period_end}'),
   version: versionInput,
-});
-export const planPatch = z.object({ name: z.string().trim().min(1).max(120).optional(), lineText: z.string().trim().min(1).max(200).optional() });
+}).extend(revenueInput.shape);
+export const planPatch = z.object({ name: z.string().trim().min(1).max(120).optional(), lineText: z.string().trim().min(1).max(200).optional() }).extend(revenueInput.shape);
 
 export const planVersion = versionInput.extend({ id: z.uuid() });
 export const plan = z.object({
@@ -41,7 +46,7 @@ export const plan = z.object({
   assignedMembers: z.number(),
   /** true once a non-cancelled assessment exists: prices are frozen, corrections go forward. */
   billed: z.boolean(),
-});
+}).extend(revenue.shape);
 export type Plan = z.infer<typeof plan>;
 
 export const assignmentInput = z.object({
@@ -53,6 +58,18 @@ export const assignmentInput = z.object({
   overrideCents: cents.nullish(),
   overrideReason: z.string().trim().max(200).nullish(),
 });
+export const adjustmentInput = z.object({
+  kind: z.enum(['pause', 'reduction']),
+  startsOn: isoDate,
+  endsOn: isoDate,
+  /** reduction only: by an amount per period or by a percentage, exactly one */
+  reductionCents: z.number().int().min(1, 'Mindestens 1 Cent.').max(100_000_000).nullish(),
+  reductionPercent: z.number().int().min(1, 'Zwischen 1 und 100 %.').max(100, 'Zwischen 1 und 100 %.').nullish(),
+  reason: z.string().trim().min(1, 'Bitte gib einen Grund an.').max(200),
+});
+export const adjustment = z.object({ id: z.uuid(), kind: z.enum(['pause', 'reduction']), startsOn: z.string(), endsOn: z.string(), reductionCents: z.number().nullable(), reductionPercent: z.number().nullable(), reason: z.string() });
+export type FeeAdjustment = z.infer<typeof adjustment>;
+
 export const assignment = z.object({
   id: z.uuid(),
   feePlanId: z.uuid(),
@@ -63,6 +80,7 @@ export const assignment = z.object({
   firstPeriodStart: z.string().nullable(),
   overrideCents: z.number().nullable(),
   overrideReason: z.string().nullable(),
+  adjustments: z.array(adjustment),
   /** true once a non-cancelled assessment references it: start/first-period/amount are frozen, only the end can still move. */
   billed: z.boolean(),
 });
@@ -99,10 +117,13 @@ export const previewMember = z.object({
   lines: z.array(feeLine),
   skipped: z.array(skippedLine),
   warnings: z.array(z.string()),
+  /** one cause per warning, same order (runs from before this field: 'other') */
+  warningCodes: z.array(z.enum(['no_payment_method', 'no_mandate', 'zero_amount', 'resigned', 'other'])),
   totalCents: z.number(),
   hash: z.string(),
 });
 export type PreviewMember = z.infer<typeof previewMember>;
+export type WarningCode = PreviewMember['warningCodes'][number];
 
 export const previewHousehold = z.object({
   householdId: z.uuid(),
@@ -134,6 +155,8 @@ export const feeRun = z.object({
   households: z.array(previewHousehold),
   totals: z.object({ members: z.number(), lines: z.number(), totalCents: z.number(), catchUpLines: z.number(), warnings: z.number() }),
   invoiceCount: z.number(),
+  /** invoices with a payment, write-off or running direct debit: while above 0 the run cannot be undone */
+  collectedInvoices: z.number(),
 });
 export type FeeRun = z.infer<typeof feeRun>;
 export const feeRunSummary = feeRun.omit({ members: true, households: true });

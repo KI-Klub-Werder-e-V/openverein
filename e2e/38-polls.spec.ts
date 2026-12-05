@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
-
-const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
+import { mailedCode, signIn } from './helpers.ts';
 
 test('polls: the board asks, a member answers in the portal, the count shows up', async ({ page, browser, request }) => {
   await signIn(page);
@@ -21,13 +19,7 @@ test('polls: the board asks, a member answers in the portal, the count shows up'
   await portal.goto('/portal');
   await portal.getByLabel('E-Mail').fill(email);
   await portal.getByRole('button', { name: 'Code schicken' }).click();
-  let code = '';
-  await expect.poll(async () => {
-    const found = await (await request.get(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
-    if (!found.messages?.length) return '';
-    code = String((await (await request.get(`${MAILPIT}/api/v1/message/${found.messages[0].ID}`)).json()).Text).match(/\b(\d{6})\b/)?.[1] ?? '';
-    return code;
-  }).not.toBe('');
+  const code = await mailedCode(request, email);
   await portal.getByLabel('Code').fill(code);
   await portal.getByRole('button', { name: 'Anmelden' }).click();
   const answer = portal.getByRole('form', { name: 'Antwort: Neue Trikots in Blau?' });
