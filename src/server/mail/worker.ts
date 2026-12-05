@@ -121,6 +121,7 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
     name: d.kind === 'organisation' ? (d.company_name ?? '') : [d.first_name, d.last_name].filter(Boolean).join(' '),
     mitgliedsnummer: d.membership_number ?? '',
     verein: d.org_name,
+    ...(baseUrl ? { portal: `${baseUrl}/portal/anmelden` } : {}),
     ...customPlaceholders(await db.selectFrom('custom_field').select(['id', 'key', 'type', 'sensitive']).where('organization_id', '=', d.organization_id).where('archived_at', 'is', null).execute(), d.custom),
   };
   const attachments: { filename: string; content: Buffer; contentType: string }[] = [];

@@ -13,6 +13,7 @@ export const PLACEHOLDERS = {
   faellig: 'Fälligkeitsdatum (nur bei Rechnungsversand)',
   mahnstufe: 'Bezeichnung der letzten Mahnstufe (nur bei Mahnungen)',
   link: 'Link (nur bei Einladungen und Anmeldecodes)',
+  portal: 'Link zur Anmeldung im Mitgliederportal',
   code: 'Anmeldecode (nur beim Anmeldecode)',
   entscheidung: 'Entscheidung mit Begründung (bei Änderungswünschen, Anträgen und Auslagen)',
   austritt: 'Austrittsdatum (nur bei Kündigungen)',

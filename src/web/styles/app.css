@@ -202,8 +202,13 @@ kbd {
   font: inherit;
   font-size: var(--text-md);
   width: 100%;
+  min-width: 0;
   transition: border-color var(--t-fast) var(--ease);
 }
+/* Native date/time inputs otherwise keep an intrinsic width (plus the picker control sitting outside
+   the content box), overflow their grid cell and overlap the neighbour. Resetting the appearance makes
+   them honour width:100%; the picker still opens on tap/click. */
+.input[type='date'], .input[type='time'], .input[type='datetime-local'], .input[type='month'], .input[type='week'] { -webkit-appearance: none; appearance: none; display: block; }
 .textarea { height: auto; min-height: 96px; padding: var(--s-2) var(--s-3); resize: vertical; }
 .input::placeholder { color: var(--ink-3); }
 .input:hover, .select:hover, .textarea:hover { border-color: var(--ink-3); }
@@ -211,6 +216,9 @@ kbd {
 .input[aria-invalid='true'] { border-color: var(--danger); }
 .form { display: flex; flex-direction: column; gap: var(--s-4); }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
+/* Grid children must shrink below their content width — otherwise a native date input (notably in
+   Safari/iPad) keeps its intrinsic width and overflows into the next column, overlapping it. */
+.form-row > * { min-width: 0; }
 @media (max-width: 560px) { .form-row { grid-template-columns: 1fr; } }
 
 .alert { padding: var(--s-3) var(--s-4); border-radius: var(--radius); font-size: var(--text-sm); }
