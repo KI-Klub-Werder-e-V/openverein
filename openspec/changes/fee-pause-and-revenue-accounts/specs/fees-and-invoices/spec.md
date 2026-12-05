@@ -11,6 +11,14 @@ The system SHALL let a fee writer pause a fee assignment for a date range and re
 - **WHEN** a member gets 50 % off from 1 May to 30 June on a monthly 10 € fee
 - **THEN** May and June are billed at 5 € each and the explanation names the reduction and its end
 
+#### Scenario: Pause inside one month
+- **WHEN** a monthly 10 € fee is paused from 10 to 20 January (or twice within January)
+- **THEN** January is billed once, 10 € in total; a yearly 120 € fee paused 10 to 20 March bills 120 €
+
+#### Scenario: One-off fee
+- **WHEN** a one-off fee's charge date lies inside a pause or a reduction
+- **THEN** the pause skips the charge and names the pause; the reduction lowers it
+
 #### Scenario: Billed days are fixed
 - **WHEN** a pause is added that starts on or before the last billed day
 - **THEN** the system refuses it and says up to which day the fee is billed

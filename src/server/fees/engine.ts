@@ -224,7 +224,12 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
 
       if (v.intervalMonths === null) {
         // One-off: billed exactly once, on the assignment's start.
+        // Adjustments apply at the charge date: a pause skips the charge, a reduction lowers it.
+        const pause = pauses.find((p) => p.start <= start && start <= p.end);
+        const red = reductions.find((r) => r.start <= start && start <= r.end);
         if (billed.some((b) => b.assignmentId === a.id || (!b.assignmentId && b.start === start))) skipped.push({ slot, periodStart: start, periodEnd: start, reason: 'Einmalbeitrag bereits berechnet.' });
+        else if (pause) skipped.push({ slot, periodStart: start, periodEnd: start, reason: `Pausiert bis ${formatDate(pause.end)}: ${pause.reason}.` });
+        else if (red) lines.push(line(a, slot, start, start, reduce(full, red), full, `Einmalbeitrag ${euro(full)}, ermäßigt (${red.reason}) auf ${euro(reduce(full, red))}.`));
         else lines.push(line(a, slot, start, start, full, full, `Einmalbeitrag ${euro(full)}.`));
         break;
       }
@@ -246,6 +251,8 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
       }
       const parts = uncovered(cursor, segEnd, [...billed, ...pauses]);
       const { amount: periodFull, bracket } = ageFull(ps);
+      // Months charged so far in this period: a pause inside one month splits it into parts that must not both count it.
+      const counted = new Set(billed.flatMap((b) => monthsOf(b.start, b.end)));
       for (const [s, e] of parts) {
         const whole = s === ps && e === pe;
         const trimmed = s !== cursor || e !== segEnd;
@@ -256,8 +263,9 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
         if (red) why += `, ermäßigt um ${red.reductionPercent ? `${red.reductionPercent} %` : euro(red.reductionCents ?? 0)} bis ${formatDate(red.end)} (${red.reason}) auf ${euro(base)}`;
         if (!whole && (v.proration === 'month' || trimmed)) {
           // A month already (partly) billed in this slot, e.g. at a mid-month plan switch, is not charged again.
-          const billedMonths = new Set(billed.flatMap((b) => monthsOf(b.start, b.end)));
-          const months = Math.min(monthsOf(s, e).filter((m) => !billedMonths.has(m)).length, n);
+          const fresh = monthsOf(s, e).filter((m) => !counted.has(m));
+          fresh.forEach((m) => counted.add(m));
+          const months = Math.min(fresh.length, n);
           amount = Math.round((base * months) / n);
           why += `, anteilig ${months} von ${n} Monaten`;
         } else if (!whole) {

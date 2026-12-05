@@ -43,6 +43,25 @@ describe('pause and reduction', () => {
     expect(r.lines[0]!.amountCents).toBe(9000);
     expect(r.lines[0]!.explanation).toContain('ermäßigt um 25 % bis 31.12.2026 (Studium)');
   });
+
+  it('a pause inside one month never bills that month twice', () => {
+    const total = (adjustments: ReturnType<typeof pause>[], v: PlanVersion, until: string) =>
+      run([assignment({ adjustments })], [v], { until }).lines.reduce((sum, l) => sum + l.amountCents, 0);
+    const monthly = plan({ amountCents: 1000, intervalMonths: 1 });
+    expect(total([pause('2026-01-10', '2026-01-20')], monthly, '2026-01-31')).toBe(1000);
+    expect(total([pause('2026-01-05', '2026-01-08'), pause('2026-01-15', '2026-01-20')], monthly, '2026-01-31')).toBe(1000);
+    expect(total([pause('2026-03-10', '2026-03-20')], plan(), '2026-12-31')).toBe(12000);
+    expect(total([pause('2026-03-10', '2026-03-20')], plan({ proration: 'none' }), '2026-12-31')).toBe(12000);
+  });
+
+  it('applies to a one-off fee at its charge date', () => {
+    const oneOff = plan({ amountCents: 1000, intervalMonths: null });
+    const paused = run([assignment({ adjustments: [pause('2026-01-01', '2026-01-31')] })], [oneOff]);
+    expect(paused.lines).toEqual([]);
+    expect(paused.skipped[0]!.reason).toBe('Pausiert bis 31.01.2026: Elternzeit.');
+    expect(run([assignment({ adjustments: [reduction('2026-01-01', '2026-01-31', { percent: 50 })] })], [oneOff]).lines[0]!.amountCents).toBe(500);
+    expect(run([assignment({ adjustments: [pause('2026-02-01', '2026-02-28')] })], [oneOff]).lines[0]!.amountCents).toBe(1000);
+  });
 });
 
 describe('assess', () => {
