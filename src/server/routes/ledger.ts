@@ -299,15 +299,15 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'ledger', 'write');
     const today = await orgToday(db, actor.organizationId);
-    const original = await db.selectFrom('journal_entry').select(['source', 'source_id', 'entry_date']).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+    const original = await db.selectFrom('journal_entry').select(['source', 'entry_date']).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
     if (!original) throw notFound('Buchung');
     // Payments are corrected where they happen (reverse the payment); their postings follow automatically.
     if (original.source === 'allocation' || original.source === 'allocation_reversal') throw new Problem(409, 'payment-entry', 'Diese Buchung kommt aus einer Zahlung.', 'Nimm die Zahlung bei der Rechnung oder im Kontoabgleich zurück; die Buchung folgt automatisch.');
     if (original.source === 'receipt') throw new Problem(409, 'receipt-entry', 'Diese Buchung gehört zu einem Beleg.', 'Mach den Beleg unter Belege ungültig; die Zahlung wird dabei storniert.');
     // A bank movement booked without invoice is undone in the bank view, which reopens the movement too.
     if (await db.selectFrom('bank_transaction').select('id').where('journal_entry_id', '=', req.params.id).executeTakeFirst()) throw new Problem(409, 'bank-entry', 'Diese Buchung gehört zu einer Kontobewegung.', 'Nimm sie unter Bank bei der Bewegung zurück; die Buchung wird dabei storniert.');
-    // A DATEV run that paid invoices is undone as a whole: reversing one entry would leave the invoice paid.
-    if (original.source === 'import' && original.source_id && (await db.selectFrom('allocation').select('id').where('import_run_id', '=', original.source_id).where('status', '=', 'confirmed').executeTakeFirst())) throw new Problem(409, 'import-payment-entry', 'Diese Buchung kommt aus einem DATEV-Import, der Rechnungen bezahlt hat.', 'Nimm den ganzen Import unter Buchhaltung → Import zurück; die Zahlungen auf die Rechnungen werden dabei storniert.');
+    // A DATEV entry that paid an invoice is undone with its import: reversing it alone would leave the invoice paid.
+    if (original.source === 'import' && (await db.selectFrom('allocation').select('id').where('journal_entry_id', '=', req.params.id).where('status', '=', 'confirmed').executeTakeFirst())) throw new Problem(409, 'import-payment-entry', 'Diese Buchung hat beim DATEV-Import eine Rechnung bezahlt.', 'Nimm den ganzen Import unter Buchhaltung → Import zurück; die Zahlungen auf die Rechnungen werden dabei storniert.');
     if (original.source === 'donation') throw new Problem(409, 'donation-entry', 'Diese Buchung gehört zu einer Spende.', 'Mach die Spende unter Spenden ungültig; die Buchung wird dabei storniert.');
     const date = req.body?.date ?? today;
     if (date < original.entry_date) throw new Problem(400, 'validation', 'Das Storno kann nicht vor der Buchung liegen.');

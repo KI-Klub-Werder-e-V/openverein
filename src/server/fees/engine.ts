@@ -3,7 +3,7 @@
  * already billed and a cut-off date, it returns the lines to bill and why. The database exclusion
  * constraint on `assessment` is the second line of defence against billing a day twice.
  */
-import { addDays, addMonths, addMonthsKeepDay, formatDate, maxDate, minDate, monthDiff, monthsTouched } from '../../shared/dates.ts';
+import { addDays, addMonths, addMonthsKeepDay, formatDate, maxDate, minDate, monthDiff } from '../../shared/dates.ts';
 
 export interface PlanVersion {
   validFrom: string;
@@ -128,13 +128,6 @@ function monthDiffDays(origin: string, date: string) {
   return m;
 }
 
-/** "YYYY-MM" of every month touched by [start, end]. */
-function monthsOf(start: string, end: string) {
-  const out: string[] = [];
-  for (let m = 0; m < monthsTouched(start, end); m++) out.push(addMonths(start, m).slice(0, 7));
-  return out;
-}
-
 /** Parts of [start, end] not covered by any of the ranges. */
 export function uncovered(start: string, end: string, ranges: { start: string; end: string }[]): [string, string][] {
   let parts: [string, string][] = [[start, end]];
@@ -251,8 +244,14 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
       }
       const parts = uncovered(cursor, segEnd, [...billed, ...pauses]);
       const { amount: periodFull, bracket } = ageFull(ps);
-      // Months charged so far in this period: a pause inside one month splits it into parts that must not both count it.
-      const counted = new Set(billed.flatMap((b) => monthsOf(b.start, b.end)));
+      // Proration counts the period's own months (from its start, so entry-anchored periods count right), each once:
+      // a pause inside one month splits it into parts that must not both charge it, and months billed before are out.
+      const monthStart = (k: number) => (v.anchor === 'calendar' ? addMonths(ps, k) : addMonthsKeepDay(start, monthDiffDays(start, ps) + k));
+      const periodMonths = (s: string, e: string) => Array.from({ length: n }, (_, k) => k).filter((k) => monthStart(k) <= e && s <= addDays(monthStart(k + 1), -1));
+      const counted = new Set(billed.flatMap((b) => periodMonths(b.start, b.end)));
+      // Rounded once over the period: each part gets the rounded running total minus what earlier parts got.
+      let exact = 0;
+      let charged = 0;
       for (const [s, e] of parts) {
         const whole = s === ps && e === pe;
         const trimmed = s !== cursor || e !== segEnd;
@@ -263,10 +262,12 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
         if (red) why += `, ermäßigt um ${red.reductionPercent ? `${red.reductionPercent} %` : euro(red.reductionCents ?? 0)} bis ${formatDate(red.end)} (${red.reason}) auf ${euro(base)}`;
         if (!whole && (v.proration === 'month' || trimmed)) {
           // A month already (partly) billed in this slot, e.g. at a mid-month plan switch, is not charged again.
-          const fresh = monthsOf(s, e).filter((m) => !counted.has(m));
+          const fresh = periodMonths(s, e).filter((m) => !counted.has(m));
           fresh.forEach((m) => counted.add(m));
-          const months = Math.min(fresh.length, n);
-          amount = Math.round((base * months) / n);
+          const months = fresh.length;
+          exact += base * months;
+          amount = Math.round(exact / n) - charged;
+          charged += amount;
           why += `, anteilig ${months} von ${n} Monaten`;
         } else if (!whole) {
           why += ', voller Beitrag (keine anteilige Berechnung)';

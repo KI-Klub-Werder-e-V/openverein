@@ -88,3 +88,30 @@ export async function userWithRole(app: App, adminCookie: string, builtinName: s
   if (res.json().mfa?.required) await enrollTotp(app, cookie);
   return cookie;
 }
+
+/**
+ * Lock order check: holds the invoice with the higher id, starts `request` (which names the higher id first) and,
+ * once it waits for that lock, reports whether the lower id is free. Id order means the request already holds it.
+ */
+export async function lowerInvoiceHeldWhileWaiting(db: Db, ids: [string, string], request: (higherFirst: [string, string]) => Promise<unknown>) {
+  const [low, high] = [...ids].sort() as [string, string];
+  const { pending, lowFree } = await db.transaction().execute(async (tx) => {
+    await tx.selectFrom('invoice').select('id').where('id', '=', high).forUpdate().execute();
+    const pending = request([high, low]);
+    for (let i = 0; i < 100; i++) {
+      const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like '%from "invoice"%for update%'`.execute(db);
+      if (rows[0]!.n) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const lowFree = await db.transaction().execute(async (t2) => {
+      try {
+        await sql`select id from invoice where id = ${low} for update nowait`.execute(t2);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    return { pending, lowFree };
+  });
+  return { held: !lowFree, result: await pending };
+}

@@ -58,6 +58,8 @@ async function allocate(tx: Db, t: Tx, invoiceId: string, amountCents: number, m
  */
 async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: AuditActor | null): Promise<boolean> {
   const plan: { itemId: string; invoiceId: string; amount: number }[] = [];
+  // Invoices are locked in id order everywhere (collection runs, bank allocation, DATEV import), so two writers never deadlock.
+  await tx.selectFrom('invoice').select('id').where('id', 'in', tx.selectFrom('collection_item_invoice').select('invoice_id').where('item_id', 'in', itemIds).where('live', '=', true)).orderBy('id').forUpdate().execute();
   for (const itemId of itemIds) {
     const item = await tx.selectFrom('collection_item').select(['status', 'amount_cents']).where('id', '=', itemId).forUpdate().executeTakeFirstOrThrow();
     if (item.status !== 'included') return false;

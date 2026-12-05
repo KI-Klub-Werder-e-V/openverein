@@ -422,6 +422,7 @@ export interface AllocationTable {
   bank_transaction_id: Generated<string | null>;
   collection_item_id: Generated<string | null>;
   import_run_id: Generated<string | null>;
+  journal_entry_id: string | null;
 }
 
 export interface DunningEventTable {

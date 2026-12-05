@@ -193,9 +193,9 @@ describe('DATEV Buchungsstapel import', () => {
     const draft = await admin.post('/invoices', { memberId: m.id, lines: [{ text: 'Beitrag', unitCents: 5000 }] });
     const inv = (await admin.post(`/invoices/${draft.body.id}/issue`, {})).body as { id: string };
     const debtor = (await ctx.db.selectFrom('debtor').select('number').where('person_id', '=', m.personId).executeTakeFirstOrThrow()).number;
-    const file = ['"EXTF";700;21;"Buchungsstapel";13;;;;;;1;1;20260101;4;20260101;20261231', 'Umsatz;Soll/Haben-Kennzeichen;WKZ Umsatz;Konto;Gegenkonto;BU-Schlüssel;Belegdatum;Buchungstext', `50,00;S;EUR;1800;${debtor};;1502;Beitrag Anna`].join('\r\n');
+    const file = ['"EXTF";700;21;"Buchungsstapel";13;;;;;;1;1;20260101;4;20260101;20261231', 'Umsatz;Soll/Haben-Kennzeichen;WKZ Umsatz;Konto;Gegenkonto;BU-Schlüssel;Belegdatum;Buchungstext', `50,00;S;EUR;1800;${debtor};;1502;Beitrag Anna`, '20,00;S;EUR;1800;4000;;1602;Spende Bäckerei'].join('\r\n');
     const preview = await admin.post('/ledger/imports/datev/preview', { content: file });
-    expect(preview.body.counts.create).toBe(1);
+    expect(preview.body.counts.create).toBe(2);
 
     // The invoice is paid elsewhere while the import waits for its lock: the import refuses instead of paying twice.
     const { pending } = await ctx.db.transaction().execute(async (tx) => {
@@ -218,10 +218,13 @@ describe('DATEV Buchungsstapel import', () => {
     const again = await admin.post('/ledger/imports/datev/preview', { content: file });
     const run = await admin.post('/ledger/imports/datev', { content: file, planHash: again.body.planHash });
     expect(run.status, JSON.stringify(run.body)).toBe(201);
-    const entry = await ctx.db.selectFrom('journal_entry').select('id').where('source', '=', 'import').where('source_id', '=', run.body.id).executeTakeFirstOrThrow();
-    const reverse = await admin.post(`/ledger/entries/${entry.id}/reverse`, {});
+    const entries = await ctx.db.selectFrom('journal_entry').select(['id', 'text']).where('source', '=', 'import').where('source_id', '=', run.body.id).execute();
+    const entry = (t: string) => entries.find((e) => e.text.startsWith(t))!.id;
+    const reverse = await admin.post(`/ledger/entries/${entry('Beitrag Anna')}/reverse`, {});
     expect(reverse.status).toBe(409);
     expect(reverse.body.type).toContain('import-payment-entry');
+    // The batch's other entries paid no invoice and stay reversible one by one.
+    expect((await admin.post(`/ledger/entries/${entry('Spende Bäckerei')}/reverse`, {})).status).toBe(201);
     expect((await admin.post(`/ledger/imports/${run.body.id}/rollback`, {})).status).toBe(200);
   });
 

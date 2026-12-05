@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, enrollTotp, lowerInvoiceHeldWhileWaiting, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -166,5 +166,18 @@ describe('club isolation', () => {
     expect((await other.post('/bank-rules/preview', { name: 'x', counterpartyContains: 'sparkasse', accountId: (await other.get('/ledger/accounts')).body.find((a: { kind: string }) => a.kind === 'expense').id })).body).toEqual([]);
     expect((await other.post(`/bank-transactions/${t.id}/split`, { postings: [{ accountId: expense(), amountCents: 890 }] })).status).toBe(404);
     expect((await admin.get('/bank-rules')).body).toHaveLength(1);
+  });
+});
+
+describe('lock order', () => {
+  it('locks the invoices of one allocation in id order', async () => {
+    const a = (await admin.post('/members', { lastName: 'Eins', joinDate: '2020-01-01' })).body;
+    const b = (await admin.post('/members', { lastName: 'Zwei', joinDate: '2020-01-01' })).body;
+    const [ia, ib] = [await invoice(a.id, 5000), await invoice(b.id, 5000)];
+    await imp(['02.11.2026;Beiträge;Sammelzahler;DE02120300000000202051;100,00']);
+    const t = (await open())[0]!;
+    const { held, result } = await lowerInvoiceHeldWhileWaiting(ctx.db, [ia.id, ib.id], ([x, y]) => admin.post(`/bank-transactions/${t.id}/allocate`, { allocations: [{ invoiceId: x, amountCents: 5000 }, { invoiceId: y, amountCents: 5000 }] }));
+    expect(held).toBe(true);
+    expect((result as { status: number }).status).toBe(200);
   });
 });

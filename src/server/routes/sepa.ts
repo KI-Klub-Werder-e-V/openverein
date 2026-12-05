@@ -257,6 +257,8 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
         const seq = r.id.replace(/-/g, '').slice(-10);
         const items: { itemId: string; e2e: string; amountCents: number; mandate: Selectable<SepaMandateTable>; remittance: string; name: string }[] = [];
         let n = 0;
+        // Invoices are locked in id order everywhere (DATEV import, bank allocation), so two writers never deadlock.
+        await tx.selectFrom('invoice').select('id').where('organization_id', '=', actor.organizationId).where('id', 'in', invoiceIds).orderBy('id').forUpdate().execute();
         for (const c of chosen as Candidate[]) {
           const inv = await tx.selectFrom('invoice').select(['recipient_person_id', 'total_cents', 'paid_cents', 'status']).where('id', '=', c.invoiceId).forUpdate().executeTakeFirstOrThrow();
           if (!['open', 'partially_paid'].includes(inv.status)) throw new Problem(409, 'not-open', `Rechnung ${c.number} ist nicht mehr offen.`);
