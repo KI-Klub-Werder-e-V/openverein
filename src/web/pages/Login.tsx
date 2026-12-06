@@ -70,7 +70,7 @@ export function Login() {
     return (
       <AuthLayout>
         <h1>Bestätigen</h1>
-        <p>Gib den Code aus Deiner Authenticator-App ein. Ohne Handy geht auch einer Deiner Wiederherstellungscodes.</p>
+        <p>Bestätige mit Deinem Passkey oder gib den Code aus Deiner Authenticator-App ein. Ohne Handy geht auch einer Deiner Wiederherstellungscodes.</p>
         <form className="form" onSubmit={submit} noValidate>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           <Field label="Code" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus required />

@@ -67,6 +67,10 @@ Das System MUSS (SHALL) einen zweiten Faktor (TOTP oder Passkey) für alle Benut
 - **WHEN** eine Benutzer:in mit Finanzrolle nur einen Passkey (kein TOTP) eingerichtet hat
 - **THEN** sind schreibende Finanzaktionen erlaubt, als wäre TOTP eingerichtet
 
+#### Scenario: Anmeldung über das Vereins-Konto mit Passkey als einzigem Faktor
+- **WHEN** ein Zugang, dessen einziger zweiter Faktor ein Passkey ist, sich über das Vereins-Konto (OIDC) anmeldet
+- **THEN** wird die Sitzung erst nach dem zweiten Faktor angelegt, genauso wie nach einem Passwort
+
 ### Requirement: Erneute TOTP-Bestätigung (Step-up) für kritische Aktionen
 Das System MUSS (SHALL) eine Bestätigung des zweiten Faktors (frischer TOTP-Code oder Passkey) aus den letzten 10 Minuten verlangen, bevor ein Einzugslauf erzeugt, ein heruntergeladener Einzugslauf freigegeben, die Periodensperre verschoben, Spendenbescheinigungen ausgestellt, API-Token angelegt, Rollen geändert oder der vollständige Datenexport ausgeführt wird.
 
