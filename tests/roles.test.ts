@@ -49,4 +49,21 @@ describe('own roles: rename and delete (#141)', () => {
 
     expect((await admin.del(`/roles/${(await builtin('Kassenwart')).id}`)).status).toBe(409);
   });
+
+  it('checks in use under the lock: a role assigned while the delete waits is refused, not a database error', async () => {
+    const role = await copyOf('Trainer:in', 'Jugend');
+    const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();
+    const user = await ctx.db.selectFrom('app_user').select('id').where('email', '=', 'erika@example.org').executeTakeFirstOrThrow();
+    let del!: ReturnType<typeof admin.del>;
+    await ctx.db.transaction().execute(async (tx) => {
+      // Hold the organisation row, then start the delete: it waits for the lock instead of reading a stale answer.
+      await tx.selectFrom('organization').select('id').where('id', '=', org.id).forUpdate().execute();
+      del = admin.del(`/roles/${role.id}`);
+      await new Promise((r) => setTimeout(r, 150));
+      await tx.insertInto('role_grant').values({ organization_id: org.id, user_id: user.id, role_id: role.id, scope_group_ids: null }).execute();
+    });
+    const res = await del;
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect((await admin.get('/roles')).body.some((r: { id: string }) => r.id === role.id)).toBe(true);
+  });
 });

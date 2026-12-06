@@ -204,10 +204,13 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     const r = (await rolesById(actor)).get(req.params.id);
     if (!r) throw notFound('Rolle');
     if (r.builtin_key) throw new Problem(409, 'builtin-role', 'Eingebaute Rollen lassen sich nicht löschen.');
-    const used = await db.selectFrom('role_grant').select('id').where('role_id', '=', r.id).executeTakeFirst();
-    const usedByToken = await db.selectFrom('api_token').select('id').where('role_id', '=', r.id).where('revoked_at', 'is', null).executeTakeFirst();
-    if (used || usedByToken) throw new Problem(409, 'role-in-use', 'Die Rolle ist noch Zugängen oder API-Schlüsseln zugewiesen.');
     await db.transaction().execute(async (tx) => {
+      // Under the lock, like every other write here: a grant issued between the check and the delete would
+      // otherwise hit the foreign key and turn a clean 409 into a database error.
+      await lockOrg(tx, actor.organizationId);
+      const used = await tx.selectFrom('role_grant').select('id').where('role_id', '=', r.id).executeTakeFirst();
+      const usedByToken = await tx.selectFrom('api_token').select('id').where('role_id', '=', r.id).where('revoked_at', 'is', null).executeTakeFirst();
+      if (used || usedByToken) throw new Problem(409, 'role-in-use', 'Die Rolle ist noch Zugängen oder API-Schlüsseln zugewiesen.');
       await tx.deleteFrom('role').where('id', '=', r.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'role.deleted', entityType: 'role', entityId: r.id, diff: { name: [r.name, null] } });
     });

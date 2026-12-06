@@ -11,6 +11,10 @@ Das System MUSS (SHALL) Admins erlauben, eigene Rollen umzubenennen und eigene R
 - **WHEN** ein Admin eine eigene Rolle löschen will, die noch einem Zugang zugewiesen ist
 - **THEN** lehnt das System ab und nennt den Grund
 
+#### Scenario: Zuweisung während des Löschens
+- **WHEN** die Rolle einem Zugang zugewiesen wird, während das Löschen noch läuft
+- **THEN** lehnt das System mit demselben Grund ab, und die Rolle bleibt bestehen
+
 #### Scenario: Kopie einer Kopie
 - **WHEN** ein Admin „Kassenwart (Kopie)“ kopiert, während es diese Rolle schon gibt
 - **THEN** heißt die neue Rolle „Kassenwart (Kopie 2)“
