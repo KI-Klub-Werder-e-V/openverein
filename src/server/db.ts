@@ -57,6 +57,8 @@ export interface OrganizationTable {
   register_number: string | null;
   einvoice_contact_name: string | null;
   einvoice_contact_phone: string | null;
+  brand_primary: string | null;
+  brand_secondary: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
   work_hours_required: string | null;

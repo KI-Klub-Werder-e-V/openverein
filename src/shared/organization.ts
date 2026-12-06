@@ -45,12 +45,29 @@ export const organization = z.object({
   smallBusiness: z.boolean(),
   einvoiceContactName: z.string().nullable(),
   einvoiceContactPhone: z.string().nullable(),
+  /** club colours as #rrggbb; null = OpenVerein default */
+  brandPrimary: z.string().nullable(),
+  brandSecondary: z.string().nullable(),
 });
 export type Organization = z.infer<typeof organization>;
 
 // Absent keys must stay absent (undefined): a PATCH of one field may not clear the others.
 const optText = (max: number) => z.string().trim().max(max).nullish().transform((v) => (v === undefined ? undefined : v || null));
 const numberPattern = z.string().trim().min(1).max(40).refine((p) => /\{seq(:\d)?\}/.test(p) && !/\{(?!seq(:\d)?\}|YYYY\})/.test(p), 'Das Muster braucht {seq} oder {seq:4}; erlaubt ist außerdem {YYYY}.');
+
+/** WCAG contrast ratio of two #rrggbb colours (1–21). */
+export function contrast(a: string, b: string) {
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+/** Light text on the rail (--rail-ink) and white text on the action colour (--accent-ink) must stay readable. */
+export const BRAND_INK = { primary: '#e9eff6', secondary: '#ffffff' } as const;
+const brandColor = (ink: string) =>
+  z.string().trim().toLowerCase().regex(/^#[0-9a-f]{6}$/, 'Format: #rrggbb.').refine((c) => contrast(c, ink) >= 4.5, 'Zu hell: Helle Schrift darauf wäre schlecht lesbar. Wähle eine dunklere Farbe.').nullable().optional();
 
 export const organizationPatch = z.object({
   name: z.string().trim().min(2, 'Mindestens 2 Zeichen.').max(200).optional(),
@@ -86,6 +103,8 @@ export const organizationPatch = z.object({
   smallBusiness: z.boolean().optional(),
   einvoiceContactName: optText(100),
   einvoiceContactPhone: optText(40),
+  brandPrimary: brandColor(BRAND_INK.primary),
+  brandSecondary: brandColor(BRAND_INK.secondary),
   mailReplyTo: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254).nullish().or(z.literal('').transform(() => null)).optional(),
   creditorId: z.preprocess((v) => (typeof v === 'string' ? v.replace(/\s+/g, '').toUpperCase() : v), z.string().max(35).nullish().transform((v) => (v === '' ? null : v)).refine((v) => !v || isValidCreditorId(v), 'Diese Gläubiger-ID ist nicht gültig (Prüfziffer).')).optional(),
   dunningLevels: z
