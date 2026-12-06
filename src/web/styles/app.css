@@ -424,6 +424,10 @@ dialog::backdrop { background: rgb(20 32 46 / 0.35); }
 .actions-row { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-4); }
 .inline-form { display: grid; gap: var(--s-3); padding: var(--s-4); background: var(--surface-sunk); border-radius: var(--radius); margin-top: var(--s-3); }
 .inline-form .form-row { gap: var(--s-3); }
+.color-input { inline-size: var(--control-h); block-size: var(--control-h); padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+.color-input:disabled { cursor: default; }
+.brand-color { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding-block: var(--s-1); }
+.brand-color-label { display: flex; flex-direction: column; min-width: 14rem; }
 .inline-edit .placeholder { color: var(--ink-3); font-style: normal; }
 
 /* Signature: a member's group history drawn as court lines over time */

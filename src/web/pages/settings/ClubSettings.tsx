@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Me } from '../../../shared/auth.ts';
-import { PORTAL_FEATURE_KEYS, PORTAL_FEATURES, type Organization } from '../../../shared/organization.ts';
+import { BRAND_INK, contrast, PORTAL_FEATURE_KEYS, PORTAL_FEATURES, type Organization } from '../../../shared/organization.ts';
 import { INVOICE_TEXT_PLACEHOLDERS } from '../../../shared/invoices.ts';
 import { InlineEdit } from '../../components/InlineEdit.tsx';
 import { api, ApiError } from '../../lib/api.ts';
@@ -40,6 +41,12 @@ export function ClubSettings({ me }: { me: Me }) {
           <dd>{canWrite ? <InlineEdit label="Name des Vereins" value={org.name} onSave={(name) => save({ name })} /> : org.name}</dd>
           <dt>Zeitzone</dt>
           <dd>{org.timeZone}</dd>
+          <dt>Vereinsfarben</dt>
+          <dd>
+            <BrandColor label="Hauptfarbe" hint="Navigationsleiste" value={org.brandPrimary} fallback="#12355b" /* --rail in tokens.css */ ink={BRAND_INK.primary} disabled={!canWrite} onSave={(brandPrimary) => save({ brandPrimary })} />
+            <BrandColor label="Akzentfarbe" hint="Buttons, Auswahl, Fokus" value={org.brandSecondary} fallback="#bf3a13" /* --accent in tokens.css */ ink={BRAND_INK.secondary} disabled={!canWrite} onSave={(brandSecondary) => save({ brandSecondary })} />
+            <p className="meta">Gilt für alle, die OpenVerein für Deinen Verein nutzen. Helle Schrift muss darauf lesbar bleiben.</p>
+          </dd>
         </dl>
       </section>
       <section className="section" aria-labelledby="letterhead">
@@ -157,5 +164,25 @@ export function ClubSettings({ me }: { me: Me }) {
         </ul>
       </section>
     </>
+  );
+}
+
+/** One club colour: the browser's native colour picker, applied with a button so the picker does not save on every drag. */
+function BrandColor({ label, hint, value, fallback, ink, disabled, onSave }: { label: string; hint: string; value: string | null; fallback: string; ink: string; disabled: boolean; onSave: (v: string | null) => Promise<void> }) {
+  const [draft, setDraft] = useState(value ?? fallback);
+  const [error, setError] = useState<string | null>(null);
+  const tooLight = contrast(draft, ink) < 4.5;
+  const run = (v: string | null) => {
+    setError(null);
+    onSave(v).then(() => setDraft(v ?? fallback), (e: unknown) => setError(e instanceof ApiError ? e.message : 'Speichern fehlgeschlagen.'));
+  };
+  return (
+    <div className="brand-color">
+      <input type="color" className="color-input" aria-label={label} disabled={disabled} value={draft} onChange={(e) => setDraft(e.target.value)} />
+      <span className="brand-color-label">{label}<span className="meta">{hint} · <code>{draft}</code></span></span>
+      {!disabled && draft !== (value ?? fallback) && <button className="btn" disabled={tooLight} onClick={() => run(draft)}>Übernehmen</button>}
+      {!disabled && value && <button className="btn btn-ghost" onClick={() => run(null)}>Zurücksetzen</button>}
+      {(tooLight || error) && <span className="field-error" role="alert" style={{ flexBasis: '100%' }}>{error ?? 'Zu hell: Helle Schrift darauf wäre schlecht lesbar.'}</span>}
+    </div>
   );
 }

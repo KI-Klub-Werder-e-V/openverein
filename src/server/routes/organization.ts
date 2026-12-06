@@ -49,6 +49,8 @@ const toDto = (o: Selectable<Database['organization']>) => ({
   smallBusiness: o.small_business,
   einvoiceContactName: o.einvoice_contact_name,
   einvoiceContactPhone: o.einvoice_contact_phone,
+  brandPrimary: o.brand_primary,
+  brandSecondary: o.brand_secondary,
 });
 
 /** API field → column; only fields present in the body are written. */
@@ -89,6 +91,8 @@ const COLUMNS = {
   smallBusiness: 'small_business',
   einvoiceContactName: 'einvoice_contact_name',
   einvoiceContactPhone: 'einvoice_contact_phone',
+  brandPrimary: 'brand_primary',
+  brandSecondary: 'brand_secondary',
 } as const;
 
 export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
