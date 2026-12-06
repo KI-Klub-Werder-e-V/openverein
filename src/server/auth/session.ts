@@ -45,7 +45,7 @@ export async function actorFromRequest(db: Db, req: FastifyRequest, reply: Fasti
   const grants = await loadGrants(db, user.id);
   // The demo club has one shared account without a second factor.
   const demo = config.demoMode || user.is_demo;
-  const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at, at: demo ? new Date() : user.mfa_at };
+  const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at || user.passkey_count > 0, at: demo ? new Date() : user.mfa_at };
   return { kind: 'user', id: user.id, userId: user.id, name: user.name, organizationId: user.organization_id, grants, mfa };
 }
 
@@ -55,7 +55,7 @@ async function personalActor(db: Db, t: PersonalToken): Promise<Actor> {
   const grants = await loadGrants(db, user.id);
   const demo = config.demoMode || !!(await db.selectFrom('organization').select('is_demo').where('id', '=', user.organization_id).executeTakeFirst())?.is_demo;
   // No step-up ever: `at` stays empty, so actions that need a fresh second factor stay with the person.
-  const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at, at: null };
+  const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at || user.passkey_count > 0, at: null };
   return { kind: 'user', via: 'token', tokenId: t.id, id: user.id, userId: user.id, name: `${user.name} (Agent: ${t.name})`, organizationId: user.organization_id, grants: capGrants(grants, t), mfa };
 }
 

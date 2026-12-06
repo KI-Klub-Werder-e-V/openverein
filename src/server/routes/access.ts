@@ -258,7 +258,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     return { user: await userDto(u.id), ...invite, mailed: await sendInvite(actor, u.email, u.name, invite.inviteToken) };
   });
 
-  app.post('/users/:id/totp/reset', { schema: { tags: ['access'], summary: 'Zweiten Faktor eines Zugangs zurücksetzen (Handy verloren); die Person richtet ihn neu ein', params: idParam, body: z.object({}).optional(), response: { 200: user } } }, async (req) => {
+  app.post('/users/:id/totp/reset', { schema: { tags: ['access'], summary: 'Zweiten Faktor eines Zugangs zurücksetzen, TOTP wie Passkeys (Handy verloren); die Person richtet ihn neu ein', params: idParam, body: z.object({}).optional(), response: { 200: user } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
     requireStepUp(actor);
@@ -267,8 +267,11 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     await assertCanManage(actor, u.id);
     if (u.id === actor.userId) throw new Problem(409, 'self-reset', 'Deinen eigenen zweiten Faktor richtest Du unter Sicherheit neu ein.');
     await db.transaction().execute(async (tx) => {
-      await tx.updateTable('app_user').set({ totp_secret_encrypted: null, totp_enabled_at: null, totp_last_step: null, updated_at: new Date() }).where('id', '=', u.id).execute();
+      await tx.updateTable('app_user').set({ totp_secret_encrypted: null, totp_enabled_at: null, totp_last_step: null, passkey_count: 0, updated_at: new Date() }).where('id', '=', u.id).execute();
       await tx.deleteFrom('totp_recovery_code').where('user_id', '=', u.id).execute();
+      // „Zweiter Faktor" heißt TOTP *oder* Passkey, also muss ein Reset beide abräumen: sonst bleibt ein Zugang,
+      // dessen einziger Faktor ein Passkey war, an ein verlorenes Gerät gebunden — und seine Codes sind weg.
+      await tx.deleteFrom('webauthn_credential').where('user_id', '=', u.id).execute();
       // Sessions confirmed with the old factor end too, and so do the agent tokens made with them.
       await tx.deleteFrom('session').where('user_id', '=', u.id).execute();
       await tx.updateTable('personal_token').set({ revoked_at: new Date() }).where('user_id', '=', u.id).where('revoked_at', 'is', null).execute();
