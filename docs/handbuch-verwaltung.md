@@ -8,7 +8,7 @@ Mit Strg+K (auf dem Mac ⌘K) öffnest Du überall die Suche. Sie findet Mitglie
 
 1. **Einstellungen → Verein**: Name, Anschrift, E-Mail. Diese Angaben stehen auf Briefen, Bescheinigungen und im Mitgliederportal.
 2. **Gruppen** (Gruppen → „Gruppe anlegen“): Abteilungen, Mannschaften, Vorstand. Jede Gruppe hat eine Linienfarbe. „Nur für die Verwaltung“ blendet eine Gruppe im Portal und in Briefen an Mitglieder aus.
-3. **Zugänge** (Einstellungen → Zugänge): eine Person, ein Zugang. Die Rolle bestimmt, was jemand sieht und darf. Abteilungsleitungen und Trainer:innen lassen sich auf ihre Gruppen begrenzen. Felder wie IBAN, Notiz oder Geburtsdatum lassen sich je Rolle sperren (Einstellungen → Rollen).
+3. **Zugänge** (Einstellungen → Zugänge): eine Person, ein Zugang. Die Rolle bestimmt, was jemand sieht und darf. Abteilungsleitungen und Trainer:innen lassen sich auf ihre Gruppen begrenzen. Felder wie IBAN, Notiz oder Geburtsdatum lassen sich je Rolle sperren (Einstellungen → Rollen). Eigene Rollen entstehen dort als Kopie einer eingebauten; sie lassen sich umbenennen und wieder löschen, solange sie keinem Zugang und keinem API-Schlüssel zugewiesen sind. Die eingebauten Rollen bleiben unverändert.
 4. **Mitglieder übernehmen** (Einstellungen → Import): CSV-Datei, zum Beispiel der Export aus easyVerein. Erst kommt ein Probelauf, der nichts schreibt und jede Zeile erklärt. Danach importierst Du genau das, was der Probelauf gezeigt hat.
 
 Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgaben und die ersten Schritte. Mit „Übersicht anpassen“ ordnest Du die Abschnitte oder blendest sie aus.

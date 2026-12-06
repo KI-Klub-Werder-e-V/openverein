@@ -1,0 +1,52 @@
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+
+const ctx = await testApp();
+afterAll(() => ctx.close());
+
+let admin: ReturnType<typeof client>;
+let adminCookie: string;
+beforeEach(async () => {
+  await reset(ctx.db);
+  adminCookie = (await setupClub(ctx.app)).cookie;
+  admin = client(ctx.app, { cookie: adminCookie });
+});
+
+const builtin = async (name: string) => (await admin.get('/roles')).body.find((r: { name: string }) => r.name === name);
+const copyOf = async (name: string, newName: string) => {
+  const b = await builtin(name);
+  return (await admin.post('/roles', { name: newName, permissions: b.permissions, restrictedFields: b.restrictedFields })).body;
+};
+
+describe('own roles: rename and delete (#141)', () => {
+  it('renames an own role, keeps its rights and logs the old and new name', async () => {
+    const role = await copyOf('Trainer:in', 'Trainer:in (Kopie)');
+    const res = await admin.patch(`/roles/${role.id}`, { name: 'Jugendtrainer:in' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ name: 'Jugendtrainer:in', permissions: role.permissions, restrictedFields: role.restrictedFields });
+    const log = await ctx.db.selectFrom('audit_event').select('diff').where('action', '=', 'role.updated').where('entity_id', '=', role.id).executeTakeFirstOrThrow();
+    expect((log.diff as { name: string[] }).name).toEqual(['Trainer:in (Kopie)', 'Jugendtrainer:in']);
+  });
+
+  it('rejects renaming a built-in role and names that are too short', async () => {
+    expect((await admin.patch(`/roles/${(await builtin('Kassenwart')).id}`, { name: 'Kasse' })).status).toBe(409);
+    const role = await copyOf('Kassenwart', 'Kasse Nord');
+    expect((await admin.patch(`/roles/${role.id}`, { name: 'K' })).status).toBe(400);
+  });
+
+  it('deletes an unused own role, refuses one in use and built-in roles', async () => {
+    const unused = await copyOf('Kassenwart', 'Kasse alt');
+    expect((await admin.del(`/roles/${unused.id}`)).status).toBe(204);
+    expect((await admin.get('/roles')).body.some((r: { id: string }) => r.id === unused.id)).toBe(false);
+    expect(await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'role.deleted').where('entity_id', '=', unused.id).executeTakeFirst()).toBeTruthy();
+
+    await copyOf('Trainer:in', 'Jugend');
+    await userWithRole(ctx.app, adminCookie, 'Jugend');
+    const used = (await admin.get('/roles')).body.find((r: { name: string }) => r.name === 'Jugend');
+    const refused = await admin.del(`/roles/${used.id}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.title).toBe('Die Rolle ist noch Zugängen oder API-Schlüsseln zugewiesen.');
+
+    expect((await admin.del(`/roles/${(await builtin('Kassenwart')).id}`)).status).toBe(409);
+  });
+});

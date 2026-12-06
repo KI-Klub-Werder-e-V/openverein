@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { patchOf } from './patch.ts';
 
 export const taskInput = z.object({
   title: z.string().trim().min(1, 'Pflichtfeld.').max(200),
@@ -7,7 +8,7 @@ export const taskInput = z.object({
   assigneeUserId: z.uuid().nullish(),
   memberId: z.uuid().nullish(),
 });
-export const taskPatch = taskInput.omit({ memberId: true }).partial().extend({ done: z.boolean().optional() });
+export const taskPatch = patchOf(taskInput.omit({ memberId: true })).extend({ done: z.boolean().optional() });
 export const task = z.object({
   id: z.uuid(),
   title: z.string(),
