@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { patchOf } from './patch.ts';
 
 export const CUSTOM_FIELD_TYPES = ['text', 'multiline', 'number', 'date', 'checkbox', 'select', 'multiselect'] as const;
 export type CustomFieldType = (typeof CUSTOM_FIELD_TYPES)[number];
@@ -31,7 +32,7 @@ export const customFieldInput = z.object({
   editableByMember: z.boolean().default(false),
   sensitive: z.boolean().default(false),
 });
-export const customFieldPatch = customFieldInput.omit({ key: true }).partial().extend({ archived: z.boolean().optional() });
+export const customFieldPatch = patchOf(customFieldInput.omit({ key: true })).extend({ archived: z.boolean().optional() });
 
 export type CustomValue = string | number | boolean | string[] | null;
 

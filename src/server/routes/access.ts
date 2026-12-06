@@ -28,6 +28,7 @@ import { policeCheckRows } from '../members/policeChecks.ts';
 import { overviewCounts } from '../../shared/auth.ts';
 import { RECEIVABLE_KINDS } from '../invoices/service.ts';
 import { type Actor, can, FINANCE_MODULES, level, loadGrants, MODULES, type Module, requirePermission, requireStepUp, RESTRICTABLE_FIELDS, restrictedFields, scopeOf, requirePerson } from '../policy.ts';
+import { patchOf } from '../../shared/patch.ts';
 
 CONSTRAINT_MESSAGES.role_organization_id_name_key = 'Eine Rolle mit diesem Namen gibt es schon.';
 
@@ -171,7 +172,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     return { id: r.id, name: r.name, builtin: false, permissions: normalisePermissions(r.permissions), restrictedFields: r.restricted_fields };
   });
 
-  app.patch('/roles/:id', { schema: { tags: ['access'], summary: 'Eigene Rolle ändern (eingebaute Rollen sind unveränderlich)', params: idParam, body: roleCreate.partial(), response: { 200: role } } }, async (req) => {
+  app.patch('/roles/:id', { schema: { tags: ['access'], summary: 'Eigene Rolle ändern (eingebaute Rollen sind unveränderlich)', params: idParam, body: patchOf(roleCreate), response: { 200: role } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
     requireStepUp(actor);
@@ -188,7 +189,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     const r = await db.transaction().execute(async (tx) => {
       await lockOrg(tx, actor.organizationId);
       const r = await tx.updateTable('role').set(values).where('id', '=', before.id).returningAll().executeTakeFirstOrThrow();
-      await audit(tx, actor.organizationId, actor, { action: 'role.updated', entityType: 'role', entityId: r.id, diff: { permissions: [before.permissions, r.permissions], restrictedFields: [before.restricted_fields, r.restricted_fields] } });
+      await audit(tx, actor.organizationId, actor, { action: 'role.updated', entityType: 'role', entityId: r.id, diff: { name: [before.name, r.name], permissions: [before.permissions, r.permissions], restrictedFields: [before.restricted_fields, r.restricted_fields] } });
       await assertAdminRemains(tx, actor.organizationId);
       return r;
     });

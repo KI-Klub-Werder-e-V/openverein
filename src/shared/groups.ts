@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { portalOverrides } from './organization.ts';
+import { patchOf } from './patch.ts';
 
 export const COURT_COLORS = ['blau', 'gruen', 'rot', 'gelb', 'orange', 'tuerkis', 'grau', 'schwarz'] as const;
 export const COLOR_LABEL: Record<(typeof COURT_COLORS)[number], string> = {
@@ -24,7 +25,7 @@ export const groupFields = z.object({
   requiresPoliceCheck: z.boolean().default(false),
 });
 
-export const groupPatch = groupFields.partial().extend({ portalOverrides: portalOverrides.optional() });
+export const groupPatch = patchOf(groupFields).extend({ portalOverrides: portalOverrides.optional() });
 
 export const group = z.object({
   id: z.uuid(),

@@ -11,6 +11,7 @@ import { notFound, Problem } from '../http/problem.ts';
 import { uploadName } from '../http/upload.ts';
 import { loadMemberRow, orgToday } from '../members/query.ts';
 import { requirePermission, scopeOf, type Actor } from '../policy.ts';
+import { patchOf } from '../../shared/patch.ts';
 
 const tags = ['documents'];
 const idParam = z.object({ id: z.uuid() });
@@ -126,7 +127,7 @@ export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
     return folderDto(await allFolders(actor), f);
   });
 
-  app.patch('/folders/:id', { schema: { tags, summary: 'Ordner umbenennen, verschieben oder Zugriff ändern', params: idParam, body: folderInput.partial(), response: { 200: folder } } }, async (req) => {
+  app.patch('/folders/:id', { schema: { tags, summary: 'Ordner umbenennen, verschieben oder Zugriff ändern', params: idParam, body: patchOf(folderInput), response: { 200: folder } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'documents', 'write');
     unscoped(actor);
