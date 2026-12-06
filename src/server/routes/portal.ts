@@ -17,11 +17,11 @@ import { postalCodeProblem } from '../../shared/members.ts';
 import { audit } from '../audit.ts';
 import { sha256 } from '../auth/session.ts';
 import { config } from '../config.ts';
-import { blindIndex, encrypt } from '../crypto.ts';
+import { blindIndex, decrypt, encrypt } from '../crypto.ts';
 import { memberTokenCreate, personalToken, tokenCreated } from '../../shared/agents.ts';
 import { assertRoom, newToken, tokenList } from '../agents/tokens.ts';
 import { checkRequest, consentInput, consentView, decide, hostBase } from '../agents/oauth.ts';
-import type { ChangeField, Db } from '../db.ts';
+import type { ChangeField, Db, ParticipationStatus } from '../db.ts';
 import { getBlob, putBlob } from '../files/store.ts';
 import { deleteChain, deletionBlocker, lockChain } from '../files/chain.ts';
 import { imageTypeOf, profileOf, saveProfile, setPhoto, stripPhotoMetadata } from '../profiles/service.ts';
@@ -35,6 +35,8 @@ import { resolvePortalFeatures, type PortalFeature } from '../../shared/organiza
 import { membershipCertificate } from '../members/certificate.ts';
 import { eligibleMembers, pollResults } from './polls.ts';
 import { addDays as addDaysIso } from '../../shared/dates.ts';
+import { occurrences } from '../../shared/recurrence.ts';
+import { ics } from './events.ts';
 
 export const PORTAL_COOKIE = 'ov_portal';
 
@@ -694,4 +696,141 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       return { exitDate: exit };
     },
   );
+
+  // ---------- Termine / Kalender ----------
+
+  const datePart = (s: string) => s.slice(0, 10);
+  const shiftTo = (ts: string, date: string) => `${date} ${ts.slice(11)}`;
+  const daySpan = (a: string, b: string) => Math.round((Date.parse(datePart(b)) - Date.parse(datePart(a))) / 86_400_000);
+
+  /** Calendars the member may see: for everyone (no groups) or for one of their current groups. */
+  async function calendarsForMembers(orgId: string, memberIds: string[]) {
+    const today = await orgToday(db, orgId);
+    const groups = memberIds.length
+      ? (await db.selectFrom('group_membership').select('group_id').distinct().where('member_id', 'in', memberIds).where('valid_from', '<=', today).where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>=', today)])).execute()).map((r) => r.group_id)
+      : [];
+    const cals = await db.selectFrom('calendar').select(['id', 'name', 'color', 'group_ids']).where('organization_id', '=', orgId).orderBy('name').execute();
+    return cals.filter((c) => !c.group_ids || c.group_ids.some((g) => groups.includes(g)));
+  }
+
+  /** Current memberships under an address with their resolved portal features (used by the login-free ICS feed). */
+  async function membershipsForEmail(orgId: string, email: string) {
+    const members = await db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id')
+      .select(['member.id as memberId'])
+      .where('member.organization_id', '=', orgId)
+      .where((eb) => eb.or([
+        eb(sql`lower(person.email)`, '=', email.toLowerCase()),
+        eb('member.household_id', 'in', eb.selectFrom('household').innerJoin('person as payer', 'payer.id', 'household.payer_person_id').select('household.id').where('household.organization_id', '=', orgId).where(sql<boolean>`lower(payer.email) = lower(${email})`)),
+      ]))
+      .where('member.status', 'in', [...CURRENT]).execute();
+    if (!members.length) return { memberIds: [] as string[], eventsOn: false };
+    const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', orgId).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
+    const today = await orgToday(db, orgId);
+    const overrides = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.portal_overrides'])
+      .where('group_membership.member_id', 'in', members.map((m) => m.memberId)).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute();
+    const eventsOn = members.some((m) => resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>)).events);
+    return { memberIds: members.map((m) => m.memberId), eventsOn };
+  }
+
+  app.get('/portal/events', { schema: { tags, summary: 'Termine der für mich sichtbaren Kalender in einem Zeitraum', security: [], querystring: z.object({ from: z.iso.date(), to: z.iso.date() }) } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    const { from, to } = req.query;
+    if (!u.members.some((m) => m.features.events) || to < from) return [];
+    if (addDaysIso(from, 400) < to) throw new Problem(400, 'range', 'Bitte höchstens ein gutes Jahr auf einmal abfragen.');
+    const cals = await calendarsForMembers(u.organizationId, u.members.map((m) => m.memberId));
+    if (!cals.length) return [];
+    const events = await db.selectFrom('event').selectAll().where('calendar_id', 'in', cals.map((c) => c.id))
+      .where(sql<boolean>`starts_at::date <= ${to}::date`).where((eb) => eb.or([eb('rrule', 'is not', null), eb(sql`ends_at::date`, '>=', from)])).execute();
+    if (!events.length) return [];
+    const ids = events.map((e) => e.id);
+    const myIds = u.members.map((m) => m.memberId);
+    const mine = await db.selectFrom('participation').select(['event_id', 'occurrence_date', 'member_id', 'status']).where('event_id', 'in', ids).where('member_id', 'in', myIds).where('occurrence_date', '>=', from).where('occurrence_date', '<=', to).execute();
+    const counts = await db.selectFrom('participation').select(['event_id', 'occurrence_date', 'status', sql<number>`count(*)::int`.as('n')]).where('event_id', 'in', ids).where('occurrence_date', '>=', from).where('occurrence_date', '<=', to).where('status', 'in', ['yes', 'attended', 'waitlist']).groupBy(['event_id', 'occurrence_date', 'status']).execute();
+    const out: Record<string, unknown>[] = [];
+    for (const e of events) {
+      const cal = cals.find((c) => c.id === e.calendar_id)!;
+      const span = daySpan(e.starts_at, e.ends_at);
+      const dates = e.rrule ? occurrences(datePart(e.starts_at), e.rrule, from, to, e.exdates) : [datePart(e.starts_at)];
+      for (const d of dates) {
+        const at = (ts: string, base: string) => (e.all_day ? base : shiftTo(ts, base));
+        const yes = counts.filter((c) => c.event_id === e.id && c.occurrence_date === d && (c.status === 'yes' || c.status === 'attended')).reduce((s, c) => s + c.n, 0);
+        const waitlist = counts.filter((c) => c.event_id === e.id && c.occurrence_date === d && c.status === 'waitlist').reduce((s, c) => s + c.n, 0);
+        out.push({
+          eventId: e.id, date: d, title: e.title, location: e.location, description: e.description,
+          startsAt: at(e.starts_at, d), endsAt: at(e.ends_at, addDaysIso(d, span)), allDay: e.all_day,
+          calendarName: cal.name, color: cal.color, recurring: !!e.rrule,
+          rsvp: e.rsvp, priceCents: e.price_cents, maxParticipants: e.max_participants, yesCount: yes, waitlistCount: waitlist,
+          mine: mine.filter((p) => p.event_id === e.id && p.occurrence_date === d).map((p) => ({ memberId: p.member_id, status: p.status })),
+        });
+      }
+    }
+    out.sort((a, b) => ((a.startsAt as string) < (b.startsAt as string) ? -1 : (a.startsAt as string) > (b.startsAt as string) ? 1 : 0));
+    return out;
+  });
+
+  app.put('/portal/events/:id/occurrences/:date/rsvp', { schema: { tags, summary: 'Zu- oder absagen (nur kostenlose Termine mit Rückmeldung)', security: [], params: z.object({ id: z.uuid(), date: z.iso.date() }), body: z.object({ memberId: z.uuid(), status: z.enum(['yes', 'no', 'maybe']) }), response: { 200: z.object({ status: z.string() }) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    const m = ownMember(u, req.body.memberId);
+    requireFeature(m, 'events');
+    const org = await db.selectFrom('organization').select('time_zone').where('id', '=', u.organizationId).executeTakeFirstOrThrow();
+    const now = new Intl.DateTimeFormat('sv-SE', { timeZone: org.time_zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(',', '');
+    const status = await db.transaction().execute(async (tx) => {
+      const e = await tx.selectFrom('event').selectAll().where('id', '=', req.params.id).where('organization_id', '=', u.organizationId).forShare().executeTakeFirst();
+      if (!e || !(await calendarsForMembers(u.organizationId, [m.memberId])).some((c) => c.id === e.calendar_id)) throw notFound('Termin');
+      if (occurrences(datePart(e.starts_at), e.rrule, req.params.date, req.params.date, e.exdates).length === 0) throw notFound('Termin');
+      if (!e.rsvp) throw new Problem(409, 'no-rsvp', 'Für diesen Termin gibt es keine Rückmeldungen.');
+      if (e.price_cents) throw new Problem(409, 'paid', 'Kostenpflichtige Termine kannst Du nicht im Portal buchen.', 'Wende Dich bitte an den Verein.');
+      const start = shiftTo(e.starts_at, req.params.date).slice(0, 16);
+      if (now >= start) throw new Problem(409, 'closed', 'Der Termin hat schon begonnen.');
+      if (e.registration_closes_hours !== null) {
+        const closes = new Date(Date.parse(`${start.replace(' ', 'T')}:00Z`) - e.registration_closes_hours * 3_600_000).toISOString().slice(0, 16).replace('T', ' ');
+        if (now >= closes) throw new Problem(409, 'registration-closed', 'Die Anmeldefrist ist abgelaufen.');
+      }
+      // Serialise per occurrence so two last places cannot both be taken.
+      await sql`select pg_advisory_xact_lock(hashtext(${`${e.id}|${req.params.date}`}))`.execute(tx);
+      const current = await tx.selectFrom('participation').selectAll().where('event_id', '=', e.id).where('occurrence_date', '=', req.params.date).where('member_id', '=', m.memberId).executeTakeFirst();
+      let next: ParticipationStatus = req.body.status;
+      if (req.body.status === 'yes' && current?.status !== 'yes' && e.max_participants !== null) {
+        const taken = await tx.selectFrom('participation').select(sql<number>`count(*)::int`.as('n')).where('event_id', '=', e.id).where('occurrence_date', '=', req.params.date).where('status', 'in', ['yes', 'attended']).executeTakeFirstOrThrow();
+        if (taken.n >= e.max_participants) next = 'waitlist';
+      }
+      const values = { status: next, waitlisted_at: next === 'waitlist' ? (current?.waitlisted_at ?? new Date()) : null, updated_by: null, updated_at: new Date() };
+      if (current) await tx.updateTable('participation').set(values).where('id', '=', current.id).execute();
+      else await tx.insertInto('participation').values({ organization_id: u.organizationId, event_id: e.id, occurrence_date: req.params.date, member_id: m.memberId, ...values }).execute();
+      await audit(tx, u.organizationId, null, { action: 'event.rsvp', entityType: 'event', entityId: e.id, diff: { member: [null, m.memberId], date: [null, req.params.date], status: [current?.status ?? null, next] } });
+      // A freed confirmed place (free events only) goes to the first on the waitlist.
+      if (current?.status === 'yes' && next !== 'yes') {
+        const promote = await tx.selectFrom('participation').select(['id', 'member_id']).where('event_id', '=', e.id).where('occurrence_date', '=', req.params.date).where('status', '=', 'waitlist').orderBy('waitlisted_at').limit(1).executeTakeFirst();
+        if (promote) {
+          await tx.updateTable('participation').set({ status: 'yes', waitlisted_at: null, updated_at: new Date() }).where('id', '=', promote.id).execute();
+          await audit(tx, u.organizationId, null, { action: 'event.waitlist_promoted', entityType: 'event', entityId: e.id, diff: { member: [null, promote.member_id], date: [null, req.params.date] } });
+        }
+      }
+      return next;
+    });
+    return { status };
+  });
+
+  app.get('/portal/calendar-feed', { schema: { tags, summary: 'Mein persönlicher Kalender-Abo-Link (ICS, ohne Ablauf)', security: [], response: { 200: z.object({ url: z.string() }) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    if (!u.members.some((m) => m.features.events)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
+    const org = await db.selectFrom('organization').select('hostname').where('id', '=', u.organizationId).executeTakeFirstOrThrow();
+    const token = Buffer.from(encrypt(JSON.stringify({ o: u.organizationId, e: u.email.toLowerCase() })), 'utf8').toString('base64url');
+    return { url: `${baseUrlOf(org)}/api/v1/ics/portal.ics?token=${token}` };
+  });
+
+  // Login-free ICS subscription for a member: the secret token (encrypted org+email) stands in for the session, so the
+  // feed keeps working past the 30-day portal idle. A member without a current membership gets an empty calendar.
+  app.get('/ics/portal.ics', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags, summary: 'Persönlicher Mitglieder-Kalender als ICS-Abo (geheimer Link)', security: [], querystring: z.object({ token: z.string().max(4000) }) } }, async (req, reply) => {
+    let payload: { o: string; e: string };
+    try { payload = JSON.parse(decrypt(Buffer.from(req.query.token, 'base64url').toString('utf8'))) as { o: string; e: string }; } catch { throw notFound('Kalender'); }
+    const org = await db.selectFrom('organization').select(['name', 'time_zone']).where('id', '=', payload.o).executeTakeFirst();
+    reply.header('content-type', 'text/calendar; charset=utf-8').header('cache-control', 'private, max-age=900');
+    if (!org) throw notFound('Kalender');
+    const { memberIds, eventsOn } = await membershipsForEmail(payload.o, payload.e);
+    if (!memberIds.length || !eventsOn) return ics(org.name, org.time_zone, []);
+    const cals = await calendarsForMembers(payload.o, memberIds);
+    const events = cals.length ? await db.selectFrom('event').selectAll().where('calendar_id', 'in', cals.map((c) => c.id)).execute() : [];
+    return ics(org.name, org.time_zone, events);
+  });
 };
