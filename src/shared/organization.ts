@@ -64,8 +64,8 @@ export function contrast(a: string, b: string) {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
 }
-/** Light text on the rail (--rail-ink) and white text on the action colour (--accent-ink) must stay readable. */
-export const BRAND_INK = { primary: '#e9eff6', secondary: '#ffffff' } as const;
+/** Muted rail text (--rail-ink-muted, the darkest text on the rail) and white on the action colour (--accent-ink) must stay readable. */
+export const BRAND_INK = { primary: '#a9bdd2', secondary: '#ffffff' } as const;
 const brandColor = (ink: string) =>
   z.string().trim().toLowerCase().regex(/^#[0-9a-f]{6}$/, 'Format: #rrggbb.').refine((c) => contrast(c, ink) >= 4.5, 'Zu hell: Helle Schrift darauf wäre schlecht lesbar. Wähle eine dunklere Farbe.').nullable().optional();
 
