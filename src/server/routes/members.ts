@@ -112,7 +112,7 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
   // Facets reveal what they filter on: each needs the right to see that data (403, never a silently wider list).
   if ((q.ageFrom !== undefined || q.ageTo !== undefined) && restrictedFields(actor).has('birth_date')) throw forbidden('members.field.birth_date');
   // A money facet also narrows the list to that module's scope, so it never answers for members outside it.
-  for (const [on, m] of [[q.mandate, 'sepa'], [q.openBalance, 'invoices'], [q.paymentMethod, 'fees']] as const) {
+  for (const [on, m] of [[q.mandate, 'sepa'], [q.openBalance, 'invoices'], [q.paymentMethod, 'fees'], [q.fee, 'fees']] as const) {
     if (!on) continue;
     requirePermission(actor, m, 'read');
     query = query.where(applyScope(actor, today, 'read', m));
@@ -138,6 +138,36 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
   if (q.email === 'missing') query = query.where(sql<boolean>`not ${hasEmail}`);
   if (q.email === 'undeliverable') query = query.where(blocked);
   if (q.openBalance) query = query.where(sql<boolean>`exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)})`);
+  if (q.fee === 'active' || q.fee === 'none') {
+    // Beitragspflicht = a fee actually falls due today: for the current main assignment, the effective amount
+    // (override, else the age bracket matching the age today, else the plan's current base amount) is > 0.
+    // Mirrors the fee engine's per-member amount (src/server/fees/engine.ts); household discounts, which only
+    // apply on the invoice, are not considered here. A one-off/calendar price with no version today → no fee.
+    const owes = sql<boolean>`exists (
+      select 1 from fee_assignment fa
+      cross join lateral (
+        select pv.amount_cents, pv.age_brackets from fee_plan_version pv
+        where pv.fee_plan_id = fa.fee_plan_id and pv.valid_from <= ${today}::date
+        order by pv.valid_from desc limit 1
+      ) v
+      where fa.member_id = member.id and fa.is_main
+        and fa.valid_from <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date)
+        and coalesce(
+          fa.override_cents,
+          (select (b->>'amountCents')::int from jsonb_array_elements(v.age_brackets) b
+            where person.birth_date is not null
+              and ((extract(year from ${today}::date) - extract(year from person.birth_date))
+                   - case when to_char(${today}::date, 'MM-DD') >= to_char(person.birth_date, 'MM-DD') then 0 else 1 end)
+                  <= (b->>'upToAge')::int
+            order by (b->>'upToAge')::int asc limit 1),
+          v.amount_cents
+        ) > 0
+    )`;
+    query = query.where(q.fee === 'active' ? owes : sql<boolean>`not ${owes}`);
+  } else if (q.fee) {
+    // A fee plan id: members with a current assignment (main or add-on) of that plan, regardless of amount.
+    query = query.where(sql<boolean>`exists (select 1 from fee_assignment fa where fa.member_id = member.id and fa.fee_plan_id = ${q.fee}::uuid and fa.valid_from <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date))`);
+  }
   if (q.cf) {
     const [id, value] = [q.cf.slice(0, 36), q.cf.slice(37)];
     const like = `%${value.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
