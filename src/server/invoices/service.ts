@@ -4,6 +4,7 @@ import { addDays, formatDate } from '../../shared/dates.ts';
 import type { PaymentMethod } from '../db.ts';
 import type { Db, InvoiceKind, Sphere } from '../db.ts';
 import { Problem } from '../http/problem.ts';
+import { isMemberFee } from './tax.ts';
 import { fillInvoiceText, grossFromNet } from '../../shared/invoices.ts';
 import { nextNumber } from '../members/numbers.ts';
 import { assertNotLive } from '../sepa/live.ts';
@@ -51,7 +52,7 @@ export function personLines(p: { kind: string; first_name: string | null; last_n
 export async function issueInvoice(tx: Db, organizationId: string, invoiceId: string, issueDate: string, dueDate?: string | null, opts: { paymentMethod?: PaymentMethod; household?: boolean } = {}) {
   const inv = await tx.selectFrom('invoice').selectAll().where('id', '=', invoiceId).where('organization_id', '=', organizationId).forUpdate().executeTakeFirstOrThrow();
   if (inv.status !== 'draft') throw new Problem(409, 'not-draft', 'Die Rechnung ist bereits ausgestellt.');
-  const lines = await tx.selectFrom('invoice_line').select(['total_cents', 'tax_rate']).where('invoice_id', '=', inv.id).execute();
+  const lines = await tx.selectFrom('invoice_line').select(['total_cents', 'tax_rate', 'sphere']).where('invoice_id', '=', inv.id).execute();
   if (lines.length === 0) throw new Problem(400, 'no-lines', 'Eine Rechnung braucht mindestens eine Position.');
   const due = dueDate ?? inv.due_date;
   if (due && due < issueDate && inv.kind !== 'cancellation') throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'dueDate', message: 'Die Fälligkeit liegt vor dem Rechnungsdatum.' }] });
@@ -64,6 +65,7 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
   const mandate = await tx.selectFrom('sepa_mandate').select('reference').where('person_id', '=', inv.recipient_person_id).where('status', '=', 'active').executeTakeFirst();
   const cancels = inv.cancels_invoice_id ? await tx.selectFrom('invoice').select('number').where('id', '=', inv.cancels_invoice_id).executeTakeFirst() : undefined;
 
+  const memberFee = isMemberFee(inv, lines.map((l) => ({ taxRate: Number(l.tax_rate), sphere: l.sphere })));
   const isCancellation = inv.kind === 'cancellation';
   const pattern = isCancellation ? org.cancellation_number_pattern : org.invoice_number_pattern;
   const taken = async (n: string) => !!(await tx.selectFrom('invoice').select('id').where('organization_id', '=', organizationId).where('number', '=', n).executeTakeFirst());
@@ -107,7 +109,7 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
     const linesFull = await tx.selectFrom('invoice_line').leftJoin('assessment', 'assessment.id', 'invoice_line.assessment_id').select(['invoice_line.text', 'invoice_line.quantity', 'invoice_line.total_cents', 'invoice_line.tax_rate', 'assessment.period_start', 'assessment.period_end']).where('invoice_line.invoice_id', '=', inv.id).orderBy('invoice_line.position').execute();
     const debit = snapshot.paymentMethod === 'direct_debit' && snapshot.mandateReference && org.creditor_id ? await tx.selectFrom('sepa_mandate').select('iban_encrypted').where('reference', '=', snapshot.mandateReference).where('person_id', '=', person.id).executeTakeFirst() : undefined;
     const x: Omit<XInvoice, 'lines'> = {
-      number, typeCode: inv.kind === 'credit_note' || isCancellation ? '381' : '380', issueDate, dueDate: isCancellation ? null : (dueDate ?? inv.due_date ?? addDays(issueDate, org.payment_terms_days)), precedingNumber: cancels?.number ?? null, note: [coverText, closingText].filter(Boolean).join('\n\n') || null,
+      number, memberFee, typeCode: inv.kind === 'credit_note' || isCancellation ? '381' : '380', issueDate, dueDate: isCancellation ? null : (dueDate ?? inv.due_date ?? addDays(issueDate, org.payment_terms_days)), precedingNumber: cancels?.number ?? null, note: [coverText, closingText].filter(Boolean).join('\n\n') || null,
       seller: { name: org.name, street: org.street ?? '', postalCode: org.postal_code ?? '', city: org.city ?? '', country: 'DE', vatId: org.vat_id, taxNumber: org.tax_number, registerNumber: org.register_number, contactName: org.einvoice_contact_name ?? '', contactPhone: org.einvoice_contact_phone ?? '', contactEmail: org.email ?? '', smallBusiness: org.small_business },
       buyer: { name: snapshot.recipient.name, street: person.street ?? '', postalCode: person.postal_code ?? '', city: person.city ?? '', country: person.country, reference: person.buyer_reference ?? '', address: person.einvoice_address ?? '', vatId: person.vat_id },
       payment: debit && !isCancellation && inv.kind !== 'credit_note' ? { kind: 'direct_debit', mandateReference: snapshot.mandateReference!, creditorId: org.creditor_id!, debtorIban: decrypt(debit.iban_encrypted) } : { kind: 'transfer', iban: org.iban ?? '', bic: org.bic, accountName: org.name },
@@ -194,6 +196,8 @@ export async function storedPdf(db: Db, organizationId: string, invoiceId: strin
     paymentText,
     epc,
     org: snap.org,
+    // Positionen und Art sind nach dem Ausstellen unveränderlich (DB-Trigger), die Antwort bleibt also dieselbe.
+    memberFee: isMemberFee(inv, lines.map((l) => ({ taxRate: Number(l.tax_rate), sphere: l.sphere }))),
     demo: snap.org.isDemo,
   });
   const sha = createHash('sha256').update(pdf).digest('hex');
