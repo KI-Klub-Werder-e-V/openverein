@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowRight, ChevronDown, Download, Landmark, Mail, Plus, Search, Shapes, Wallet, X } from 'lucide-react';
@@ -6,7 +6,7 @@ import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { displayName, type MemberDetail, type MemberListItem } from '../../shared/members.ts';
 import { CustomInputs, readCustom, useCustomFields } from '../components/CustomFields.tsx';
-import { activeFacets, ColumnPicker, facetQuery, FilterChips, MembersNav, sharedText, useCloseMenus, useColumns, useCurrentView, ViewPicker, VIEWS } from '../components/MemberFilters.tsx';
+import { activeFacets, ColumnPicker, type ColumnKey, facetQuery, FilterChips, MembersNav, sharedText, useCloseMenus, useColumns, useCurrentView, ViewPicker, VIEWS } from '../components/MemberFilters.tsx';
 import { euro, PAYMENT_METHOD_LABEL } from '../../shared/fees.ts';
 import { Field } from '../components/Field.tsx';
 import { GroupBadge } from '../components/GroupBadge.tsx';
@@ -22,6 +22,32 @@ import { useTitle } from '../lib/useTitle.ts';
 type List = { items: MemberListItem[]; total: number; nextCursor: string | null; openTotalCents?: number };
 
 /** "Zahlung": the payment method, or the gap that blocks it (direct debit without a mandate). */
+const NUMERIC = new Set<ColumnKey>(['nr', 'open', 'join', 'exit', 'birth', 'postal']);
+
+/** One list cell; null shows a dash (empty, or left out by the server for this user). */
+function cell(r: MemberListItem, k: ColumnKey): ReactNode {
+  if (k.startsWith('custom:')) return r.custom?.[k.slice(7)] || null;
+  switch (k) {
+    case 'nr': return r.membershipNumber;
+    case 'groups': return <span className="groups">{r.groups.map((g) => <GroupBadge key={g.id} name={g.name} color={g.color} />)}</span>;
+    case 'status': return <StatusBadge status={r.status} />;
+    case 'fee': return r.feePlan;
+    case 'payment': return payment(r);
+    case 'iban': return r.ibanMasked;
+    case 'open': return r.openCents ? euro(r.openCents) : null;
+    case 'join': return r.joinDate && formatDate(r.joinDate);
+    case 'exit': return r.exitDate && formatDate(r.exitDate);
+    case 'email': return r.email;
+    case 'phone': return r.phone;
+    case 'birth': return r.birthDate && formatDate(r.birthDate);
+    case 'street': return r.street;
+    case 'postal': return r.postalCode;
+    case 'city': return r.city;
+    case 'country': return r.country;
+    default: return null;
+  }
+}
+
 function payment(r: MemberListItem) {
   if (!r.paymentMethod) return null;
   if (r.paymentMethod === 'direct_debit' && r.mandate === 'none') return <span className="pay-gap">Mandat fehlt</span>;
@@ -50,7 +76,6 @@ export function Members({ me }: { me: Me }) {
   const facets = activeFacets(params);
   const searchRef = useRef<HTMLInputElement>(null);
   const columns = useColumns(me);
-  const show = columns.shown;
   const current = useCurrentView(params);
   useCloseMenus();
 
@@ -125,7 +150,7 @@ export function Members({ me }: { me: Me }) {
 
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
-  const colCount = 1 + (canWrite ? 1 : 0) + show.size;
+  const colCount = 1 + (canWrite ? 1 : 0) + columns.ordered.length;
 
   return (
     <div className="page">
@@ -137,7 +162,8 @@ export function Members({ me }: { me: Me }) {
             <details className="menu">
               <summary className="btn io-menu"><Download size={16} aria-hidden /><span className="lbl">Importieren, exportieren</span><ChevronDown size={16} aria-hidden /></summary>
               <div className="menu-list menu-right">
-                <a href={`/api/v1/members/export.csv?${query}`} download>Tabelle (CSV)</a>
+                <a href={`/api/v1/members/export.csv?${query}${query ? '&' : ''}columns=${encodeURIComponent(columns.ordered.join(','))}`} download>Tabelle (CSV), diese Spalten</a>
+                <a href={`/api/v1/members/export.csv?${query}`} download>Tabelle (CSV), alle Spalten</a>
                 <a href={`/api/v1/members/export.pdf?${query}`} download>Liste zum Drucken (PDF)</a>
                 <a href={`/api/v1/members/export.vcf?${query}`} download>Kontakte (vCard)</a>
                 {(me.permissions.imports ?? 'none') === 'write' && <Link to="/einstellungen/import">Mitglieder importieren</Link>}
@@ -223,14 +249,7 @@ export function Members({ me }: { me: Me }) {
               <tr>
                 {canWrite && <th className="cb"><input type="checkbox" aria-label="Alle sichtbaren auswählen" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
                 <th scope="col">Name</th>
-                {show.has('nr') && <th scope="col" className="hide-sm num">Nr.</th>}
-                {show.has('groups') && <th scope="col" className="hide-sm">Gruppen</th>}
-                {show.has('status') && <th scope="col" className="hide-sm">Status</th>}
-                {show.has('fee') && <th scope="col" className="hide-sm">Beitrag</th>}
-                {show.has('payment') && <th scope="col" className="hide-sm">Zahlung</th>}
-                {show.has('open') && <th scope="col" className="hide-sm num">Offen</th>}
-                {show.has('join') && <th scope="col" className="hide-sm num">Eintritt</th>}
-                {show.has('city') && <th scope="col" className="hide-sm">Ort</th>}
+                {columns.ordered.map((k) => <th key={k} scope="col" className={NUMERIC.has(k) ? 'hide-sm num' : 'hide-sm'}>{columns.label(k)}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -246,14 +265,7 @@ export function Members({ me }: { me: Me }) {
                       {r.paymentMethod === 'direct_debit' && r.mandate === 'none' ? payment(r) : <StatusBadge status={r.status} />}
                     </span>
                   </td>
-                  {show.has('nr') && <td className="hide-sm num">{r.membershipNumber}</td>}
-                  {show.has('groups') && <td className="hide-sm"><span className="groups">{r.groups.map((g) => <GroupBadge key={g.id} name={g.name} color={g.color} />)}</span></td>}
-                  {show.has('status') && <td className="hide-sm"><StatusBadge status={r.status} /></td>}
-                  {show.has('fee') && <td className="hide-sm">{r.feePlan ?? <span className="muted">–</span>}</td>}
-                  {show.has('payment') && <td className="hide-sm">{payment(r)}</td>}
-                  {show.has('open') && <td className="num m-amount">{r.openCents ? euro(r.openCents) : <span className="muted">–</span>}</td>}
-                  {show.has('join') && <td className="hide-sm num">{formatDate(r.joinDate)}</td>}
-                  {show.has('city') && <td className="hide-sm">{r.city}</td>}
+                  {columns.ordered.map((k) => <td key={k} className={k === 'open' ? 'num m-amount' : NUMERIC.has(k) ? 'hide-sm num' : 'hide-sm'}>{cell(r, k) ?? <span className="muted">–</span>}</td>)}
                 </tr>
               ))}
             </tbody>

@@ -36,7 +36,9 @@ import { endWithMembership, exitDates, restoreAfterRevoke, terminationPreview as
 import { fieldsFor, seesSensitive, writeCustom } from '../members/custom.ts';
 import { assertIfMatch, setETag, versionOf } from '../http/concurrency.ts';
 import { customText } from '../../shared/customFields.ts';
+import { PAYMENT_METHOD_LABEL } from '../../shared/fees.ts';
 import { can, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
+import { decrypt, maskIban } from '../crypto.ts';
 
 const idParam = z.object({ id: z.uuid() });
 const tags = ['members'];
@@ -196,10 +198,16 @@ function invoiceInScope(actor: Actor, today: string) {
 
 /** Read access to a finance module, with the second-factor rule requirePermission applies. */
 const seesMoney = (actor: Actor, m: 'fees' | 'sepa' | 'invoices') => can(actor, m, 'read') && !(actor.mfa?.required && !actor.mfa.enrolled);
+/** IBANs in lists and exports: SEPA read rights, IBAN not restricted, and a second factor set up even where the role does not require one (#164). */
+const seesIban = (actor: Actor) => seesMoney(actor, 'sepa') && !restrictedFields(actor).has('iban') && (!actor.mfa || actor.mfa.enrolled);
+/** The active mandate's encrypted IBAN; the household payer's mandate counts for its members. */
+const mandateIban = sql<string | null>`(select s.iban_encrypted from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id) order by s.signed_on desc limit 1)`;
 
-/** Fee, payment and open amount for the list columns, each only with the right to see it. */
-async function listMoney(db: Db, actor: Actor, ids: string[], today: string) {
-  const out = new Map<string, Partial<MemberListItem>>(ids.map((id) => [id, {}]));
+type ExportMoney = Partial<MemberListItem> & { iban?: string | null };
+
+/** Fee, payment, mandate, IBAN and open amount for the list columns, each only with the right to see it; the export gets the full IBAN. */
+async function listMoney(db: Db, actor: Actor, ids: string[], today: string, fullIban = false) {
+  const out = new Map<string, ExportMoney>(ids.map((id) => [id, {}]));
   if (ids.length === 0) return out;
   const fees = seesMoney(actor, 'fees');
   const sepa = seesMoney(actor, 'sepa');
@@ -216,13 +224,16 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string) {
     eb.selectFrom('fee_assignment as a').innerJoin('fee_plan as p', 'p.id', 'a.fee_plan_id').select('p.name').whereRef('a.member_id', '=', 'member.id').where('a.valid_from', '<=', today).where((w) => w.or([w('a.valid_to', 'is', null), w('a.valid_to', '>=', today)])).orderBy('a.is_main', 'desc').orderBy('a.valid_from').limit(1).as('fee_plan'),
     sql<boolean>`exists (select 1 from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id))`.as('has_mandate'),
     openOfMember(actor, today).as('open_cents'),
+    mandateIban.as('iban_encrypted'),
   ]).where('member.id', 'in', ids).execute();
+  const iban = sepa && seesIban(actor);
   for (const r of rows) {
     out.set(r.id, {
       ...(fees && r.in_fees ? { feePlan: r.fee_plan ?? null, paymentMethod: r.payment_method } : {}),
       ...(sepa && r.in_sepa ? { mandate: r.has_mandate ? 'active' : 'none' } : {}),
+      ...(iban && r.in_sepa ? (fullIban ? { iban: r.iban_encrypted ? decrypt(r.iban_encrypted) : null } : { ibanMasked: r.iban_encrypted ? maskIban(decrypt(r.iban_encrypted)) : null }) : {}),
       ...(invoices && r.in_invoices ? { openCents: Number(r.open_cents) } : {}),
-    } as Partial<MemberListItem>);
+    } as ExportMoney);
   }
   return out;
 }
@@ -256,7 +267,9 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const openTotalCents = offset === 0 && seesMoney(actor, 'invoices')
       ? await openTotal(db, actor, today, (await listFilter(db, req.query, actor, today)).where(applyScope(actor, today, 'read', 'invoices')).select(['member.id as mid', 'member.person_id as pid']))
       : undefined;
-    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
+    const fields = await fieldsFor(db, actor);
+    const custom = (r: (typeof rows)[number]) => Object.fromEntries(fields.flatMap((f) => { const v = customText(f.type, (r.custom as Record<string, unknown>)[f.id]); return v ? [[f.id, String(v)]] : []; }));
+    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), custom: custom(r), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
   });
 
   app.get('/members/ids', { schema: { tags, summary: 'Alle Treffer eines Filters auswählen: IDs (höchstens 5.000) und die ersten fünf Namen zur Bestätigung', querystring: memberListQuery.omit({ cursor: true, limit: true }), response: { 200: z.object({ ids: z.array(z.uuid()), total: z.number(), sample: z.array(z.string()) }) } } }, async (req) => {
@@ -268,14 +281,39 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     return { ids: rows.map((r) => r.id), total: rows.length, sample: rows.slice(0, 5).map((r) => displayName({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name })) };
   });
 
-  app.get('/members/export.csv', { schema: { tags, summary: 'Gefilterte Mitgliederliste als CSV (UTF-8, Semikolon)', querystring: memberListQuery.omit({ cursor: true, limit: true }) } }, async (req, reply) => {
+  app.get('/members/export.csv', { schema: { tags, summary: 'Gefilterte Mitgliederliste als CSV (UTF-8, Semikolon). Mit columns nur diese Spalten in dieser Reihenfolge (Name immer); Spalten ohne Recht fehlen', querystring: memberListQuery.omit({ cursor: true, limit: true }).extend({ columns: z.string().max(4000).optional() }) } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
     const today = await orgToday(db, actor.organizationId);
     const hidden = restrictedFields(actor);
     const rows = await (await listFilter(db, { ...req.query, limit: 0 }, actor, today)).select(memberColumns).orderBy('person.last_name').orderBy('person.first_name').execute();
     const groups = await currentGroups(db, rows.map((r) => r.id), today);
-    const columns: [string, string, (r: (typeof rows)[number]) => unknown][] = [
+    const chosen = req.query.columns?.split(',').filter(Boolean);
+    // shortcut: one `in` list of all exported ids; page it if a club exports more than ~30k members at once.
+    const money = chosen ? await listMoney(db, actor, rows.map((r) => r.id), today, true) : new Map<string, ExportMoney>();
+    const m = (r: (typeof rows)[number]) => money.get(r.id);
+    type Col = [string, string, (r: (typeof rows)[number]) => unknown];
+    // Chosen columns by the list's keys (#164); without a choice, the fixed set as before.
+    const byKey: Record<string, Col> = {
+      nr: ['Mitgliedsnummer', '', (r) => r.membership_number],
+      status: ['Status', '', (r) => STATUS_LABEL[r.status]],
+      email: ['E-Mail', 'email', (r) => r.email],
+      phone: ['Telefon', 'phone', (r) => r.phone],
+      street: ['Straße', '', (r) => r.street],
+      postal: ['PLZ', '', (r) => r.postal_code],
+      city: ['Ort', '', (r) => r.city],
+      country: ['Land', '', (r) => r.country],
+      birth: ['Geburtsdatum', 'birth_date', (r) => r.birth_date],
+      join: ['Eintritt', '', (r) => r.join_date],
+      exit: ['Austritt', '', (r) => r.exit_date],
+      groups: ['Gruppen', '', (r) => (groups.get(r.id) ?? []).map((g) => g.name).join(', ')],
+      ...(seesMoney(actor, 'fees') ? { fee: ['Beitrag', '', (r) => m(r)?.feePlan], payment: ['Zahlung', '', (r) => m(r)?.paymentMethod && PAYMENT_METHOD_LABEL[m(r)!.paymentMethod!]] } satisfies Record<string, Col> : {}),
+      ...(seesMoney(actor, 'invoices') ? { open: ['Offen (Euro)', '', (r) => m(r)?.openCents !== undefined ? (m(r)!.openCents! / 100).toFixed(2).replace('.', ',') : ''] } satisfies Record<string, Col> : {}),
+      ...(seesIban(actor) ? { iban: ['IBAN', 'iban', (r) => m(r)?.iban] } satisfies Record<string, Col> : {}),
+      ...Object.fromEntries((await fieldsFor(db, actor)).map((f): [string, Col] => [`custom:${f.id}`, [f.label, '', (r) => customText(f.type, (r.custom as Record<string, unknown>)[f.id])]])),
+    };
+    const name: Col[] = [['Nachname', '', (r) => r.last_name], ['Vorname', '', (r) => r.first_name], ['Firma', '', (r) => r.company_name]];
+    const columns: Col[] = chosen ? [...name, ...[...new Set(chosen)].flatMap((k) => (byKey[k] ? [byKey[k]] : []))] : [
       ['Mitgliedsnummer', '', (r) => r.membership_number],
       ['Nachname', '', (r) => r.last_name],
       ['Vorname', '', (r) => r.first_name],
