@@ -77,6 +77,8 @@ export const candidate = z.object({
   openCents: z.number(),
   kind: z.string(),
   mandateReference: z.string().nullable(),
+  /** earliest debit date announced by a separate pre-notification (null when the invoice itself announced it) */
+  collectFrom: z.string().nullable(),
   readiness: z.enum(['ok', 'no_mandate', 'in_run', 'not_debit', 'no_iban', 'no_prenotification']),
 });
 export type Candidate = z.infer<typeof candidate>;

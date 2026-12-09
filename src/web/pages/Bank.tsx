@@ -8,6 +8,7 @@ import { euro } from '../../shared/fees.ts';
 import { SPHERE_LABEL, SPHERES } from '../../shared/ledger.ts';
 import { READINESS_LABEL, RUN_STATUS_LABEL, type BankAccount, type BankTx, type Candidate, type Run } from '../../shared/sepa.ts';
 import { Field } from '../components/Field.tsx';
+import { downloadPdf, problemText } from '../components/MandateLetters.tsx';
 import { MoneyField } from '../components/MoneyField.tsx';
 import { PageHead } from '../components/PageHead.tsx';
 import { api, ApiError } from '../lib/api.ts';
@@ -175,7 +176,8 @@ export function Collections({ me }: { me: Me }) {
   const ready = useMemo(() => (candidates.data ?? []).filter((c) => c.readiness === 'ok'), [candidates.data]);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const chosen = ready.filter((c) => !excluded.has(c.invoiceId));
-  const latestDue = chosen.map((c) => c.dueDate ?? '').sort().at(-1) ?? '';
+  const latestDue = chosen.flatMap((c) => [c.dueDate ?? '', c.collectFrom ?? '']).sort().at(-1) ?? '';
+  const unannounced = (candidates.data ?? []).filter((c) => c.readiness === 'no_prenotification');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -203,6 +205,7 @@ export function Collections({ me }: { me: Me }) {
           <button aria-pressed={kind === 'transfer'} onClick={() => setKind('transfer')}>Gutschriften überweisen</button>
         </div>
       </div>
+      {kind === 'debit' && canWrite && unannounced.length > 0 && <CatchUpPrenotification invoiceIds={unannounced.map((c) => c.invoiceId)} canMail={me.permissions.communication === 'write'} />}
       <div className="table-wrap">
         {candidates.data?.length === 0 ? (
           <div className="empty-state"><h3>Nichts offen.</h3><p>{kind === 'debit' ? 'Offene Rechnungen von Mitgliedern mit Zahlungsart Lastschrift erscheinen hier.' : 'Offene Gutschriften erscheinen hier.'}</p></div>
@@ -234,7 +237,7 @@ export function Collections({ me }: { me: Me }) {
                 {accounts.data?.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
-            <Field label={kind === 'debit' ? 'Einzugsdatum' : 'Ausführungsdatum'} name="date" type="date" required defaultValue={latestDue > todayLocal() ? latestDue : undefined} hint={kind === 'debit' ? 'Ein Bankarbeitstag, frühestens 2 Bankarbeitstage nach heute und nicht vor der Fälligkeit (Vorabankündigung auf der Rechnung).' : undefined} />
+            <Field label={kind === 'debit' ? 'Einzugsdatum' : 'Ausführungsdatum'} name="date" type="date" required defaultValue={latestDue > todayLocal() ? latestDue : undefined} hint={kind === 'debit' ? 'Ein Bankarbeitstag, frühestens 2 Bankarbeitstage nach heute und nicht vor dem angekündigten Datum (Fälligkeit auf der Rechnung oder Datum der nachgeholten Vorabankündigung).' : undefined} />
           </div>
           <div className="actions-row" style={{ marginTop: 0 }}>
             <button className="btn btn-primary" aria-busy={busy} disabled={busy || chosen.length === 0}>{kind === 'debit' ? 'Lastschriftdatei' : 'Überweisungsdatei'} für {chosen.length} Posten über {euro(chosen.reduce((s, c) => s + c.openCents, 0))} erzeugen</button>
@@ -264,6 +267,61 @@ export function Collections({ me }: { me: Me }) {
         </section>
       )}
     </BankLayout>
+  );
+}
+
+interface CatchUpResult { messageId: string | null; sent: number; alreadyQueued: number; toPrint: { invoiceId: string; number: string; name: string; reason: string }[] }
+
+/**
+ * Invoices issued before the mandate that is active now carry no pre-notification with it: send one by e-mail or print
+ * it as letters. An e-mail counts once the queue sent it, a letter once printed.
+ */
+function CatchUpPrenotification({ invoiceIds, canMail }: { invoiceIds: string[]; canMail: boolean }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<CatchUpResult>();
+  const [error, setError] = useState<string>();
+  const n = invoiceIds.length;
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await action();
+      await qc.invalidateQueries({ queryKey: ['candidates'] });
+    } catch (err) {
+      setError(problemText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const print = (ids: string[]) => run(() => downloadPdf('/api/v1/prenotifications/letters.pdf', { invoiceIds: ids }));
+  const send = () => run(async () => setResult(await api<CatchUpResult>('/prenotifications/send', { method: 'POST', body: { invoiceIds } })));
+
+  return (
+    <div className="alert alert-warn" role="status" style={{ marginBottom: 'var(--s-4)' }}>
+      <p style={{ margin: 0 }}>
+        {n === 1 ? 'Eine Rechnung wurde' : `${n} Rechnungen wurden`} ausgestellt, bevor das heutige Mandat galt („Keine Vorabankündigung mit diesem Mandat“). Bevor Du abbuchst, braucht die Zahler:in eine Vorabankündigung mit Betrag, Datum, Mandatsreferenz und Gläubiger-ID. Hol sie hier nach: Abgebucht wird frühestens zur Fälligkeit, aber nicht vor Ablauf der Vorabankündigungsfrist.
+      </p>
+      {result ? (
+        <div style={{ marginTop: 'var(--s-2)' }}>
+          {result.sent > 0 ? <>{result.sent === 1 ? 'Eine E-Mail ist' : `${result.sent} E-Mails sind`} unterwegs (<Link to={`/kommunikation/${result.messageId}`}>Zustellung</Link>). Die Rechnungen werden „Bereit“, sobald die E-Mail versendet ist.</> : 'Keine E-Mail verschickt.'}
+          {result.alreadyQueued > 0 && <div>{result.alreadyQueued === 1 ? 'Eine E-Mail wartet' : `${result.alreadyQueued} E-Mails warten`} noch auf den Versand.</div>}
+          {result.toPrint.length > 0 && (
+            <div style={{ marginTop: 'var(--s-2)' }}>
+              Als Brief drucken: {result.toPrint.map((p) => `${p.name}, ${p.number} (${p.reason})`).join('; ')}
+              <div style={{ marginTop: 'var(--s-2)' }}><button className="btn" aria-busy={busy} disabled={busy} onClick={() => void print(result.toPrint.map((p) => p.invoiceId))}>{result.toPrint.length === 1 ? 'Brief als PDF' : `Alle ${result.toPrint.length} Briefe als ein PDF`}</button></div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="actions-inline" style={{ marginTop: 'var(--s-2)' }}>
+          {canMail && <button className="btn btn-primary" aria-busy={busy} disabled={busy} onClick={() => void send()}>Vorabankündigung per E-Mail senden</button>}
+          <button className="btn" aria-busy={busy} disabled={busy} onClick={() => void print(invoiceIds)}>Als Brief drucken (PDF)</button>
+        </div>
+      )}
+      {error && <div role="alert" className="alert alert-error" style={{ marginTop: 'var(--s-2)', marginBottom: 0 }}>{error}</div>}
+    </div>
   );
 }
 

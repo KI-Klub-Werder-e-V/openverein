@@ -498,6 +498,19 @@ export interface CollectionRunTable {
   release_reason: string | null;
 }
 
+export interface SepaPrenotificationTable {
+  id: Generated<string>;
+  organization_id: string;
+  invoice_id: string;
+  mandate_reference: string;
+  amount_cents: number;
+  collect_from: string;
+  channel: 'email' | 'letter';
+  delivery_id: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
 export interface CollectionFileTable {
   id: Generated<string>;
   organization_id: string;
@@ -661,7 +674,7 @@ export interface ParticipationTable {
 export interface MessageTable {
   id: Generated<string>;
   organization_id: string;
-  kind: Generated<'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices'>;
+  kind: Generated<'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications'>;
   category: Generated<'notice' | 'newsletter'>;
   subject: string;
   body: string;
@@ -1053,6 +1066,7 @@ export interface Database {
   dunning_event: DunningEventTable;
   bank_account: BankAccountTable;
   sepa_mandate: SepaMandateTable;
+  sepa_prenotification: SepaPrenotificationTable;
   collection_run: CollectionRunTable;
   collection_file: CollectionFileTable;
   collection_item: CollectionItemTable;

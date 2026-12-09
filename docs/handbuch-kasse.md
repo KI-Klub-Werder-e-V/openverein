@@ -53,6 +53,7 @@ Für Finanzdaten brauchst Du die Anmeldung mit zweitem Faktor (App wie Aegis, 2F
 
 1. **Mandat** im Mitglied anlegen: Kontoinhaber:in, IBAN, Datum der Unterschrift. Solange die Unterschrift nicht vorliegt, steht das Mandat auf „Unterschrift fehlt“ und wird nicht eingezogen.
 2. **Einzug** (Bank → Einzüge → „Einzug erstellen“): Einzugsdatum wählen. OpenVerein nimmt alle offenen Lastschrift-Rechnungen, prüft Mandate und Vorlauffristen und erstellt die Datei (pain.008).
+   **Mandat erst nach der Rechnung erfasst?** Dann steht die Rechnung unter Bank → Lastschriften auf „Keine Vorabankündigung mit diesem Mandat“, denn auf der Rechnung fehlt die Mandatsreferenz. Darüber erscheint ein Hinweis mit „Vorabankündigung per E-Mail senden“ (Rechnung hängt an) und „Als Brief drucken (PDF)“; wer Briefe bevorzugt oder keine E-Mail-Adresse hat, kommt auf eine Druckliste. Die Rechnung wird „Bereit“, sobald die E-Mail versendet oder der Brief gedruckt ist, und ist frühestens zur Fälligkeit einziehbar, aber nicht vor Ablauf der Vorabankündigungsfrist (Einstellungen → Verein → „Vorabankündigung“, Standard 14 Tage). Stornieren und neu ausstellen musst Du nicht.
 3. **„Freigeben“** und die Datei im Online-Banking hochladen. Eine Rechnung wird nie zweimal eingezogen.
 4. **Rücklastschriften** erkennt OpenVerein im Kontoauszug; die Rechnung ist dann wieder offen.
 

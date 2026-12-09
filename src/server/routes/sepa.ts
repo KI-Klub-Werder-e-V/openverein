@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { sql } from 'kysely';
+import { sql, type RawBuilder } from 'kysely';
 import { z } from 'zod';
 import { candidate, mandate, mandateAccountChange, mandateCreate, run, runCreate, runSummary, type Candidate } from '../../shared/sepa.ts';
 import { audit } from '../audit.ts';
@@ -12,7 +12,7 @@ import { applyScope, loadMemberRow, orgToday, scopePredicate } from '../members/
 import { SYSTEM_TEMPLATES } from '../../shared/mail.ts';
 import { mergeLetters } from '../letters.ts';
 import { emailHash } from '../mail/worker.ts';
-import { mandateFormOrg, mandateForms, mandateNotices, renderMandateForm, renderMandateNotice } from '../sepa/mandateForm.ts';
+import { mandateFormOrg, mandateForms, mandateNotices, renderMandateForm, renderMandateNotice, renderPrenotification } from '../sepa/mandateForm.ts';
 import { createMessage } from './messages.ts';
 import { type Actor, can, requirePermission, requireStepUp, restrictedFields, scopeOf } from '../policy.ts';
 import { isValidCreditorId } from '../../shared/iban.ts';
@@ -20,7 +20,7 @@ import { addBusinessDays, isTargetDay, pain001, pain008, sepaText, splitIntoFile
 import { addDays, formatDate } from '../../shared/dates.ts';
 import { fillRemittance } from '../../shared/organization.ts';
 import { validateSepa } from '../sepa/validate.ts';
-import { effectivePaymentMethod, type IssueSnapshot } from '../invoices/service.ts';
+import { effectivePaymentMethod, personLines, type IssueSnapshot } from '../invoices/service.ts';
 import type { Selectable } from 'kysely';
 
 CONSTRAINT_MESSAGES.sepa_mandate_organization_id_reference_key = 'Diese Mandatsreferenz ist schon vergeben.';
@@ -41,6 +41,14 @@ async function remittanceFor(tx: Db, org: { name: string; remittance_template: s
   if (sepaText(text, 1000).length <= 140 || sepaText(text, 140).includes(sepaText(c.number, 140))) return text;
   return `${c.number} ${text}`;
 }
+
+/**
+ * Earliest debit date announced by a separate pre-notification of the invoice that reached the payer (letter printed,
+ * or e-mail sent) for this mandate and at least the open amount; null when there is none.
+ */
+const prenotifiedFrom = (invoiceId: string | RawBuilder<unknown>, reference: string | RawBuilder<unknown>) => sql<string | null>`(
+  select min(p.collect_from)::text from sepa_prenotification p join invoice i on i.id = p.invoice_id left join delivery d on d.id = p.delivery_id
+  where p.invoice_id = ${invoiceId} and p.mandate_reference = ${reference} and (p.channel = 'letter' or d.status = 'sent') and p.amount_cents >= i.total_cents - i.paid_cents)`;
 
 export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
@@ -271,14 +279,15 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
   // ---------- Collection runs ----------
 
   /** Open receivables (debit) or open credit notes (transfer) with whether they can go into a run. */
-  async function candidates(actor: Actor, kind: 'debit' | 'transfer'): Promise<Candidate[]> {
-    const today = await orgToday(db, actor.organizationId);
-    let q = db
+  async function candidates(actor: Actor, kind: 'debit' | 'transfer', conn: Db = db): Promise<Candidate[]> {
+    const today = await orgToday(conn, actor.organizationId);
+    let q = conn
       .selectFrom('invoice')
       .innerJoin('member', 'member.id', 'invoice.member_id')
       .leftJoin('sepa_mandate as m', (j) => j.onRef('m.person_id', '=', 'invoice.recipient_person_id').on('m.status', '=', 'active'))
       .select(['invoice.id', 'invoice.number', 'invoice.kind', 'invoice.due_date', 'invoice.total_cents', 'invoice.paid_cents', 'invoice.member_id', 'invoice.recipient', 'invoice.recipient_person_id', 'member.person_id as member_person_id', 'member.payment_method', 'm.reference', 'm.type as mandate_type', 'm.first_collected'])
       .select((eb) => eb.exists(eb.selectFrom('collection_item_invoice as c').select('c.id').whereRef('c.invoice_id', '=', 'invoice.id').where('c.live', '=', true)).as('in_run'))
+      .select(prenotifiedFrom(sql.ref('invoice.id'), sql.ref('m.reference')).as('prenotified_from'))
       .where('invoice.organization_id', '=', actor.organizationId)
       .where('invoice.status', 'in', ['open', 'partially_paid'])
       .where('invoice.kind', 'in', kind === 'debit' ? ['membership', 'other', 'dunning_fee'] : ['credit_note']);
@@ -292,8 +301,8 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
       if (r.in_run) readiness = 'in_run';
       else if (kind === 'debit' && method !== 'direct_debit') readiness = 'not_debit';
       else if (!r.reference || (kind === 'debit' && r.mandate_type === 'one_off' && r.first_collected)) readiness = kind === 'debit' ? 'no_mandate' : 'no_iban';
-      // The invoice is the pre-notification: it must have announced exactly this mandate.
-      else if (kind === 'debit' && snap.mandateReference !== r.reference) readiness = 'no_prenotification';
+      // The invoice is the pre-notification: it must have announced exactly this mandate, or a separate notice did.
+      else if (kind === 'debit' && snap.mandateReference !== r.reference && !r.prenotified_from) readiness = 'no_prenotification';
       else readiness = 'ok';
       return {
       invoiceId: r.id,
@@ -304,6 +313,7 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
       openCents: r.total_cents - r.paid_cents,
       kind: r.kind,
       mandateReference: r.reference,
+      collectFrom: kind === 'debit' && snap.mandateReference !== r.reference ? r.prenotified_from : null,
       readiness,
     };
     });
@@ -314,6 +324,99 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
     requirePermission(actor, 'sepa', 'read');
     return candidates(actor, req.query.kind);
   });
+
+  // ---------- Separate pre-notification for invoices issued before their mandate ----------
+
+  /** The chosen invoices still waiting for a pre-notification with the active mandate, with payer and the date to announce. */
+  async function toPrenotify(conn: Db, actor: Actor, invoiceIds: string[]) {
+    const wanted = new Set(invoiceIds);
+    const list = (await candidates(actor, 'debit', conn)).filter((c) => wanted.has(c.invoiceId) && c.readiness === 'no_prenotification');
+    if (!list.length) throw new Problem(409, 'nothing-to-prenotify', 'Keine der gewählten Rechnungen wartet auf eine Vorabankündigung.', 'Lade die Liste neu.');
+    const org = await mandateFormOrg(conn, actor.organizationId);
+    const { prenotification_days: days } = await conn.selectFrom('organization').select('prenotification_days').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
+    const earliest = addDays(org.today, days);
+    const rows = await conn.selectFrom('invoice').innerJoin('person', 'person.id', 'invoice.recipient_person_id').leftJoin('member', 'member.id', 'invoice.member_id')
+      .select(['invoice.id', 'invoice.recipient_person_id', 'member.membership_number', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.street', 'person.postal_code', 'person.city', 'person.country', 'person.email', 'person.preferred_channel'])
+      .where('invoice.id', 'in', list.map((c) => c.invoiceId)).execute();
+    const items = list.map((c) => {
+      const r = rows.find((x) => x.id === c.invoiceId)!;
+      const { name, lines } = personLines(r);
+      return {
+        invoiceId: c.invoiceId, memberId: c.memberId, personId: r.recipient_person_id, name, firstName: r.first_name ?? name, email: r.email, preferredChannel: r.preferred_channel, postalCode: r.postal_code,
+        recipientLines: lines, membershipNumber: r.membership_number ?? '', invoiceNumber: c.number, amountCents: c.openCents, mandateReference: c.mandateReference!,
+        collectFrom: c.dueDate && c.dueDate > earliest ? c.dueDate : earliest,
+      };
+    });
+    return { org, items };
+  }
+
+  async function recordPrenotifications(tx: Db, actor: Actor, items: Awaited<ReturnType<typeof toPrenotify>>['items'], channel: 'email' | 'letter', deliveries = new Map<string, string>()) {
+    for (const it of items) {
+      await tx.insertInto('sepa_prenotification').values({ organization_id: actor.organizationId, invoice_id: it.invoiceId, mandate_reference: it.mandateReference, amount_cents: it.amountCents, collect_from: it.collectFrom, channel, delivery_id: deliveries.get(it.invoiceId) ?? null, created_by: actor.userId }).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'invoice.prenotified', entityType: 'invoice', entityId: it.invoiceId, diff: { channel: [null, channel], mandateReference: [null, it.mandateReference], amountCents: [null, it.amountCents], collectFrom: [null, it.collectFrom] } });
+    }
+  }
+
+  const invoiceIdsBody = z.object({ invoiceIds: z.array(z.uuid()).min(1).max(5000) });
+  const lockPrenotifications = (tx: Db, actor: Actor) => sql`select pg_advisory_xact_lock(hashtext(${`prenotifications:${actor.organizationId}`}))`.execute(tx);
+
+  app.post('/prenotifications/letters.pdf', { schema: { tags, summary: 'Vorabankündigungen für Rechnungen, die vor dem Mandat ausgestellt wurden, als ein PDF zum Drucken (gilt mit dem Druck als angekündigt)', body: invoiceIdsBody } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'write');
+    const { org, merged } = await db.transaction().execute(async (tx) => {
+      await lockPrenotifications(tx, actor);
+      const { org, items } = await toPrenotify(tx, actor, req.body.invoiceIds);
+      const letters = [];
+      for (const it of items) letters.push({ pdf: await renderPrenotification(org, it), postalCode: it.postalCode ?? '99999z', sortKey: it.invoiceNumber });
+      await recordPrenotifications(tx, actor, items, 'letter');
+      return { org, merged: await mergeLetters(letters) };
+    });
+    return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="Vorabankuendigungen-${org.today}.pdf"`).header('cache-control', 'private, no-store').send(merged);
+  });
+
+  app.post(
+    '/prenotifications/send',
+    {
+      schema: {
+        tags,
+        summary: 'Vorabankündigungen für Rechnungen, die vor dem Mandat ausgestellt wurden, per E-Mail (Rechnung im Anhang); einziehbar, sobald die E-Mail versendet ist. Wer Briefe bevorzugt oder keine Adresse hat, wird zum Drucken gelistet.',
+        body: invoiceIdsBody,
+        response: { 201: z.object({ messageId: z.uuid().nullable(), sent: z.number(), alreadyQueued: z.number(), toPrint: z.array(z.object({ invoiceId: z.uuid(), number: z.string(), name: z.string(), reason: z.string() })) }) },
+      },
+    },
+    async (req, reply) => {
+      const actor = requireActor(req);
+      requireClubWide(actor, 'write');
+      requirePermission(actor, 'communication', 'write');
+      const result = await db.transaction().execute(async (tx) => {
+        await lockPrenotifications(tx, actor);
+        const { items } = await toPrenotify(tx, actor, req.body.invoiceIds);
+        const waiting = new Set((await tx.selectFrom('delivery').innerJoin('message', 'message.id', 'delivery.message_id').select('delivery.invoice_id')
+          .where('message.organization_id', '=', actor.organizationId).where('message.kind', '=', 'prenotifications').where('delivery.invoice_id', 'in', items.map((i) => i.invoiceId)).where('delivery.status', 'in', ['queued', 'sending']).execute()).map((d) => d.invoice_id));
+        const suppressed = new Set((await tx.selectFrom('suppression').select('email_hash').where('organization_id', '=', actor.organizationId).where('reason', 'in', ['bounce', 'manual']).execute()).map((x) => x.email_hash));
+        const send: typeof items = [];
+        const toPrint: { invoiceId: string; number: string; name: string; reason: string }[] = [];
+        let alreadyQueued = 0;
+        for (const it of items) {
+          if (waiting.has(it.invoiceId)) { alreadyQueued++; continue; }
+          const reason = it.preferredChannel === 'letter' ? 'bevorzugt Brief' : !it.email ? 'keine E-Mail-Adresse' : suppressed.has(emailHash(it.email)) ? 'Adresse unzustellbar' : null;
+          if (reason) toPrint.push({ invoiceId: it.invoiceId, number: it.invoiceNumber, name: it.name, reason });
+          else send.push(it);
+        }
+        let messageId: string | null = null;
+        if (send.length) {
+          const own = await tx.selectFrom('mail_template').select(['subject', 'body']).where('organization_id', '=', actor.organizationId).where('key', '=', 'prenotification').executeTakeFirst();
+          const text = own ?? SYSTEM_TEMPLATES.prenotification;
+          messageId = await createMessage(tx, actor, { kind: 'prenotifications', category: 'notice', subject: text.subject, body: text.body, filter: { invoiceIds: send.map((x) => x.invoiceId) } }, send.map((x) => ({ personId: x.personId, memberId: x.memberId, email: x.email!, invoiceId: x.invoiceId })));
+          const deliveries = new Map((await tx.selectFrom('delivery').select(['id', 'invoice_id']).where('message_id', '=', messageId).execute()).map((d) => [d.invoice_id!, d.id]));
+          await recordPrenotifications(tx, actor, send, 'email', deliveries);
+        }
+        return { messageId, sent: send.length, alreadyQueued, toPrint };
+      });
+      reply.status(201);
+      return result;
+    },
+  );
 
   /** Collection runs span the whole club: only unscoped grants may see or act on them. */
   function requireClubWide(actor: Actor, level: 'read' | 'write') {
@@ -394,6 +497,8 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
       // Pre-notification: the invoice announced the due date, so we never collect before it.
       const early = chosen.filter((c) => kind === 'debit' && c!.dueDate && c!.dueDate > collectionDate);
       if (early.length) throw field(`${early.length} Rechnungen sind erst nach dem Einzugsdatum fällig (Vorabankündigung). Wähle ein späteres Datum.`);
+      const announced = chosen.map((c) => c!.collectFrom ?? '').filter((d) => d > collectionDate).sort();
+      if (announced.length) throw field(`${announced.length} Rechnungen sind mit einer eigenen Vorabankündigung erst ab ${formatDate(announced.at(-1)!)} angekündigt. Wähle ein späteres Datum.`);
       if (kind === 'debit') {
         const days = (await db.selectFrom('organization').select('prenotification_days').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).prenotification_days;
         const issued = await db.selectFrom('invoice').select(['number', 'issue_date']).where('id', 'in', invoiceIds).execute();
@@ -419,7 +524,10 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
             const now = await tx.selectFrom('invoice').leftJoin('member', 'member.id', 'invoice.member_id').select(['invoice.recipient', 'invoice.recipient_person_id', 'member.person_id', 'member.payment_method']).where('invoice.id', '=', c.invoiceId).executeTakeFirstOrThrow();
             const method = effectivePaymentMethod(now.recipient as IssueSnapshot, now.recipient_person_id, now.person_id, now.payment_method);
             if (method !== null && method !== 'direct_debit') throw new Problem(409, 'not-debit', `Rechnung ${c.number} wird nicht mehr per Lastschrift bezahlt.`);
-            if ((now.recipient as { mandateReference?: string | null }).mandateReference !== m.reference) throw new Problem(409, 'no-prenotification', `Für Rechnung ${c.number} gilt inzwischen ein anderes Mandat; die Vorabankündigung passt nicht mehr.`);
+            if ((now.recipient as { mandateReference?: string | null }).mandateReference !== m.reference) {
+              const from = (await sql<{ f: string | null }>`select ${prenotifiedFrom(c.invoiceId, m.reference)} as f`.execute(tx)).rows[0]!.f;
+              if (!from || from > collectionDate) throw new Problem(409, 'no-prenotification', `Für Rechnung ${c.number} gilt inzwischen ein anderes Mandat; die Vorabankündigung passt nicht mehr.`);
+            }
           }
           const amount = inv.total_cents - inv.paid_cents;
           const e2e = `OV${seq}${String(++n).padStart(5, '0')}`;
