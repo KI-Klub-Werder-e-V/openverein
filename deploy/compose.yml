@@ -22,6 +22,17 @@ services:
       DATA_KEY: ${DATA_KEY:?DATA_KEY fehlt in deploy/.env}
       SMTP_URL: ${SMTP_URL:?SMTP_URL fehlt in deploy/.env}
       MAIL_FROM: ${MAIL_FROM:?MAIL_FROM fehlt in deploy/.env}
+      # Optional settings from deploy/.env (docs/operations.md); every variable src/server/config.ts reads belongs here
+      # unless the image or this file fixes it (PORT, FILES_DIR, WEB_DIST, NODE_ENV). tests/deployCompose.test.ts checks it.
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+      MAIL_PER_MINUTE_MAX: ${MAIL_PER_MINUTE_MAX:-60}
+      MULTI_TENANT: ${MULTI_TENANT:-false}
+      OPERATOR_TOKEN: ${OPERATOR_TOKEN:-}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      DEMO_RESET_HOURS: ${DEMO_RESET_HOURS:-24}
+      WEBHOOKS_ALLOW_PRIVATE: ${WEBHOOKS_ALLOW_PRIVATE:-false}
+      OIDC_ALLOW_HTTP: ${OIDC_ALLOW_HTTP:-false}
+      OIDC_ALLOW_PRIVATE: ${OIDC_ALLOW_PRIVATE:-false}
     volumes: [files:/data]
     depends_on:
       db: { condition: service_healthy }
