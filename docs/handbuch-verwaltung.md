@@ -8,7 +8,7 @@ Mit Strg+K (auf dem Mac ⌘K) öffnest Du überall die Suche. Sie findet Mitglie
 
 1. **Einstellungen → Verein**: Name, Anschrift, E-Mail. Diese Angaben stehen auf Briefen, Bescheinigungen und im Mitgliederportal.
 2. **Gruppen** (Gruppen → „Gruppe anlegen“): Abteilungen, Mannschaften, Vorstand. Jede Gruppe hat eine Linienfarbe. „Nur für die Verwaltung“ blendet eine Gruppe im Portal und in Briefen an Mitglieder aus.
-3. **Zugänge** (Einstellungen → Zugänge): eine Person, ein Zugang. Die Rolle bestimmt, was jemand sieht und darf. Abteilungsleitungen und Trainer:innen lassen sich auf ihre Gruppen begrenzen. Felder wie IBAN, Notiz oder Geburtsdatum lassen sich je Rolle sperren (Einstellungen → Rollen).
+3. **Zugänge** (Einstellungen → Zugänge): Richte vorher Deinen zweiten Faktor ein (Einstellungen → Sicherheit), sonst bleibt „Zugang anlegen“ gesperrt. Die eingeladene Person bekommt ihren Link per E-Mail; klappt der Versand nicht, zeigt OpenVerein den Link einmal zum Weitergeben. Eine Person, ein Zugang. Die Rolle bestimmt, was jemand sieht und darf. Abteilungsleitungen und Trainer:innen lassen sich auf ihre Gruppen begrenzen. Felder wie IBAN, Notiz oder Geburtsdatum lassen sich je Rolle sperren (Einstellungen → Rollen).
 4. **Mitglieder übernehmen** (Einstellungen → Import): CSV-Datei, zum Beispiel der Export aus easyVerein. Erst kommt ein Probelauf, der nichts schreibt und jede Zeile erklärt. Danach importierst Du genau das, was der Probelauf gezeigt hat.
 
 Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgaben und die ersten Schritte. Mit „Übersicht anpassen“ ordnest Du die Abschnitte oder blendest sie aus.
@@ -74,4 +74,6 @@ Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre
 
 - **Zweiter Faktor** (Einstellungen → Sicherheit): Pflicht für alle mit Finanzrechten.
 - **Anmeldung über das Vereins-Konto**: Hat der Verein Konten bei Google Workspace, Microsoft oder Nextcloud, kann ein Admin sie unter Einstellungen → Sicherheit einrichten. Anmelden können sich so nur Zugänge, die es schon gibt.
+- **Passwort ändern** (Einstellungen → Sicherheit): mit dem bisherigen Passwort; andere Anmeldungen enden dabei.
+- **Passwort vergessen?** auf der Anmeldeseite schickt einen Link per E-Mail, der 60 Minuten und nur einmal gilt. Danach meldest Du Dich mit dem neuen Passwort und, falls eingerichtet, mit dem Code aus der App an.
 - **Offene Anmeldungen** siehst und beendest Du unter Einstellungen → Sicherheit.

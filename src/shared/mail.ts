@@ -12,7 +12,7 @@ export const PLACEHOLDERS = {
   offen: 'Offener Betrag (nur bei Rechnungsversand)',
   faellig: 'Fälligkeitsdatum (nur bei Rechnungsversand)',
   mahnstufe: 'Bezeichnung der letzten Mahnstufe (nur bei Mahnungen)',
-  link: 'Link (nur bei Einladungen und Anmeldecodes)',
+  link: 'Link (nur bei Einladungen, Anmeldecodes und Passwort zurücksetzen)',
   portal: 'Link zur Anmeldung im Mitgliederportal',
   code: 'Anmeldecode (nur beim Anmeldecode)',
   entscheidung: 'Entscheidung mit Begründung (bei Änderungswünschen, Anträgen und Auslagen)',
@@ -56,7 +56,7 @@ export function textToHtml(text: string) {
     .join('\n');
 }
 
-export type SystemTemplateKey = 'invoice' | 'dunning' | 'invitation' | 'login_code' | 'change_decided' | 'resignation_received' | 'application_received' | 'application_accepted' | 'application_rejected' | 'expense_decided' | 'donation_receipt' | 'birthday' | 'anniversary' | 'mandate_request' | 'mandate_notice';
+export type SystemTemplateKey = 'invoice' | 'dunning' | 'invitation' | 'login_code' | 'change_decided' | 'resignation_received' | 'application_received' | 'application_accepted' | 'application_rejected' | 'expense_decided' | 'donation_receipt' | 'birthday' | 'anniversary' | 'mandate_request' | 'mandate_notice' | 'password_reset';
 export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject: string; body: string }> = {
   invoice: {
     name: 'Rechnung',
@@ -72,6 +72,11 @@ export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject
     name: 'Einladung für einen Zugang',
     subject: 'Dein Zugang zu {{verein}}',
     body: 'Hallo {{name}},\n\nfür Dich ist ein Zugang zur Vereinsverwaltung von {{verein}} eingerichtet. Leg hier Dein Passwort fest (der Link gilt 7 Tage):\n\n{{link}}\n\nViele Grüße\n{{verein}}',
+  },
+  password_reset: {
+    name: 'Passwort zurücksetzen',
+    subject: 'Neues Passwort für {{verein}}',
+    body: 'Hallo {{name}},\n\njemand hat ein neues Passwort für Deinen Zugang zur Vereinsverwaltung von {{verein}} angefordert. Leg es hier fest (der Link gilt 60 Minuten und nur einmal):\n\n{{link}}\n\nWenn Du das nicht warst, ignoriere diese E-Mail; Dein Passwort bleibt dann unverändert.\n\nViele Grüße\n{{verein}}',
   },
   login_code: {
     name: 'Anmeldecode für das Mitgliederportal',

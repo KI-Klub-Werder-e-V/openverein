@@ -507,7 +507,8 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
         applicants,
         myTasks,
         policeChecks: checks && Object.fromEntries((['missing', 'overdue', 'entry', 'due'] as const).map((k) => [k, checks.filter((c) => c.requiredBy.length > 0 && c.status === k).length])) as Record<'missing' | 'overdue' | 'entry' | 'due', number>,
-        setup: { clubDetails: !!(o.street && o.postal_code && o.city && o.email), groups: groups === null ? null : groups > 0, members: members === null ? null : members > 0, users: users === null ? null : users > 1 },
+        // Critical actions (new accesses, roles, exports) need the second factor, so it comes first for whoever does them.
+        setup: { mfa: actor.mfa && (actor.mfa.required || level(actor, 'settings') === 'write') ? actor.mfa.enrolled : null, clubDetails: !!(o.street && o.postal_code && o.city && o.email), groups: groups === null ? null : groups > 0, members: members === null ? null : members > 0, users: users === null ? null : users > 1 },
         missing: { bankAccount: bankAccounts === null ? null : bankAccounts === 0, creditorId: sees('sepa', 'write') ? !o.creditor_id : null },
       };
     },
