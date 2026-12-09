@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { processJobs } from '../src/server/jobs/worker.ts';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
@@ -277,6 +278,24 @@ describe('bulk fee assignment rights (#171)', () => {
     const org = await ctx.db.insertInto('organization').values({ name: 'Anderer Verein' } as never).returning('id').executeTakeFirstOrThrow();
     const foreign = await ctx.db.insertInto('fee_plan').values({ organization_id: org.id, name: 'Fremd', line_text: 'Fremd' } as never).returning('id').executeTakeFirstOrThrow();
     expect((await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: foreign.id, date: '2027-01-01', dryRun: true })).status).toBe(404);
+  });
+
+  it('stops a queued assignment job when the second factor was reset meanwhile', async () => {
+    const adults = await plan('Erwachsene');
+    const person = await ctx.db.selectFrom('organization').select('id as organization_id').executeTakeFirstOrThrow();
+    const ids: string[] = [];
+    for (let i = 0; i < 101; i++) {
+      const p = await ctx.db.insertInto('person').values({ organization_id: person.organization_id, last_name: `Job${i}` } as never).returning('id').executeTakeFirstOrThrow();
+      ids.push((await ctx.db.insertInto('member').values({ organization_id: person.organization_id, person_id: p.id, membership_number: `J${i}`, status: 'active', join_date: '2024-01-01' }).returning('id').executeTakeFirstOrThrow()).id);
+    }
+    const kasse = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Kassenwart') });
+    const queued = await kasse.post('/members/bulk', { ids, action: 'assign_fee', feePlanId: adults, date: '2027-01-01' });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    await ctx.db.updateTable('app_user').set({ totp_enabled_at: null }).where('email', '=', 'kassenwart@example.org').execute();
+    await processJobs(ctx.db);
+    const job = await ctx.db.selectFrom('job').select(['status', 'error']).where('id', '=', queued.body.id).executeTakeFirstOrThrow();
+    expect(job.status).toBe('failed');
+    expect(await ctx.db.selectFrom('fee_assignment').select('id').where('fee_plan_id', '=', adults).execute()).toHaveLength(0);
   });
 
   it('treats an assignment ending on the start date as overlapping, one ending the day before as free', async () => {

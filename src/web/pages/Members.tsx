@@ -340,6 +340,7 @@ function MassEdit({ ids, sample, initial, canFees, canMembers, onClose, onDone }
       const text = `${r.succeeded} ${r.succeeded === 1 ? 'Mitglied' : 'Mitglieder'} geändert${r.skipped.length ? `, ${r.skipped.length} übersprungen (${[...new Set(r.skipped.map((s) => s.reason))].join(' ')})` : ''}.`;
       // Undo: the same action with each member's previous value, one call per previous value.
       // A fee assignment is undone by deleting the new assignments (`from` holds their ids), possible until billed.
+      let pending = r.changes;
       const undo = r.changes.length === 0
         ? undefined
         : action === 'set_payment_method'
@@ -349,16 +350,18 @@ function MassEdit({ ids, sample, initial, canFees, canMembers, onClose, onDone }
           }
           : action === 'assign_fee'
             ? async () => {
-              // Each assignment on its own: one that was billed meanwhile must not keep the others; a repeated click skips the deleted ones.
-              let failed = 0;
-              for (const c of r.changes) {
+              // Each assignment on its own, so one billed meanwhile keeps none of the others; a repeated click retries
+              // only the ones not confirmed deleted. A 404 is no confirmation: the member may have left the actor's scope.
+              const failed: Change[] = [];
+              for (const c of pending) {
                 try {
                   await api(`/fee-assignments/${c.from}`, { method: 'DELETE', body: {} });
-                } catch (err) {
-                  if (!(err instanceof ApiError && err.problem.status === 404)) failed++;
+                } catch {
+                  failed.push(c);
                 }
               }
-              if (failed) throw new Error(`${failed} ${failed === 1 ? 'Zuordnung ließ' : 'Zuordnungen ließen'} sich nicht zurücknehmen, wohl weil schon abgerechnet. Beende sie im Mitglied.`);
+              pending = failed;
+              if (failed.length) throw new Error(`Nicht zurückgenommen: ${failed.map((c) => c.name).join(', ')}. Schon abgerechnet oder nicht mehr in Deinem Bereich; prüfe die Beiträge im Mitglied.`);
             }
             : undefined;
       onDone({ text, undo });
