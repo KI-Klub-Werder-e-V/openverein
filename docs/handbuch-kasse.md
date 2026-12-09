@@ -40,11 +40,11 @@ Für Finanzdaten brauchst Du die Anmeldung mit zweitem Faktor (App wie Aegis, 2F
 
 ## 3. Rechnungen, Zahlungen, Mahnungen
 
-- **Einzelne Rechnung** (Rechnungen → „Rechnung schreiben“): Positionen eintragen, Preise inkl. oder zzgl. USt, „Ausstellen“. Ausgestellte Rechnungen ändern sich nicht mehr. Fehler korrigierst Du mit „Stornieren“, das erzeugt eine Stornorechnung. Gutschriften werden nicht storniert; stell stattdessen eine Rechnung aus.
+- **Einzelne Rechnung** (Rechnungen → „Rechnung schreiben“): Positionen eintragen, Preise inkl. oder zzgl. USt, „Ausstellen“. Ausgestellte Rechnungen ändern sich nicht mehr. Fehler korrigierst Du mit „Stornieren“, das erzeugt eine Stornorechnung. Sind Zahlungen gebucht oder ist die Rechnung ausgebucht, fehlt „Stornieren“: Buche die Zahlung oder Ausbuchung erst zurück. Gutschriften werden nicht storniert; stell stattdessen eine Rechnung aus.
 - **Angebote** (Rechnungen → Angebote): zum Beispiel für die Vermietung des Vereinsheims. Ein Angebot bekommt eine eigene Nummer, gilt standardmäßig 30 Tage und wird nicht gebucht. Sagt jemand zu, macht „In Rechnung umwandeln“ daraus einen Rechnungsentwurf.
 - **E-Rechnung**: Steht beim Empfänger „E-Rechnung: XRechnung“ (Mitglied → E-Rechnung) mit Leitweg-ID oder E-Rechnungsadresse, erzeugt OpenVerein beim Ausstellen zusätzlich die XRechnung und schickt sie mit. Fehlen Angaben, sagt OpenVerein vor dem Ausstellen, welche.
 - **Zahlung von Hand**: In der Rechnung „Zahlung erfassen“. Barzahlungen gehen dabei ins Kassenbuch.
-- **Mahnwesen** (Rechnungen → Mahnwesen): Der „Mahnvorschlag“ listet überfällige Rechnungen mit Mahnstufe. „Mahnpause“ hält einzelne Rechnungen bis zu einem Datum zurück. „Mahnung per E-Mail“ verschickt die Erinnerung; wer Briefe bevorzugt oder keine E-Mail hat, bekommt ein Mahnschreiben mit offenem Betrag, Mahngebühr und Zahlungsfrist (14 Tage), alle zusammen als ein PDF nach Postleitzahl.
+- **Mahnwesen** (Rechnungen → Mahnwesen): Der „Mahnvorschlag“ listet überfällige Rechnungen mit Mahnstufe. „Mahnpause“ hält einzelne Rechnungen bis zu einem Datum zurück. „Anwenden“ setzt die nächste Stufe, „Mahnung per E-Mail“ in der Rechnung verschickt sie. Jede Stufe geht einmal per E-Mail raus; nach der nächsten Stufe kannst Du wieder senden; wer Briefe bevorzugt oder keine E-Mail hat, bekommt ein Mahnschreiben mit offenem Betrag, Mahngebühr und Zahlungsfrist (14 Tage), alle zusammen als ein PDF nach Postleitzahl.
 - **Ausbuchen**: Ist eine Forderung nicht mehr einzutreiben, „Ausbuchen“ mit Grund. Das bleibt im Protokoll sichtbar.
 
 ## 4. Lastschriften (SEPA)
