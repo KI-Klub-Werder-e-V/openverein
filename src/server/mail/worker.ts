@@ -129,7 +129,7 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
     const inv = await db.selectFrom('invoice').select(['number', 'status', 'total_cents', 'paid_cents', 'due_date']).where('id', '=', d.invoice_id).executeTakeFirstOrThrow();
     const dunning = (d.recipient_filter as { template?: string } | null)?.template === 'dunning';
     if (inv.status === 'cancelled') return done({ status: 'skipped', error: 'Rechnung inzwischen storniert' });
-    if (dunning && !['open', 'partially_paid'].includes(inv.status)) return done({ status: 'skipped', error: 'Rechnung inzwischen bezahlt oder ausgebucht' });
+    if ((dunning || d.message_kind === 'prenotifications') && !['open', 'partially_paid'].includes(inv.status)) return done({ status: 'skipped', error: 'Rechnung inzwischen bezahlt oder ausgebucht' });
     const dun = await db.selectFrom('dunning_event').select('label').where('invoice_id', '=', d.invoice_id).orderBy('level', 'desc').executeTakeFirst();
     const eur = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
     values.rechnungsnummer = inv.number ?? '';
@@ -137,6 +137,14 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
     values.offen = eur(inv.total_cents - inv.paid_cents);
     values.faellig = inv.due_date ? inv.due_date.split('-').reverse().join('.') : '';
     values.mahnstufe = dun?.label ?? 'Zahlungserinnerung';
+    if (d.message_kind === 'prenotifications') {
+      const p = await db.selectFrom('sepa_prenotification').innerJoin('organization', 'organization.id', 'sepa_prenotification.organization_id').select(['mandate_reference', 'amount_cents', 'collect_from', 'organization.creditor_id']).where('delivery_id', '=', id).executeTakeFirst();
+      if (!p?.creditor_id) return done({ status: 'skipped', error: 'Vorabankündigung oder Gläubiger-ID fehlt' });
+      values.betrag = eur(p.amount_cents);
+      values.mandatsreferenz = p.mandate_reference;
+      values.glaeubiger_id = p.creditor_id;
+      values.einzugsdatum = formatDate(p.collect_from);
+    }
     const { pdf, number } = await storedPdf(db, d.organization_id, d.invoice_id);
     attachments.push({ filename: `${number}.pdf`, content: pdf, contentType: 'application/pdf' });
     // E-invoice recipients get the XRechnung next to the PDF; the XML is the legally relevant document for them.
