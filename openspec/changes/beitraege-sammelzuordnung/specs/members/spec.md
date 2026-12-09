@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Massenaktionen über alle Filterergebnisse
-Das System MUSS (SHALL) Benutzer:innen alle zum aktuellen Filter passenden Mitglieder auswählen lassen, eine Massenaktion nach Anzeige der Änderungen je Mitglied (vorher und nachher, jedes Mitglied abwählbar) bestätigen lassen und Aktionen über mehr als 100 Mitglieder als Hintergrundjob mit Ergebnis je Datensatz ausführen. Ein Probelauf MUSS dieselben Prüfungen wie der echte Lauf durchlaufen, ohne zu schreiben. Massenaktionen MÜSSEN das Hinzufügen zu und Beenden einer Gruppenmitgliedschaft, das Ändern der Zahlungsart und das Zuordnen eines aktiven Beitrags ab einem Datum umfassen; Zahlungsart und Beitrag brauchen Beitrags-Schreibrechte und schreiben ein Audit-Ereignis je Mitglied. Eine Änderung der Zahlungsart lässt sich mit derselben Aktion und den vorherigen Werten rückgängig machen, eine Beitragszuordnung durch Löschen der angelegten Zuordnungen, solange nicht abgerechnet ist. Mitglieder, die den Beitrag zu dem Datum schon haben oder bei einem Hauptbeitrag schon einen anderen Hauptbeitrag haben, MÜSSEN mit Grund übersprungen werden.
+Das System MUSS (SHALL) Benutzer:innen alle zum aktuellen Filter passenden Mitglieder auswählen lassen, eine Massenaktion nach Anzeige der Änderungen je Mitglied (vorher und nachher, jedes Mitglied abwählbar) bestätigen lassen und Aktionen über mehr als 100 Mitglieder als Hintergrundjob mit Ergebnis je Datensatz ausführen. Ein Probelauf MUSS dieselben Prüfungen wie der echte Lauf durchlaufen, ohne zu schreiben. Massenaktionen MÜSSEN das Hinzufügen zu und Beenden einer Gruppenmitgliedschaft, das Ändern der Zahlungsart und das Zuordnen eines aktiven Beitrags ab einem Datum umfassen; Zahlungsart und Beitrag brauchen Beitrags-Schreibrechte mit eingerichtetem zweitem Faktor (Mitglieder-Leserechte genügen), Gruppenaktionen Mitglieder-Schreibrechte; beide schreiben ein Audit-Ereignis je Mitglied. Eine Änderung der Zahlungsart lässt sich mit derselben Aktion und den vorherigen Werten rückgängig machen, eine Beitragszuordnung durch Löschen der angelegten Zuordnungen, solange nicht abgerechnet ist; das Rückgängig gilt für Läufe ohne Hintergrundaufgabe. Mitglieder, die den Beitrag zu dem Datum schon haben oder bei einem Hauptbeitrag schon einen anderen Hauptbeitrag haben, MÜSSEN mit Grund übersprungen werden.
 
 #### Scenario: Große Auswahl
 - **WHEN** ein Admin 101 gefilterte Mitglieder einer Gruppe hinzufügt
@@ -22,3 +22,7 @@ Das System MUSS (SHALL) Benutzer:innen alle zum aktuellen Filter passenden Mitgl
 #### Scenario: Stillgelegter Beitrag
 - **WHEN** jemand per Massenaktion einen stillgelegten Beitrag zuordnet
 - **THEN** wird die Anfrage mit 409 abgelehnt und nichts gespeichert
+
+#### Scenario: Kasse ohne Mitglieder-Schreibrechte
+- **WHEN** die Kasse mit Mitglieder-Leserechten und Beitrags-Schreibrechten einen Beitrag per Massenaktion zuordnet
+- **THEN** wird er zugeordnet, eine Gruppenaktion derselben Person aber abgelehnt

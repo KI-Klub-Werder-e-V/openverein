@@ -32,6 +32,8 @@ export function Members({ me }: { me: Me }) {
   useTitle('Mitglieder');
   const canWrite = me.permissions.members === 'write';
   const canFees = me.permissions.fees === 'write';
+  // The treasurer may read members only, yet assigns fees and payment methods to many at once.
+  const canSelect = canWrite || canFees;
   const navigate = useNavigate();
   const { id: openId } = useParams();
   const [params, setParams] = useSearchParams();
@@ -114,7 +116,7 @@ export function Members({ me }: { me: Me }) {
     if (e.key === 'Enter') open(id);
     if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); (row.nextElementSibling as HTMLElement | null)?.focus(); }
     if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); (row.previousElementSibling as HTMLElement | null)?.focus(); }
-    if (e.key === ' ' && canWrite) { e.preventDefault(); toggle(id); }
+    if (e.key === ' ' && canSelect) { e.preventDefault(); toggle(id); }
   }
 
   async function selectAll() {
@@ -125,7 +127,7 @@ export function Members({ me }: { me: Me }) {
 
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
-  const colCount = 1 + (canWrite ? 1 : 0) + show.size;
+  const colCount = 1 + (canSelect ? 1 : 0) + show.size;
 
   return (
     <div className="page">
@@ -168,7 +170,7 @@ export function Members({ me }: { me: Me }) {
             {me.permissions.communication === 'write' && <button className="btn" onClick={() => navigate('/kommunikation', { state: { memberIds: [...selected] } })}><Mail size={16} aria-hidden /><span className="lbl">E-Mail schreiben</span></button>}
             {canFees && <button className="btn" onClick={() => setEditing('set_payment_method')}><Wallet size={16} aria-hidden /><span className="lbl">Zahlweise ändern</span></button>}
             {canFees && <button className="btn" onClick={() => setEditing('assign_fee')}><Coins size={16} aria-hidden /><span className="lbl">Beitrag</span></button>}
-            <button className="btn" onClick={() => setEditing('add_to_group')}><Shapes size={16} aria-hidden /><span className="lbl">Gruppe</span></button>
+            {canWrite && <button className="btn" onClick={() => setEditing('add_to_group')}><Shapes size={16} aria-hidden /><span className="lbl">Gruppe</span></button>}
             {me.permissions.sepa === 'write' && (
               <MandateMenu end icon={<Landmark size={16} aria-hidden />}>
                 <button type="button" onClick={(e) => { closeMenu(e); setMandate('request'); }}>SEPA-Mandat anfordern …</button>
@@ -194,7 +196,7 @@ export function Members({ me }: { me: Me }) {
       {bulkResult && (
         <div className="alert alert-ok" role="status" style={{ marginBottom: 'var(--s-3)' }}>
           {bulkResult.text}
-          {bulkResult.undo && <> <button type="button" className="linklike" onClick={() => void bulkResult.undo!().then(() => { setBulkResult({ text: 'Zurückgenommen.' }); void list.refetch(); })}>Rückgängig</button></>}
+          {bulkResult.undo && <> <button type="button" className="linklike" onClick={() => void bulkResult.undo!().then(() => setBulkResult({ text: 'Zurückgenommen.' }), (err: unknown) => setBulkResult({ text: err instanceof Error ? err.message : 'Das hat nicht geklappt.' })).finally(() => void list.refetch())}>Rückgängig</button></>}
         </div>
       )}
 
@@ -222,7 +224,7 @@ export function Members({ me }: { me: Me }) {
           <table className="table members-table" aria-label="Mitglieder" aria-rowcount={total}>
             <thead>
               <tr>
-                {canWrite && <th className="cb"><input type="checkbox" aria-label="Alle sichtbaren auswählen" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
+                {canSelect && <th className="cb"><input type="checkbox" aria-label="Alle sichtbaren auswählen" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
                 <th scope="col">Name</th>
                 {show.has('nr') && <th scope="col" className="hide-sm num">Nr.</th>}
                 {show.has('groups') && <th scope="col" className="hide-sm">Gruppen</th>}
@@ -238,7 +240,7 @@ export function Members({ me }: { me: Me }) {
               {!list.data && Array.from({ length: 6 }, (_, i) => <tr key={i}><td colSpan={colCount}><div className="skeleton" style={{ width: `${40 + (i % 3) * 15}%` }} /></td></tr>)}
               {rows.map((r) => (
                 <tr key={r.id} data-href tabIndex={0} aria-selected={selected.has(r.id)} onClick={(e) => !(e.target as HTMLElement).closest('input') && open(r.id)} onKeyDown={(e) => rowKeys(e, r.id)}>
-                  {canWrite && <td className="cb"><input type="checkbox" aria-label={`${displayName(r)} auswählen`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
+                  {canSelect && <td className="cb"><input type="checkbox" aria-label={`${displayName(r)} auswählen`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
                   <td>
                     <span className="name">{displayName(r)}</span>
                     {/* Phones: two lines, name and amount, then groups, payment and status. */}
@@ -278,6 +280,7 @@ export function Members({ me }: { me: Me }) {
           sample={allSample ?? rows.filter((r) => selected.has(r.id)).slice(0, 3).map(displayName)}
           initial={editing}
           canFees={canFees}
+          canMembers={canWrite}
           onClose={() => setEditing(undefined)}
           onDone={(result) => { setEditing(undefined); setSelected(new Set()); setAllSample(undefined); setBulkResult(result); void list.refetch(); }}
         />
@@ -295,7 +298,7 @@ type BulkOutcome = { succeeded: number; skipped: { id: string; reason: string }[
  * Mass edit (R13, P4b): what to change and the new value, then "Das ändert sich" per member from a dry run of
  * the same server code, each line deselectable. A payment-method change can be undone right after.
  */
-function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: string[]; sample: string[]; initial: BulkAction; canFees: boolean; onClose: () => void; onDone: (r: { text: string; undo?: () => Promise<void> }) => void }) {
+function MassEdit({ ids, sample, initial, canFees, canMembers, onClose, onDone }: { ids: string[]; sample: string[]; initial: BulkAction; canFees: boolean; canMembers: boolean; onClose: () => void; onDone: (r: { text: string; undo?: () => Promise<void> }) => void }) {
   const { data: groups } = useGroups();
   const qc = useQueryClient();
   const [action, setAction] = useState<BulkAction>(initial);
@@ -346,7 +349,16 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
           }
           : action === 'assign_fee'
             ? async () => {
-              for (const c of r.changes) await api(`/fee-assignments/${c.from}`, { method: 'DELETE', body: {} });
+              // Each assignment on its own: one that was billed meanwhile must not keep the others; a repeated click skips the deleted ones.
+              let failed = 0;
+              for (const c of r.changes) {
+                try {
+                  await api(`/fee-assignments/${c.from}`, { method: 'DELETE', body: {} });
+                } catch (err) {
+                  if (!(err instanceof ApiError && err.problem.status === 404)) failed++;
+                }
+              }
+              if (failed) throw new Error(`${failed} ${failed === 1 ? 'Zuordnung ließ' : 'Zuordnungen ließen'} sich nicht zurücknehmen, wohl weil schon abgerechnet. Beende sie im Mitglied.`);
             }
             : undefined;
       onDone({ text, undo });
@@ -379,8 +391,8 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
           <select id="me-what" className="select" style={{ width: '100%' }} value={action} onChange={(e) => { setAction(e.target.value as BulkAction); setOff(new Set()); }}>
             {canFees && <option value="set_payment_method">Zahlweise</option>}
             {canFees && <option value="assign_fee">Beitrag zuordnen</option>}
-            <option value="add_to_group">Zu einer Gruppe hinzufügen</option>
-            <option value="end_group">Gruppe beenden</option>
+            {canMembers && <option value="add_to_group">Zu einer Gruppe hinzufügen</option>}
+            {canMembers && <option value="end_group">Gruppe beenden</option>}
           </select>
         </div>
         {action === 'set_payment_method' ? (
@@ -439,7 +451,7 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
             {preview.data.skipped.length} bleiben, wie sie sind: {[...new Set(preview.data.skipped.map((s) => s.reason))].join(' ')}
           </p>
         )}
-        <p className="note">Jede Änderung steht im Verlauf des Mitglieds.{action === 'set_payment_method' || action === 'assign_fee' ? ' Direkt nach dem Speichern kannst Du sie mit „Rückgängig“ zurücknehmen.' : ''}</p>
+        <p className="note">Jede Änderung steht im Verlauf des Mitglieds.{action === 'set_payment_method' || action === 'assign_fee' ? ` Direkt nach dem Speichern kannst Du sie mit „Rückgängig“ zurücknehmen${ids.length > 100 ? ', außer bei über 100 Mitgliedern (Hintergrundaufgabe)' : ''}.` : ''}</p>
       </section>
     </Sheet>
   );

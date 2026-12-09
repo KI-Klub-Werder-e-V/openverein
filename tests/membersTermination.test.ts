@@ -249,6 +249,47 @@ describe('bulk fee assignment (#171)', () => {
   });
 });
 
+describe('bulk fee assignment rights (#171)', () => {
+  const plan = async (name: string) => (await admin.post('/fee-plans', { name, version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } })).body.id as string;
+
+  it('lets the treasurer (members read, fees write) assign fees, but not change groups', async () => {
+    const fb = await group('Fußball', 'FB');
+    const adults = await plan('Erwachsene');
+    const a = await member('Becker');
+    const kasse = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Kassenwart') });
+    const run = await kasse.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: adults, date: '2027-01-01' });
+    expect(run.status, JSON.stringify(run.body)).toBe(200);
+    expect(run.body.succeeded).toBe(1);
+    expect((await kasse.post('/members/bulk', { ids: [a], action: 'add_to_group', groupId: fb, date: '2027-01-01', dryRun: true })).status).toBe(403);
+  });
+
+  it('refuses a fee writer without a second factor, and a plan of another club', async () => {
+    const adults = await plan('Erwachsene');
+    const a = await member('Becker');
+    const roles = (await admin.get('/roles')).body as { id: string; name: string }[];
+    const created = await admin.post('/users', { name: 'Ohne Faktor', email: 'ohne@example.org', grants: [{ roleId: roles.find((r) => r.name === 'Kassenwart')!.id, scopeGroupIds: null }] });
+    const res = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token: created.body.inviteToken, password: 'ein-sehr-langes-passwort' } });
+    const noTotp = client(ctx.app, { cookie: `ov_session=${res.cookies.find((c) => c.name === 'ov_session')!.value}` });
+    const refused = await noTotp.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: adults, date: '2027-01-01', dryRun: true });
+    expect(refused.status).toBe(403);
+    expect(refused.body.type).toContain('totp-required');
+
+    const org = await ctx.db.insertInto('organization').values({ name: 'Anderer Verein' } as never).returning('id').executeTakeFirstOrThrow();
+    const foreign = await ctx.db.insertInto('fee_plan').values({ organization_id: org.id, name: 'Fremd', line_text: 'Fremd' } as never).returning('id').executeTakeFirstOrThrow();
+    expect((await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: foreign.id, date: '2027-01-01', dryRun: true })).status).toBe(404);
+  });
+
+  it('treats an assignment ending on the start date as overlapping, one ending the day before as free', async () => {
+    const adults = await plan('Erwachsene');
+    const [a, b] = [await member('Becker'), await member('Braun')];
+    await admin.post(`/members/${a}/fee-assignments`, { feePlanId: adults, validFrom: '2024-01-01', validTo: '2026-12-31' });
+    await admin.post(`/members/${b}/fee-assignments`, { feePlanId: adults, validFrom: '2024-01-01', validTo: '2027-01-01' });
+    const run = await admin.post('/members/bulk', { ids: [a, b], action: 'assign_fee', feePlanId: adults, date: '2027-01-01' });
+    expect(run.body.changes.map((c: { id: string }) => c.id)).toEqual([a]);
+    expect(run.body.skipped.map((c: { id: string }) => c.id)).toEqual([b]);
+  });
+});
+
 describe('member list money columns', () => {
   it('adds fee, payment, mandate and open amount only with the matching rights', async () => {
     const fb = await group('Fußball', 'FB');

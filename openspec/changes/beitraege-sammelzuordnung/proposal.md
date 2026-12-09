@@ -4,11 +4,11 @@ Nach einem Wechsel der Vereinssoftware muss die Kasse jedem Mitglied einzeln ein
 
 ## What Changes
 
-- Neue Massenaktion `assign_fee` an `POST /members/bulk`: ein aktiver Beitrag ab einem Datum, als Haupt- oder Zusatzbeitrag. Braucht Beitrags-Schreibrechte, läuft unter der Beitragssperre.
+- Neue Massenaktion `assign_fee` an `POST /members/bulk`: ein aktiver Beitrag ab einem Datum, als Haupt- oder Zusatzbeitrag. Braucht Beitrags-Schreibrechte mit zweitem Faktor (Mitglieder-Leserechte genügen, damit die Kasse sie nutzen kann), läuft unter der Beitragssperre. Dasselbe gilt jetzt für die Zahlweise.
 - Mitglieder, die den Beitrag zu dem Datum schon haben oder (beim Hauptbeitrag) schon einen anderen Hauptbeitrag haben, werden mit Grund übersprungen statt die ganze Aktion abzubrechen.
 - Audit-Ereignis `member.fee_assigned` je Mitglied, wie bei der Einzelzuordnung.
 - Rückgängig direkt danach löscht die angelegten Zuordnungen (`DELETE /fee-assignments/:id`, nur solange nichts abgerechnet ist).
-- Mitgliederliste: Knopf „Beitrag“ in der Auswahlleiste.
+- Mitgliederliste: Knopf „Beitrag“ in der Auswahlleiste; wer Beiträge schreiben darf, kann Mitglieder auswählen.
 
 ## Impact
 

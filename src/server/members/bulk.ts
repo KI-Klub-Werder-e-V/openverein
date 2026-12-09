@@ -6,7 +6,7 @@ import { lockFees } from '../fees/lock.ts';
 import { audit } from '../audit.ts';
 import type { Db } from '../db.ts';
 import { forbidden, Problem } from '../http/problem.ts';
-import { can, scopeOf, type Actor } from '../policy.ts';
+import { requirePermission, scopeOf, type Actor } from '../policy.ts';
 import { orgToday } from './query.ts';
 
 /** Above this many members a bulk action runs as a job. */
@@ -23,6 +23,9 @@ export async function assertGroup(db: Db, actor: Actor, groupId: string) {
 
 const DRY_RUN = Symbol('dry run');
 
+/** The module whose write right (and scope) a bulk action needs. */
+export const bulkModule = (action: z.infer<typeof bulkBody>['action']) => (action === 'set_payment_method' || action === 'assign_fee' ? 'fees' : 'members');
+
 /**
  * Adds members to or ends their membership in a group, sets their payment method or assigns a fee plan; members outside the actor's
  * scope are skipped with a reason. A dry run goes through the same checks and rolls back.
@@ -33,8 +36,8 @@ export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bul
   const isMain = input.isMain ?? true;
   // A repeated id would change the member twice and count twice.
   const ids = [...new Set(input.ids)];
-  const module = action === 'set_payment_method' || action === 'assign_fee' ? 'fees' : 'members';
-  if (module === 'fees' && !can(actor, 'fees', 'write')) throw forbidden('fees:write');
+  const module = bulkModule(action);
+  requirePermission(actor, module, 'write');
   const skipped: { id: string; reason: string }[] = [];
   const changes: { id: string; name: string; number: string; before: string; after: string; from: string | null }[] = [];
   let succeeded = 0;
