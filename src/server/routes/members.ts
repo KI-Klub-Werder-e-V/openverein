@@ -199,14 +199,15 @@ function invoiceInScope(actor: Actor, today: string) {
 /** Read access to a finance module, with the second-factor rule requirePermission applies. */
 const seesMoney = (actor: Actor, m: 'fees' | 'sepa' | 'invoices') => can(actor, m, 'read') && !(actor.mfa?.required && !actor.mfa.enrolled);
 /** IBANs in lists and exports: SEPA read rights, IBAN not restricted, and a second factor set up even where the role does not require one (#164). */
-const seesIban = (actor: Actor) => seesMoney(actor, 'sepa') && !restrictedFields(actor).has('iban') && (!actor.mfa || actor.mfa.enrolled);
+// Fails closed: an actor without second-factor state (API key) sees no IBAN.
+const seesIban = (actor: Actor) => seesMoney(actor, 'sepa') && !restrictedFields(actor).has('iban') && actor.mfa?.enrolled === true;
 /** The active mandate's encrypted IBAN; the household payer's mandate counts for its members. */
 const mandateIban = sql<string | null>`(select s.iban_encrypted from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id) order by s.signed_on desc limit 1)`;
 
 type ExportMoney = Partial<MemberListItem> & { iban?: string | null };
 
 /** Fee, payment, mandate, IBAN and open amount for the list columns, each only with the right to see it; the export gets the full IBAN. */
-async function listMoney(db: Db, actor: Actor, ids: string[], today: string, fullIban = false) {
+async function listMoney(db: Db, actor: Actor, ids: string[], today: string, ibanAs: 'masked' | 'full' | 'none' = 'masked') {
   const out = new Map<string, ExportMoney>(ids.map((id) => [id, {}]));
   if (ids.length === 0) return out;
   const fees = seesMoney(actor, 'fees');
@@ -226,12 +227,12 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string, ful
     openOfMember(actor, today).as('open_cents'),
     mandateIban.as('iban_encrypted'),
   ]).where('member.id', 'in', ids).execute();
-  const iban = sepa && seesIban(actor);
+  const iban = sepa && ibanAs !== 'none' && seesIban(actor);
   for (const r of rows) {
     out.set(r.id, {
       ...(fees && r.in_fees ? { feePlan: r.fee_plan ?? null, paymentMethod: r.payment_method } : {}),
       ...(sepa && r.in_sepa ? { mandate: r.has_mandate ? 'active' : 'none' } : {}),
-      ...(iban && r.in_sepa ? (fullIban ? { iban: r.iban_encrypted ? decrypt(r.iban_encrypted) : null } : { ibanMasked: r.iban_encrypted ? maskIban(decrypt(r.iban_encrypted)) : null }) : {}),
+      ...(iban && r.in_sepa ? (ibanAs === 'full' ? { iban: r.iban_encrypted ? decrypt(r.iban_encrypted) : null } : { ibanMasked: r.iban_encrypted ? maskIban(decrypt(r.iban_encrypted)) : null }) : {}),
       ...(invoices && r.in_invoices ? { openCents: Number(r.open_cents) } : {}),
     } as ExportMoney);
   }
@@ -290,7 +291,9 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const groups = await currentGroups(db, rows.map((r) => r.id), today);
     const chosen = req.query.columns?.split(',').filter(Boolean);
     // shortcut: one `in` list of all exported ids; page it if a club exports more than ~30k members at once.
-    const money = chosen ? await listMoney(db, actor, rows.map((r) => r.id), today, true) : new Map<string, ExportMoney>();
+    // Finance data only for finance columns, and IBANs decrypted only when asked for.
+    const needsMoney = chosen?.some((k) => ['fee', 'payment', 'open', 'iban'].includes(k));
+    const money = needsMoney ? await listMoney(db, actor, rows.map((r) => r.id), today, chosen!.includes('iban') ? 'full' : 'none') : new Map<string, ExportMoney>();
     const m = (r: (typeof rows)[number]) => money.get(r.id);
     type Col = [string, string, (r: (typeof rows)[number]) => unknown];
     // Chosen columns by the list's keys (#164); without a choice, the fixed set as before.
@@ -313,7 +316,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       ...Object.fromEntries((await fieldsFor(db, actor)).map((f): [string, Col] => [`custom:${f.id}`, [f.label, '', (r) => customText(f.type, (r.custom as Record<string, unknown>)[f.id])]])),
     };
     const name: Col[] = [['Nachname', '', (r) => r.last_name], ['Vorname', '', (r) => r.first_name], ['Firma', '', (r) => r.company_name]];
-    const columns: Col[] = chosen ? [...name, ...[...new Set(chosen)].flatMap((k) => (byKey[k] ? [byKey[k]] : []))] : [
+    const columns: Col[] = chosen ? [...name, ...[...new Set(chosen)].flatMap((k) => (Object.hasOwn(byKey, k) ? [byKey[k]!] : []))] : [
       ['Mitgliedsnummer', '', (r) => r.membership_number],
       ['Nachname', '', (r) => r.last_name],
       ['Vorname', '', (r) => r.first_name],

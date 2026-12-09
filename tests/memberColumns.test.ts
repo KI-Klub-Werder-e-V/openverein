@@ -71,6 +71,18 @@ describe('member list columns and export (#164)', () => {
     expect(String((await reader.get('/members/export.csv?columns=iban')).body)).not.toContain(IBAN);
   });
 
+  it('ignores prototype names as columns and shows no IBAN to API keys without a second factor', async () => {
+    await setup();
+    const res = await admin.get('/members/export.csv?columns=constructor,__proto__,toString,email');
+    expect(res.status).toBe(200);
+    expect(String(res.body).replace(/^\uFEFF/, '').split('\r\n')[0]).toBe('Nachname;Vorname;Firma;E-Mail');
+    const key = await admin.post('/api-tokens', { name: 'Export', roleId: (await admin.get('/roles')).body.find((r: { name: string }) => r.name === 'Admin').id });
+    expect(key.status, JSON.stringify(key.body)).toBe(201);
+    const api = client(ctx.app, { token: key.body.token });
+    expect((await api.get('/members')).body.items[0]).not.toHaveProperty('ibanMasked');
+    expect(String((await api.get('/members/export.csv?columns=iban')).body)).not.toContain(IBAN);
+  });
+
   it('keeps the export without a choice as before', async () => {
     await setup();
     const head = String((await admin.get('/members/export.csv')).body).replace(/^\uFEFF/, '').split('\r\n')[0]!;
