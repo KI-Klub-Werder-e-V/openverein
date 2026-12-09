@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Check, ChevronLeft, ChevronRight, Upload } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro } from '../../shared/fees.ts';
 import { SPHERE_LABEL, SPHERES } from '../../shared/ledger.ts';
-import type { BankRule, BankTx } from '../../shared/sepa.ts';
+import type { BankRule, BankTx, ReceiptCandidate } from '../../shared/sepa.ts';
 import type { InvoiceListItem } from '../../shared/invoices.ts';
 import { Field } from '../components/Field.tsx';
 import { api, ApiError } from '../lib/api.ts';
@@ -14,6 +14,7 @@ import { euroInput, parseEuro } from '../lib/money.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import { BankLayout, BookBar } from './Bank.tsx';
 
+const PAGE = 100;
 const RETURN_TEXT: Record<string, string> = { AC01: 'IBAN fehlerhaft', AC04: 'Konto erloschen', AC06: 'Konto gesperrt', AM04: 'Konto nicht gedeckt', MD01: 'Kein gültiges Mandat', MD06: 'Widerspruch durch Zahler', MD07: 'Kontoinhaber verstorben', MS02: 'Widerspruch durch Zahler', MS03: 'Ohne Angabe von Gründen' };
 const STATUS_LABEL = { unmatched: 'Offen', matched: 'Zugeordnet', booked: 'Gebucht', ignored: 'Abgehakt' } as const;
 type Status = keyof typeof STATUS_LABEL;
@@ -30,7 +31,7 @@ function useLedgerAccounts(kind: 'income' | 'expense' | null, enabled = true) {
 
 /** The second line's state on the right: what OpenVerein proposes, or what was done. */
 function hintOf(t: BankTx): { text: string; k: string } {
-  if (t.status === 'matched') return { text: t.allocations.map((a) => a.number).join(', ') || 'Rücklastschrift verbucht', k: '' };
+  if (t.status === 'matched') return { text: t.receipt ? `Beleg ${t.receipt.supplier}` : t.allocations.map((a) => a.number).join(', ') || 'Rücklastschrift verbucht', k: '' };
   if (t.status === 'booked') return { text: `Buchung Nr. ${t.journalNumber}`, k: '' };
   if (t.status === 'ignored') return { text: t.note ?? 'Abgehakt', k: '' };
   if (t.returnReason) return { text: 'Rücklastschrift', k: 'return' };
@@ -47,7 +48,12 @@ export function Reconciliation({ me }: { me: Me }) {
   // Booking without invoice goes into the ledger: needs ledger rights too.
   const canBook = me.permissions.banking === 'write' && me.permissions.ledger === 'write';
   const [status, setStatus] = useState<Status>('unmatched');
-  const txs = useQuery({ queryKey: ['bank-tx', status], queryFn: () => api<BankTx[]>(`/bank-transactions?status=${status}`) });
+  const txs = useInfiniteQuery({
+    queryKey: ['bank-tx', status],
+    queryFn: ({ pageParam }) => api<BankTx[]>(`/bank-transactions?status=${status}&limit=${PAGE}&offset=${pageParam}`),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) => (last.length === PAGE ? all.length * PAGE : undefined),
+  });
   const imports = useQuery({ queryKey: ['bank-imports'], queryFn: () => api<unknown[]>('/bank-imports') });
   const [currentId, setCurrentId] = useState<string | null>(null);
   // Phones show the list or the decision, never both.
@@ -55,12 +61,13 @@ export function Reconciliation({ me }: { me: Me }) {
   const [message, setMessage] = useState<string>();
   const [done, setDone] = useState<{ id: string; label: string } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const list = txs.data ?? [];
+  // Pages can overlap by a row after a movement leaves the list; the first copy wins.
+  const list = [...new Map((txs.data?.pages.flat() ?? []).map((t) => [t.id, t])).values()];
   const index = Math.max(0, list.findIndex((t) => t.id === currentId));
   const current = list[index];
   const selectable = canBook && status === 'unmatched';
 
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['bank-tx'] }), qc.invalidateQueries({ queryKey: ['invoices'] }), qc.invalidateQueries({ queryKey: ['bank-accounts'] }), qc.invalidateQueries({ queryKey: ['bank-rules'] })]);
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['bank-tx'] }), qc.invalidateQueries({ queryKey: ['invoices'] }), qc.invalidateQueries({ queryKey: ['bank-accounts'] }), qc.invalidateQueries({ queryKey: ['bank-rules'] }), qc.invalidateQueries({ queryKey: ['receipts'] }), qc.invalidateQueries({ queryKey: ['receipt-candidates'] }), qc.invalidateQueries({ queryKey: ['journal'] })]);
 
   const act: Act = async (path, body, doneLabel) => {
     setMessage(undefined);
@@ -112,7 +119,7 @@ export function Reconciliation({ me }: { me: Me }) {
   });
 
   const chosen = list.filter((t) => selected.has(t.id));
-  const empty = txs.data?.length === 0;
+  const empty = txs.data && list.length === 0;
   const firstImport = imports.data?.length === 0;
 
   return (
@@ -121,7 +128,7 @@ export function Reconciliation({ me }: { me: Me }) {
         <div className="recon-list">
           <div className="toolbar">
             <div className="segmented" role="group" aria-label="Ansicht">
-              {(Object.keys(STATUS_LABEL) as Status[]).map((s) => <button key={s} aria-pressed={status === s} onClick={() => { setStatus(s); setSelected(new Set()); setCurrentId(null); setDetailOpen(false); }}>{STATUS_LABEL[s]}{s === status && txs.data ? ` ${txs.data.length}` : ''}</button>)}
+              {(Object.keys(STATUS_LABEL) as Status[]).map((s) => <button key={s} aria-pressed={status === s} onClick={() => { setStatus(s); setSelected(new Set()); setCurrentId(null); setDetailOpen(false); }}>{STATUS_LABEL[s]}{s === status && txs.data ? ` ${list.length}${txs.hasNextPage ? '+' : ''}` : ''}</button>)}
             </div>
             <span style={{ flex: 1 }} />
             {canWrite && status === 'unmatched' && !empty && <button className="btn" onClick={() => void act('/bank-transactions/match', {})}>Automatisch abgleichen</button>}
@@ -164,6 +171,7 @@ export function Reconciliation({ me }: { me: Me }) {
               })}
             </ul>
           )}
+          {txs.hasNextPage && <div className="actions-row"><button className="btn" onClick={() => void txs.fetchNextPage()} aria-busy={txs.isFetchingNextPage}>Weitere laden</button></div>}
         </div>
         {current && (
           <section className="txdetail" aria-label="Umsatz zuordnen">
@@ -177,7 +185,7 @@ export function Reconciliation({ me }: { me: Me }) {
   );
 }
 
-type Option = 'search' | 'split' | 'book' | 'ignore' | 'return' | null;
+type Option = 'search' | 'receipt' | 'split' | 'book' | 'ignore' | 'return' | null;
 
 function TxDetail({ t, canWrite, canBook, act, next }: { t: BankTx; canWrite: boolean; canBook: boolean; act: Act; next?: BankTx }) {
   const [option, setOption] = useState<Option>(null);
@@ -239,6 +247,8 @@ function TxDetail({ t, canWrite, canBook, act, next }: { t: BankTx; canWrite: bo
             <div className="others">
               {incoming && canWrite && <Opt open={option === 'search'} onClick={() => toggle('search')} label="Andere Rechnung suchen" aside="Name, Nummer oder Betrag" />}
               {option === 'search' && <InvoiceSearch t={t} onPick={(inv) => (inv.openCents >= t.amountCents ? allocate(inv.id, inv.number ?? '') : (setPrefill({ invoiceId: inv.id, amountCents: inv.openCents }), setOption('split')))} />}
+              {!incoming && canBook && <Opt open={option === 'receipt'} onClick={() => toggle('receipt')} label="Beleg zuordnen" aside="Lieferant, Nummer oder Betrag" />}
+              {option === 'receipt' && <ReceiptPicker t={t} act={act} />}
               {(incoming ? canWrite : canBook) && <Opt open={option === 'split'} onClick={() => toggle('split')} label={incoming ? 'Auf mehrere Rechnungen oder Konten aufteilen' : 'Auf mehrere Konten aufteilen'} />}
               {option === 'split' && <SplitEditor t={t} canBook={canBook} canWrite={canWrite} prefill={prefill} act={act} />}
               {canBook && <Opt open={option === 'book'} onClick={() => toggle('book')} label="Ohne Rechnung buchen" aside={incoming ? 'Spende, Zuschuss, Sonstiges' : 'Miete, Gebühren, Material'} />}
@@ -284,11 +294,13 @@ function Settled({ t, canWrite, canBook, act }: { t: BankTx; canWrite: boolean; 
   return (
     <div className="settled">
       {t.allocations.length > 0 && <><h3>Zugeordnet</h3><ul className="cands">{t.allocations.map((a) => <li key={a.invoiceId}><span className="inv"><Link to={`/rechnungen/${a.invoiceId}`}>{a.number}</Link> <span className="num">· {euro(a.amountCents)}</span></span></li>)}</ul></>}
-      {t.status === 'matched' && t.allocations.length === 0 && <p>Rücklastschrift verbucht.</p>}
+      {t.receipt && <><h3>Beleg</h3><ul className="cands"><li><span className="inv"><Link to="/buchhaltung/belege">{t.receipt.supplier}</Link>{t.receipt.number && <span className="num"> · {t.receipt.number}</span>}</span></li></ul></>}
+      {t.status === 'matched' && t.allocations.length === 0 && !t.receipt && <p>Rücklastschrift verbucht.</p>}
       {t.status === 'booked' && <p>Gebucht als Buchung Nr. {t.journalNumber}.</p>}
       {t.status === 'ignored' && <p>Abgehakt: {t.note}</p>}
       <div className="actions-row">
         {t.status === 'booked' && canBook && <button className="btn" onClick={() => void undo()}>Stornieren</button>}
+        {t.receipt && canBook && <button className="btn" onClick={() => void undo()}>Zuordnung aufheben</button>}
         {t.status === 'matched' && t.allocations.length > 0 && canWrite && <button className="btn" onClick={() => void undo()}>Zuordnung aufheben</button>}
         {t.status === 'ignored' && <button className="btn" onClick={() => void undo()}>Wieder öffnen</button>}
       </div>
@@ -314,6 +326,37 @@ function InvoiceSearch({ t, onPick }: { t: BankTx; onPick: (inv: InvoiceListItem
             <li key={i.id}>
               <span className="inv">{i.recipientName} <span className="num">· {i.number} · offen {euro(i.openCents)}</span></span>
               <button className="btn" onClick={() => onPick(i)}>{i.openCents >= t.amountCents ? (i.openCents > t.amountCents ? 'Teilweise zuordnen' : 'Zuordnen') : 'Aufteilen …'}</button>
+            </li>
+          ))}
+        </ul>
+      ))}
+    </div>
+  );
+}
+
+/** Outgoing movement → supplier receipt: same amount first; an open receipt is paid on the booking date. */
+function ReceiptPicker({ t, act }: { t: BankTx; act: Act }) {
+  const [q, setQ] = useState('');
+  const [term, setTerm] = useState('');
+  const res = useQuery({ queryKey: ['receipt-candidates', t.id, term], queryFn: () => api<ReceiptCandidate[]>(`/bank-transactions/${t.id}/receipt-candidates${term ? `?q=${encodeURIComponent(term)}` : ''}`) });
+  const amount = -t.amountCents;
+  return (
+    <div className="optform">
+      <form className="inline-edit" role="search" onSubmit={(e) => { e.preventDefault(); setTerm(q.trim()); }}>
+        <label className="sr-only" htmlFor={`rq-${t.id}`}>Beleg suchen</label>
+        <input id={`rq-${t.id}`} className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Lieferant, Belegnummer oder Betrag" style={{ flex: 1 }} />
+        <button className="btn">Suchen</button>
+      </form>
+      {res.data && (res.data.length === 0 ? <p className="muted">Kein passender Beleg. Erfasse ihn unter Buchhaltung → Belege.</p> : (
+        <ul className="cands">
+          {res.data.map((r) => (
+            <li key={r.id}>
+              <span className="inv">{r.supplier} <span className="num">· {[r.number, formatDate(r.receiptDate), euro(r.totalCents)].filter(Boolean).join(' · ')}</span></span>
+              <ul className="reasons">
+                {r.totalCents === amount ? <li><Check size={14} aria-hidden className="ok" /> Betrag passt genau</li> : <li data-no>Betrag weicht ab</li>}
+                <li>{r.status === 'open' ? 'Offen: wird zum Buchungstag bezahlt gebucht' : 'Schon über dieses Konto bezahlt'}</li>
+              </ul>
+              {r.totalCents === amount && <button className="btn" onClick={() => void act(`/bank-transactions/${t.id}/receipt`, { receiptId: r.id }, `${t.counterpartyName ?? 'Ausgabe'} zu Beleg ${r.supplier} zugeordnet.`)}>Zuordnen</button>}
             </li>
           ))}
         </ul>

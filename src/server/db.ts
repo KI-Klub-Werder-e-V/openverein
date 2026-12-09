@@ -589,6 +589,8 @@ export interface BankTransactionTable {
   note: string | null;
   created_at: Timestamp;
   journal_entry_id: string | null;
+  receipt_id: string | null;
+  receipt_posted: Generated<boolean>;
 }
 
 export interface BankRuleTable {

@@ -15,10 +15,11 @@ import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
 import { getBlob, putBlob, sha256Of } from '../files/store.ts';
 import { notFound, Problem } from '../http/problem.ts';
-import { assertCashNotNegative, bookingLines, lockJournal, postEntry, reverseEntry } from '../ledger/service.ts';
+import { bookingLines, lockJournal, reverseEntry } from '../ledger/service.ts';
 import { orgToday } from '../members/query.ts';
 import { requireClubWide, restrictedFields, type Actor } from '../policy.ts';
 import { readEinvoice } from '../receipts/einvoice.ts';
+import { payReceipt } from '../receipts/pay.ts';
 import { fill, SYSTEM_TEMPLATES } from '../../shared/mail.ts';
 import { createMessage } from './messages.ts';
 import { decrypt } from '../crypto.ts';
@@ -61,23 +62,6 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
       paidOn: r.paid_on, journalNumber: r.journal ?? null, note: r.note, voidReason: r.void_reason,
       lines: lines.filter((l) => l.receipt_id === r.id).map((l) => ({ text: l.text, grossCents: Number(l.gross_cents), accountNumber: l.number, accountName: l.name, taxRate: l.label })),
     }));
-  }
-
-  /** Posts a receipt's payment: expense lines against the money account, under the journal lock with the cash check. */
-  async function pay(tx: Db, actor: Actor, id: string, p: { date: string; moneyAccountId: string }) {
-    const r = await tx.selectFrom('receipt').selectAll().where('id', '=', id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
-    if (!r) throw notFound('Beleg');
-    if (r.status !== 'open') throw new Problem(409, 'not-open', 'Dieser Beleg ist nicht mehr offen.');
-    const today = await orgToday(tx, actor.organizationId);
-    if (p.date > today) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'pay.date', message: 'Das Zahldatum liegt in der Zukunft.' }] });
-    const lines = await tx.selectFrom('receipt_line').selectAll().where('receipt_id', '=', r.id).orderBy('position').execute();
-    await lockJournal(tx, actor.organizationId);
-    const b = await bookingLines(tx, actor.organizationId, { kind: 'expense', date: p.date, rateDate: r.receipt_date, moneyAccountId: p.moneyAccountId, lines: lines.map((l) => ({ grossCents: Number(l.gross_cents), accountId: l.account_id, taxRateId: l.tax_rate_id, sphere: l.sphere, costCenterId: l.cost_center_id, text: l.text })) });
-    const settings = await tx.selectFrom('ledger_setting').select('cash_account_id').where('organization_id', '=', actor.organizationId).executeTakeFirst();
-    if (b.money.id === settings?.cash_account_id) await assertCashNotNegative(tx, actor.organizationId, b.money.id, p.date, -b.total);
-    const e = await postEntry(tx, actor.organizationId, { date: p.date, text: `${r.supplier}${r.number ? ` ${r.number}` : ''}`, source: 'receipt', sourceId: r.id, createdBy: actor.userId, lines: b.lines });
-    await tx.updateTable('receipt').set({ status: 'paid', paid_on: p.date, money_account_id: b.money.id, journal_entry_id: e.id, updated_at: new Date() }).where('id', '=', r.id).execute();
-    await audit(tx, actor.organizationId, actor, { action: 'receipt.paid', entityType: 'receipt', entityId: r.id, diff: { paidOn: [null, p.date], journal: [null, e.number] } });
   }
 
   async function warningsFor(tx: Db, organizationId: string, r: { id?: string; supplier: string; number?: string | null; fileId?: string | null }) {
@@ -145,7 +129,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
     const r = await tx.insertInto('receipt').values({ organization_id: actor.organizationId, supplier: b.supplier, number: b.number ?? null, receipt_date: b.receiptDate, due_date: b.dueDate ?? null, total_cents: total, file_id: b.fileId ?? null, note: b.note ?? null, created_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
     await tx.insertInto('receipt_line').values(b.lines.map((l, i) => ({ receipt_id: r.id, position: i + 1, text: l.text ?? null, gross_cents: l.grossCents, account_id: l.accountId, tax_rate_id: l.taxRateId ?? null, sphere: l.sphere ?? null, cost_center_id: l.costCenterId ?? null }))).execute();
     await audit(tx, actor.organizationId, actor, { action: 'receipt.recorded', entityType: 'receipt', entityId: r.id, diff: { supplier: [null, b.supplier], totalCents: [null, total] } });
-    if (b.pay) await pay(tx, actor, r.id, b.pay);
+    if (b.pay) await payReceipt(tx, actor, r.id, b.pay);
     return { id: r.id, warnings };
   }
 
@@ -290,7 +274,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
       const r = await tx.insertInto('receipt').values({ organization_id: actor.organizationId, supplier: b.payee, receipt_date: b.date, total_cents: b.amountCents, file_id: f.id, self_issued: true, self_reason: b.reason, created_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
       await tx.insertInto('receipt_line').values({ receipt_id: r.id, position: 1, text: b.text, gross_cents: b.amountCents, account_id: b.accountId }).execute();
       await audit(tx, actor.organizationId, actor, { action: 'receipt.self_issued', entityType: 'receipt', entityId: r.id, diff: { totalCents: [null, b.amountCents] } });
-      if (b.pay) await pay(tx, actor, r.id, b.pay);
+      if (b.pay) await payReceipt(tx, actor, r.id, b.pay);
       return r.id;
     });
     reply.status(201);
@@ -300,7 +284,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/receipts/:id/pay', { schema: { tags, summary: 'Beleg als bezahlt buchen (Ausgabe am Zahltag, Zufluss-/Abflussprinzip)', params: idParam, body: z.object({ date: z.iso.date(), moneyAccountId: z.uuid() }), response: { 200: receipt } } }, async (req) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'ledger', 'write');
-    await db.transaction().execute((tx) => pay(tx, actor, req.params.id, req.body));
+    await db.transaction().execute((tx) => payReceipt(tx, actor, req.params.id, req.body));
     return (await dto(actor.organizationId, [req.params.id]))[0]!;
   });
 
@@ -311,6 +295,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
       const r = await tx.selectFrom('receipt').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
       if (!r) throw notFound('Beleg');
       if (r.status === 'void') throw new Problem(409, 'void', 'Der Beleg ist schon ungültig.');
+      if (await tx.selectFrom('bank_transaction').select('id').where('receipt_id', '=', r.id).executeTakeFirst()) throw new Problem(409, 'bank-linked', 'Dieser Beleg ist einer Kontobewegung zugeordnet.', 'Heb zuerst unter Bank → Abgleich die Zuordnung auf.');
       if (r.journal_entry_id) {
         await lockJournal(tx, actor.organizationId);
         await reverseEntry(tx, actor.organizationId, r.journal_entry_id, await orgToday(tx, actor.organizationId), actor.userId);

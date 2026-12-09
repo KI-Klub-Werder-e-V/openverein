@@ -146,8 +146,13 @@ export const bankTx = z.object({
   allocations: z.array(z.object({ invoiceId: z.uuid(), number: z.string().nullable(), amountCents: z.number() })),
   suggestions: z.array(suggestion),
   rule: ruleHint.nullable(),
+  /** supplier receipt this outgoing movement paid or confirmed */
+  receipt: z.object({ id: z.uuid(), supplier: z.string(), number: z.string().nullable() }).nullable(),
 });
 export type BankTx = z.infer<typeof bankTx>;
+/** A receipt an outgoing movement can be linked to: open, or already paid from the same bank account and not linked yet. */
+export const receiptCandidate = z.object({ id: z.uuid(), supplier: z.string(), number: z.string().nullable(), receiptDate: z.string(), totalCents: z.number(), status: z.enum(['open', 'paid']) });
+export type ReceiptCandidate = z.infer<typeof receiptCandidate>;
 export const allocateInput = z.object({
   allocations: z.array(z.object({ invoiceId: z.uuid(), amountCents: z.number().int().positive() })).min(1).max(100),
   /** store a payer rule: later payments from this IBAN suggest the first invoice's recipient and household */

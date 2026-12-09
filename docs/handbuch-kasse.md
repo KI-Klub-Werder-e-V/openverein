@@ -64,12 +64,15 @@ Erstattungen aus Gutschriften gehen über „Gutschriften überweisen“ als Üb
 1. Bank → Kontobewegungen → „Kontoauszug auswählen“: CAMT.053 (empfohlen) oder CSV aus dem Online-Banking.
 2. „Automatisch abgleichen“ ordnet Zahlungen über Rechnungsnummer, Betrag, IBAN und Mitgliedsnummer zu.
 3. Was offen bleibt, ordnest Du in Bank → Abgleich von Hand zu. Bewegungen ohne Rechnung (Kontoführungsgebühren, Zuschüsse, Porto) wählst Du per Häkchen aus und buchst sie gemeinsam auf ein Konto, mit Sphäre; sie stehen dann unter „Gebucht“. „Stornieren“ nimmt so eine Buchung mit einer Gegenbuchung zurück.
+4. Steht die passende Rechnung nicht unter den Vorschlägen, such sie bei der Zahlung mit „Andere Rechnung suchen“ nach Name, Rechnungsnummer oder Betrag (z. B. „36,50“).
+5. Eine Ausgabe, zu der ein Lieferantenbeleg gehört, ordnest Du mit „Beleg zuordnen“ zu. Ein offener Beleg wird dabei zum Buchungstag über das Bankkonto bezahlt und gebucht; ein schon über dieses Konto bezahlter wird nur verknüpft. Buch die Ausgabe dann nicht noch einmal mit „Ohne Rechnung buchen“, sonst steht sie doppelt in der Buchhaltung. „Zuordnung aufheben“ nimmt die Zahlung mit einer Gegenbuchung zurück, der Beleg ist wieder offen.
+6. Die Liste zeigt 100 Bewegungen auf einmal; ältere holst Du mit „Weitere laden“ unten in der Liste.
 
 ## 6. Buchhaltung (Einnahmen-Überschuss-Rechnung)
 
 - **Zahlungen auf Rechnungen buchen sich selbst**, mit Umsatzsteuer, wenn die Rechnung welche enthält.
 - **Alles andere** (Spenden ohne Rechnung, Zuschüsse, Ausgaben) buchst Du unter Buchhaltung mit „Einnahme“ oder „Ausgabe“: Datum, Buchungstext, Konto, Betrag, Sphäre (ideell, Vermögensverwaltung, Zweckbetrieb, wirtschaftlicher Geschäftsbetrieb) und Steuersatz. Geld zwischen eigenen Konten ist eine Umbuchung über Geldtransit, keine Einnahme.
-- **Belege** (Buchhaltung → Belege → „Beleg erfassen“): Rechnung des Lieferanten als Datei, Positionen, Fälligkeit. Ist er bezahlt, wird gebucht. Fehlt ein Beleg, erstellst Du einen „Eigenbeleg“ mit Begründung und Unterschrift.
+- **Belege** (Buchhaltung → Belege → „Beleg erfassen“): Rechnung des Lieferanten als Datei, Positionen, Fälligkeit. Ist er bezahlt, wird gebucht; kam die Zahlung über die Bank, ordnest Du den Beleg am besten im Abgleich zu (siehe 5.). Fehlt ein Beleg, erstellst Du einen „Eigenbeleg“ mit Begründung und Unterschrift.
 - **Kassenbuch** (Buchhaltung → Kassenbuch): Bargeld. OpenVerein lässt die Kasse nie ins Minus laufen.
 - **Korrekturen**: Gebuchtes wird nicht geändert oder gelöscht, sondern storniert (Gegenbuchung). So verlangen es die GoBD.
 - **Abschließen**: Unter Buchhaltung → Einstellungen setzt Du das Sperrdatum (zum Beispiel nach dem Monats- oder Jahresabschluss). Danach ist in diesem Zeitraum nichts mehr zu buchen.
