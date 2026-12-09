@@ -49,7 +49,7 @@ export async function actorFromRequest(db: Db, req: FastifyRequest, reply: Fasti
   const demo = config.demoMode || user.is_demo;
   // A session the identity provider proved MFA for counts as enrolled only while the operator still trusts it.
   const oidc = config.oidcTrustMfa && user.mfa_oidc;
-  const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at || oidc, at: demo ? new Date() : user.mfa_at, oidc };
+  const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at || oidc, at: demo ? new Date() : user.mfa_oidc && !config.oidcTrustMfa ? null : user.mfa_at, oidc };
   return { kind: 'user', id: user.id, userId: user.id, name: user.name, organizationId: user.organization_id, grants, mfa };
 }
 

@@ -21,7 +21,7 @@ export function StepUpPrompt() {
       setPending(() => resolve);
     }));
     // Back from a failed confirmation at the identity provider.
-    if (location.hash === '#bestaetigung=fehlgeschlagen') {
+    if (location.hash.startsWith('#bestaetigung=')) {
       history.replaceState(null, '', location.pathname + location.search);
       setError('Die Bestätigung beim Vereins-Konto hat nicht geklappt. Versuch es noch einmal.');
       setViaOidc(true);

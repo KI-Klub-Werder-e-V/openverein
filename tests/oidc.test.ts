@@ -153,7 +153,10 @@ describe('identity provider MFA as the second factor (#140)', () => {
     await treasurer();
     const kai = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(200);
-    // Without the claim, TOTP stays required.
+    // Without the claim, or with a single factor alone (RFC 8176), TOTP stays required.
+    extra = { amr: ['otp'], authTime: now() };
+    const single = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: single } })).json().type).toContain('totp-required');
     extra = { amr: ['pwd'], authTime: now() };
     const plain = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: plain } })).json().type).toContain('totp-required');
@@ -192,12 +195,17 @@ describe('identity provider MFA as the second factor (#140)', () => {
     // An old provider authentication or another person does not confirm.
     expect((await stepUp(now() - 20 * 60)).headers.location).toBe('/einstellungen/anmeldung#bestaetigung=fehlgeschlagen');
     await treasurer();
-    expect((await stepUp(now(), 'sub-kai', 'kai@example.org')).headers.location).toBe('/einstellungen/anmeldung#bestaetigung=fehlgeschlagen');
+    // Someone else signing in there neither confirms nor gets an identity linked.
+    expect((await stepUp(now(), 'sub-kai', 'kai@example.org')).headers.location).toBe('/einstellungen/anmeldung#bestaetigung=unbekannt');
+    expect(await ctx.db.selectFrom('oidc_identity').select('id').where('subject', '=', 'sub-kai').execute()).toHaveLength(0);
     expect((await ctx.app.inject({ method: 'PUT', url: '/api/v1/settings/oidc', headers: { cookie: session }, payload: settings })).statusCode).toBe(403);
 
     const ok = await stepUp(now());
     expect(ok.headers.location).toBe('/einstellungen/anmeldung');
     expect((await ctx.app.inject({ method: 'PUT', url: '/api/v1/settings/oidc', headers: { cookie: session }, payload: settings })).statusCode).toBe(200);
+    // Switching trust off voids that confirmation, even for a person who also has TOTP.
+    config.oidcTrustMfa = false;
+    expect((await ctx.app.inject({ method: 'PUT', url: '/api/v1/settings/oidc', headers: { cookie: session }, payload: settings })).json().type).toContain('step-up-required');
   });
 
   it('refuses a step-up without trust, without a session, or with a foreign return address', async () => {
@@ -207,5 +215,6 @@ describe('identity provider MFA as the second factor (#140)', () => {
     expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start?stepup=1' })).statusCode).toBe(401);
     expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start?stepup=1&zurueck=%2F%2Fevil.example', headers: { cookie: adminCookie } })).statusCode).toBe(400);
     expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start?stepup=1&zurueck=https%3A%2F%2Fevil.example', headers: { cookie: adminCookie } })).statusCode).toBe(400);
+    expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start?stepup=1&zurueck=%2Fmitglieder%3Fq%3Da%2Bb', headers: { cookie: adminCookie } })).statusCode).toBe(302);
   });
 });

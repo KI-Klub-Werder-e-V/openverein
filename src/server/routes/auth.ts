@@ -207,7 +207,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       await tx.deleteFrom('session').where('user_id', '=', user.id).where('token_hash', '!=', currentSession(req)).execute();
       await tx.deleteFrom('totp_recovery_code').where('user_id', '=', user.id).execute();
       await tx.insertInto('totp_recovery_code').values(codes.map((c) => ({ user_id: user.id, code_hash: blindIndex(`recovery:${c}`) }))).execute();
-      await tx.updateTable('session').set({ mfa_at: new Date() }).where('token_hash', '=', currentSession(req)).execute();
+      await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.totp_enabled', entityType: 'app_user', entityId: user.id });
     });
     return { recoveryCodes: codes };
@@ -222,7 +222,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       await audit(tx, actor.organizationId, actor, { action: used ? `auth.step_up${used === 'recovery' ? '_recovery_code' : ''}` : 'auth.step_up_failed', entityType: 'app_user', entityId: user.id });
       if (used) {
         await tx.updateTable('app_user').set({ failed_logins: 0 }).where('id', '=', user.id).execute();
-        await tx.updateTable('session').set({ mfa_at: new Date() }).where('token_hash', '=', currentSession(req)).execute();
+        await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
         return 'ok' as const;
       }
       // Wrong codes count like wrong sign-ins: a stolen session cannot guess its way to critical actions.

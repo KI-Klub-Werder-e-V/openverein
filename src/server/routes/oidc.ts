@@ -43,7 +43,7 @@ const oidcFetch = guardedFetch(() => config.oidcAllowPrivate);
 /** A provider re-authentication for a step-up must be this fresh (it was asked for with max_age=0). */
 const STEP_UP_FRESH_MS = 5 * 60_000;
 /** A same-site path to return to after a step-up; never another host. */
-const returnPath = z.string().max(300).regex(/^\/(?![/\\])[A-Za-z0-9/_\-.~%?=&]*$/);
+const returnPath = z.string().max(300).regex(/^\/(?![/\\])[A-Za-z0-9/_\-.~%?=&+,:]*$/);
 
 /**
  * Whether the ID token proves MFA the operator trusts (#140), and when the provider authenticated (auth_time, never
@@ -52,7 +52,7 @@ const returnPath = z.string().max(300).regex(/^\/(?![/\\])[A-Za-z0-9/_\-.~%?=&]*
 export function oidcMfa(claims: client.IDToken | undefined) {
   if (!config.oidcTrustMfa || !claims) return { proven: false, at: null };
   const amr = Array.isArray(claims.amr) ? claims.amr.map(String) : [];
-  const proven = amr.some((v) => config.oidcMfaAmr.includes(v)) || (typeof claims.acr === 'string' && config.oidcMfaAcr.includes(claims.acr));
+  const proven = amr.includes('mfa') || (new Set(amr).size >= 2 && amr.some((v) => config.oidcMfaAmr.includes(v))) || (typeof claims.acr === 'string' && config.oidcMfaAcr.includes(claims.acr));
   const at = typeof claims.auth_time === 'number' ? new Date(Math.min(claims.auth_time * 1000, Date.now())) : null;
   return { proven, at };
 }
@@ -90,7 +90,7 @@ export const oidcRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!t || !c) throw notFound('Anmeldung über das Vereins-Konto');
     // A step-up belongs to the signed-in person; the callback checks the provider signs in the same one.
     const stepup = req.query.stepup ? requireActor(req) : undefined;
-    if (stepup && (!config.oidcTrustMfa || stepup.kind !== 'user' || stepup.organizationId !== t.id)) throw new Problem(409, 'oidc-step-up-off', 'Die Bestätigung über das Vereins-Konto ist nicht eingeschaltet.');
+    if (stepup && (!config.oidcTrustMfa || stepup.kind !== 'user' || stepup.via === 'token' || stepup.organizationId !== t.id)) throw new Problem(409, 'oidc-step-up-off', 'Die Bestätigung über das Vereins-Konto ist nicht eingeschaltet.');
     const verifier = client.randomPKCECodeVerifier();
     const state = client.randomState();
     const nonce = client.randomNonce();
@@ -129,7 +129,8 @@ export const oidcRoutes: FastifyPluginAsyncZod = async (app) => {
       if (linked) return tx.selectFrom('app_user').selectAll().where('id', '=', linked.user_id).where('status', '=', 'active').executeTakeFirst();
       if (!email) return undefined;
       const candidate = await tx.selectFrom('app_user').selectAll().where('organization_id', '=', flow.org).where(sql<boolean>`lower(email) = ${email}`).where('status', '=', 'active').forUpdate().executeTakeFirst();
-      if (!candidate) return undefined;
+      // A step-up never links a new identity: someone else signing in there must not gain one.
+      if (!candidate || (flow.stepup && candidate.id !== flow.stepup)) return undefined;
       const other = await tx.selectFrom('oidc_identity').select('id').where('organization_id', '=', flow.org).where('issuer', '=', iss).where('user_id', '=', candidate.id).executeTakeFirst();
       if (other) return undefined;
       await tx.insertInto('oidc_identity').values({ organization_id: flow.org, issuer: iss, subject: sub, user_id: candidate.id }).execute();
