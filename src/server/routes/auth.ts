@@ -1,7 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { acceptInviteBody, loginBody, loginTicket, me, setupBody, totpCode, overviewLayout } from '../../shared/auth.ts';
+import { acceptInviteBody, loginBody, loginTicket, me, passwordChangeBody, passwordForgotBody, passwordResetBody, setupBody, totpCode, overviewLayout } from '../../shared/auth.ts';
 import { config } from '../config.ts';
 import { DEMO_SEED_KEY } from '../demo/login.ts';
 import { audit } from '../audit.ts';
@@ -12,8 +13,11 @@ import { Problem } from '../http/problem.ts';
 import { blindIndex, decrypt, encrypt } from '../crypto.ts';
 import { level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
 import { newSecret, otpauthUri, recoveryCodes, verifyCode } from '../auth/totp.ts';
+import { sendSystemMail } from '../mail/system.ts';
+import { baseUrlOf } from '../tenant.ts';
 
 const MAX_FAILS = 5;
+const RESET_MINUTES = 60;
 // A real hash so unknown e-mails, locked accounts and wrong passwords all cost one Argon2 verification.
 const dummyHash = await hashPassword('openverein-timing-equaliser');
 const invalidCredentials = () => new Problem(401, 'invalid-credentials', 'E-Mail oder Passwort stimmen nicht.');
@@ -278,6 +282,89 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     if (actor.kind !== 'user') throw new Problem(400, 'not-a-user', 'API-Schlüssel haben kein Benutzerkonto.');
     const u = await db.updateTable('app_user').set({ overview_layout: JSON.stringify({ order: [...new Set(req.body.order)], hidden: [...new Set(req.body.hidden)] }) }).where('id', '=', actor.id).returningAll().executeTakeFirstOrThrow();
     return meOf(db, u, actor.grants);
+  });
+
+  // ---------- Forgotten and changed passwords ----------
+
+  const invalidPassword = (field: string, message: string) => new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', message, { errors: [{ field, message }] });
+  const okBody = z.object({ ok: z.literal(true) });
+
+  /** Stores a fresh reset token (hash only) and mails the link; at most one link per account and five minutes. */
+  async function issueReset(email: string, hostname: string) {
+    const user = await db
+      .selectFrom('app_user')
+      .innerJoin('organization', 'organization.id', 'app_user.organization_id')
+      .select(['app_user.id', 'app_user.name', 'app_user.email', 'app_user.organization_id', 'organization.hostname'])
+      .where((eb) => eb(eb.fn('lower', ['app_user.email']), '=', email))
+      .where('app_user.status', '=', 'active')
+      .where('app_user.password_hash', 'is not', null)
+      .executeTakeFirst();
+    // Under managed hosting only on the club's own host name, as for the sign-in.
+    if (!user || (config.multiTenant && user.hostname !== hostname.toLowerCase().replace(/:\d+$/, ''))) return;
+    const token = randomBytes(32).toString('base64url');
+    const issued = await db.transaction().execute(async (tx) => {
+      const r = await tx
+        .updateTable('app_user')
+        .set({ reset_token_hash: sha256(token), reset_expires_at: new Date(Date.now() + RESET_MINUTES * 60_000) })
+        .where('id', '=', user.id)
+        .where((eb) => eb.or([eb('reset_expires_at', 'is', null), eb('reset_expires_at', '<', new Date(Date.now() + (RESET_MINUTES - 5) * 60_000))]))
+        .executeTakeFirst();
+      if (!r.numUpdatedRows) return false;
+      await audit(tx, user.organization_id, null, { action: 'auth.password_reset_requested', entityType: 'app_user', entityId: user.id });
+      return true;
+    });
+    if (issued) await sendSystemMail(db, user.organization_id, 'password_reset', user.email, { name: user.name, vorname: user.name.split(' ')[0], link: `${baseUrlOf(user)}/passwort-neu#${token}` });
+  }
+
+  app.post(
+    '/auth/password/forgot',
+    { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Link zum Zurücksetzen des Passworts per E-Mail anfordern (antwortet immer gleich, damit niemand Adressen ausprobieren kann)', body: passwordForgotBody, response: { 200: okBody } } },
+    async (req) => {
+      // Not awaited: the answer takes as long for known as for unknown addresses. The public demo sends no mail.
+      if (!config.demoMode) void issueReset(req.body.email, req.hostname).catch((err: unknown) => req.log.error(err, 'password reset failed'));
+      return { ok: true as const };
+    },
+  );
+
+  app.post(
+    '/auth/password/reset',
+    { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Neues Passwort mit dem Link aus der E-Mail setzen; beendet alle Anmeldungen, danach normal anmelden (mit zweitem Faktor, falls eingerichtet)', body: passwordResetBody, response: { 200: okBody } } },
+    async (req) => {
+      const pwProblem = passwordProblem(req.body.password);
+      if (pwProblem) throw invalidPassword('password', pwProblem);
+      const passwordHash = await hashPassword(req.body.password);
+      await db.transaction().execute(async (tx) => {
+        const u = await tx
+          .updateTable('app_user')
+          .set({ password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, updated_at: new Date() })
+          .where('reset_token_hash', '=', sha256(req.body.token))
+          .where('reset_expires_at', '>', new Date())
+          .where('status', '=', 'active')
+          .returningAll()
+          .executeTakeFirst();
+        if (!u) throw new Problem(400, 'invalid-reset', 'Der Link ist ungültig oder abgelaufen.', 'Fordere auf der Anmeldeseite einen neuen an.');
+        // No session here: the sign-in afterwards still asks for the second factor.
+        await tx.deleteFrom('session').where('user_id', '=', u.id).execute();
+        await audit(tx, u.organization_id, userActor(u), { action: 'auth.password_reset', entityType: 'app_user', entityId: u.id });
+      });
+      return { ok: true as const };
+    },
+  );
+
+  app.post('/auth/password', { ...limited, schema: { tags: ['auth'], summary: 'Eigenes Passwort ändern (mit dem bisherigen); beendet alle anderen Anmeldungen', body: passwordChangeBody, response: { 200: okBody } } }, async (req) => {
+    const actor = requireActor(req);
+    requirePerson(actor);
+    const row = await db.selectFrom('app_user').select('password_hash').where('id', '=', actor.id).executeTakeFirstOrThrow();
+    if (!(await verifyPassword(row.password_hash, req.body.currentPassword))) throw invalidPassword('currentPassword', 'Das bisherige Passwort stimmt nicht.');
+    const pwProblem = passwordProblem(req.body.newPassword);
+    if (pwProblem) throw invalidPassword('newPassword', pwProblem);
+    const passwordHash = await hashPassword(req.body.newPassword);
+    await db.transaction().execute(async (tx) => {
+      await tx.updateTable('app_user').set({ password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, updated_at: new Date() }).where('id', '=', actor.id).execute();
+      await tx.deleteFrom('session').where('user_id', '=', actor.id).where('token_hash', '!=', currentSession(req)).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'auth.password_changed', entityType: 'app_user', entityId: actor.id });
+    });
+    return { ok: true as const };
   });
 
   app.post(

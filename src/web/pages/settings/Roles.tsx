@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FIELD_LABEL, LEVEL_LABEL, MODULE_LABEL, type Role } from '../../../shared/access.ts';
 import type { Me } from '../../../shared/auth.ts';
+import { SecondFactorHint } from '../../components/SecondFactorHint.tsx';
 import { Sheet } from '../../components/Sheet.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useTitle } from '../../lib/useTitle.ts';
@@ -9,7 +10,8 @@ import { useTitle } from '../../lib/useTitle.ts';
 export function Roles({ me }: { me: Me }) {
   useTitle('Rollen');
   const qc = useQueryClient();
-  const canWrite = me.permissions.settings === 'write';
+  // Role changes need a fresh second factor (step-up); without one set up, editing stays off.
+  const canWrite = me.permissions.settings === 'write' && me.mfa.enrolled;
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<Role[]>('/roles') });
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string>();
@@ -41,6 +43,7 @@ export function Roles({ me }: { me: Me }) {
       <div className="page-head" style={{ marginBottom: 'var(--s-4)' }}>
         <div><h2>Rollen</h2><p>Eingebaute Rollen bleiben unverändert. Für eigene Rechte kopierst Du eine und passt die Kopie an.</p></div>
       </div>
+      {me.permissions.settings === 'write' && <SecondFactorHint me={me} what="Rollen anlegen und ändern" />}
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       <div className="table-wrap">
         <table className="table" aria-label="Rollen">

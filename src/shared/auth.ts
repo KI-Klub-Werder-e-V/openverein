@@ -45,6 +45,12 @@ export const acceptInviteBody = z.object({
   token: z.string().min(20).max(200),
   password: z.string().min(12, 'Mindestens 12 Zeichen.').max(128, 'Höchstens 128 Zeichen.'),
 });
+export const passwordForgotBody = z.object({ email });
+export const passwordResetBody = acceptInviteBody;
+export const passwordChangeBody = z.object({
+  currentPassword: z.string().min(1, 'Bitte gib Dein bisheriges Passwort ein.').max(128),
+  newPassword: z.string().min(12, 'Mindestens 12 Zeichen.').max(128, 'Höchstens 128 Zeichen.'),
+});
 export type Me = z.infer<typeof me>;
 
 /** Sections of the overview a user can order and hide. `steps` once held "Erste Schritte"; the key stays so saved layouts remain valid. */
@@ -64,7 +70,7 @@ export const overviewCounts = z.object({
   myTasks: z.number().int(),
   /** Required persons by status of their extended police certificate (§ 72a SGB VIII). */
   policeChecks: z.object({ missing: z.number().int(), overdue: z.number().int(), entry: z.number().int(), due: z.number().int() }).nullable(),
-  setup: z.object({ clubDetails: z.boolean(), groups: z.boolean().nullable(), members: z.boolean().nullable(), users: z.boolean().nullable() }),
+  setup: z.object({ mfa: z.boolean().nullable(), clubDetails: z.boolean(), groups: z.boolean().nullable(), members: z.boolean().nullable(), users: z.boolean().nullable() }),
   missing: z.object({ bankAccount: z.boolean().nullable(), creditorId: z.boolean().nullable() }),
 });
 export type OverviewCounts = z.infer<typeof overviewCounts>;

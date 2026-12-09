@@ -12,7 +12,7 @@ describe('GET /overview/counts', () => {
     const admin = client(ctx.app, { cookie });
     let c = (await admin.get('/overview/counts')).body;
     expect(c).toMatchObject({ invoicesOverdue: { count: 0, openCents: 0 }, bankUnmatched: 0, feeRunPreview: null, applications: 0, applicants: 0, myTasks: 0 });
-    expect(c.setup).toEqual({ clubDetails: false, groups: false, members: false, users: false });
+    expect(c.setup).toEqual({ mfa: true, clubDetails: false, groups: false, members: false, users: false });
     expect(c.missing).toEqual({ bankAccount: true, creditorId: true });
 
     await admin.patch('/organization', { creditorId: 'DE98ZZZ09999999999' });

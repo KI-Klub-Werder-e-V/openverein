@@ -9,7 +9,7 @@ import { useTitle } from '../../lib/useTitle.ts';
 
 interface Session { id: string; current: boolean; userAgent: string | null; createdAt: string; lastSeenAt: string }
 
-/** Own account: second factor and active sessions. */
+/** Own account: second factor, password and active sessions. */
 export function SecuritySettings({ me }: { me: Me }) {
   useTitle('Sicherheit');
   const qc = useQueryClient();
@@ -94,6 +94,8 @@ export function SecuritySettings({ me }: { me: Me }) {
         )}
       </section>
 
+      <PasswordChange />
+
       <section className="section" aria-labelledby="sess">
         <h2 id="sess">Angemeldet</h2>
         {note && <p role="status" className="meta">{note}</p>}
@@ -108,6 +110,40 @@ export function SecuritySettings({ me }: { me: Me }) {
       </section>
       {me.roles.includes('Admin') && <OidcSettings />}
     </>
+  );
+}
+
+/** Own password, with the current one; other sign-ins end. */
+function PasswordChange() {
+  const qc = useQueryClient();
+  const [error, setError] = useState<ApiError>();
+  const [saved, setSaved] = useState(false);
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    setError(undefined);
+    setSaved(false);
+    try {
+      await api('/auth/password', { method: 'POST', body: { currentPassword: f.get('currentPassword'), newPassword: f.get('newPassword') } });
+      form.reset();
+      setSaved(true);
+      await qc.invalidateQueries({ queryKey: ['sessions'] });
+    } catch (err) {
+      setError(err instanceof ApiError ? err : undefined);
+    }
+  }
+  return (
+    <section className="section" aria-labelledby="pw">
+      <h2 id="pw">Passwort ändern</h2>
+      <form className="inline-form" noValidate onSubmit={save} aria-label="Passwort ändern" style={{ maxWidth: 560 }}>
+        {error && !error.problem.errors && <div className="alert alert-error" role="alert">{error.problem.title}</div>}
+        {saved && <div className="alert alert-ok" role="status">Passwort geändert. Andere Anmeldungen sind beendet.</div>}
+        <Field label="Bisheriges Passwort" name="currentPassword" type="password" autoComplete="current-password" required error={error?.fieldError('currentPassword')} />
+        <Field label="Neues Passwort" name="newPassword" type="password" autoComplete="new-password" required hint="Mindestens 12 Zeichen." error={error?.fieldError('newPassword')} />
+        <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Passwort ändern</button></div>
+      </form>
+    </section>
   );
 }
 
