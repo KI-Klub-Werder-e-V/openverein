@@ -253,7 +253,8 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
                 {canMail && open && receivable && inv.dunning.length > 0 && <SendInvoiceMail key={`${inv.id}-dun`} invoiceIds={[inv.id]} template="dunning" label="Mahnung per E-Mail" />}
                 {open && receivable && <button className="btn" onClick={() => setForm('hold')}>Mahnpause</button>}
                 {open && receivable && <button className="btn" onClick={() => setForm('writeoff')}>Ausbuchen</button>}
-                {['open', 'partially_paid', 'paid', 'written_off'].includes(inv.status) && inv.kind !== 'cancellation' && <button className="btn btn-ghost btn-danger" onClick={() => setForm('cancel')}>Stornieren</button>}
+                {/* Same rules as the server: no credit notes, nothing written off, nothing with booked payments. */}
+                {['open', 'partially_paid', 'paid'].includes(inv.status) && !['cancellation', 'credit_note'].includes(inv.kind) && !inv.allocations.some((a) => a.status === 'confirmed') && <button className="btn btn-ghost btn-danger" onClick={() => setForm('cancel')}>Stornieren</button>}
               </div>
               {form === 'payment' && (
                 <form className="inline-form" noValidate onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void run('/payments', { amountCents: Number(f.get('amountCents') || NaN), bookedOn: f.get('bookedOn'), method: f.get('method'), note: f.get('note') || null }); }}>
@@ -401,10 +402,17 @@ export function Dunning({ me }: { me: Me }) {
   const { id } = useParams();
   const proposal = useQuery({ queryKey: ['dunning'], queryFn: () => api<{ invoice: InvoiceListItem; nextLevel: number; label: string; feeCents: number; daysOverdue: number }[]>('/dunning/proposal') });
   const [done, setDone] = useState<string>();
+  const [error, setError] = useState<ApiError>();
 
   async function apply(invoiceId: string, level: number) {
-    await api(`/invoices/${invoiceId}/dunning`, { method: 'POST', body: { level } });
-    setDone(`Mahnstufe ${level} angewendet. Der Versand per E-Mail oder Brief ist ein eigener Schritt.`);
+    setDone(undefined);
+    setError(undefined);
+    try {
+      await api(`/invoices/${invoiceId}/dunning`, { method: 'POST', body: { level } });
+      setDone(`Mahnstufe ${level} angewendet. Der Versand per E-Mail oder Brief ist ein eigener Schritt.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : undefined);
+    }
     await qc.invalidateQueries({ queryKey: ['dunning'] });
     void qc.invalidateQueries({ queryKey: ['invoices'] });
   }
@@ -413,6 +421,7 @@ export function Dunning({ me }: { me: Me }) {
     <InvoicesLayout>
       <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Diese Rechnungen haben die nächste Mahnstufe erreicht. Rechnungen mit Mahnpause erscheinen hier erst nach deren Ende. Die Stufen stellst Du in den Einstellungen ein.</p>
       {done && <div className="alert alert-ok" role="status" style={{ marginBottom: 'var(--s-3)' }}>{done}</div>}
+      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}><strong>{error.problem.title}</strong> {error.problem.detail}</div>}
       <div className="table-wrap">
         {proposal.data?.length === 0 ? (
           <div className="empty-state"><h3>Nichts zu mahnen.</h3><p>Keine überfällige Rechnung hat die nächste Mahnstufe erreicht.</p></div>

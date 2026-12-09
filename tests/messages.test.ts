@@ -166,6 +166,22 @@ describe('messages', () => {
     expect((await admin.del('/mail-templates/dunning')).status).toBe(204);
   });
 
+  it('sends each dunning level once by e-mail: the same level is left out, the next one goes out', async () => {
+    await admin.patch('/organization', { street: 'Weg 1', postalCode: '12345', city: 'Musterstadt' });
+    const m = await member('Stufen', 'stufen@example.org');
+    const d = await admin.post('/invoices', { memberId: m, lines: [{ text: 'Beitrag', unitCents: 3000 }] });
+    await admin.post(`/invoices/${d.body.id}/issue`, { issueDate: '2026-01-01' });
+    const dun = () => admin.post('/invoices/send-mail', { invoiceIds: [d.body.id], template: 'dunning' });
+    expect((await admin.post(`/invoices/${d.body.id}/dunning`, { level: 1 })).status).toBe(200);
+    expect((await dun()).body.sent).toBe(1);
+    expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
+    expect((await admin.post(`/invoices/${d.body.id}/dunning`, { level: 2 })).status).toBe(200);
+    expect((await dun()).body).toMatchObject({ sent: 1, alreadySent: 0 });
+    expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
+    // Plain invoice mails are not affected by dunning mails.
+    expect((await admin.post('/invoices/send-mail', { invoiceIds: [d.body.id] })).body.sent).toBe(1);
+  });
+
   it('Codex review #7: one invoice mailing at a time, and no mail to an address corrected after queueing', async () => {
     await admin.patch('/organization', { street: 'Weg 1', postalCode: '12345', city: 'Musterstadt' });
     const m = await member('Doppelt', 'doppelt@example.org');
