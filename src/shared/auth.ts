@@ -27,7 +27,8 @@ export const me = z.object({
   /** Member fields the user's roles hide (birth_date, email, iban …); the UI leaves them out, the API enforces it. */
   restricted: z.array(z.string()).default([]),
   /** Second factor: required for finance roles; enrolled once set up. */
-  mfa: z.object({ required: z.boolean(), enrolled: z.boolean() }),
+  /** enrolled: TOTP set up, or (oidc) this session's identity provider proved MFA; totp: TOTP set up */
+  mfa: z.object({ required: z.boolean(), enrolled: z.boolean(), oidc: z.boolean().optional(), totp: z.boolean().optional() }),
   /** order and hidden sections of the overview (empty order = default) */
   overviewLayout: z.object({ order: z.array(z.string()), hidden: z.array(z.string()) }).default({ order: [], hidden: [] }),
 });

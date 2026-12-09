@@ -73,5 +73,5 @@ Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre
 ## 10. Sicherheit
 
 - **Zweiter Faktor** (Einstellungen → Sicherheit): Pflicht für alle mit Finanzrechten.
-- **Anmeldung über das Vereins-Konto**: Hat der Verein Konten bei Google Workspace, Microsoft oder Nextcloud, kann ein Admin sie unter Einstellungen → Sicherheit einrichten. Anmelden können sich so nur Zugänge, die es schon gibt.
+- **Anmeldung über das Vereins-Konto**: Hat der Verein Konten bei Google Workspace, Microsoft oder Nextcloud, kann ein Admin sie unter Einstellungen → Sicherheit einrichten. Anmelden können sich so nur Zugänge, die es schon gibt. Hat der Betrieb `OIDC_TRUST_MFA` eingeschaltet und Dein Anbieter MFA erzwungen, fragt OpenVerein danach keinen Code mehr ab; kritische Aktionen bestätigst Du mit einer frischen Anmeldung beim Vereins-Konto.
 - **Offene Anmeldungen** siehst und beendest Du unter Einstellungen → Sicherheit.

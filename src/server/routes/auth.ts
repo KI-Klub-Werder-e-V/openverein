@@ -10,7 +10,7 @@ import { destroySession, insertSession, requireActor, setSessionCookie, sha256 }
 import type { AppUser, Db } from '../db.ts';
 import { Problem } from '../http/problem.ts';
 import { blindIndex, decrypt, encrypt } from '../crypto.ts';
-import { level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
+import { type Actor, level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
 import { newSecret, otpauthUri, recoveryCodes, verifyCode } from '../auth/totp.ts';
 
 const MAX_FAILS = 5;
@@ -19,7 +19,7 @@ const dummyHash = await hashPassword('openverein-timing-equaliser');
 const invalidCredentials = () => new Problem(401, 'invalid-credentials', 'E-Mail oder Passwort stimmen nicht.');
 const publicRoute = { security: [] };
 
-async function meOf(db: Db, user: AppUser, grants?: Grant[]) {
+async function meOf(db: Db, user: AppUser, grants?: Grant[], session?: Actor['mfa']) {
   const org = await db.selectFrom('organization').selectAll().where('id', '=', user.organization_id).executeTakeFirstOrThrow();
   const g = grants ?? (await loadGrants(db, user.id));
   const actor = { kind: 'user' as const, id: user.id, userId: user.id, name: user.name, organizationId: org.id, grants: g };
@@ -31,7 +31,8 @@ async function meOf(db: Db, user: AppUser, grants?: Grant[]) {
     permissions: Object.fromEntries(MODULES.map((m) => [m, level(actor, m)])),
     roles: g.map((x) => x.roleName),
     restricted: [...restrictedFields(actor)],
-    mfa: { required: !config.demoMode && !org.is_demo && mfaRequired(g), enrolled: config.demoMode || org.is_demo || !!user.totp_enabled_at },
+    // This session's second factor may come from the identity provider (#140) instead of TOTP.
+    mfa: { required: !config.demoMode && !org.is_demo && mfaRequired(g), enrolled: config.demoMode || org.is_demo || !!user.totp_enabled_at || !!session?.oidc, oidc: !!session?.oidc, totp: !!user.totp_enabled_at },
     overviewLayout: user.overview_layout as { order: string[]; hidden: string[] },
   };
 }
@@ -270,14 +271,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/auth/me', { schema: { tags: ['auth'], summary: 'Das angemeldete Konto mit seinen effektiven Rechten', response: { 200: me } } }, async (req) => {
     const actor = requireActor(req);
     if (actor.kind !== 'user') throw new Problem(400, 'not-a-user', 'API-Schlüssel haben kein Benutzerkonto.');
-    return meOf(db, await db.selectFrom('app_user').selectAll().where('id', '=', actor.id).executeTakeFirstOrThrow(), actor.grants);
+    return meOf(db, await db.selectFrom('app_user').selectAll().where('id', '=', actor.id).executeTakeFirstOrThrow(), actor.grants, actor.mfa);
   });
 
   app.put('/auth/me/overview', { schema: { tags: ['auth'], summary: 'Eigene Übersicht anordnen: Reihenfolge und ausgeblendete Abschnitte', body: overviewLayout, response: { 200: me } } }, async (req) => {
     const actor = requireActor(req);
     if (actor.kind !== 'user') throw new Problem(400, 'not-a-user', 'API-Schlüssel haben kein Benutzerkonto.');
     const u = await db.updateTable('app_user').set({ overview_layout: JSON.stringify({ order: [...new Set(req.body.order)], hidden: [...new Set(req.body.hidden)] }) }).where('id', '=', actor.id).returningAll().executeTakeFirstOrThrow();
-    return meOf(db, u, actor.grants);
+    return meOf(db, u, actor.grants, actor.mfa);
   });
 
   app.post(

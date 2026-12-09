@@ -73,6 +73,16 @@ Hast Du OpenVerein von Hand mit `docker compose up -d` aus `deploy/` gestartet, 
 
 **DATA_KEY** in `deploy/.env` verschlüsselt die Bankdaten. Die Datenbank speichert einen Fingerabdruck davon. Ein Server, der mit einem anderen Schlüssel startet, hält mit „DATA_KEY passt nicht zu dieser Datenbank“ an, statt Bankdaten mit einem zweiten Schlüssel zu schreiben (zum Beispiel, wenn Du ein Backup auf einen neuen Server zurückspielst: Kopiere vorher den alten `DATA_KEY` in `deploy/.env`). Ohne den Schlüssel lassen sich die IBANs in einem Backup nicht lesen. Bewahre eine Kopie getrennt von den Backups auf (Passwortmanager, versiegelter Umschlag beim Vorstand), nicht auf derselben Festplatte.
 
+## Zweiter Faktor über den Identitätsanbieter (OIDC)
+
+Erzwingt der Identitätsanbieter des Vereins (zum Beispiel Rauthy, Keycloak, Authentik) schon Passkey oder MFA, kann eine OIDC-Anmeldung den TOTP-Code ersetzen. Trage dazu in `deploy/.env` ein und starte mit `./ovctl update` neu:
+
+- `OIDC_TRUST_MFA=true` schaltet es ein (Standard: aus).
+- `OIDC_MFA_AMR` nennt die `amr`-Werte im ID-Token, die als MFA gelten (Standard `mfa,hwk,swk,otp`).
+- `OIDC_MFA_ACR` nennt optional `acr`-Werte, die als MFA gelten.
+
+Fehlt der Nachweis im Token, verlangt OpenVerein weiter TOTP. Für kritische Aktionen zählt der Zeitpunkt der Anmeldung beim Anbieter (`auth_time`); ist er älter als zehn Minuten, meldet sich die Person dort neu an (`prompt=login`, `max_age=0`). Schalte es nur ein, wenn der Anbieter diese Werte wirklich nur nach MFA setzt: Die Einstellung gilt für alle Vereine der Installation, und schaltest Du sie wieder aus, verlangen laufende Sitzungen sofort wieder TOTP.
+
 ## Sichern, zurückspielen, aktualisieren, prüfen
 
 ```sh

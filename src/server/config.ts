@@ -32,6 +32,13 @@ export const config = {
   oidcAllowHttp: env.OIDC_ALLOW_HTTP === 'true',
   /** OIDC issuers (and the endpoints they name) in private networks: only for development and tests. */
   oidcAllowPrivate: env.OIDC_ALLOW_PRIVATE === 'true',
+  /**
+   * Count an OIDC sign-in as the second factor when the ID token proves MFA (#140): an `amr` value from oidcMfaAmr or
+   * an `acr` value from oidcMfaAcr. Off by default; only for providers that really enforce MFA for these values.
+   */
+  oidcTrustMfa: env.OIDC_TRUST_MFA === 'true',
+  oidcMfaAmr: (env.OIDC_MFA_AMR ?? 'mfa,hwk,swk,otp').split(',').map((s) => s.trim()).filter(Boolean),
+  oidcMfaAcr: (env.OIDC_MFA_ACR ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   /** Managed hosting: the most mails per minute any one club may send through the shared server. */
   mailPerMinuteMax: Number(env.MAIL_PER_MINUTE_MAX ?? 60),
 };

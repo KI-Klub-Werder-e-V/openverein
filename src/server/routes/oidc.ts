@@ -4,7 +4,7 @@ import * as client from 'openid-client';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { audit } from '../audit.ts';
-import { insertSession, requireActor, setSessionCookie } from '../auth/session.ts';
+import { insertSession, requireActor, SESSION_COOKIE, setSessionCookie, sha256 } from '../auth/session.ts';
 import { config } from '../config.ts';
 import { decrypt, encrypt } from '../crypto.ts';
 import type { Db } from '../db.ts';
@@ -21,14 +21,15 @@ const settingsDto = z.object({ enabled: z.boolean(), issuer: z.string().nullable
 
 /** The flow cookie (PKCE verifier, state, nonce) is signed, so it cannot be forged or swapped between clubs. */
 const sign = (payload: string) => createHmac('sha256', `oidc-flow:${config.dataKey}`).update(payload).digest('base64url');
-function packFlow(v: { org: string; verifier: string; state: string; nonce: string; weiter?: string }) {
+type Flow = { org: string; verifier: string; state: string; nonce: string; weiter?: string; stepup?: string; zurueck?: string };
+function packFlow(v: Flow) {
   const payload = Buffer.from(JSON.stringify({ ...v, exp: Date.now() + FLOW_MS })).toString('base64url');
   return `${payload}.${sign(payload)}`;
 }
 function unpackFlow(raw: string | undefined) {
   const [payload, mac] = (raw ?? '').split('.');
   if (!payload || !mac || mac.length !== sign(payload).length || !timingSafeEqual(Buffer.from(mac), Buffer.from(sign(payload)))) return null;
-  const v = JSON.parse(Buffer.from(payload, 'base64url').toString()) as { org: string; verifier: string; state: string; nonce: string; weiter?: string; exp: number };
+  const v = JSON.parse(Buffer.from(payload, 'base64url').toString()) as Flow & { exp: number };
   return v.exp > Date.now() ? v : null;
 }
 
@@ -38,6 +39,23 @@ function unpackFlow(raw: string | undefined) {
  * rebinding, no redirects), else a club admin could probe the operator's internal network (same rule as webhooks).
  */
 const oidcFetch = guardedFetch(() => config.oidcAllowPrivate);
+
+/** A provider re-authentication for a step-up must be this fresh (it was asked for with max_age=0). */
+const STEP_UP_FRESH_MS = 5 * 60_000;
+/** A same-site path to return to after a step-up; never another host. */
+const returnPath = z.string().max(300).regex(/^\/(?![/\\])[A-Za-z0-9/_\-.~%?=&]*$/);
+
+/**
+ * Whether the ID token proves MFA the operator trusts (#140), and when the provider authenticated (auth_time, never
+ * in the future). Without OIDC_TRUST_MFA nothing counts.
+ */
+export function oidcMfa(claims: client.IDToken | undefined) {
+  if (!config.oidcTrustMfa || !claims) return { proven: false, at: null };
+  const amr = Array.isArray(claims.amr) ? claims.amr.map(String) : [];
+  const proven = amr.some((v) => config.oidcMfaAmr.includes(v)) || (typeof claims.acr === 'string' && config.oidcMfaAcr.includes(claims.acr));
+  const at = typeof claims.auth_time === 'number' ? new Date(Math.min(claims.auth_time * 1000, Date.now())) : null;
+  return { proven, at };
+}
 async function discover(issuer: string, clientId: string, secret: string) {
   const insecure = config.oidcAllowHttp && issuer.startsWith('http://');
   const cfg = await client.discovery(new URL(issuer), clientId, secret, undefined, { [client.customFetch]: oidcFetch, ...(insecure ? { execute: [client.allowInsecureRequests] } : {}) });
@@ -66,24 +84,29 @@ export const oidcRoutes: FastifyPluginAsyncZod = async (app) => {
     return { enabled: !!o?.oidc_enabled, label: o?.oidc_label || 'Vereins-Konto' };
   });
 
-  app.get('/auth/oidc/start', { schema: { tags, summary: 'Anmeldung beim Identitätsanbieter beginnen (Weiterleitung)', security: [], querystring: z.object({ weiter: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional() }) } }, async (req, reply) => {
+  app.get('/auth/oidc/start', { schema: { tags, summary: 'Anmeldung beim Identitätsanbieter beginnen (Weiterleitung). Mit stepup=1 bestätigt eine angemeldete Person eine kritische Aktion durch eine frische Anmeldung dort (nur mit OIDC_TRUST_MFA)', security: [], querystring: z.object({ weiter: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(), stepup: z.literal('1').optional(), zurueck: returnPath.optional() }) } }, async (req, reply) => {
     const t = await tenantForRequest(db, req);
     const c = t ? await clientConfig(db, t.id) : null;
     if (!t || !c) throw notFound('Anmeldung über das Vereins-Konto');
+    // A step-up belongs to the signed-in person; the callback checks the provider signs in the same one.
+    const stepup = req.query.stepup ? requireActor(req) : undefined;
+    if (stepup && (!config.oidcTrustMfa || stepup.kind !== 'user' || stepup.organizationId !== t.id)) throw new Problem(409, 'oidc-step-up-off', 'Die Bestätigung über das Vereins-Konto ist nicht eingeschaltet.');
     const verifier = client.randomPKCECodeVerifier();
     const state = client.randomState();
     const nonce = client.randomNonce();
-    const url = client.buildAuthorizationUrl(c.cfg, { redirect_uri: c.redirectUri, scope: 'openid email profile', code_challenge: await client.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256', state, nonce });
+    // max_age=0 and prompt=login make the provider authenticate again instead of reusing its own session.
+    const url = client.buildAuthorizationUrl(c.cfg, { redirect_uri: c.redirectUri, scope: 'openid email profile', code_challenge: await client.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256', state, nonce, ...(stepup ? { prompt: 'login', max_age: '0' } : {}) });
     // The sign-in page's continuation (a pending consent) comes back with the person, so the app can go on there.
-    reply.setCookie(COOKIE, packFlow({ org: t.id, verifier, state, nonce, ...(req.query.weiter ? { weiter: req.query.weiter } : {}) }), { path: '/api/v1/auth/oidc', httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, maxAge: FLOW_MS / 1000 });
+    reply.setCookie(COOKIE, packFlow({ org: t.id, verifier, state, nonce, ...(req.query.weiter ? { weiter: req.query.weiter } : {}), ...(stepup ? { stepup: stepup.id, zurueck: req.query.zurueck ?? '/' } : {}) }), { path: '/api/v1/auth/oidc', httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, maxAge: FLOW_MS / 1000 });
     return reply.redirect(url.href);
   });
 
   app.get('/auth/oidc/callback', { schema: { tags, summary: 'Rückkehr vom Identitätsanbieter', security: [] } }, async (req, reply) => {
     const flow = unpackFlow(req.cookies[COOKIE]);
     // Every way back lands on the sign-in page with its continuation; the app goes on from there (AfterSignIn).
-    const signIn = `/anmelden${flow?.weiter ? `?weiter=${flow.weiter}` : ''}`;
-    const back = (reason: string) => reply.clearCookie(COOKIE, { path: '/api/v1/auth/oidc' }).redirect(`${signIn}#fehler=${reason}`);
+    // A step-up goes back to where it started.
+    const signIn = flow?.stepup ? flow.zurueck! : `/anmelden${flow?.weiter ? `?weiter=${flow.weiter}` : ''}`;
+    const back = (reason: string) => reply.clearCookie(COOKIE, { path: '/api/v1/auth/oidc' }).redirect(`${signIn}#${flow?.stepup ? 'bestaetigung' : 'fehler'}=${reason}`);
     if (!flow) return back('abgelaufen');
     const c = await clientConfig(db, flow.org);
     if (!c) return back('nicht-eingerichtet');
@@ -117,13 +140,31 @@ export const oidcRoutes: FastifyPluginAsyncZod = async (app) => {
       await audit(db, flow.org, null, { action: 'auth.oidc_refused', entityType: 'organization', entityId: flow.org });
       return back('unbekannt');
     }
+    const mfa = oidcMfa(claims);
+    if (flow.stepup) {
+      // Only the same person, with MFA proven and a provider authentication from just now, confirms this session.
+      const session = req.cookies[SESSION_COOKIE];
+      const fresh = mfa.proven && mfa.at && Date.now() - mfa.at.getTime() <= STEP_UP_FRESH_MS;
+      if (user.id !== flow.stepup || !session || !fresh) {
+        await audit(db, flow.org, userActor(user), { action: 'auth.step_up_failed', entityType: 'app_user', entityId: user.id, diff: { via: 'oidc' } });
+        return back('fehlgeschlagen');
+      }
+      const done = await db.transaction().execute(async (tx) => {
+        const r = await tx.updateTable('session').set({ mfa_at: mfa.at, mfa_oidc: true }).where('token_hash', '=', sha256(session)).where('user_id', '=', user.id).where('expires_at', '>', new Date()).executeTakeFirst();
+        if (Number(r.numUpdatedRows)) await audit(tx, user.organization_id, userActor(user), { action: 'auth.step_up', entityType: 'app_user', entityId: user.id, diff: { via: 'oidc' } });
+        return Number(r.numUpdatedRows) > 0;
+      });
+      if (!done) return back('fehlgeschlagen');
+      return reply.clearCookie(COOKIE, { path: '/api/v1/auth/oidc' }).redirect(signIn);
+    }
     reply.clearCookie(COOKIE, { path: '/api/v1/auth/oidc' });
-    // With a second factor, the provider sign-in replaces only the password; the code is still asked for.
-    if (user.totp_enabled_at && !config.demoMode) return reply.redirect(`${signIn}#ticket=${encodeURIComponent(ticketFor(user.id))}`);
+    // With a second factor, the provider sign-in replaces only the password; the code is still asked for, unless the
+    // provider proved MFA and the operator trusts that (#140).
+    if (user.totp_enabled_at && !config.demoMode && !mfa.proven) return reply.redirect(`${signIn}#ticket=${encodeURIComponent(ticketFor(user.id))}`);
     const token = await db.transaction().execute(async (tx) => {
       await tx.updateTable('app_user').set({ last_login_at: new Date() }).where('id', '=', user.id).execute();
-      await audit(tx, user.organization_id, userActor(user), { action: 'auth.login_oidc', entityType: 'app_user', entityId: user.id });
-      return insertSession(tx, user.id, req.headers['user-agent']);
+      await audit(tx, user.organization_id, userActor(user), { action: 'auth.login_oidc', entityType: 'app_user', entityId: user.id, ...(mfa.proven ? { diff: { mfa: 'oidc' } } : {}) });
+      return insertSession(tx, user.id, req.headers['user-agent'], mfa.proven ? { oidcAt: mfa.at } : false);
     });
     setSessionCookie(reply, token);
     return reply.redirect(signIn);
