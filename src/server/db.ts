@@ -897,7 +897,7 @@ export interface JournalEntryTable {
   number: number;
   entry_date: string;
   text: string;
-  source: 'manual' | 'allocation' | 'allocation_reversal' | 'reversal' | 'receipt' | 'import' | 'donation';
+  source: 'manual' | 'allocation' | 'allocation_reversal' | 'reversal' | 'receipt' | 'import' | 'donation' | 'opening';
   source_id: string | null;
   reverses_id: string | null;
   created_by: string | null;

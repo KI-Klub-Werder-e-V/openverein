@@ -1,13 +1,13 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { account, accountInput, accountPatch, bookingInput, costCenter, euerReport, fiscalYearOf, journalEntry, ledgerSettings, SPHERES, taxRate, taxRateInput, wirtschaftLimitCents } from '../../shared/ledger.ts';
+import { account, accountInput, accountPatch, bookingInput, costCenter, euerReport, fiscalYearOf, journalEntry, ledgerSettings, openingBalance, openingBalanceInput, SPHERES, taxRate, taxRateInput, wirtschaftLimitCents } from '../../shared/ledger.ts';
 import { treasurerReportPdf } from '../ledger/report-pdf.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
-import { assertCashNotNegative, bookingLines, lockJournal, postEntry, reverseEntry, syncAllocations, unpostedPayments } from '../ledger/service.ts';
+import { activeOpening, assertCashNotNegative, bookingLines, lockJournal, postEntry, postOpening, reverseEntry, syncAllocations, unpostedPayments } from '../ledger/service.ts';
 import { orgToday } from '../members/query.ts';
 import { requireClubWide, requireStepUp, type Actor } from '../policy.ts';
 import { refreshPayment } from '../invoices/service.ts';
@@ -339,6 +339,33 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
     return (await entriesDto(actor.organizationId, [e.id]))[0]!;
   });
 
+  // ---------- Opening balances ----------
+
+  async function openingsDto(organizationId: string) {
+    const money = await db.selectFrom('ledger_account').select(['id', 'number', 'name']).where('organization_id', '=', organizationId).where('kind', '=', 'money').where('retired_at', 'is', null).orderBy('number').execute();
+    return Promise.all(money.map(async (a) => {
+      const e = await activeOpening(db, organizationId, a.id);
+      const net = e ? await db.selectFrom('journal_line').select(sql<number>`sum(debit_cents - credit_cents)::bigint`.as('n')).where('entry_id', '=', e.id).where('account_id', '=', a.id).executeTakeFirstOrThrow() : null;
+      return { accountId: a.id, number: a.number, name: a.name, entry: e ? { id: e.id, number: e.number, date: e.entry_date, amountCents: Number(net!.n) } : null };
+    }));
+  }
+
+  app.get('/ledger/opening-balances', { schema: { tags, summary: 'Anfangsbestände je Geldkonto (Kasse, Bank)', response: { 200: z.array(openingBalance) } } }, async (req) => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'ledger', 'read');
+    await settingsOf(actor.organizationId);
+    return openingsDto(actor.organizationId);
+  });
+
+  app.post('/ledger/opening-balances', { schema: { tags, summary: 'Anfangsbestand eines Geldkontos buchen (gegen 9000 Saldenvorträge, keine Einnahme); einmal je Konto, Korrektur per Storno', body: openingBalanceInput, response: { 201: z.array(openingBalance) } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'ledger', 'write');
+    await settingsOf(actor.organizationId);
+    await db.transaction().execute((tx) => postOpening(tx, actor.organizationId, actor, req.body));
+    reply.status(201);
+    return openingsDto(actor.organizationId);
+  });
+
   // ---------- Reports ----------
 
   async function warnings(organizationId: string, from: string, to: string) {
@@ -413,12 +440,14 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   async function balances(actor: Actor, from: string, to: string) {
+    // Opening entries (and their reversals) are opening balance even when dated inside the period: opening + movements = closing.
     const rows = await sql<{ id: string; number: string; name: string; kind: string; opening: number; debit: number; credit: number }>`
       select a.id, a.number, a.name, a.kind,
-        coalesce(sum(case when e.entry_date < ${from}::date then l.debit_cents - l.credit_cents end), 0)::bigint as opening,
-        coalesce(sum(case when e.entry_date between ${from}::date and ${to}::date then l.debit_cents end), 0)::bigint as debit,
-        coalesce(sum(case when e.entry_date between ${from}::date and ${to}::date then l.credit_cents end), 0)::bigint as credit
+        coalesce(sum(case when e.entry_date < ${from}::date or e.source = 'opening' or o.source = 'opening' then l.debit_cents - l.credit_cents end), 0)::bigint as opening,
+        coalesce(sum(case when e.entry_date between ${from}::date and ${to}::date and e.source <> 'opening' and o.source is distinct from 'opening' then l.debit_cents end), 0)::bigint as debit,
+        coalesce(sum(case when e.entry_date between ${from}::date and ${to}::date and e.source <> 'opening' and o.source is distinct from 'opening' then l.credit_cents end), 0)::bigint as credit
       from ledger_account a left join journal_line l on l.account_id = a.id left join journal_entry e on e.id = l.entry_id and e.entry_date <= ${to}::date
+        left join journal_entry o on o.id = e.reverses_id
       where a.organization_id = ${actor.organizationId}
       group by a.id order by a.number`.execute(db);
     return rows.rows.filter((r) => Number(r.opening) || Number(r.debit) || Number(r.credit)).map((r) => ({ accountId: r.id, number: r.number, name: r.name, kind: r.kind, openingCents: Number(r.opening), debitCents: Number(r.debit), creditCents: Number(r.credit), closingCents: Number(r.opening) + Number(r.debit) - Number(r.credit) }));

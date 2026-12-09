@@ -11,6 +11,8 @@ Für Finanzdaten brauchst Du die Anmeldung mit zweitem Faktor (App wie Aegis, 2F
 3. **Steuer und E-Rechnung** (ebenda): Steuernummer oder USt-IdNr., Vereinsregister, Ansprechperson für E-Rechnungen, Kleinunternehmerregelung. Nur nötig, wenn Ihr Rechnungen an Firmen oder Behörden schreibt.
 4. **Buchhaltung → Konten**: OpenVerein bringt einen schlanken Kontenplan für Vereine mit. Trag in der Spalte DATEV die Kontonummern aus dem Kontenrahmen Deiner Steuerberatung ein (zum Beispiel SKR 42 oder SKR 49); ohne sie geht kein DATEV-Export. Unter Buchhaltung → Einstellungen stehen Kassenkonto und Beraternummer.
 5. **Bank → „Bankkonto anlegen“**: jedes Vereinskonto mit Anfangssaldo zum Stichtag, ab dem Ihr in OpenVerein bucht.
+   Der Anfangssaldo wird dabei auch in der Buchhaltung gebucht (gegen 9000 Saldenvorträge, keine Einnahme).
+   **Buchhaltung → Einstellungen → Anfangsbestände**: Trag dort den Bargeldbestand der Kasse zum selben Stichtag ein („Anfangsbestand eintragen“), sonst beginnt die Kasse bei 0 €. Ebenso für Bankkonten, die Du schon vorher angelegt hattest. Jedes Konto bekommt einen Anfangsbestand; stimmt er nicht, storniere die Buchung im Journal und trag ihn neu ein.
 6. **Rechnungstexte** (Einstellungen → Verein → Rechnungen → Standardtexte): ein Text über und einer unter den Positionen, mit Platzhaltern wie {{vorname}} oder {{faellig}}. Sie gelten für jede Rechnung ohne eigenen Text, auch im Beitragslauf.
 7. **Verwendungszweck der Lastschrift** (Einstellungen → Verein): zum Beispiel „Beitrag {{mitgliedsnummer}} {{zeitraum}}“, damit Mitglieder die Abbuchung auf dem Kontoauszug erkennen.
 
