@@ -196,7 +196,7 @@ export function Members({ me }: { me: Me }) {
       {bulkResult && (
         <div className="alert alert-ok" role="status" style={{ marginBottom: 'var(--s-3)' }}>
           {bulkResult.text}
-          {bulkResult.undo && <> <button type="button" className="linklike" onClick={() => void bulkResult.undo!().then(() => setBulkResult({ text: 'Zurückgenommen.' }), (err: unknown) => setBulkResult({ text: err instanceof Error ? err.message : 'Das hat nicht geklappt.' })).finally(() => void list.refetch())}>Rückgängig</button></>}
+          {bulkResult.undo && <> <button type="button" className="linklike" onClick={() => void bulkResult.undo!().then(() => setBulkResult({ text: 'Zurückgenommen.' }), (err: unknown) => setBulkResult({ text: err instanceof Error ? err.message : 'Das hat nicht geklappt.', undo: bulkResult.undo })).finally(() => void list.refetch())}>Rückgängig</button></>}
         </div>
       )}
 
