@@ -9,6 +9,10 @@ git clone https://github.com/KI-Klub-Werder-e-V/openverein.git && cd openverein
 ./ovctl install      # fragt nach Domain, Mailserver und Absender; legt deploy/.env (Modus 600) mit Datenbankpasswort und DATA_KEY an
 ```
 
+Beim Mailserver fragt `install` nach Server mit Port (z. B. `smtp.example.org:587`), Benutzername und Passwort. Sonderzeichen wie `@ : / $ %` darfst Du so eintippen, `ovctl` kodiert sie für `SMTP_URL`. Port 465 wird zu `smtps://`. Gibst Du `SMTP_URL` stattdessen selbst vor (als Umgebungsvariable oder später in `deploy/.env`), müssen Sonderzeichen in Benutzer und Passwort URL-kodiert sein (`@` als `%40`, `:` als `%3A`, `/` als `%2F`, `$` als `%24`, `%` als `%25`).
+
+Weitere Einstellungen trägst Du in `deploy/.env` ein, zum Beispiel `RATE_LIMIT_PER_MINUTE`, `MULTI_TENANT`, `OPERATOR_TOKEN`, `MAIL_PER_MINUTE_MAX` oder `DEMO_MODE` (Bedeutung und Voreinstellung in `.env.example`). Sie gelten nach `./ovctl update`. `DATABASE_URL`, `PUBLIC_URL`, `COOKIE_SECURE`, `PORT` und `FILES_DIR` setzt `deploy/compose.yml` selbst; `TRUST_PROXY` nur mit `REVERSE_PROXY=external`.
+
 Caddy holt das HTTPS-Zertifikat selbst. Öffne `https://<domain>` und lege den Verein und den ersten Admin an.
 
 ### Vorhandenen Reverse Proxy (NGINX, Traefik) verwenden
@@ -79,15 +83,15 @@ Tägliches Backup per Cron, danach vom Server wegkopiert (restic, rsync oder die
 15 3 * * * cd /opt/openverein && ./ovctl backup >> backups/backup.log 2>&1
 ```
 
-Backups werden nach 14 Tagen rotiert. Das begrenzt auch, wie lange eine gelöschte Person in einem Backup weiterlebt. Mit `BACKUP_KEEP` und `BACKUP_DIR` änderst Du die Voreinstellungen.
+`ovctl` behält die letzten 14 Backups, gezählt, nicht nach Tagen. Auch das Backup, das `update` und `restore` vorher anlegen, belegt einen dieser Plätze: Nach mehreren Updates oder Restores an einem Tag reichen die Backups entsprechend weniger Tage zurück (`restore` löscht das Backup nicht, das es gerade zurückspielt). Kopiere sie deshalb regelmäßig vom Server weg. Die Rotation begrenzt auch, wie lange eine gelöschte Person in einem Backup weiterlebt. Mit `BACKUP_KEEP` und `BACKUP_DIR` änderst Du die Voreinstellungen.
 
 
 ## Der einzige Admin hat Handy und Wiederherstellungscodes verloren
 
-Ein anderer Admin kann den zweiten Faktor unter Einstellungen → Zugänge zurücksetzen. Gibt es keinen, setzt Du ihn auf dem Server zurück. Das beendet die Sitzungen der Person; nach der Anmeldung mit ihrem Passwort richtet sie TOTP neu ein:
+Ein anderer Admin kann den zweiten Faktor unter Einstellungen → Zugänge zurücksetzen. Gibt es keinen, setzt Du ihn auf dem Server zurück. Das beendet die Sitzungen der Person; nach der Anmeldung mit ihrem Passwort richtet sie TOTP neu ein. Führe den Befehl im Ordner der Installation aus (dort, wo `ovctl` liegt); ein einfaches `docker compose exec db` träfe die Entwicklungsdatenbank aus `docker-compose.yml`, nicht Deine Installation:
 
 ```sh
-docker compose exec db psql -U openverein openverein -c "
+docker compose --project-directory deploy -f deploy/compose.yml --env-file deploy/.env exec db psql -U openverein openverein -c "
   update app_user set totp_secret_encrypted = null, totp_pending_secret_encrypted = null, totp_enabled_at = null, totp_last_step = null where lower(email) = lower('admin@example.org');
   delete from totp_recovery_code where user_id = (select id from app_user where lower(email) = lower('admin@example.org'));
   delete from session where user_id = (select id from app_user where lower(email) = lower('admin@example.org'));"
