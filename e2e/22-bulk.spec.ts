@@ -41,3 +41,26 @@ test('bulk: change the payment method and undo it', async ({ page }) => {
   await done.getByRole('button', { name: 'Rückgängig' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Zurückgenommen.' })).toBeVisible();
 });
+
+test('bulk: assign a fee to several members and undo it (#171)', async ({ page }) => {
+  await signIn(page);
+  const headers = () => ({ 'idempotency-key': randomUUID() });
+  const plan = `Sammelbeitrag ${randomUUID().slice(0, 6)}`;
+  await page.request.post('/api/v1/fee-plans', { headers: headers(), data: { name: plan, version: { validFrom: '2020-01-01', amountCents: 3000, intervalMonths: 12 } } });
+  for (const lastName of ['Beitragsa', 'Beitragsb']) await page.request.post('/api/v1/members', { headers: headers(), data: { firstName: 'Bea', lastName, joinDate: '2025-01-01' } });
+
+  await page.goto('/mitglieder?q=Beitrags');
+  await expect(page.getByRole('table', { name: 'Mitglieder' })).toContainText('Beitragsb, Bea');
+  await page.getByRole('checkbox', { name: 'Alle sichtbaren auswählen' }).check();
+  await page.getByRole('toolbar', { name: 'Auswahl' }).getByRole('button', { name: 'Beitrag' }).click();
+  const sheet = page.getByRole('dialog', { name: '2 Mitglieder ändern' });
+  await sheet.getByLabel('Beitrag', { exact: true }).selectOption({ label: plan });
+  const effects = sheet.getByRole('region', { name: 'Das ändert sich' });
+  await expect(effects).toContainText(`${plan} ab`);
+  await expect(effects).toContainText('Beitragsa, Bea');
+  await sheet.getByRole('button', { name: '2 Mitglieder ändern' }).click();
+  const done = page.getByRole('status').filter({ hasText: '2 Mitglieder geändert' });
+  await expect(done).toBeVisible();
+  await done.getByRole('button', { name: 'Rückgängig' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Zurückgenommen.' })).toBeVisible();
+});

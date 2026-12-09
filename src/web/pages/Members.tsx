@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowRight, ChevronDown, Download, Landmark, Mail, Plus, Search, Shapes, Wallet, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, Coins, Download, Landmark, Mail, Plus, Search, Shapes, Wallet, X } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { displayName, type MemberDetail, type MemberListItem } from '../../shared/members.ts';
@@ -167,6 +167,7 @@ export function Members({ me }: { me: Me }) {
           <span className="bulk-actions">
             {me.permissions.communication === 'write' && <button className="btn" onClick={() => navigate('/kommunikation', { state: { memberIds: [...selected] } })}><Mail size={16} aria-hidden /><span className="lbl">E-Mail schreiben</span></button>}
             {canFees && <button className="btn" onClick={() => setEditing('set_payment_method')}><Wallet size={16} aria-hidden /><span className="lbl">Zahlweise ändern</span></button>}
+            {canFees && <button className="btn" onClick={() => setEditing('assign_fee')}><Coins size={16} aria-hidden /><span className="lbl">Beitrag</span></button>}
             <button className="btn" onClick={() => setEditing('add_to_group')}><Shapes size={16} aria-hidden /><span className="lbl">Gruppe</span></button>
             {me.permissions.sepa === 'write' && (
               <MandateMenu end icon={<Landmark size={16} aria-hidden />}>
@@ -286,7 +287,7 @@ export function Members({ me }: { me: Me }) {
   );
 }
 
-type BulkAction = 'set_payment_method' | 'add_to_group' | 'end_group';
+type BulkAction = 'set_payment_method' | 'add_to_group' | 'end_group' | 'assign_fee';
 type Change = { id: string; name: string; number: string; before: string; after: string; from: string | null };
 type BulkOutcome = { succeeded: number; skipped: { id: string; reason: string }[]; changes: Change[] };
 
@@ -300,13 +301,18 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
   const [action, setAction] = useState<BulkAction>(initial);
   const [method, setMethod] = useState<string>('transfer');
   const [groupId, setGroupId] = useState('');
+  const plans = useQuery({ queryKey: ['fee-plans', false], queryFn: () => api<{ id: string; name: string; status: string }[]>('/fee-plans'), enabled: canFees });
+  const activePlans = plans.data?.filter((p) => p.status === 'active') ?? [];
+  const [planId, setPlanId] = useState('');
+  const [isMain, setIsMain] = useState(true);
+  const plan = planId || activePlans[0]?.id || '';
   const [date, setDate] = useState(todayLocal());
   const [off, setOff] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const group = groupId || groups?.[0]?.id || '';
-  const body = action === 'set_payment_method' ? { action, paymentMethod: method } : { action, groupId: group, date };
-  const ready = action === 'set_payment_method' || (!!group && !!date);
+  const body = action === 'set_payment_method' ? { action, paymentMethod: method } : action === 'assign_fee' ? { action, feePlanId: plan, isMain, date } : { action, groupId: group, date };
+  const ready = action === 'set_payment_method' || (action === 'assign_fee' ? !!plan && !!date : !!group && !!date);
   const preview = useQuery({
     queryKey: ['bulk-preview', ids, body],
     queryFn: () => api<BulkOutcome>('/members/bulk', { method: 'POST', body: { ids, ...body, dryRun: true } }),
@@ -330,12 +336,19 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
       }
       const text = `${r.succeeded} ${r.succeeded === 1 ? 'Mitglied' : 'Mitglieder'} geändert${r.skipped.length ? `, ${r.skipped.length} übersprungen (${[...new Set(r.skipped.map((s) => s.reason))].join(' ')})` : ''}.`;
       // Undo: the same action with each member's previous value, one call per previous value.
-      const undo = action === 'set_payment_method' && r.changes.length > 0
-        ? async () => {
-          const byFrom = Map.groupBy(r.changes, (c) => c.from!);
-          for (const [from, cs] of byFrom) await api('/members/bulk', { method: 'POST', body: { ids: cs.map((c) => c.id), action, paymentMethod: from } });
-        }
-        : undefined;
+      // A fee assignment is undone by deleting the new assignments (`from` holds their ids), possible until billed.
+      const undo = r.changes.length === 0
+        ? undefined
+        : action === 'set_payment_method'
+          ? async () => {
+            const byFrom = Map.groupBy(r.changes, (c) => c.from!);
+            for (const [from, cs] of byFrom) await api('/members/bulk', { method: 'POST', body: { ids: cs.map((c) => c.id), action, paymentMethod: from } });
+          }
+          : action === 'assign_fee'
+            ? async () => {
+              for (const c of r.changes) await api(`/fee-assignments/${c.from}`, { method: 'DELETE', body: {} });
+            }
+            : undefined;
       onDone({ text, undo });
     } catch (err) {
       setError(err instanceof ApiError ? [err.problem.title, err.problem.detail].filter(Boolean).join(' ') : 'Das hat nicht geklappt.');
@@ -365,6 +378,7 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
           <label htmlFor="me-what">Was ändern?</label>
           <select id="me-what" className="select" style={{ width: '100%' }} value={action} onChange={(e) => { setAction(e.target.value as BulkAction); setOff(new Set()); }}>
             {canFees && <option value="set_payment_method">Zahlweise</option>}
+            {canFees && <option value="assign_fee">Beitrag zuordnen</option>}
             <option value="add_to_group">Zu einer Gruppe hinzufügen</option>
             <option value="end_group">Gruppe beenden</option>
           </select>
@@ -377,6 +391,20 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
             </div>
             <p className="meta">Gilt ab der nächsten Rechnung. Bereits ausgestellte Rechnungen bleiben, wie sie sind.</p>
           </div>
+        ) : action === 'assign_fee' ? (
+          <>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="me-plan">Beitrag</label>
+                <select id="me-plan" className="select" style={{ width: '100%' }} value={plan} onChange={(e) => { setPlanId(e.target.value); setOff(new Set()); }}>
+                  {activePlans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+              <div className="field"><label htmlFor="me-date">ab</label><input id="me-date" type="date" className="input" value={date} required onChange={(e) => setDate(e.target.value)} /></div>
+            </div>
+            <label className="check"><input type="checkbox" checked={isMain} onChange={(e) => { setIsMain(e.target.checked); setOff(new Set()); }} /> Hauptbeitrag (sonst zusätzlicher Beitrag)</label>
+            {plans.data && activePlans.length === 0 && <p className="meta">Lege zuerst unter Beiträge einen Beitrag an.</p>}
+          </>
         ) : (
           <div className="form-row">
             <div className="field">
@@ -411,7 +439,7 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
             {preview.data.skipped.length} bleiben, wie sie sind: {[...new Set(preview.data.skipped.map((s) => s.reason))].join(' ')}
           </p>
         )}
-        <p className="note">Jede Änderung steht im Verlauf des Mitglieds.{action === 'set_payment_method' ? ' Direkt nach dem Speichern kannst Du sie mit „Rückgängig“ zurücknehmen.' : ''}</p>
+        <p className="note">Jede Änderung steht im Verlauf des Mitglieds.{action === 'set_payment_method' || action === 'assign_fee' ? ' Direkt nach dem Speichern kannst Du sie mit „Rückgängig“ zurücknehmen.' : ''}</p>
       </section>
     </Sheet>
   );

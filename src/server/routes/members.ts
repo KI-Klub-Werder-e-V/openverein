@@ -508,7 +508,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     return memberDetail(db, actor, req.params.id);
   });
 
-  app.post('/members/bulk', { schema: { tags, summary: 'Viele Mitglieder auf einmal ändern: Gruppe hinzufügen oder beenden, Zahlweise setzen (fees:write). dryRun zeigt die Änderungen je Mitglied, ohne zu speichern. Über 100 Mitglieder als Hintergrundaufgabe, Antwort 202', body: bulkBody, response: { 200: bulkResult, 202: jobSchema } } }, async (req, reply) => {
+  app.post('/members/bulk', { schema: { tags, summary: 'Viele Mitglieder auf einmal ändern: Gruppe hinzufügen oder beenden, Zahlweise setzen oder Beitrag zuordnen (beides fees:write). dryRun zeigt die Änderungen je Mitglied, ohne zu speichern. Über 100 Mitglieder als Hintergrundaufgabe, Antwort 202', body: bulkBody, response: { 200: bulkResult, 202: jobSchema } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'write');
     if (req.body.groupId) await assertGroup(db, actor, req.body.groupId);

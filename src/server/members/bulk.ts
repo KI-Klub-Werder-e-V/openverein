@@ -24,15 +24,16 @@ export async function assertGroup(db: Db, actor: Actor, groupId: string) {
 const DRY_RUN = Symbol('dry run');
 
 /**
- * Adds members to or ends their membership in a group, or sets their payment method; members outside the actor's
+ * Adds members to or ends their membership in a group, sets their payment method or assigns a fee plan; members outside the actor's
  * scope are skipped with a reason. A dry run goes through the same checks and rolls back.
  */
 export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bulkBody>, hooks: { before?: (tx: Db) => Promise<void>; after?: (tx: Db, result: z.infer<typeof bulkResult>) => Promise<void> } = {}) {
   const today = await orgToday(db, actor.organizationId);
-  const { action, groupId, date: on, paymentMethod } = input;
+  const { action, groupId, date: on, paymentMethod, feePlanId } = input;
+  const isMain = input.isMain ?? true;
   // A repeated id would change the member twice and count twice.
   const ids = [...new Set(input.ids)];
-  const module = action === 'set_payment_method' ? 'fees' : 'members';
+  const module = action === 'set_payment_method' || action === 'assign_fee' ? 'fees' : 'members';
   if (module === 'fees' && !can(actor, 'fees', 'write')) throw forbidden('fees:write');
   const skipped: { id: string; reason: string }[] = [];
   const changes: { id: string; name: string; number: string; before: string; after: string; from: string | null }[] = [];
@@ -46,6 +47,13 @@ export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bul
         groupName = (await tx.selectFrom('club_group').select('name').where('id', '=', groupId).executeTakeFirstOrThrow()).name;
       }
       if (module === 'fees') await lockFees(tx, actor.organizationId);
+      let plan: { id: string; name: string } | undefined;
+      if (feePlanId) {
+        const p = await tx.selectFrom('fee_plan').select(['id', 'name', 'status']).where('id', '=', feePlanId).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+        if (!p) throw new Problem(404, 'not-found', 'Beitrag nicht gefunden.');
+        if (p.status !== 'active') throw new Problem(409, 'plan-retired', 'Der Beitrag ist stillgelegt.');
+        plan = p;
+      }
       // Decided inside the transaction, with the memberships that give a scoped actor the right locked: a
       // concurrent removal from the actor's groups either waits for this transaction or is already seen.
       const scope = scopeOf(actor, module, 'write');
@@ -74,6 +82,28 @@ export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bul
           await tx.updateTable('member').set({ payment_method: paymentMethod!, updated_at: new Date() }).where('id', '=', id).execute();
           await audit(tx, actor.organizationId, actor, { action: 'member.payment_method', entityType: 'member', entityId: id, diff: { paymentMethod: [m.payment_method, paymentMethod] } });
           changes.push({ ...change, before: PAYMENT_METHOD_LABEL[m.payment_method], after: PAYMENT_METHOD_LABEL[paymentMethod!], from: m.payment_method });
+        } else if (action === 'assign_fee') {
+          // Mirrors the exclusion constraints on fee_assignment for an open-ended range from `on`, so a conflict
+          // skips the member instead of aborting the whole run.
+          const overlapping = await tx
+            .selectFrom('fee_assignment')
+            .innerJoin('fee_plan', 'fee_plan.id', 'fee_assignment.fee_plan_id')
+            .select(['fee_assignment.fee_plan_id', 'fee_assignment.is_main', 'fee_plan.name'])
+            .where('fee_assignment.member_id', '=', id)
+            .where((eb) => eb.or([eb('fee_assignment.valid_to', 'is', null), eb('fee_assignment.valid_to', '>=', on!)]))
+            .execute();
+          if (overlapping.some((a) => a.fee_plan_id === plan!.id)) {
+            skipped.push({ id, reason: 'Hat diesen Beitrag zu diesem Datum schon.' });
+            continue;
+          }
+          const main = isMain && overlapping.find((a) => a.is_main);
+          if (main) {
+            skipped.push({ id, reason: 'Hat zu diesem Datum schon einen Hauptbeitrag.' });
+            continue;
+          }
+          const a = await tx.insertInto('fee_assignment').values({ organization_id: actor.organizationId, member_id: id, fee_plan_id: plan!.id, is_main: isMain, valid_from: on! }).returning('id').executeTakeFirstOrThrow();
+          await audit(tx, actor.organizationId, actor, { action: 'member.fee_assigned', entityType: 'member', entityId: id, diff: { plan: [null, plan!.name], validFrom: [null, on], overrideCents: [null, null] } });
+          changes.push({ ...change, before: 'ohne diesen Beitrag', after: `${plan!.name}${isMain ? '' : ' (zusätzlich)'} ab ${formatDate(on)}`, from: a.id });
         } else if (action === 'add_to_group') {
           const overlap = await tx
             .selectFrom('group_membership')
@@ -108,7 +138,7 @@ export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bul
         succeeded++;
       }
       if (input.dryRun) throw DRY_RUN;
-      await audit(tx, actor.organizationId, actor, { action: `member.bulk.${action}`, entityType: groupId ? 'club_group' : 'member', entityId: groupId ?? null, diff: { date: on, paymentMethod, ids, succeeded, skipped: skipped.length } });
+      await audit(tx, actor.organizationId, actor, { action: `member.bulk.${action}`, entityType: groupId ? 'club_group' : 'member', entityId: groupId ?? null, diff: { date: on, paymentMethod, feePlan: plan?.name, isMain: plan ? isMain : undefined, ids, succeeded, skipped: skipped.length } });
       await hooks.after?.(tx, { succeeded, skipped, changes });
     });
   } catch (e) {

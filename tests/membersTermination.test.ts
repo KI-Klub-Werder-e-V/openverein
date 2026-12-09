@@ -196,6 +196,59 @@ describe('mass edit (M09)', () => {
   });
 });
 
+describe('bulk fee assignment (#171)', () => {
+  const plan = async (name: string) => (await admin.post('/fee-plans', { name, version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } })).body.id as string;
+
+  it('assigns a main fee to many members, skips conflicts with a reason, audits each and can be undone', async () => {
+    const adults = await plan('Erwachsene');
+    const old = await plan('Alt');
+    const [a, b, c, d] = [await member('Becker'), await member('Braun'), await member('Clausen'), await member('Dorn')];
+    await admin.post(`/members/${d}/fee-assignments`, { feePlanId: old, validFrom: '2024-01-01' });
+
+    const dry = await admin.post('/members/bulk', { ids: [a, b, c, d], action: 'assign_fee', feePlanId: adults, date: '2027-01-01', dryRun: true });
+    expect(dry.status, JSON.stringify(dry.body)).toBe(200);
+    expect(dry.body.changes.map((x: { id: string }) => x.id)).toEqual([a, b, c]);
+    expect(dry.body.changes[0]).toMatchObject({ before: 'ohne diesen Beitrag', after: 'Erwachsene ab 01.01.2027' });
+    expect(dry.body.skipped).toEqual([{ id: d, reason: 'Hat zu diesem Datum schon einen Hauptbeitrag.' }]);
+    expect(await ctx.db.selectFrom('fee_assignment').select('id').where('fee_plan_id', '=', adults).execute()).toHaveLength(0);
+
+    const run = await admin.post('/members/bulk', { ids: [a, b, c, d], action: 'assign_fee', feePlanId: adults, date: '2027-01-01' });
+    expect(run.body.succeeded).toBe(3);
+    const rows = await ctx.db.selectFrom('fee_assignment').select(['member_id', 'is_main', 'valid_from', 'valid_to']).where('fee_plan_id', '=', adults).execute();
+    expect(rows).toHaveLength(3);
+    expect(rows.every((r) => r.is_main && r.valid_from === '2027-01-01' && r.valid_to === null)).toBe(true);
+    expect(await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'member.fee_assigned').where('entity_id', 'in', [a, b, c]).execute()).toHaveLength(3);
+
+    // Running it again changes nothing: everyone has the fee already.
+    const again = await admin.post('/members/bulk', { ids: [a, b, c], action: 'assign_fee', feePlanId: adults, date: '2027-06-01', dryRun: true });
+    expect(again.body.changes).toHaveLength(0);
+    expect(new Set(again.body.skipped.map((s: { reason: string }) => s.reason))).toEqual(new Set(['Hat diesen Beitrag zu diesem Datum schon.']));
+
+    // Undo deletes the new assignments by the ids the result names.
+    for (const x of run.body.changes) expect((await admin.del(`/fee-assignments/${x.from}`)).status).toBe(204);
+    expect(await ctx.db.selectFrom('fee_assignment').select('id').where('fee_plan_id', '=', adults).execute()).toHaveLength(0);
+  });
+
+  it('adds an extra fee next to a main fee, and refuses retired plans, missing fields and members without fee rights', async () => {
+    const fb = await group('Fußball', 'FB');
+    const adults = await plan('Erwachsene');
+    const extra = await plan('Hallennutzung');
+    const a = await member('Becker', [fb]);
+    await admin.post(`/members/${a}/fee-assignments`, { feePlanId: adults, validFrom: '2024-01-01' });
+
+    const run = await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: extra, isMain: false, date: '2027-01-01' });
+    expect(run.body.succeeded).toBe(1);
+    expect(run.body.changes[0].after).toBe('Hallennutzung (zusätzlich) ab 01.01.2027');
+
+    await admin.post(`/fee-plans/${extra}/retire`, {});
+    expect((await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: extra, isMain: false, date: '2028-01-01' })).status).toBe(409);
+    expect((await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', date: '2027-01-01' })).status).toBe(400);
+    expect((await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: adults })).status).toBe(400);
+    const lead = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Abteilungsleitung', [fb]) });
+    expect((await lead.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: adults, date: '2027-01-01', dryRun: true })).status).toBe(403);
+  });
+});
+
 describe('member list money columns', () => {
   it('adds fee, payment, mandate and open amount only with the matching rights', async () => {
     const fb = await group('Fußball', 'FB');
