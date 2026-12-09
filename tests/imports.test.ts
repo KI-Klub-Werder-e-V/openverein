@@ -60,6 +60,46 @@ describe('member import', () => {
     expect((await admin.get('/groups')).body).toHaveLength(0);
   });
 
+  it('puts a column into an own field picked by hand, even where a built-in target claims the name (#165)', async () => {
+    const field = (await admin.post('/custom-fields', { key: 'abteilung', label: 'Abteilung', type: 'text' })).body;
+    const content = 'Mitgliedsnummer;Nachname;Eintrittsdatum;Abteilung\n7001;Aster;01.03.2020;Schach\n';
+    // On its own, "Abteilung" is read as divisions; the hand-picked target wins over the suggestion.
+    expect((await admin.post('/imports/members/preview', { content })).body.mapping.Abteilung).toBe('departments');
+    const mapping = { Mitgliedsnummer: 'membershipNumber', Nachname: 'lastName', Eintrittsdatum: 'joinDate', Abteilung: `custom:${field.id}` };
+    const p = await admin.post('/imports/members/preview', { content, mapping });
+    expect(p.status, JSON.stringify(p.body)).toBe(200);
+    expect(p.body.mapping.Abteilung).toBe(`custom:${field.id}`);
+    expect(p.body.newGroups).toEqual([]);
+    const r = await admin.post('/imports/members', { content, mapping, planHash: p.body.planHash });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect((await ctx.db.selectFrom('person').select('custom').where('last_name', '=', 'Aster').executeTakeFirstOrThrow()).custom).toEqual({ [field.id]: 'Schach' });
+    // A second run updates the value on the member that is already there, instead of creating a second one.
+    const again = 'Mitgliedsnummer;Nachname;Eintrittsdatum;Abteilung\n7001;Aster;01.03.2020;Tischtennis\n';
+    const p2 = await admin.post('/imports/members/preview', { content: again, mapping });
+    expect(p2.body.counts).toEqual({ create: 0, update: 1, skip: 0, error: 0 });
+    expect((await admin.post('/imports/members', { content: again, mapping, planHash: p2.body.planHash })).status).toBe(201);
+    expect((await ctx.db.selectFrom('person').select('custom').where('last_name', '=', 'Aster').executeTakeFirstOrThrow()).custom).toEqual({ [field.id]: 'Tischtennis' });
+    // A field that is archived or gone is refused, not silently dropped.
+    await admin.patch(`/custom-fields/${field.id}`, { archived: true });
+    expect((await admin.post('/imports/members/preview', { content, mapping })).status).toBe(400);
+  });
+
+  it('checks the type of a hand-picked own field in the dry run (#165)', async () => {
+    const size = (await admin.post('/custom-fields', { key: 'groesse', label: 'Trikotgröße', type: 'select', options: ['S', 'M', 'L'] })).body;
+    const born = (await admin.post('/custom-fields', { key: 'erstmals', label: 'Erstmals dabei', type: 'date' })).body;
+    const content = 'Nachname;Eintrittsdatum;Größe;Seit\nPasst;01.03.2020;M;01.03.2020\nPasstNicht;01.03.2020;XXL;irgendwann\n';
+    const mapping = { Nachname: 'lastName', Eintrittsdatum: 'joinDate', 'Größe': `custom:${size.id}`, Seit: `custom:${born.id}` };
+    const p = await admin.post('/imports/members/preview', { content, mapping });
+    expect(p.status, JSON.stringify(p.body)).toBe(200);
+    expect(p.body.counts).toEqual({ create: 1, update: 0, skip: 0, error: 1 });
+    // Values outside the options are a row error: a mapping of source values to options is still missing.
+    const bad = p.body.rows.find((r: { name: string }) => r.name.startsWith('PasstNicht'));
+    expect(bad.messages).toEqual(expect.arrayContaining([expect.stringContaining('XXL'), expect.stringContaining('irgendwann')]));
+    expect((await admin.post('/imports/members', { content, mapping, planHash: p.body.planHash })).status).toBe(201);
+    const rows = await ctx.db.selectFrom('person').select(['last_name', 'custom']).where('last_name', 'in', ['Passt', 'PasstNicht']).execute();
+    expect(rows).toEqual([{ last_name: 'Passt', custom: { [size.id]: 'M', [born.id]: '2020-03-01' } }]);
+  });
+
   it('refuses a rollback once invoices exist', async () => {
     const r = await importCsv(csv);
     const anna = (await admin.get('/members?q=becker')).body.items[0];
