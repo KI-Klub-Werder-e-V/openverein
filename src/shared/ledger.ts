@@ -48,6 +48,10 @@ export const bookingInput = z.discriminatedUnion('kind', [
 export const journalLine = z.object({ accountId: z.uuid(), accountNumber: z.string(), accountName: z.string(), debitCents: z.number(), creditCents: z.number(), sphere, costCenter: z.string().nullable(), taxRate: z.string().nullable(), text: z.string().nullable() });
 export const journalEntry = z.object({ id: z.uuid(), number: z.number(), date: z.string(), text: z.string(), source: z.string(), reversesNumber: z.number().nullable(), reversedBy: z.number().nullable(), createdBy: z.string().nullable(), createdAt: z.string(), lines: z.array(journalLine) });
 
+/** Opening balance (Anfangsbestand) of a money account; negative for an overdrawn bank account. */
+export const openingBalanceInput = z.object({ accountId: z.uuid(), date: z.iso.date(), amountCents: z.number().int().refine((n) => n !== 0, 'Bitte einen Betrag angeben.') });
+export const openingBalance = z.object({ accountId: z.uuid(), number: z.string(), name: z.string(), entry: z.object({ id: z.uuid(), number: z.number(), date: z.string(), amountCents: z.number() }).nullable() });
+
 export const ledgerSettings = z.object({
   bankAccountId: z.uuid().nullable(),
   cashAccountId: z.uuid().nullable(),

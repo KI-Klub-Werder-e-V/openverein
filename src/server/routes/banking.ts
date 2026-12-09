@@ -3,7 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { allocateInput, bankAccount, bankAccountInput, bankBookInput, bankRule, bankRuleInput, bankTx, importInput, importResult, splitInput } from '../../shared/sepa.ts';
-import { bookingLines, lockJournal, postEntry, reverseEntry } from '../ledger/service.ts';
+import { activeOpening, bookingLines, lockJournal, postEntry, postOpening, reverseEntry } from '../ledger/service.ts';
 import { orgToday } from '../members/query.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
@@ -129,6 +129,15 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
         .returning('id')
         .executeTakeFirstOrThrow();
       await audit(tx, actor.organizationId, actor, { action: 'bank_account.created', entityType: 'bank_account', entityId: a.id, diff: { name: [null, b.name] } });
+      // The opening balance goes into the books too, on the account its payments post to (skipped, never refused, when that is impossible).
+      if (b.openingBalanceCents) {
+        await sql`select ov_seed_ledger(${actor.organizationId}::uuid)`.execute(tx);
+        await lockJournal(tx, actor.organizationId);
+        const s = await tx.selectFrom('ledger_setting').select(['bank_account_id', 'lock_date']).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+        if (s?.bank_account_id && !(s.lock_date && b.openingDate <= s.lock_date) && !(await activeOpening(tx, actor.organizationId, s.bank_account_id))) {
+          await postOpening(tx, actor.organizationId, actor, { accountId: s.bank_account_id, date: b.openingDate, amountCents: b.openingBalanceCents });
+        }
+      }
       return a.id;
     });
     reply.status(201);
