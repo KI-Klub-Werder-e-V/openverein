@@ -138,6 +138,7 @@ export interface SessionTable {
   expires_at: Date;
   user_agent: string | null;
   mfa_at: Date | null;
+  mfa_oidc: Generated<boolean>;
 }
 
 export interface AuditEventTable {

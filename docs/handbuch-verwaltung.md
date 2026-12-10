@@ -25,6 +25,7 @@ Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgab
 - **Kündigung**: im Mitglied „Kündigung erfassen“. OpenVerein schlägt das Austrittsdatum nach der Satzung vor; die Regel stellst Du unter Einstellungen → Verein ein.
 - **Bescheinigung**: „Mitgliedsbescheinigung (PDF)“ im Mitglied.
 - **Listen**: Mitglieder → „Exportieren“ als CSV, PDF zum Ausdrucken oder vCard. Gesperrte Felder fehlen dabei.
+- **Spalten**: Unter „Spalten“ wählst Du, was die Liste zeigt, auch E-Mail, Telefon, Geburtsdatum, Adresse, IBAN und eigene Felder, und schiebst sie mit den Pfeilen in die gewünschte Reihenfolge. „Tabelle (CSV), diese Spalten“ exportiert genau diese Auswahl. Die IBAN siehst Du nur mit SEPA-Recht und eingerichtetem zweiten Faktor.
 
 ## 3. Aufnahme
 
@@ -80,5 +81,5 @@ Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre
 - **Passkey**: Neben dem zweiten Faktor dient er zum Anmelden ganz ohne Passwort und zum Bestätigen kritischer Aktionen. Ein Passkey gehört zu einem Gerät; für Laptop und Handy legst Du je einen an.
 - **Wiederherstellungscodes**: Beim Einrichten des ersten zweiten Faktors bekommst Du zehn Stück, jeder gilt einmal. Bewahre sie außerhalb des Geräts auf — sie sind Dein Weg zurück, wenn das Handy weg ist. Sie funktionieren auch, wenn Dein einziger zweiter Faktor ein Passkey war.
 - **Gerät verloren und keine Codes mehr?** Ein Admin setzt den zweiten Faktor im Zugang zurück (Einstellungen → Zugänge). Das entfernt die Authenticator-App **und** alle Passkeys dieses Zugangs; die Person richtet danach neu ein.
-- **Anmeldung über das Vereins-Konto**: Hat der Verein Konten bei Google Workspace, Microsoft oder Nextcloud, kann ein Admin sie unter Einstellungen → Sicherheit einrichten. Anmelden können sich so nur Zugänge, die es schon gibt.
+- **Anmeldung über das Vereins-Konto**: Hat der Verein Konten bei Google Workspace, Microsoft oder Nextcloud, kann ein Admin sie unter Einstellungen → Sicherheit einrichten. Anmelden können sich so nur Zugänge, die es schon gibt. Hat der Betrieb `OIDC_TRUST_MFA` eingeschaltet und Dein Anbieter MFA erzwungen, fragt OpenVerein danach keinen Code mehr ab; kritische Aktionen bestätigst Du mit einer frischen Anmeldung beim Vereins-Konto.
 - **Offene Anmeldungen** siehst und beendest Du unter Einstellungen → Sicherheit.

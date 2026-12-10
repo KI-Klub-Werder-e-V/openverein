@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, useLocation } from 'react-router';
-import { Bookmark, ChevronDown, Columns3, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, ChevronDown, Columns3, Plus, Trash2, X } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { PAYMENT_METHOD_LABEL } from '../../shared/fees.ts';
@@ -301,46 +301,81 @@ function FacetEditor({ facet: f, params, fields, onSet }: { facet: Facet; params
   );
 }
 
-/** Optional list columns; the choice is kept in this browser. */
+/**
+ * Optional list columns in the chosen order; the choice is kept in this browser. Own fields are `custom:<id>`. A
+ * column the server leaves out for this user (restricted field, no right) stays empty; the export takes the same keys.
+ */
 export const COLUMNS = [
   { key: 'nr', label: 'Nr.' },
   { key: 'groups', label: 'Gruppen' },
   { key: 'status', label: 'Status' },
   { key: 'fee', label: 'Beitrag', perm: 'fees' },
   { key: 'payment', label: 'Zahlung', perm: 'fees' },
+  { key: 'iban', label: 'IBAN', perm: 'sepa' },
   { key: 'open', label: 'Offen', perm: 'invoices' },
   { key: 'join', label: 'Eintritt' },
+  { key: 'exit', label: 'Austritt' },
+  { key: 'email', label: 'E-Mail' },
+  { key: 'phone', label: 'Telefon' },
+  { key: 'birth', label: 'Geburtsdatum' },
+  { key: 'street', label: 'Straße' },
+  { key: 'postal', label: 'PLZ' },
   { key: 'city', label: 'Ort' },
+  { key: 'country', label: 'Land' },
 ] as const;
-export type ColumnKey = (typeof COLUMNS)[number]['key'];
+export type ColumnKey = (typeof COLUMNS)[number]['key'] | `custom:${string}`;
 const DEFAULT_COLUMNS: ColumnKey[] = ['nr', 'groups', 'status', 'fee', 'payment', 'open'];
 const STORE = 'ov.members.columns';
 
+/** Columns that show a restrictable field: offered only when the user may see it. */
+const RESTRICTED_BY: Partial<Record<string, string>> = { email: 'email', phone: 'phone', birth: 'birth_date', iban: 'iban' };
+
 export function useColumns(me: Me) {
-  const allowed = COLUMNS.filter((c) => !('perm' in c) || (me.permissions[c.perm] ?? 'none') !== 'none');
+  const fields = useCustomFields();
+  const allowed: { key: ColumnKey; label: string }[] = [
+    ...COLUMNS.filter((c) => (!('perm' in c) || (me.permissions[c.perm] ?? 'none') !== 'none') && !me.restricted.includes(RESTRICTED_BY[c.key] ?? '') && (c.key !== 'iban' || me.mfa.enrolled)),
+    ...(fields.data ?? []).filter((f) => !f.archived).map((f) => ({ key: `custom:${f.id}` as const, label: f.label })),
+  ];
   const [chosen, setChosen] = useState<ColumnKey[]>(() => {
     try {
       const v = JSON.parse(localStorage.getItem(STORE) ?? 'null');
-      return Array.isArray(v) ? v : DEFAULT_COLUMNS;
+      return Array.isArray(v) ? [...new Set(v as ColumnKey[])] : DEFAULT_COLUMNS;
     } catch {
       return DEFAULT_COLUMNS;
     }
   });
-  const shown = new Set(chosen.filter((k) => allowed.some((c) => c.key === k)));
-  const toggle = (k: ColumnKey) => {
-    const next = shown.has(k) ? chosen.filter((x) => x !== k) : [...chosen, k];
+  const save = (next: ColumnKey[]) => {
     setChosen(next);
     localStorage.setItem(STORE, JSON.stringify(next));
   };
-  return { allowed, shown, toggle };
+  /** The shown columns in their order. */
+  const ordered = chosen.filter((k) => allowed.some((c) => c.key === k));
+  const shown = new Set(ordered);
+  const toggle = (k: ColumnKey) => save(shown.has(k) ? chosen.filter((x) => x !== k) : [...chosen, k]);
+  /** Swaps a shown column with its shown neighbour. */
+  const move = (k: ColumnKey, by: -1 | 1) => {
+    const other = ordered[ordered.indexOf(k) + by];
+    if (!other) return;
+    save(chosen.map((x) => (x === k ? other : x === other ? k : x)));
+  };
+  const label = (k: ColumnKey) => allowed.find((c) => c.key === k)?.label ?? '';
+  return { allowed, ordered, shown, toggle, move, label };
 }
 
 export function ColumnPicker({ columns }: { columns: ReturnType<typeof useColumns> }) {
+  const rest = columns.allowed.filter((c) => !columns.shown.has(c.key));
   return (
     <details className="menu">
       <summary className="btn btn-ghost"><Columns3 size={16} aria-hidden /> Spalten</summary>
-      <div className="menu-list" role="group" aria-label="Spalten">
-        {columns.allowed.map((c) => <label key={c.key} className="check menu-check"><input type="checkbox" checked={columns.shown.has(c.key)} onChange={() => columns.toggle(c.key)} /> {c.label}</label>)}
+      <div className="menu-list column-picker" role="group" aria-label="Spalten">
+        {columns.ordered.map((k, i) => (
+          <div key={k} className="menu-check column-row">
+            <label className="check"><input type="checkbox" checked onChange={() => columns.toggle(k)} /> {columns.label(k)}</label>
+            <button type="button" className="icon-btn" aria-label={`${columns.label(k)} nach vorn`} disabled={i === 0} onClick={() => columns.move(k, -1)}><ArrowUp size={14} aria-hidden /></button>
+            <button type="button" className="icon-btn" aria-label={`${columns.label(k)} nach hinten`} disabled={i === columns.ordered.length - 1} onClick={() => columns.move(k, 1)}><ArrowDown size={14} aria-hidden /></button>
+          </div>
+        ))}
+        {rest.map((c) => <label key={c.key} className="check menu-check"><input type="checkbox" checked={false} onChange={() => columns.toggle(c.key)} /> {c.label}</label>)}
       </div>
     </details>
   );

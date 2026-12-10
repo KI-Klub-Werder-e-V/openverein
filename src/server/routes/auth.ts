@@ -10,7 +10,7 @@ import { destroySession, insertSession, requireActor, setSessionCookie, sha256 }
 import type { AppUser, Db } from '../db.ts';
 import { Problem } from '../http/problem.ts';
 import { blindIndex, decrypt, encrypt } from '../crypto.ts';
-import { level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
+import { type Actor, level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
 import { newSecret, otpauthUri, recoveryCodes, verifyCode } from '../auth/totp.ts';
 import { authenticationOptions, registrationOptions, verifyAssertion, verifyRegistration } from '../auth/webauthn.ts';
 
@@ -25,7 +25,7 @@ const dummyHash = await hashPassword('openverein-timing-equaliser');
 const invalidCredentials = () => new Problem(401, 'invalid-credentials', 'E-Mail oder Passwort stimmen nicht.');
 const publicRoute = { security: [] };
 
-async function meOf(db: Db, user: AppUser, grants?: Grant[]) {
+async function meOf(db: Db, user: AppUser, grants?: Grant[], session?: Actor['mfa']) {
   const org = await db.selectFrom('organization').selectAll().where('id', '=', user.organization_id).executeTakeFirstOrThrow();
   const g = grants ?? (await loadGrants(db, user.id));
   const actor = { kind: 'user' as const, id: user.id, userId: user.id, name: user.name, organizationId: org.id, grants: g };
@@ -37,7 +37,8 @@ async function meOf(db: Db, user: AppUser, grants?: Grant[]) {
     permissions: Object.fromEntries(MODULES.map((m) => [m, level(actor, m)])),
     roles: g.map((x) => x.roleName),
     restricted: [...restrictedFields(actor)],
-    mfa: { required: !config.demoMode && !org.is_demo && mfaRequired(g), enrolled: config.demoMode || org.is_demo || !!user.totp_enabled_at || user.passkey_count > 0 },
+    // This session's second factor may come from the identity provider (#140) instead of TOTP or a passkey.
+    mfa: { required: !config.demoMode && !org.is_demo && mfaRequired(g), enrolled: config.demoMode || org.is_demo || !!user.totp_enabled_at || user.passkey_count > 0 || !!session?.oidc, oidc: !!session?.oidc, totp: !!user.totp_enabled_at, passkey: user.passkey_count > 0 },
     overviewLayout: user.overview_layout as { order: string[]; hidden: string[] },
   };
 }
@@ -224,7 +225,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       await tx.deleteFrom('session').where('user_id', '=', user.id).where('token_hash', '!=', currentSession(req)).execute();
       await tx.deleteFrom('totp_recovery_code').where('user_id', '=', user.id).execute();
       await tx.insertInto('totp_recovery_code').values(codes.map((c) => ({ user_id: user.id, code_hash: blindIndex(`recovery:${c}`) }))).execute();
-      await tx.updateTable('session').set({ mfa_at: new Date() }).where('token_hash', '=', currentSession(req)).execute();
+      await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.totp_enabled', entityType: 'app_user', entityId: user.id });
     });
     return { recoveryCodes: codes };
@@ -239,7 +240,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       await audit(tx, actor.organizationId, actor, { action: used ? `auth.step_up${used === 'recovery' ? '_recovery_code' : ''}` : 'auth.step_up_failed', entityType: 'app_user', entityId: user.id });
       if (used) {
         await tx.updateTable('app_user').set({ failed_logins: 0 }).where('id', '=', user.id).execute();
-        await tx.updateTable('session').set({ mfa_at: new Date() }).where('token_hash', '=', currentSession(req)).execute();
+        await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
         return 'ok' as const;
       }
       // Wrong codes count like wrong sign-ins: a stolen session cannot guess its way to critical actions.
@@ -295,7 +296,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         await tx.insertInto('totp_recovery_code').values(out.map((c) => ({ user_id: actor.id, code_hash: blindIndex(`recovery:${c}`) }))).execute();
       }
       // They just proved a passkey: this session counts as freshly confirmed.
-      await tx.updateTable('session').set({ mfa_at: new Date() }).where('token_hash', '=', currentSession(req)).execute();
+      await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.passkey_registered', entityType: 'app_user', entityId: actor.id });
       return out;
     });
@@ -365,7 +366,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!userId) throw new Problem(400, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
     await db.transaction().execute(async (tx) => {
       await tx.updateTable('app_user').set({ failed_logins: 0 }).where('id', '=', actor.id).execute();
-      await tx.updateTable('session').set({ mfa_at: new Date() }).where('token_hash', '=', currentSession(req)).execute();
+      await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.step_up', entityType: 'app_user', entityId: actor.id });
     });
     return { ok: true };
@@ -374,7 +375,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/auth/sessions', { schema: { tags: ['auth'], summary: 'Meine aktiven Anmeldungen', response: { 200: z.array(z.object({ id: z.string(), current: z.boolean(), userAgent: z.string().nullable(), createdAt: z.string(), lastSeenAt: z.string() })) } } }, async (req) => {
     const actor = requireActor(req);
     if (actor.kind !== 'user' || actor.via) return [];
-    const rows = await db.selectFrom('session').select(['token_hash', 'user_agent', 'created_at', 'last_seen_at']).where('user_id', '=', actor.id).where('expires_at', '>', new Date()).orderBy('last_seen_at', 'desc').execute();
+    const rows = await db.selectFrom('session').select(['token_hash', 'user_agent', 'created_at', 'last_seen_at']).where('user_id', '=', actor.id).where('expires_at', '>', new Date()).$if(!config.oidcTrustMfa, (qb) => qb.where('mfa_oidc', '=', false)).orderBy('last_seen_at', 'desc').execute();
     return rows.map((r) => ({ id: r.token_hash.slice(0, 12), current: r.token_hash === currentSession(req), userAgent: r.user_agent, createdAt: r.created_at.toISOString(), lastSeenAt: r.last_seen_at.toISOString() }));
   });
 
@@ -402,14 +403,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/auth/me', { schema: { tags: ['auth'], summary: 'Das angemeldete Konto mit seinen effektiven Rechten', response: { 200: me } } }, async (req) => {
     const actor = requireActor(req);
     if (actor.kind !== 'user') throw new Problem(400, 'not-a-user', 'API-Schlüssel haben kein Benutzerkonto.');
-    return meOf(db, await db.selectFrom('app_user').selectAll().where('id', '=', actor.id).executeTakeFirstOrThrow(), actor.grants);
+    return meOf(db, await db.selectFrom('app_user').selectAll().where('id', '=', actor.id).executeTakeFirstOrThrow(), actor.grants, actor.mfa);
   });
 
   app.put('/auth/me/overview', { schema: { tags: ['auth'], summary: 'Eigene Übersicht anordnen: Reihenfolge und ausgeblendete Abschnitte', body: overviewLayout, response: { 200: me } } }, async (req) => {
     const actor = requireActor(req);
     if (actor.kind !== 'user') throw new Problem(400, 'not-a-user', 'API-Schlüssel haben kein Benutzerkonto.');
     const u = await db.updateTable('app_user').set({ overview_layout: JSON.stringify({ order: [...new Set(req.body.order)], hidden: [...new Set(req.body.hidden)] }) }).where('id', '=', actor.id).returningAll().executeTakeFirstOrThrow();
-    return meOf(db, u, actor.grants);
+    return meOf(db, u, actor.grants, actor.mfa);
   });
 
   app.post(
