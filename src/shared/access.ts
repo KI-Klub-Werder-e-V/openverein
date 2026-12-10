@@ -196,3 +196,15 @@ export const ACTION_LABEL: Record<string, string> = {
   'auth.oidc_refused': 'Anmeldung über das Vereins-Konto abgelehnt',
   'settings.oidc': 'Anmeldung über das Vereins-Konto geändert',
 };
+
+/** "Kassenwart" → "Kassenwart (Kopie)", then "(Kopie 2)", …: a copy of a copy does not stack suffixes. */
+export function copyName(name: string, roles: { name: string }[]) {
+  const base = name.replace(/ \(Kopie(?: \d+)?\)$/, '');
+  const taken = new Set(roles.map((r) => r.name));
+  for (let n = 1; ; n++) {
+    const suffix = ` (Kopie${n === 1 ? '' : ` ${n}`})`;
+    // Role names are at most 80 characters.
+    const candidate = base.slice(0, 80 - suffix.length).trimEnd() + suffix;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
