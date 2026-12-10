@@ -92,6 +92,8 @@ async function userFromCookie(db: Db, req: FastifyRequest, reply: FastifyReply):
   const token = req.cookies[SESSION_COOKIE];
   if (!token) return null;
   const hashed = sha256(token);
+  // Trust withdrawn: such a session is gone for good, so switching trust back on does not revive it.
+  if (!config.oidcTrustMfa) await db.deleteFrom('session').where('token_hash', '=', hashed).where('mfa_oidc', '=', true).execute();
   const row = await db
     .selectFrom('session')
     .innerJoin('app_user', 'app_user.id', 'session.user_id')
