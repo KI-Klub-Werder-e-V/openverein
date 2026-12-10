@@ -281,7 +281,8 @@ function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; ca
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const d = String(f.get('date'));
+    // A series keeps its date (the field is disabled and not in the form data).
+    const d = o.recurring && scope !== 'this' ? o.date : String(f.get('date') ?? o.date);
     // Only what changed: the server applies every field it gets to the chosen scope, so an untouched field must not
     // carry this occurrence's values onto the whole series.
     const body: Record<string, unknown> = { scope, date: o.date };
@@ -304,7 +305,9 @@ function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; ca
     // Without Rückmeldungen these fields are hidden; they keep their values for when it is switched on again.
     if (rsvp) {
       set('maxParticipants', f.get('max') ? Number(f.get('max')) : null, o.maxParticipants);
-      set('priceCents', f.get('priceCents') && f.get('priceCents') !== '0' ? Number(f.get('priceCents')) : null, o.priceCents);
+      // An unreadable amount (the field marks it) leaves the price as it is instead of clearing it.
+      const price = Number(f.get('priceCents'));
+      if (!Number.isNaN(price)) set('priceCents', f.get('priceCents') && price !== 0 ? price : null, o.priceCents);
       set('childPriceCents', f.get('childUpToAge') ? Number(f.get('childPriceCents') || 0) : null, o.childPriceCents);
       set('childUpToAge', f.get('childUpToAge') ? Number(f.get('childUpToAge')) : null, o.childUpToAge);
     }
@@ -338,7 +341,8 @@ function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; ca
           <select id="cal" name="calendarId" className="select" style={{ width: '100%' }} defaultValue={o.calendarId}>{calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         </div>
         <div className="form-row">
-          <Field label="Datum" name="date" type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+          {/* A series keeps its days (the repetition decides them); only a single date can move. */}
+          <Field label="Datum" name="date" type="date" value={o.recurring && scope !== 'this' ? o.date : day} disabled={o.recurring && scope !== 'this'} hint={o.recurring && scope !== 'this' ? 'Die Tage der Serie legt die Wiederholung fest. Einen einzelnen Termin verschiebst Du mit „Nur diesen Termin“.' : undefined} onChange={(e) => e.target.value && setDay(e.target.value)} />
           <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> Ganztägig</label>
         </div>
         {!allDay && (
