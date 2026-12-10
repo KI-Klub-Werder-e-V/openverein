@@ -42,6 +42,7 @@ export interface OrganizationTable {
   mail_per_minute: Generated<number>;
   mail_paused_reason: string | null;
   electronic_mandates_agreed: Generated<boolean>;
+  mandate_signature: Generated<'off' | 'optional' | 'required'>;
   join_rule: Generated<'application_date' | 'acceptance_date' | 'month_first' | 'next_month_first'>;
   exemption_kind: 'freistellung' | 'feststellung' | null;
   exemption_office: string | null;
@@ -502,6 +503,7 @@ export interface SepaMandateTable {
   imported_from: string | null;
   imported_first_collected: Generated<boolean>;
   imported_last_collected_on: string | null;
+  signature_file_id: Generated<string | null>;
 }
 
 export interface CollectionRunTable {
@@ -749,7 +751,7 @@ export interface FileTable {
   legal_hold: Generated<boolean>;
   previous_id: string | null;
   superseded_at: Date | null;
-  purpose: Generated<'document' | 'receipt' | 'export' | 'photo'>;
+  purpose: Generated<'document' | 'receipt' | 'export' | 'photo' | 'signature'>;
   uploaded_by: string | null;
   created_at: Generated<Date>;
   temporary_since: Generated<Date | null>;
@@ -828,6 +830,9 @@ export interface ApplicationTable {
   decided_by: string | null;
   decided_at: Date | null;
   created_at: Generated<Date>;
+  signature_file_id: Generated<string | null>;
+  signed_at: Generated<Date | null>;
+  signature_ip: Generated<string | null>;
 }
 
 export interface ImportRunTable {

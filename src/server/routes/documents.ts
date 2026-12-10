@@ -69,6 +69,10 @@ export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
     await assertPlace(actor, f, mode);
     // Place, retention and hold belong to the whole document; they change only through its current version.
     if (mode === 'write' && f.superseded_at) throw new Problem(409, 'superseded', 'Das ist eine ältere Fassung. Ändere die aktuelle.');
+    // An online signed mandate is the evidence the bank may ask for; it stays exactly as it was made.
+    if (mode === 'write' && (await db.selectFrom('sepa_mandate').select('id').where('signature_file_id', '=', f.id).executeTakeFirst())) {
+      throw new Problem(409, 'signed-mandate', 'Ein online unterschriebenes Mandat lässt sich nicht ändern oder löschen.', 'Für eine neue Bankverbindung leg ein neues Mandat an.');
+    }
     return f;
   }
 

@@ -35,6 +35,8 @@ export const submission = z.object({
   website: z.string().max(200).optional(),
   consent: z.literal(true, 'Bitte stimme zu, um den Antrag abzuschicken.'),
   data: applicationData,
+  /** the mandate signed on screen: a PNG data URL of at most 200 KB (checked on the server) */
+  signature: z.string().max(280_000, 'Die Unterschrift ist zu groß.').optional(),
 });
 
 export const publicForm = z.object({
@@ -46,6 +48,8 @@ export const publicForm = z.object({
   groups: z.array(z.object({ id: z.uuid(), name: z.string() })),
   feePlans: z.array(z.object({ id: z.uuid(), name: z.string(), amountCents: z.number(), interval: z.string() })),
   askMandate: z.boolean(),
+  /** whether the form shows a signature pad with the mandate */
+  signature: z.enum(['off', 'optional', 'required']),
   creditorId: z.string().nullable(),
   consentText: z.string(),
   privacyUrl: z.string().nullable(),

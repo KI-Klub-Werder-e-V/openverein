@@ -20,6 +20,7 @@ export interface Application {
   duplicates: { memberId: string; name: string; number: string; reason: string }[];
   memberId: string | null;
   reason: string | null;
+  signedAt: string | null;
   createdAt: string;
 }
 
@@ -133,7 +134,7 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
             {a.data.guardian && (<><dt>Erziehungsberechtigt</dt><dd>{a.data.guardian.name}<div className="meta">{a.data.guardian.email}{a.data.guardian.phone && ` · ${a.data.guardian.phone}`}</div></dd></>)}
             <dt>Gruppen</dt><dd>{a.groups.map((g) => g.name).join(', ') || '—'}</dd>
             <dt>Beitrag</dt><dd>{a.feePlan?.name ?? '—'}</dd>
-            <dt>Lastschrift</dt><dd>{a.data.mandate ? <>{a.data.mandate.accountHolder}<div className="meta">{a.data.mandate.iban}</div></> : 'nein'}</dd>
+            <dt>Lastschrift</dt><dd>{a.data.mandate ? <>{a.data.mandate.accountHolder}<div className="meta">{a.data.mandate.iban}</div>{a.signedAt && <div className="meta">online unterschrieben am {new Date(a.signedAt).toLocaleString('de-DE')}</div>}</> : 'nein'}</dd>
             {a.data.note && (<><dt>Anmerkung</dt><dd>{a.data.note}</dd></>)}
             <dt>Einwilligung</dt><dd className="meta">Version {a.consent.version}: {a.consent.text}</dd>
           </dl>

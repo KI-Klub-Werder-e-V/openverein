@@ -1,6 +1,8 @@
 import { isValidBic, isValidCreditorId, isValidIban, normalizeIban } from './iban.ts';
 import { z } from 'zod';
 
+export const MANDATE_SIGNATURE = ['off', 'optional', 'required'] as const;
+
 export const organization = z.object({
   id: z.uuid(),
   /** send back as If-Match when changing (412 when someone changed it meanwhile) */
@@ -38,6 +40,8 @@ export const organization = z.object({
   mailPerMinute: z.number(),
   mailPausedReason: z.string().nullable(),
   electronicMandatesAgreed: z.boolean(),
+  /** drawn signature for the SEPA mandate in the online application */
+  mandateSignature: z.enum(MANDATE_SIGNATURE),
   joinRule: z.enum(['application_date', 'acceptance_date', 'month_first', 'next_month_first']),
   vatId: z.string().nullable(),
   taxNumber: z.string().nullable(),
@@ -96,6 +100,7 @@ export const organizationPatch = z.object({
   mailFromAddress: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254).nullish().or(z.literal('').transform(() => null)).optional(),
   mailPerMinute: z.number().int().min(1).max(1000).optional(),
   electronicMandatesAgreed: z.boolean().optional(),
+  mandateSignature: z.enum(MANDATE_SIGNATURE).optional(),
   joinRule: z.enum(['application_date', 'acceptance_date', 'month_first', 'next_month_first']).optional(),
   vatId: z.preprocess((v) => (typeof v === 'string' ? v.replace(/\s+/g, '').toUpperCase() : v), z.string().regex(/^[A-Z]{2}[A-Z0-9]{2,13}$/, 'Format: Länderkürzel und Nummer, z. B. DE123456789.').nullish().or(z.literal('').transform(() => null))).optional(),
   taxNumber: optText(30),
