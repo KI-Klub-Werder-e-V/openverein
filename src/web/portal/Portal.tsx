@@ -715,7 +715,7 @@ function PortalEvents({ me }: { me: PortalMe }) {
                 ) : e.rsvp ? (
                   <div className="portal-rsvp">
                     {e.maxParticipants !== null && <p className="meta">{e.yesCount}/{e.maxParticipants} Plätze{e.waitlistCount > 0 ? `, ${e.waitlistCount} auf der Warteliste` : ''}</p>}
-                    {me.members.map((m) => {
+                    {me.members.filter((m) => m.features.events).map((m) => {
                       const mine = e.mine.find((x) => x.memberId === m.memberId)?.status;
                       return (
                         <div key={m.memberId} className="actions-row" style={{ marginTop: 'var(--s-2)', alignItems: 'center' }}>

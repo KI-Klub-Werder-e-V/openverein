@@ -132,8 +132,19 @@ describe('portal calendar', () => {
 
     // Lea leaves the club: her link stops for good, also for whoever gets the address next.
     const link = new URL(((await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/calendar-feed', headers: { cookie }, payload: {} })).json() as { url: string }).url).searchParams.get('token')!;
+    const feedOf = () => ctx.app.inject({ url: `/api/v1/ics/portal.ics?token=${encodeURIComponent(link)}` });
+    // Termine switched off and on again: the link survives (empty meanwhile).
+    await admin.patch('/organization', { portalFeatures: { events: false } });
+    expect((await feedOf()).statusCode).toBe(200);
+    await admin.patch('/organization', { portalFeatures: { events: true } });
+    expect((await feedOf()).body).toContain('Sommerfest');
+    // Someone new joins under the same address: Lea's link does not open their calendars.
+    const ben = (await admin.post('/members', { firstName: 'Ben', lastName: 'Neu', email: 'lea@example.org', joinDate: '2024-01-01' })).body;
+    await admin.post('/group-memberships', { memberId: ben.id, groupId: board, validFrom: '2024-01-01' });
+    expect((await feedOf()).body).not.toContain('Vorstandssitzung');
     await ctx.db.updateTable('member').set({ status: 'former', exit_date: '2025-01-01' }).where('id', '=', lea.id).execute();
-    expect((await ctx.app.inject({ url: `/api/v1/ics/portal.ics?token=${encodeURIComponent(link)}` })).statusCode).toBe(404);
+    await ctx.db.updateTable('member').set({ status: 'former', exit_date: '2025-01-01' }).where('id', '=', ben.id).execute();
+    expect((await feedOf()).statusCode).toBe(404);
     expect(await ctx.db.selectFrom('portal_calendar_token').select('id').where('email', '=', 'lea@example.org').execute()).toEqual([]);
   });
 });

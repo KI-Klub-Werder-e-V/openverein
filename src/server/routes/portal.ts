@@ -714,24 +714,25 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return cals.filter((c) => !c.group_ids || c.group_ids.some((g) => groups.includes(g)));
   }
 
-  /** Current memberships under an address with their resolved portal features (used by the login-free ICS feed). */
-  async function membershipsForEmail(orgId: string, email: string) {
+  /** Current memberships under an address with their resolved portal features (used by the login-free ICS feed). Only
+   * people who already existed when the link was made count, so a link cannot pass to the next holder of the address. */
+  async function membershipsForEmail(orgId: string, email: string, linkMadeAt: Date) {
     const members = await db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id')
       .select(['member.id as memberId'])
       .where('member.organization_id', '=', orgId)
       .where((eb) => eb.or([
-        eb(sql`lower(person.email)`, '=', email.toLowerCase()),
-        eb('member.household_id', 'in', eb.selectFrom('household').innerJoin('person as payer', 'payer.id', 'household.payer_person_id').select('household.id').where('household.organization_id', '=', orgId).where(sql<boolean>`lower(payer.email) = lower(${email})`)),
+        eb.and([eb(sql`lower(person.email)`, '=', email.toLowerCase()), eb('person.created_at', '<=', linkMadeAt)]),
+        eb('member.household_id', 'in', eb.selectFrom('household').innerJoin('person as payer', 'payer.id', 'household.payer_person_id').select('household.id').where('household.organization_id', '=', orgId).where(sql<boolean>`lower(payer.email) = lower(${email})`).where('payer.created_at', '<=', linkMadeAt)),
       ]))
       .where('member.status', 'in', [...CURRENT]).execute();
-    if (!members.length) return { memberIds: [] as string[], eventsOn: false };
+    if (!members.length) return { current: false, memberIds: [] as string[] };
     const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', orgId).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
     const today = await orgToday(db, orgId);
     const overrides = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.portal_overrides'])
       .where('group_membership.member_id', 'in', members.map((m) => m.memberId)).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute();
     // Only memberships with Termine switched on count: another household member's groups must not open calendars.
     const on = members.filter((m) => resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>)).events);
-    return { memberIds: on.map((m) => m.memberId), eventsOn: on.length > 0 };
+    return { current: true, memberIds: on.map((m) => m.memberId) };
   }
 
   app.get('/portal/events', { schema: { tags, summary: 'Termine der für mich sichtbaren Kalender in einem Zeitraum', security: [], querystring: z.object({ from: z.iso.date(), to: z.iso.date() }) } }, async (req, reply) => {
@@ -855,21 +856,20 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
   // Login-free ICS subscription for a member: the stored secret (hash only) stands in for the session, so the feed keeps
   // working past the 30-day portal idle. Without a current membership the link ends for good.
   app.get('/ics/portal.ics', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags, summary: 'Persönlicher Mitglieder-Kalender als ICS-Abo (geheimer Link)', security: [], querystring: z.object({ token: z.string().max(200) }) } }, async (req, reply) => {
-    const t = await db.selectFrom('portal_calendar_token').select(['id', 'organization_id', 'email']).where('token_hash', '=', sha256(req.query.token)).executeTakeFirst();
+    const t = await db.selectFrom('portal_calendar_token').select(['id', 'organization_id', 'email', 'created_at']).where('token_hash', '=', sha256(req.query.token)).executeTakeFirst();
     if (!t) throw notFound('Kalender');
-    await db.updateTable('portal_calendar_token').set({ last_used_at: new Date() }).where('id', '=', t.id).execute();
-    const payload = { o: t.organization_id, e: t.email };
-    const org = await db.selectFrom('organization').select(['name', 'time_zone']).where('id', '=', payload.o).executeTakeFirst();
-    reply.header('content-type', 'text/calendar; charset=utf-8').header('cache-control', 'private, max-age=900');
-    if (!org) throw notFound('Kalender');
-    const { memberIds, eventsOn } = await membershipsForEmail(payload.o, payload.e);
-    if (!memberIds.length) {
-      // So it cannot pass to whoever gets the address next.
+    const org = await db.selectFrom('organization').select(['name', 'time_zone']).where('id', '=', t.organization_id).executeTakeFirstOrThrow();
+    const { current, memberIds } = await membershipsForEmail(t.organization_id, t.email, t.created_at);
+    if (!current) {
+      // The membership ended: the link goes for good, so it cannot pass to whoever gets the address next.
       await db.deleteFrom('portal_calendar_token').where('id', '=', t.id).execute();
       throw notFound('Kalender');
     }
-    if (!eventsOn) return ics(org.name, org.time_zone, []);
-    const cals = await calendarsForMembers(payload.o, memberIds);
+    await db.updateTable('portal_calendar_token').set({ last_used_at: new Date() }).where('id', '=', t.id).execute();
+    reply.header('content-type', 'text/calendar; charset=utf-8').header('cache-control', 'private, max-age=900');
+    // Termine switched off: an empty calendar, and the link works again once they are back on.
+    if (!memberIds.length) return ics(org.name, org.time_zone, []);
+    const cals = await calendarsForMembers(t.organization_id, memberIds);
     const events = cals.length ? await db.selectFrom('event').selectAll().where('calendar_id', 'in', cals.map((c) => c.id)).execute() : [];
     return ics(org.name, org.time_zone, events);
   });
