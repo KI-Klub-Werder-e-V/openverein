@@ -92,6 +92,15 @@ describe('sign-in through the club identity provider (OIDC)', () => {
     expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start' })).statusCode).toBe(404);
   });
 
+  it('asks a passkey-only access for its second factor as well', async () => {
+    expect((await admin.put('/settings/oidc', { enabled: true, issuer, clientId: 'openverein', clientSecret: 'geheim', label: 'Vereins-Google' })).status).toBe(200);
+    const invited = await admin.post('/users', { name: 'Olli Oidc', email: 'olli@example.org', grants: [{ roleId: (await admin.get('/roles')).body.find((r: { name: string }) => r.name === 'Trainer:in').id, scopeGroupIds: null }] });
+    await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token: invited.body.inviteToken, password: 'ein-sehr-langes-passwort' } });
+    // A passkey instead of the authenticator app: `passkey_count` is what the route reads, so set just that.
+    await ctx.db.updateTable('app_user').set({ passkey_count: 1 }).where('email', '=', 'olli@example.org').execute();
+    expect((await signInVia('olli@example.org')).headers.location).toMatch(/^\/anmelden#ticket=/);
+  });
+
   it('Codex review G16: follows the provider identity, not a reassigned e-mail address', async () => {
     expect((await admin.put('/settings/oidc', { enabled: true, issuer, clientId: 'openverein', clientSecret: 'geheim', label: 'Vereins-Google' })).status).toBe(200);
     const invited = await admin.post('/users', { name: 'Olli Oidc', email: 'olli@example.org', grants: [{ roleId: (await admin.get('/roles')).body.find((r: { name: string }) => r.name === 'Trainer:in').id, scopeGroupIds: null }] });

@@ -72,6 +72,9 @@ Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre
 
 ## 10. Sicherheit
 
-- **Zweiter Faktor** (Einstellungen → Sicherheit): Pflicht für alle mit Finanzrechten.
+- **Zweiter Faktor** (Einstellungen → Sicherheit): Pflicht für alle mit Finanzrechten. Zwei Arten stehen zur Wahl und gelten gleich viel — eine **Authenticator-App** (sechsstelliger Code) oder ein **Passkey** (Fingerabdruck, Gesicht oder Geräte-PIN). Du kannst auch beides einrichten.
+- **Passkey**: Neben dem zweiten Faktor dient er zum Anmelden ganz ohne Passwort und zum Bestätigen kritischer Aktionen. Ein Passkey gehört zu einem Gerät; für Laptop und Handy legst Du je einen an.
+- **Wiederherstellungscodes**: Beim Einrichten des ersten zweiten Faktors bekommst Du zehn Stück, jeder gilt einmal. Bewahre sie außerhalb des Geräts auf — sie sind Dein Weg zurück, wenn das Handy weg ist. Sie funktionieren auch, wenn Dein einziger zweiter Faktor ein Passkey war.
+- **Gerät verloren und keine Codes mehr?** Ein Admin setzt den zweiten Faktor im Zugang zurück (Einstellungen → Zugänge). Das entfernt die Authenticator-App **und** alle Passkeys dieses Zugangs; die Person richtet danach neu ein.
 - **Anmeldung über das Vereins-Konto**: Hat der Verein Konten bei Google Workspace, Microsoft oder Nextcloud, kann ein Admin sie unter Einstellungen → Sicherheit einrichten. Anmelden können sich so nur Zugänge, die es schon gibt.
 - **Offene Anmeldungen** siehst und beendest Du unter Einstellungen → Sicherheit.
