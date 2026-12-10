@@ -3,6 +3,8 @@ import { processJobs } from '../src/server/jobs/worker.ts';
 import { refreshMemberStatuses } from '../src/server/members/status.ts';
 import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
+// Always eight years old, so the age brackets below never age out of the test.
+const childBirthDate = `${new Date().getFullYear() - 8}-01-01`;
 const ctx = await testApp();
 afterAll(() => ctx.close());
 
@@ -362,5 +364,136 @@ describe('review fixes', () => {
     const org = (await ctx.db.selectFrom('member').select('organization_id').where('id', '=', m).executeTakeFirstOrThrow()).organization_id;
     await ctx.db.transaction().execute((tx) => anonymise(tx, org, person));
     expect(await ctx.db.selectFrom('contact_log').select('id').where('person_id', '=', person).execute()).toHaveLength(0);
+  });
+});
+
+describe('Beitragspflicht-Filter', () => {
+  const ids = (res: { body: { items: { id: string }[] } }) => res.body.items.map((x) => x.id);
+
+  it('filters by fee liability and by a specific fee plan', async () => {
+    const liable = await member({ firstName: 'Bea', lastName: 'Zahlt' });
+    const free = await member({ firstName: 'Kai', lastName: 'Frei' });
+    const plan = await admin.post('/fee-plans', { name: 'Erwachsene', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } });
+    expect(plan.status).toBe(201);
+    expect((await admin.post(`/members/${liable.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+
+    expect(ids(await admin.get('/members?fee=active'))).toEqual([liable.id]);
+    expect(ids(await admin.get('/members?fee=none'))).toEqual([free.id]);
+    expect(ids(await admin.get(`/members?fee=${plan.body.id}`))).toEqual([liable.id]);
+
+    const other = await admin.post('/fee-plans', { name: 'Jugend', version: { validFrom: '2020-01-01', amountCents: 6000, intervalMonths: 12 } });
+    expect((await admin.get(`/members?fee=${other.body.id}`)).body.total).toBe(0);
+  });
+
+  it('counts an assigned fee as beitragsfrei when it actually costs 0 (age bracket or override)', async () => {
+    // "Kinder bis 17 frei": base 120 €, but age bracket up to 17 is 0 €.
+    const plan = await admin.post('/fee-plans', { name: 'Kinderfrei', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12, ageBrackets: [{ upToAge: 17, amountCents: 0 }] } });
+    expect(plan.status, JSON.stringify(plan.body)).toBe(201);
+    const adult = await member({ firstName: 'Alt', lastName: 'Erwachsen', birthDate: '1980-01-01' });
+    const child = await member({ firstName: 'Jung', lastName: 'Kind', birthDate: childBirthDate });
+    const overridden = await member({ firstName: 'Null', lastName: 'Override', birthDate: '1980-01-01' });
+    expect((await admin.post(`/members/${adult.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    expect((await admin.post(`/members/${child.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    expect((await admin.post(`/members/${overridden.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01', overrideCents: 0, overrideReason: 'Ehrenmitglied' })).status).toBe(201);
+
+    // Only the adult actually owes > 0; the child (bracket 0) and the 0-override member are beitragsfrei.
+    expect(ids(await admin.get('/members?fee=active'))).toEqual([adult.id]);
+    const none = ids(await admin.get('/members?fee=none'));
+    expect(none).toContain(child.id);
+    expect(none).toContain(overridden.id);
+    expect(none).not.toContain(adult.id);
+    // The plan filter stays assignment-based: all three are on the plan regardless of amount.
+    expect((await admin.get(`/members?fee=${plan.body.id}`)).body.total).toBe(3);
+  });
+
+  it('counts a matching age bracket over 0 € as beitragspflichtig and picks the right bracket by age', async () => {
+    // Base 0 €, so only a matching bracket can make someone liable; two brackets so the >0 one is not the first.
+    const plan = await admin.post('/fee-plans', { name: 'Gestaffelt', version: { validFrom: '2020-01-01', amountCents: 0, intervalMonths: 12, ageBrackets: [{ upToAge: 12, amountCents: 0 }, { upToAge: 99, amountCents: 6000 }] } });
+    expect(plan.status, JSON.stringify(plan.body)).toBe(201);
+    const adult = await member({ firstName: 'Anna', lastName: 'Erwachsen', birthDate: '1980-01-01' }); // → 99er-Stufe, 60 €
+    const kid = await member({ firstName: 'Kurt', lastName: 'Klein', birthDate: childBirthDate }); // → 12er-Stufe, 0 €
+    expect((await admin.post(`/members/${adult.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    expect((await admin.post(`/members/${kid.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+
+    expect(ids(await admin.get('/members?fee=active'))).toEqual([adult.id]);
+    expect(ids(await admin.get('/members?fee=none'))).toContain(kid.id);
+  });
+
+  it('treats expired and future assignments as beitragsfrei', async () => {
+    const plan = await admin.post('/fee-plans', { name: 'Standard', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } });
+    expect(plan.status).toBe(201);
+    const expired = await member({ firstName: 'Ex', lastName: 'Gelaufen' });
+    const future = await member({ firstName: 'Fritz', lastName: 'Zukunft' });
+    expect((await admin.post(`/members/${expired.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01', validTo: '2024-12-31' })).status).toBe(201);
+    expect((await admin.post(`/members/${future.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2099-01-01' })).status).toBe(201);
+
+    expect((await admin.get('/members?fee=active')).body.total).toBe(0);
+    const none = ids(await admin.get('/members?fee=none'));
+    expect(none).toContain(expired.id);
+    expect(none).toContain(future.id);
+  });
+
+  it('counts add-on assignments too, as the fee engine bills every assignment', async () => {
+    const plan = await admin.post('/fee-plans', { name: 'Zusatz', version: { validFrom: '2020-01-01', amountCents: 5000, intervalMonths: 12 } });
+    expect(plan.status).toBe(201);
+    const addon = await member({ firstName: 'Zoe', lastName: 'Zusatz' });
+    expect((await admin.post(`/members/${addon.id}/fee-assignments`, { feePlanId: plan.body.id, isMain: false, validFrom: '2024-01-01' })).status).toBe(201);
+
+    expect(ids(await admin.get('/members?fee=active'))).toEqual([addon.id]);
+    expect(ids(await admin.get(`/members?fee=${plan.body.id}`))).toEqual([addon.id]);
+  });
+
+  it('Review: a fee paused or reduced to 0 today, or a one-off plan, is beitragsfrei', async () => {
+    const plan = await admin.post('/fee-plans', { name: 'Jahresbeitrag', version: { validFrom: '2020-01-01', amountCents: 6000, intervalMonths: 12 } });
+    const once = await admin.post('/fee-plans', { name: 'Aufnahmegebühr', version: { validFrom: '2020-01-01', amountCents: 2000, intervalMonths: null } });
+    expect(once.status, JSON.stringify(once.body)).toBe(201);
+    const paused = await member({ firstName: 'Paula', lastName: 'Pause' });
+    const reduced = await member({ firstName: 'Rudi', lastName: 'Rabatt' });
+    const half = await member({ firstName: 'Hanna', lastName: 'Halb' });
+    const oneOff = await member({ firstName: 'Olaf', lastName: 'Einmal' });
+    for (const m of [paused, reduced, half]) expect((await admin.post(`/members/${m.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    expect((await admin.post(`/members/${oneOff.id}/fee-assignments`, { feePlanId: once.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();
+    const adjust = async (memberId: string, v: { kind: 'pause' | 'reduction'; reduction_percent?: number; reduction_cents?: number }) => {
+      const fa = await ctx.db.selectFrom('fee_assignment').select('id').where('member_id', '=', memberId).executeTakeFirstOrThrow();
+      await ctx.db.insertInto('fee_adjustment').values({ organization_id: org.id, assignment_id: fa.id, starts_on: '2020-01-01', ends_on: '2099-12-31', reason: 'Test', ...v }).execute();
+    };
+    await adjust(paused.id, { kind: 'pause' });
+    await adjust(reduced.id, { kind: 'reduction', reduction_percent: 100 });
+    await adjust(half.id, { kind: 'reduction', reduction_percent: 50 });
+    const fixed = await member({ firstName: 'Fritz', lastName: 'Fest' });
+    expect((await admin.post(`/members/${fixed.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    await adjust(fixed.id, { kind: 'reduction', reduction_cents: 6000 });
+    // Left the club, but the assignment was never ended: the engine bills nothing after the exit.
+    const left = await member({ firstName: 'Lea', lastName: 'Weg' });
+    expect((await admin.post(`/members/${left.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    await ctx.db.updateTable('member').set({ exit_date: '2025-01-31' }).where('id', '=', left.id).execute();
+
+    expect(ids(await admin.get('/members?fee=active'))).toEqual([half.id]);
+    const none = ids(await admin.get('/members?fee=none'));
+    for (const m of [paused, reduced, oneOff, fixed]) expect(none).toContain(m.id);
+    expect(ids(await admin.get('/members?fee=active&includeFormer=true'))).not.toContain(left.id);
+  });
+
+  it('falls back to the base amount without a birth date, and is beitragsfrei when no price version applies yet', async () => {
+    const withBrackets = await admin.post('/fee-plans', { name: 'MitStufen', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12, ageBrackets: [{ upToAge: 17, amountCents: 0 }] } });
+    expect(withBrackets.status, JSON.stringify(withBrackets.body)).toBe(201);
+    const noBirth = await member({ firstName: 'Ohne', lastName: 'Geburtsdatum' }); // kein birthDate → keine Stufe greift → Grundbetrag 120 €
+    expect((await admin.post(`/members/${noBirth.id}/fee-assignments`, { feePlanId: withBrackets.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+
+    const futurePriced = await admin.post('/fee-plans', { name: 'ErstSpaeter', version: { validFrom: '2099-01-01', amountCents: 9000, intervalMonths: 12 } });
+    expect(futurePriced.status).toBe(201);
+    const pending = await member({ firstName: 'Paul', lastName: 'Preislos' });
+    expect((await admin.post(`/members/${pending.id}/fee-assignments`, { feePlanId: futurePriced.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+
+    const active = ids(await admin.get('/members?fee=active'));
+    expect(active).toContain(noBirth.id); // Grundbetrag greift ohne Alter
+    expect(active).not.toContain(pending.id); // noch keine gültige Preisversion
+    expect(ids(await admin.get('/members?fee=none'))).toContain(pending.id);
+  });
+
+  it('refuses the fee facet without the fees permission', async () => {
+    const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Trainer:in') });
+    expect((await trainer.get('/members?fee=active')).status).toBe(403);
   });
 });
