@@ -223,7 +223,7 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
                   <li key={a.id} style={{ gridTemplateColumns: '6.5rem 1fr auto' }}>
                     <time>{formatDate(a.bookedOn)}</time>
                     <span style={a.status === 'reversed' ? { textDecoration: 'line-through', color: 'var(--ink-3)' } : undefined}>
-                      <span className="num">{euro(a.amountCents)}</span> · {{ cash: 'bar', transfer: 'Überweisung', direct_debit: 'Lastschrift', other: 'sonstige', write_off: 'ausgebucht' }[a.method]}{a.note && ` · ${a.note}`}
+                      <span className="num">{euro(a.amountCents)}</span> · {{ cash: 'bar', transfer: 'Überweisung', direct_debit: 'Lastschrift', other: 'sonstige', write_off: 'ausgebucht', paypal: 'PayPal' }[a.method]}{a.note && ` · ${a.note}`}
                     </span>
                     {canWrite && a.status === 'confirmed' && <button className="btn btn-ghost" onClick={() => void reverse(a.id)}>Zurücknehmen</button>}
                   </li>
@@ -262,7 +262,7 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
                     <Field label="Eingegangen am" name="bookedOn" type="date" defaultValue={todayLocal()} />
                   </div>
                   <div className="form-row">
-                    <div className="field"><label htmlFor="pm">Art</label><select id="pm" name="method" className="select" style={{ width: '100%' }}><option value="transfer">Überweisung</option><option value="cash">bar</option><option value="other">sonstige</option></select></div>
+                    <div className="field"><label htmlFor="pm">Art</label><select id="pm" name="method" className="select" style={{ width: '100%' }}><option value="transfer">Überweisung</option><option value="cash">bar</option><option value="paypal">PayPal</option><option value="other">sonstige</option></select></div>
                     <Field label="Notiz" name="note" />
                   </div>
                   <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Zahlung buchen</button><button type="button" className="btn btn-ghost" onClick={() => setForm(null)}>Abbrechen</button></div>

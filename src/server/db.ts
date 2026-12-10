@@ -85,6 +85,11 @@ export interface OrganizationTable {
   oidc_client_id: string | null;
   oidc_client_secret_encrypted: string | null;
   oidc_label: string | null;
+  paypal_enabled: Generated<boolean>;
+  paypal_env: Generated<'sandbox' | 'live'>;
+  paypal_client_id: string | null;
+  paypal_client_secret_encrypted: string | null;
+  paypal_webhook_id: string | null;
 }
 
 export interface AppUserTable {
@@ -441,7 +446,7 @@ export interface AllocationTable {
   invoice_id: string;
   amount_cents: number;
   booked_on: string;
-  method: 'cash' | 'transfer' | 'direct_debit' | 'other' | 'write_off';
+  method: 'cash' | 'transfer' | 'direct_debit' | 'other' | 'write_off' | 'paypal';
   note: string | null;
   status: Generated<'confirmed' | 'reversed'>;
   created_by: string | null;
@@ -451,6 +456,20 @@ export interface AllocationTable {
   collection_item_id: Generated<string | null>;
   import_run_id: Generated<string | null>;
   journal_entry_id: string | null;
+}
+
+export interface PaypalPaymentTable {
+  id: Generated<string>;
+  organization_id: string;
+  invoice_id: string;
+  amount_cents: number;
+  status: Generated<'open' | 'paid'>;
+  paypal_order_id: string | null;
+  paypal_capture_id: string | null;
+  capture_started_at: Date | null;
+  allocation_id: string | null;
+  created_at: Generated<Date>;
+  paid_at: Date | null;
 }
 
 export interface DunningEventTable {
@@ -910,6 +929,7 @@ export interface LedgerSettingTable {
   datev_client: number | null;
   datev_account_length: Generated<number>;
   fiscal_year_start_month: Generated<number>;
+  paypal_account_id: string | null;
 }
 
 export interface DatevExportTable {
@@ -1087,6 +1107,7 @@ export interface Database {
   invoice_line: InvoiceLineTable;
   assessment: AssessmentTable;
   allocation: AllocationTable;
+  paypal_payment: PaypalPaymentTable;
   dunning_event: DunningEventTable;
   bank_account: BankAccountTable;
   sepa_mandate: SepaMandateTable;

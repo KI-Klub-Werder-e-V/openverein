@@ -11,7 +11,7 @@ import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db, DunningLevel, InvoiceKind, InvoiceStatus } from '../db.ts';
 import { forbidden, notFound, Problem } from '../http/problem.ts';
-import { cancelInvoice, createDraft, DUNNABLE_KINDS, insertLines, issueInvoice, RECEIVABLE_KINDS, refreshPayment, storedPdf, type IssueSnapshot } from '../invoices/service.ts';
+import { cancelInvoice, createDraft, DUNNABLE_KINDS, insertAllocation, insertLines, issueInvoice, RECEIVABLE_KINDS, refreshPayment, storedPdf, type IssueSnapshot } from '../invoices/service.ts';
 import { loadMemberRow, orgToday, scopePredicate } from '../members/query.ts';
 import { assertNotLive } from '../sepa/live.ts';
 import { requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
@@ -307,9 +307,9 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
       if (req.body.amountCents > open) {
         throw new Problem(400, 'overpayment', 'Der Betrag ist höher als der offene Betrag.', `Offen sind ${(open / 100).toFixed(2).replace('.', ',')} €.`, { errors: [{ field: 'amountCents', message: 'Höher als der offene Betrag.' }] });
       }
-      const a = await tx.insertInto('allocation').values({ organization_id: actor.organizationId, invoice_id: inv.id, amount_cents: req.body.amountCents, booked_on: req.body.bookedOn, method: req.body.method, note: req.body.note ?? null, created_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
+      const allocationId = await insertAllocation(tx, { organizationId: actor.organizationId, invoiceId: inv.id, amountCents: req.body.amountCents, bookedOn: req.body.bookedOn, method: req.body.method, note: req.body.note ?? null, createdBy: actor.userId });
       await refreshPayment(tx, inv.id);
-      await audit(tx, actor.organizationId, actor, { action: 'invoice.payment', entityType: 'invoice', entityId: inv.id, diff: { allocation: [null, a.id], amountCents: [null, req.body.amountCents] } });
+      await audit(tx, actor.organizationId, actor, { action: 'invoice.payment', entityType: 'invoice', entityId: inv.id, diff: { allocation: [null, allocationId], amountCents: [null, req.body.amountCents] } });
     });
     reply.status(201);
     return detail(actor, req.params.id);

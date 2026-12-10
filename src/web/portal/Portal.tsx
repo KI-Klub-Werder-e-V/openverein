@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
+import { Navigate, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Bot, CalendarDays, Camera, FileText, Home, LogOut, Receipt, ReceiptText, Wallet } from 'lucide-react';
 import { EXPENSE_STATUS_LABEL } from '../../shared/expenses.ts';
 import { AgentTokens } from '../components/AgentTokens.tsx';
@@ -41,7 +41,7 @@ interface PortalMember {
   resignationProposal: string | null;
 }
 interface PortalMe { email: string; documents: boolean; agentTokens: boolean; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
-interface PortalInvoice { id: string; number: string; kind: string; status: string; issueDate: string; dueDate: string | null; totalCents: number; openCents: number; directDebit: boolean }
+interface PortalInvoice { id: string; number: string; kind: string; status: string; issueDate: string; dueDate: string | null; totalCents: number; openCents: number; directDebit: boolean; paypal?: boolean }
 
 const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const STATUS = { active: 'Mitglied', future: 'Mitglied ab', resigned: 'Gekündigt zum' } as const;
@@ -362,9 +362,42 @@ function PortalInvoices() {
   useTitle('Rechnungen');
   const { data } = useQuery({ queryKey: ['portal-invoices'], queryFn: () => api<PortalInvoice[]>('/portal/invoices') });
   const [qr, setQr] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const qc = useQueryClient();
+  const [paying, setPaying] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'warn' | 'error'; text: string } | null>(params.get('abgebrochen') ? { kind: 'warn', text: 'Du hast die Zahlung bei PayPal abgebrochen. Es wurde nichts abgebucht.' } : null);
+  // Back from PayPal: capture once (StrictMode runs effects twice; the capture is idempotent, the ref spares a call).
+  // Only an id: the value goes into a request path.
+  const returned = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.get('zahlung') ?? '') ? params.get('zahlung') : null;
+  useEffect(() => {
+    if (params.get('abgebrochen')) setParams({}, { replace: true });
+  }, [params, setParams]);
+  const captured = useRef<string | null>(null);
+  useEffect(() => {
+    if (!returned || captured.current === returned) return;
+    captured.current = returned;
+    setParams({}, { replace: true });
+    setNotice({ kind: 'ok', text: 'Wir bestätigen Deine Zahlung bei PayPal …' });
+    api<{ status: 'paid' | 'unclear' }>(`/portal/paypal/${returned}/capture`, { method: 'POST', body: {} })
+      .then((r) => setNotice(r.status === 'paid' ? { kind: 'ok', text: 'Danke, Deine Zahlung ist eingegangen.' } : { kind: 'warn', text: 'PayPal hat noch nicht bestätigt. Falls Du bezahlt hast: Wir prüfen den Eingang automatisch. Bitte zahl nicht noch einmal.' }))
+      .catch((e: unknown) => setNotice({ kind: 'error', text: e instanceof ApiError ? `${e.problem.title} ${e.problem.detail ?? ''}`.trim() : 'Die Zahlung ließ sich nicht bestätigen.' }))
+      .finally(() => void qc.invalidateQueries({ queryKey: ['portal-invoices'] }));
+  }, [returned, setParams, qc]);
+  async function payWithPaypal(id: string) {
+    setPaying(id);
+    setNotice(null);
+    try {
+      const r = await api<{ url: string }>(`/portal/invoices/${id}/paypal`, { method: 'POST', body: {} });
+      window.location.assign(r.url);
+    } catch (e) {
+      setPaying(null);
+      setNotice({ kind: 'error', text: e instanceof ApiError ? `${e.problem.title} ${e.problem.detail ?? ''}`.trim() : 'PayPal ist gerade nicht erreichbar.' });
+    }
+  }
   return (
     <>
       <h1 className="portal-h1">Rechnungen</h1>
+      {notice && <div className={`alert alert-${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</div>}
       {data?.length === 0 && <p className="muted">Noch keine Rechnungen.</p>}
       <ul className="portal-list">
         {data?.map((i) => (
@@ -376,6 +409,7 @@ function PortalInvoices() {
             <div className="actions-row" style={{ marginTop: 'var(--s-2)' }}>
               <a className="btn btn-ghost" href={`/api/v1/portal/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer">PDF</a>
               {i.openCents > 0 && !i.directDebit && <button className="btn btn-ghost" aria-expanded={qr === i.id} onClick={() => setQr(qr === i.id ? null : i.id)}>Mit Banking-App bezahlen</button>}
+              {i.paypal && <button className="btn btn-ghost" disabled={paying !== null} onClick={() => void payWithPaypal(i.id)}>{paying === i.id ? 'Weiter zu PayPal …' : 'Mit PayPal bezahlen'}</button>}
             </div>
             {qr === i.id && (
               <figure className="portal-qr">

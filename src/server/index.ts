@@ -1,3 +1,4 @@
+import { checkUnclearPayments } from './payments/service.ts';
 import { buildApp } from './app.ts';
 import { config } from './config.ts';
 import { assertDataKey } from './crypto.ts';
@@ -78,6 +79,10 @@ const refresh = () =>
   ]).catch((err) => app.log.error(err));
 await refresh();
 setInterval(refresh, 60 * 60 * 1000).unref();
+// PayPal captures with an unclear outcome: settled with PayPal hourly, off the start path (each call has its own timeout).
+const paypalCheck = () => void checkUnclearPayments(db, (msg) => app.log.warn(msg)).then((n) => n && app.log.info(`${n} PayPal payments settled`), (err) => app.log.error(err));
+paypalCheck();
+setInterval(paypalCheck, 60 * 60 * 1000).unref();
 startMailWorker(db, config.publicUrl, (err) => app.log.error(err));
 startJobWorker(db, (err) => app.log.error(err));
 startWebhookWorker(db, (err) => app.log.error(err));

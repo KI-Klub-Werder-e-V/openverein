@@ -92,7 +92,7 @@ export const invoiceQuery = z.object({
 export const paymentInput = z.object({
   amountCents: cents.refine((c) => c > 0, 'Betrag muss größer als 0 sein.'),
   bookedOn: z.iso.date(),
-  method: z.enum(['cash', 'transfer', 'direct_debit', 'other']),
+  method: z.enum(['cash', 'transfer', 'direct_debit', 'other', 'paypal']),
   note: z.string().trim().max(200).nullish(),
 });
 

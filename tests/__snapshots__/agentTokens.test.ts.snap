@@ -185,6 +185,7 @@ exports[`limit and operation ids > gives every operation a unique, stable id 1`]
   "getReportsHonours",
   "getRoles",
   "getSettingsOidc",
+  "getSettingsPaypal",
   "getSetup",
   "getTasks",
   "getTasksAssignees",
@@ -375,7 +376,9 @@ exports[`limit and operation ids > gives every operation a unique, stable id 1`]
   "postPortalChangeRequests",
   "postPortalExpenses",
   "postPortalExpensesFiles",
+  "postPortalInvoicesIdPaypal",
   "postPortalOauthConsent",
+  "postPortalPaypalPaymentIdCapture",
   "postPortalPollsIdVote",
   "postPortalProfilesMemberIdPhoto",
   "postPortalResignation",
@@ -424,6 +427,7 @@ exports[`limit and operation ids > gives every operation a unique, stable id 1`]
   "putProfileTypes",
   "putReceiptsId",
   "putSettingsOidc",
+  "putSettingsPaypal",
   "putWorkHoursSettings",
 ]
 `;
