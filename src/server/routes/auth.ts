@@ -296,7 +296,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         await tx.insertInto('totp_recovery_code').values(out.map((c) => ({ user_id: actor.id, code_hash: blindIndex(`recovery:${c}`) }))).execute();
       }
       // They just proved a passkey: this session counts as freshly confirmed.
-      await tx.updateTable('session').set({ mfa_at: new Date() }).where('token_hash', '=', currentSession(req)).execute();
+      await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.passkey_registered', entityType: 'app_user', entityId: actor.id });
       return out;
     });
@@ -366,7 +366,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!userId) throw new Problem(400, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
     await db.transaction().execute(async (tx) => {
       await tx.updateTable('app_user').set({ failed_logins: 0 }).where('id', '=', actor.id).execute();
-      await tx.updateTable('session').set({ mfa_at: new Date() }).where('token_hash', '=', currentSession(req)).execute();
+      await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.step_up', entityType: 'app_user', entityId: actor.id });
     });
     return { ok: true };
