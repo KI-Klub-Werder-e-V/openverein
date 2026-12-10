@@ -288,6 +288,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       // The first second factor of any kind hands out ten recovery codes, just like TOTP setup.
       let out: string[] | undefined;
       if (!hadSecondFactor) {
+        // As with TOTP setup: sessions that only ever passed the password end here.
+        await tx.deleteFrom('session').where('user_id', '=', actor.id).where('token_hash', '!=', currentSession(req)).execute();
         out = recoveryCodes();
         await tx.deleteFrom('totp_recovery_code').where('user_id', '=', actor.id).execute();
         await tx.insertInto('totp_recovery_code').values(out.map((c) => ({ user_id: actor.id, code_hash: blindIndex(`recovery:${c}`) }))).execute();
@@ -336,6 +338,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     const outcome = await db.transaction().execute(async (tx) => {
       const user = await tx.selectFrom('app_user').selectAll().where('id', '=', userId).where('status', '=', 'active').forUpdate().executeTakeFirst();
       if (!user) return null;
+      // As with the password: an access signs in only on its own club's address.
+      if (config.multiTenant && (await tx.selectFrom('organization').select('hostname').where('id', '=', user.organization_id).executeTakeFirst())?.hostname !== req.hostname.toLowerCase().replace(/:\d+$/, '')) return null;
       if (user.locked_until && user.locked_until > new Date()) throw new Problem(401, 'locked', 'Dieses Konto ist vorübergehend gesperrt. Bitte versuch es später erneut.');
       await tx.updateTable('app_user').set({ failed_logins: 0, locked_until: null, last_login_at: new Date() }).where('id', '=', user.id).execute();
       await audit(tx, user.organization_id, userActor(user), { action: 'auth.login', entityType: 'app_user', entityId: user.id });

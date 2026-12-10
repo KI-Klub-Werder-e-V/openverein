@@ -133,6 +133,8 @@ export async function verifyAssertion(db: Db, req: FastifyRequest, reply: Fastif
     return null;
   }
   if (!verification.verified) return null;
-  await db.updateTable('webauthn_credential').set({ counter: verification.authenticationInfo.newCounter, last_used_at: new Date() }).where('id', '=', cred.id).execute();
-  return cred.user_id;
+  // Only forward: of two concurrent sign-ins with the same counter, or a cloned authenticator, one is refused.
+  const n = verification.authenticationInfo.newCounter;
+  const r = await db.updateTable('webauthn_credential').set({ counter: n, last_used_at: new Date() }).where('id', '=', cred.id).where('counter', n > 0 ? '<' : '=', n).executeTakeFirst();
+  return Number(r.numUpdatedRows) ? cred.user_id : null;
 }

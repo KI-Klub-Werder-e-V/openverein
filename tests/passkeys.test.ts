@@ -100,9 +100,13 @@ describe('Passkeys', () => {
     expect((await kasse.get('/auth/me')).body.mfa).toEqual({ required: true, enrolled: false });
     expect((await kasse.get('/invoices')).status).toBe(403); // finance closed until a second factor exists
 
+    // A second session that only ever passed the password (say, a stolen one) ends with the first passkey.
+    const other = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'kasse@example.org', password: 'ein-sehr-langes-passwort' } });
+    const otherCookie = `ov_session=${other.cookies.find((c) => c.name === 'ov_session')!.value}`;
     const verify = await registerPasskey(cookie, new SoftAuthenticator(), 'ein-sehr-langes-passwort');
     expect(verify.statusCode).toBe(200);
     expect(verify.json().recoveryCodes).toHaveLength(10);
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: otherCookie } })).statusCode).toBe(401);
 
     expect((await kasse.get('/auth/me')).body.mfa.enrolled).toBe(true);
     expect((await kasse.get('/invoices')).status).toBe(200); // a passkey satisfies the finance MFA duty

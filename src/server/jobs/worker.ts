@@ -22,13 +22,13 @@ const MAX_ATTEMPTS = 2;
 
 /** The starting user as they are now: a deactivated account or a removed role stops the job. */
 async function currentActor(db: Db, job: Job, lock = false): Promise<Actor> {
-  const user = job.created_by ? await db.selectFrom('app_user').innerJoin('organization', 'organization.id', 'app_user.organization_id').select(['app_user.id', 'app_user.name', 'app_user.status', 'app_user.organization_id', 'app_user.totp_enabled_at', 'organization.is_demo']).where('app_user.id', '=', job.created_by).executeTakeFirst() : undefined;
+  const user = job.created_by ? await db.selectFrom('app_user').innerJoin('organization', 'organization.id', 'app_user.organization_id').select(['app_user.id', 'app_user.name', 'app_user.status', 'app_user.organization_id', 'app_user.totp_enabled_at', 'app_user.passkey_count', 'organization.is_demo']).where('app_user.id', '=', job.created_by).executeTakeFirst() : undefined;
   if (!user || user.status !== 'active' || user.organization_id !== job.organization_id) throw new JobError('Das Konto, das die Aufgabe gestartet hat, ist nicht mehr aktiv.');
   const grants = await loadGrants(db, user.id);
   // The second factor as it is now, as for a session: a reset second factor closes finance data to the job too. No
   // fresh confirmation (`at`): a job never passes a step-up check.
   const demo = config.demoMode || user.is_demo;
-  const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at, at: null };
+  const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at || user.passkey_count > 0, at: null };
   if (!job.token_id) return { kind: 'user', id: user.id, userId: user.id, name: user.name, organizationId: job.organization_id, grants, mfa };
   // Started by an agent: its token's narrowed rights, and a revoked or expired token stops the job.
   const q = db.selectFrom('personal_token').selectAll().where('id', '=', job.token_id).where('revoked_at', 'is', null).where('expires_at', '>', new Date());
