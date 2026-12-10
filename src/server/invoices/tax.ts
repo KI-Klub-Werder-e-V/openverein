@@ -14,15 +14,15 @@ export const TAX_NOTE = {
 
 /**
  * Echter Mitgliedsbeitrag: eine Beitragsrechnung (oder deren Storno, das die Beitragslauf-Kennung erbt), deren
- * Positionen ohne Umsatzsteuer im ideellen Bereich liegen. `sphere === null` ist die Vorgabe der Beitragspläne
- * und zählt mit; eine Position, die ein Beitragsplan ausdrücklich dem Zweckbetrieb oder dem wirtschaftlichen
+ * Positionen ohne Umsatzsteuer im ideellen Bereich liegen. Die Sphäre ist die der Buchung (Position, sonst Konto);
+ * `null` zählt als ideell; eine Position, die ein Beitragsplan ausdrücklich dem Zweckbetrieb oder dem wirtschaftlichen
  * Geschäftsbetrieb zuordnet, ist ein unechter Beitrag (Leistung an die einzelne Person) und zählt nicht.
  */
 export function isMemberFee(
   inv: { kind: InvoiceKind; fee_run_id: string | null },
   lines: { taxRate: number; sphere: Sphere | null }[],
 ) {
-  const fromFees = inv.kind === 'membership' || (!!inv.fee_run_id && (inv.kind === 'cancellation' || inv.kind === 'credit_note'));
+  const fromFees = inv.kind === 'membership' || (!!inv.fee_run_id && inv.kind === 'cancellation');
   return fromFees && lines.length > 0 && lines.every((l) => l.taxRate === 0 && (l.sphere === null || l.sphere === 'ideell'));
 }
 

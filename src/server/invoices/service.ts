@@ -24,6 +24,8 @@ export interface IssueSnapshot {
   creditorId?: string | null;
   /** a household invoice: its payment method comes from the payer's mandate, not from the member it is filed under */
   household?: boolean;
+  /** a genuine membership fee (not taxable), decided at issue so PDF and XRechnung say the same; absent before #169 */
+  memberFee?: boolean;
 }
 
 /**
@@ -52,7 +54,7 @@ export function personLines(p: { kind: string; first_name: string | null; last_n
 export async function issueInvoice(tx: Db, organizationId: string, invoiceId: string, issueDate: string, dueDate?: string | null, opts: { paymentMethod?: PaymentMethod; household?: boolean } = {}) {
   const inv = await tx.selectFrom('invoice').selectAll().where('id', '=', invoiceId).where('organization_id', '=', organizationId).forUpdate().executeTakeFirstOrThrow();
   if (inv.status !== 'draft') throw new Problem(409, 'not-draft', 'Die Rechnung ist bereits ausgestellt.');
-  const lines = await tx.selectFrom('invoice_line').select(['total_cents', 'tax_rate', 'sphere']).where('invoice_id', '=', inv.id).execute();
+  const lines = await tx.selectFrom('invoice_line').select(['total_cents', 'tax_rate', 'sphere', 'account_id']).where('invoice_id', '=', inv.id).execute();
   if (lines.length === 0) throw new Problem(400, 'no-lines', 'Eine Rechnung braucht mindestens eine Position.');
   const due = dueDate ?? inv.due_date;
   if (due && due < issueDate && inv.kind !== 'cancellation') throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'dueDate', message: 'Die Fälligkeit liegt vor dem Rechnungsdatum.' }] });
@@ -65,7 +67,12 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
   const mandate = await tx.selectFrom('sepa_mandate').select('reference').where('person_id', '=', inv.recipient_person_id).where('status', '=', 'active').executeTakeFirst();
   const cancels = inv.cancels_invoice_id ? await tx.selectFrom('invoice').select('number').where('id', '=', inv.cancels_invoice_id).executeTakeFirst() : undefined;
 
-  const memberFee = isMemberFee(inv, lines.map((l) => ({ taxRate: Number(l.tax_rate), sphere: l.sphere })));
+  // The sphere the booking will use: the line's, else its account's default (lines without an account post to the fee
+  // account), else ideell — so a fee plan booking to a course-fee account in the Zweckbetrieb is no genuine fee.
+  const ledger = await tx.selectFrom('ledger_setting').select('fee_account_id').where('organization_id', '=', organizationId).executeTakeFirst();
+  const accounts = await tx.selectFrom('ledger_account').select(['id', 'default_sphere']).where('organization_id', '=', organizationId).execute();
+  const sphereOf = (l: { sphere: Sphere | null; account_id: string | null }) => l.sphere ?? accounts.find((a) => a.id === (l.account_id ?? ledger?.fee_account_id))?.default_sphere ?? 'ideell';
+  const memberFee = isMemberFee(inv, lines.map((l) => ({ taxRate: Number(l.tax_rate), sphere: sphereOf(l) })));
   const isCancellation = inv.kind === 'cancellation';
   const pattern = isCancellation ? org.cancellation_number_pattern : org.invoice_number_pattern;
   const taken = async (n: string) => !!(await tx.selectFrom('invoice').select('id').where('organization_id', '=', organizationId).where('number', '=', n).executeTakeFirst());
@@ -78,6 +85,7 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
     cancelsNumber: cancels?.number ?? null,
     mandateReference: mandate?.reference ?? null,
     creditorId: org.creditor_id,
+    memberFee,
     ...(opts.household ? { household: true } : {}),
   };
   const status = isCancellation ? 'issued' : total === 0 ? 'paid' : 'open';
@@ -197,7 +205,8 @@ export async function storedPdf(db: Db, organizationId: string, invoiceId: strin
     epc,
     org: snap.org,
     // Positionen und Art sind nach dem Ausstellen unveränderlich (DB-Trigger), die Antwort bleibt also dieselbe.
-    memberFee: isMemberFee(inv, lines.map((l) => ({ taxRate: Number(l.tax_rate), sphere: l.sphere }))),
+    // Frozen at issue, like the XRechnung; invoices issued before keep the wording their XML has.
+    memberFee: !!snap.memberFee,
     demo: snap.org.isDemo,
   });
   const sha = createHash('sha256').update(pdf).digest('hex');

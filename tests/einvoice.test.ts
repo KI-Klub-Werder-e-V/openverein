@@ -2,7 +2,6 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, reset, setupClub, testApp } from './helpers.ts';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { vatGroup } from '../src/server/invoices/xrechnung.ts';
-import { isMemberFee, TAX_NOTE, taxNote } from '../src/server/invoices/tax.ts';
 
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
 const ctx = await testApp();
@@ -64,9 +63,10 @@ describe('e-invoices', () => {
 
     // Beitragsrechnungen entstehen im Beitragslauf; von Hand sind nur „other“ und „credit_note“ erlaubt.
     // Der Test setzt die Art daher am Entwurf, der noch veränderlich ist, und prüft nur den Steuergrund im XML.
-    const reasonOf = async (kind: 'membership' | 'other', lines: { text: string; unitCents: number; taxRate: number }[]) => {
+    const reasonOf = async (kind: 'membership' | 'other', lines: { text: string; unitCents: number; taxRate: number }[], accountId?: string) => {
       const draft = (await admin.post('/invoices', { memberId: m.id, lines })).body;
       if (kind === 'membership') await ctx.db.updateTable('invoice').set({ kind: 'membership' }).where('id', '=', draft.id).execute();
+      if (accountId) await ctx.db.updateTable('invoice_line').set({ account_id: accountId, sphere: null }).where('invoice_id', '=', draft.id).execute();
       const issued = await admin.post(`/invoices/${draft.id}/issue`, {});
       expect(issued.status, JSON.stringify(issued.body)).toBe(200);
       const xml = (await ctx.app.inject({ url: `/api/v1/invoices/${draft.id}/xrechnung.xml`, headers: { cookie } })).body;
@@ -78,13 +78,17 @@ describe('e-invoices', () => {
     expect(fee.reasons.join(' ')).toContain('echter Mitgliedsbeitrag');
     expect(fee.reasons.join(' ')).not.toContain('§ 19');
 
-    // Dasselbe Urteil trägt das PDF. Es lässt sich nicht als Text lesen, deshalb hier mit den gespeicherten
-    // Zeilen derselben Rechnung: das Rendern läuft über genau diese beiden Funktionen.
+    // Das PDF liest dasselbe Urteil aus dem beim Ausstellen eingefrorenen Stand.
+    const snapOf = async (id: string) => (await ctx.db.selectFrom('invoice').select('recipient').where('id', '=', id).executeTakeFirstOrThrow()).recipient as { memberFee?: boolean };
+    expect((await snapOf(fee.id)).memberFee).toBe(true);
     expect((await ctx.app.inject({ url: `/api/v1/invoices/${fee.id}/pdf`, headers: { cookie } })).statusCode).toBe(200);
-    const row = await ctx.db.selectFrom('invoice').select(['kind', 'fee_run_id']).where('id', '=', fee.id).executeTakeFirstOrThrow();
-    const stored = await ctx.db.selectFrom('invoice_line').select(['tax_rate', 'sphere']).where('invoice_id', '=', fee.id).execute();
-    const memberFee = isMemberFee(row, stored.map((l) => ({ taxRate: Number(l.tax_rate), sphere: l.sphere })));
-    expect(taxNote({ memberFee, smallBusiness: true })).toBe(TAX_NOTE.memberFee);
+
+    // Ein Beitragsplan, der auf ein Konto des Zweckbetriebs bucht (etwa Kursgebühren), ist kein echter Beitrag.
+    const course = await ctx.db.selectFrom('ledger_account').select('id').where('kind', '=', 'income').executeTakeFirstOrThrow();
+    await ctx.db.updateTable('ledger_account').set({ default_sphere: 'zweck' }).where('id', '=', course.id).execute();
+    const courseFee = await reasonOf('membership', [{ text: 'Kursgebühr', unitCents: 4000, taxRate: 0 }], course.id);
+    expect(courseFee.reasons.join(' ')).toContain('§ 19 UStG');
+    expect((await snapOf(courseFee.id)).memberFee).toBe(false);
 
     // Ein eigener Umsatz desselben Vereins ist steuerbar und nach § 19 UStG steuerfrei: dort bleibt der Hinweis.
     const other = await reasonOf('other', [{ text: 'Hallennutzung', unitCents: 5000, taxRate: 0 }]);
