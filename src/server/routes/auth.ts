@@ -33,7 +33,7 @@ async function meOf(db: Db, user: AppUser, grants?: Grant[]) {
     id: user.id,
     name: user.name,
     email: user.email,
-    organization: { id: org.id, name: org.name, isDemo: org.is_demo },
+    organization: { id: org.id, name: org.name, isDemo: org.is_demo, brandPrimary: org.brand_primary, brandSecondary: org.brand_secondary },
     permissions: Object.fromEntries(MODULES.map((m) => [m, level(actor, m)])),
     roles: g.map((x) => x.roleName),
     restricted: [...restrictedFields(actor)],

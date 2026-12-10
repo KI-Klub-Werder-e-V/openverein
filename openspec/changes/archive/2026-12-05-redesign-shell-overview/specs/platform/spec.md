@@ -31,13 +31,13 @@ The overview SHALL lead with "Jetzt dran", one row per kind of waiting work the 
 
 ## MODIFIED Requirements
 
-### Requirement: Self-ticking first-run checklist
-The system SHALL show a first-run checklist whose items tick themselves off from real data: organisation master data and letterhead, SMTP test, chart of accounts, bank accounts and creditor ID, groups and fee plans, members imported or entered, application form published, first fee-run preview, first statement imported, backup target configured. A club-type preset (sport, culture, social, Förderverein) SHALL only preselect groups, fee-plan templates and accounts, without marketing questions. On the overview the checklist SHALL be one row, "Einrichtung: noch X von Y Schritten", naming the next open step and linking to it; the row SHALL disappear when every step is done.
+### Requirement: Sich selbst abhakende Checkliste für die Ersteinrichtung
+Das System MUSS (SHALL) eine Ersteinrichtungs-Checkliste zeigen, die sich aus echten Daten selbst abhakt: Stammdaten und Briefkopf, SMTP-Test, Kontenplan, Bankkonten und Gläubiger-ID, Gruppen und Beitragspläne, Mitglieder importiert/erfasst, Antragsformular online, erste Beitragslauf-Vorschau, erster Kontoauszug importiert, Backup-Ziel gesetzt. Eine Vereinsart-Vorlage (Sport, Kultur, Soziales, Förderverein) MUSS nur Gruppen, Beitragsplan-Vorlagen und Konten vorauswählen, ohne Marketingfragen. Auf der Übersicht MUSS die Checkliste eine Zeile sein, „Einrichtung: noch X von Y Schritten“, die den nächsten offenen Schritt nennt und darauf verlinkt; die Zeile MUSS verschwinden, sobald alle Schritte erledigt sind.
 
-#### Scenario: Item ticks itself
-- **WHEN** the first bank statement is imported
-- **THEN** the checklist item "first statement imported" shows as done without user action
+#### Scenario: Punkt hakt sich selbst ab
+- **WHEN** der erste Kontoauszug importiert wird
+- **THEN** wird der Checklistenpunkt „erster Kontoauszug importiert“ ohne Zutun der Nutzer:in als erledigt angezeigt
 
-#### Scenario: Set-up row disappears
-- **WHEN** the last open set-up step is done
-- **THEN** the overview no longer shows the "Einrichtung" row
+#### Scenario: Einrichtungszeile verschwindet
+- **WHEN** der letzte offene Einrichtungsschritt erledigt ist
+- **THEN** zeigt die Übersicht die Zeile „Einrichtung“ nicht mehr
