@@ -6,6 +6,7 @@ import { treasurerReportPdf } from '../ledger/report-pdf.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
+import { orUnchanged } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { assertCashNotNegative, bookingLines, lockJournal, postEntry, reverseEntry, syncAllocations, unpostedPayments } from '../ledger/service.ts';
 import { orgToday } from '../members/query.ts';
@@ -64,7 +65,7 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!before) throw notFound('Konto');
       const a = await tx
         .updateTable('ledger_account')
-        .set({ ...(b.name ? { name: b.name } : {}), ...(b.defaultSphere ? { default_sphere: b.defaultSphere } : {}), ...(b.datevNumber !== undefined ? { datev_number: b.datevNumber } : {}), ...(b.hidden !== undefined ? { hidden: b.hidden } : {}), ...(b.retired !== undefined ? { retired_at: b.retired ? new Date() : null } : {}) })
+        .set(orUnchanged({ ...(b.name ? { name: b.name } : {}), ...(b.defaultSphere ? { default_sphere: b.defaultSphere } : {}), ...(b.datevNumber !== undefined ? { datev_number: b.datevNumber } : {}), ...(b.hidden !== undefined ? { hidden: b.hidden } : {}), ...(b.retired !== undefined ? { retired_at: b.retired ? new Date() : null } : {}) }))
         .where('id', '=', before.id)
         .returningAll()
         .executeTakeFirstOrThrow();

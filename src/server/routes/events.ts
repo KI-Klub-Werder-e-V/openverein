@@ -12,6 +12,7 @@ import { formatRule, occurrences, parseRule } from '../../shared/recurrence.ts';
 import { audit } from '../audit.ts';
 import { requireActor, sha256 } from '../auth/session.ts';
 import type { Db, EventTable, ParticipationStatus } from '../db.ts';
+import { orUnchanged } from '../db.ts';
 import { CONSTRAINT_MESSAGES, notFound, Problem } from '../http/problem.ts';
 import { cancelInvoice, createDraft, issueInvoice } from '../invoices/service.ts';
 import { applyScope, loadMemberRow, orgToday } from '../members/query.ts';
@@ -152,7 +153,7 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
     const c = await db.transaction().execute(async (tx) => {
       const c = await tx
         .updateTable('calendar')
-        .set({ ...(req.body.name ? { name: req.body.name } : {}), ...(req.body.color ? { color: req.body.color } : {}), ...(req.body.groupIds !== undefined ? { group_ids: req.body.groupIds ?? null } : {}), ...(req.body.public !== undefined ? { public: req.body.public } : {}), ...(req.body.publicOrigins ? { public_origins: req.body.publicOrigins.map((o) => o.toLowerCase()) } : {}) })
+        .set(orUnchanged({ ...(req.body.name ? { name: req.body.name } : {}), ...(req.body.color ? { color: req.body.color } : {}), ...(req.body.groupIds !== undefined ? { group_ids: req.body.groupIds ?? null } : {}), ...(req.body.public !== undefined ? { public: req.body.public } : {}), ...(req.body.publicOrigins ? { public_origins: req.body.publicOrigins.map((o) => o.toLowerCase()) } : {}) }))
         .where('id', '=', req.params.id)
         .where('organization_id', '=', actor.organizationId)
         .returningAll()

@@ -47,4 +47,38 @@ describe('PATCH changes only what the client sends', () => {
     const acc = (await admin.patch(`/bank-accounts/${account.id}`, { name: 'Girokonto' })).body;
     expect({ opening: acc.openingBalanceCents, lead: acc.minLeadDays }).toEqual({ opening: 100000, lead: 5 });
   });
+
+  it('an empty PATCH changes nothing and answers with the resource', async () => {
+    await reset(ctx.db);
+    const admin = client(ctx.app, { cookie: (await setupClub(ctx.app)).cookie });
+    const kw = (await admin.get('/roles')).body.find((r: { name: string }) => r.name.startsWith('Kassenwart'));
+    const m = (await admin.post('/members', { firstName: 'Mia', lastName: 'Mitglied', email: 'mia@example.org', joinDate: '2024-01-01' })).body;
+    const cal = (await admin.post('/calendars', { name: 'Verein' })).body;
+    const d = '2030-06-01';
+    const made: Record<string, { body: { id: string } }> = {
+      roles: await admin.post('/roles', { name: 'Kasse Nord', permissions: kw.permissions }),
+      'custom-fields': await admin.post('/custom-fields', { key: 'schuhgroesse', label: 'Schuhgröße', type: 'text' }),
+      groups: await admin.post('/groups', { name: 'Jugend', shortCode: 'JU', kind: 'division' }),
+      'bank-accounts': await admin.post('/bank-accounts', { name: 'Vereinskonto', iban: 'DE89370400440532013000', bic: 'COBADEFFXXX', openingDate: '2026-01-01', openingBalanceCents: 100000 }),
+      calendars: { body: cal },
+      folders: await admin.post('/folders', { name: 'Satzung' }),
+      tasks: await admin.post('/tasks', { title: 'Aufräumen' }),
+      invoices: await admin.post('/invoices', { memberId: m.id, lines: [{ text: 'Beitrag', unitCents: 6000 }] }),
+      offers: await admin.post('/offers', { memberId: m.id, lines: [{ text: 'Vereinsheim', unitCents: 15000 }] }),
+      members: { body: m },
+    };
+    const failed: Record<string, number> = {};
+    const ev = (await admin.post('/events', { calendarId: cal.id, title: 'Training', startsAt: `${d}T10:00`, endsAt: `${d}T12:00` })).body;
+    const evRes = await admin.patch(`/events/${ev.eventId}`, {});
+    if (evRes.status !== 200) failed.events = evRes.status;
+    for (const [path, r] of Object.entries(made)) {
+      expect(r.body.id, `${path} ${JSON.stringify(r.body)}`).toBeTruthy();
+      const res = await admin.patch(`/${path}/${r.body.id}`, {});
+      if (res.status !== 200) failed[path] = res.status;
+    }
+    const acc = (await admin.get('/ledger/accounts')).body[0];
+    const res = await admin.patch(`/ledger/accounts/${acc.id}`, {});
+    if (res.status !== 200) failed['ledger/accounts'] = res.status;
+    expect(failed).toEqual({});
+  });
 });
