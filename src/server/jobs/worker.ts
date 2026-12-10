@@ -22,14 +22,15 @@ const MAX_ATTEMPTS = 2;
 
 /** The starting user as they are now: a deactivated account or a removed role stops the job. */
 async function currentActor(db: Db, job: Job, lock = false): Promise<Actor> {
-  const user = job.created_by ? await db.selectFrom('app_user').innerJoin('organization', 'organization.id', 'app_user.organization_id').select(['app_user.id', 'app_user.name', 'app_user.status', 'app_user.organization_id', 'app_user.totp_enabled_at', 'app_user.passkey_count', 'organization.is_demo']).where('app_user.id', '=', job.created_by).executeTakeFirst() : undefined;
+  const user = job.created_by ? await db.selectFrom('app_user').innerJoin('organization', 'organization.id', 'app_user.organization_id').select(['app_user.id', 'app_user.name', 'app_user.status', 'app_user.organization_id', 'app_user.totp_enabled_at', 'app_user.passkey_count', 'organization.is_demo', 'organization.oidc_enabled']).where('app_user.id', '=', job.created_by).executeTakeFirst() : undefined;
   if (!user || user.status !== 'active' || user.organization_id !== job.organization_id) throw new JobError('Das Konto, das die Aufgabe gestartet hat, ist nicht mehr aktiv.');
   const grants = await loadGrants(db, user.id);
   // The second factor as it is now, as for a session: a reset second factor closes finance data to the job too. No
   // fresh confirmation (`at`): a job never passes a step-up check.
   const demo = config.demoMode || user.is_demo;
-  // A person whose second factor is the provider's MFA (#140) counts while the operator trusts it and such a session is open.
-  const oidc = config.oidcTrustMfa && !!(await db.selectFrom('session').select('token_hash').where('user_id', '=', user.id).where('mfa_oidc', '=', true).where('expires_at', '>', new Date()).executeTakeFirst());
+  // A person whose second factor is the provider's MFA (#140) counts while the operator trusts it, the club still uses the
+  // provider and such a session is open; never for an agent's job (as for agent tokens themselves, `auth/session.ts`).
+  const oidc = !job.token_id && config.oidcTrustMfa && user.oidc_enabled && !!(await db.selectFrom('session').select('token_hash').where('user_id', '=', user.id).where('mfa_oidc', '=', true).where('expires_at', '>', new Date()).executeTakeFirst());
   const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at || user.passkey_count > 0 || oidc, at: null };
   if (!job.token_id) return { kind: 'user', id: user.id, userId: user.id, name: user.name, organizationId: job.organization_id, grants, mfa };
   // Started by an agent: its token's narrowed rights, and a revoked or expired token stops the job.
