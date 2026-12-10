@@ -25,6 +25,7 @@ Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgab
 - **Kündigung**: im Mitglied „Kündigung erfassen“. OpenVerein schlägt das Austrittsdatum nach der Satzung vor; die Regel stellst Du unter Einstellungen → Verein ein.
 - **Bescheinigung**: „Mitgliedsbescheinigung (PDF)“ im Mitglied.
 - **Listen**: Mitglieder → „Exportieren“ als CSV, PDF zum Ausdrucken oder vCard. Gesperrte Felder fehlen dabei.
+- **Spalten**: Unter „Spalten“ wählst Du, was die Liste zeigt, auch E-Mail, Telefon, Geburtsdatum, Adresse, IBAN und eigene Felder, und schiebst sie mit den Pfeilen in die gewünschte Reihenfolge. „Tabelle (CSV), diese Spalten“ exportiert genau diese Auswahl. Die IBAN siehst Du nur mit SEPA-Recht und eingerichtetem zweiten Faktor.
 
 ## 3. Aufnahme
 

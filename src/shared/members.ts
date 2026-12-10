@@ -130,6 +130,14 @@ export const memberListItem = z.object({
   lastName: z.string().nullable(),
   companyName: z.string().nullable(),
   email: z.string().nullable().optional(),
+  /** optional list columns (#164); restricted fields are left out */
+  phone: z.string().nullable().optional(),
+  birthDate: z.string().nullable().optional(),
+  street: z.string().nullable().optional(),
+  postalCode: z.string().nullable().optional(),
+  country: z.string().nullable().optional(),
+  /** custom field values as display text, keyed by field id; sensitive fields only for club-wide readers */
+  custom: z.record(z.string(), z.string()).optional(),
   city: z.string().nullable(),
   joinDate: z.string().nullable(),
   exitDate: z.string().nullable(),
@@ -138,6 +146,8 @@ export const memberListItem = z.object({
   feePlan: z.string().nullable().optional(),
   paymentMethod: z.enum(PAYMENT_METHODS).optional(),
   mandate: z.enum(['active', 'none']).optional(),
+  /** masked IBAN of the active mandate (sepa:read, IBAN not restricted, second factor set up) */
+  ibanMasked: z.string().nullable().optional(),
   openCents: z.number().int().optional(),
 });
 export type MemberListItem = z.infer<typeof memberListItem>;
