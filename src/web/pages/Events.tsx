@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Cake, ChevronLeft, ChevronRight, Download, Link2, Plus, Upload } from 'lucide-react';
@@ -304,10 +304,11 @@ function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; ca
     }
     // Without Rückmeldungen these fields are hidden; they keep their values for when it is switched on again.
     if (rsvp) {
+      // An unreadable amount is marked by its field; nothing is saved until it is fixed.
+      if (f.get('priceCents') === 'NaN' || (f.get('childUpToAge') && f.get('childPriceCents') === 'NaN')) return;
       set('maxParticipants', f.get('max') ? Number(f.get('max')) : null, o.maxParticipants);
-      // An unreadable amount (the field marks it) leaves the price as it is instead of clearing it.
       const price = Number(f.get('priceCents'));
-      if (!Number.isNaN(price)) set('priceCents', f.get('priceCents') && price !== 0 ? price : null, o.priceCents);
+      set('priceCents', f.get('priceCents') && price !== 0 ? price : null, o.priceCents);
       set('childPriceCents', f.get('childUpToAge') ? Number(f.get('childPriceCents') || 0) : null, o.childPriceCents);
       set('childUpToAge', f.get('childUpToAge') ? Number(f.get('childUpToAge')) : null, o.childUpToAge);
     }
@@ -338,7 +339,7 @@ function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; ca
         <Field label="Titel" name="title" required autoFocus defaultValue={o.title} placeholder="Training U17" />
         <div className="field">
           <label htmlFor="cal">Kalender</label>
-          <select id="cal" name="calendarId" className="select" style={{ width: '100%' }} defaultValue={o.calendarId}>{calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <select key={calendars.length} id="cal" name="calendarId" className="select" style={{ width: '100%' }} defaultValue={o.calendarId}>{calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         </div>
         <div className="form-row">
           {/* A series keeps its days (the repetition decides them); only a single date can move. */}
@@ -406,6 +407,8 @@ function OccurrenceSheet({ id, date, canWrite, calendars, onClose }: { id: strin
   const [error, setError] = useState<string>();
   const [cancelling, setCancelling] = useState(false);
   const [editing, setEditing] = useState(false);
+  // The sheet stays mounted across events: an edit started on one never carries over to the next.
+  useEffect(() => setEditing(false), [id, date]);
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   const started = !!o && o.startsAt <= now;
 
@@ -465,8 +468,8 @@ function OccurrenceSheet({ id, date, canWrite, calendars, onClose }: { id: strin
             <dl className="facts">
               <dt>Wann</dt><dd>{longDate(o.date)}{!o.allDay && `, ${time(o.startsAt)}–${time(o.endsAt)} Uhr`}</dd>
               {o.location && (<><dt>Wo</dt><dd>{o.location}</dd></>)}
-              {o.maxParticipants !== null && (<><dt>Plätze</dt><dd className="num">{o.counts.yes + o.counts.attended} von {o.maxParticipants} belegt{o.counts.waitlist > 0 && `, ${o.counts.waitlist} auf der Warteliste`}</dd></>)}
-              {o.priceCents ? (<><dt>Gebühr</dt><dd className="num">{euro(o.priceCents)} je Zusage (Rechnung automatisch){o.childUpToAge !== null && `, Kinder bis ${o.childUpToAge} Jahre ${o.childPriceCents ? euro(o.childPriceCents) : 'kostenlos'}`}</dd></>) : null}
+              {o.rsvp && o.maxParticipants !== null && (<><dt>Plätze</dt><dd className="num">{o.counts.yes + o.counts.attended} von {o.maxParticipants} belegt{o.counts.waitlist > 0 && `, ${o.counts.waitlist} auf der Warteliste`}</dd></>)}
+              {o.rsvp && o.priceCents ? (<><dt>Gebühr</dt><dd className="num">{euro(o.priceCents)} je Zusage (Rechnung automatisch){o.childUpToAge !== null && `, Kinder bis ${o.childUpToAge} Jahre ${o.childPriceCents ? euro(o.childPriceCents) : 'kostenlos'}`}</dd></>) : null}
             </dl>
             {o.description && <p style={{ marginTop: 'var(--s-4)', whiteSpace: 'pre-wrap', maxWidth: '65ch' }}>{o.description}</p>}
           </section>
