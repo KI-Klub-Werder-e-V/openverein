@@ -13,7 +13,10 @@ test('roles: copy, rename and delete an own role (#141)', async ({ page }) => {
     if ((await page.request.post('/api/v1/auth/step-up', { data: { code: codeAt(secret, currentStep() + off) } })).ok()) break;
   }
 
+  // The tray shows up only once the job list has arrived; clearing it before that finds no card to hide.
+  const jobs = page.waitForResponse((r) => r.url().endsWith('/api/v1/jobs'));
   await page.goto('/einstellungen/rollen');
+  await jobs;
 
   // A background job finished in an earlier spec parks a card in the tray, bottom right — exactly over the last
   // table row's button. It is fixed, so scrolling does not free the button: clear the tray before clicking.

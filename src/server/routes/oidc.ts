@@ -202,6 +202,8 @@ export const oidcRoutes: FastifyPluginAsyncZod = async (app) => {
     }
     await db.transaction().execute(async (tx) => {
       await tx.updateTable('organization').set({ oidc_enabled: b.enabled, oidc_issuer: b.issuer, oidc_client_id: b.clientId, oidc_label: b.label, ...(b.clientSecret ? { oidc_client_secret_encrypted: encrypt(b.clientSecret) } : {}), updated_at: new Date() }).where('id', '=', actor.organizationId).execute();
+      // Provider switched off or replaced: sessions that rest on its MFA end (post-merge review of #140).
+      if (current.enabled && (!b.enabled || b.issuer !== current.issuer || b.clientId !== current.clientId)) await tx.deleteFrom('session').where('mfa_oidc', '=', true).where('user_id', 'in', tx.selectFrom('app_user').select('id').where('organization_id', '=', actor.organizationId)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'settings.oidc', entityType: 'organization', entityId: actor.organizationId, diff: { enabled: [current.enabled, b.enabled], issuer: [current.issuer, b.issuer], clientId: [current.clientId, b.clientId], secret: [null, b.clientSecret ? 'geändert' : null] } });
     });
     return settingsOf(actor.organizationId);

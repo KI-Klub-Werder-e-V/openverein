@@ -130,6 +130,13 @@ describe('portal calendar', () => {
     expect(titles).toContain('Sommerfest');
     expect(titles).not.toContain('Vorstandssitzung');
 
+    // Post-merge review: an existing person who takes over Lea's address ends her link.
+    const old = new URL(((await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/calendar-feed', headers: { cookie }, payload: {} })).json() as { url: string }).url).searchParams.get('token')!;
+    const kaiPerson = (await ctx.db.selectFrom('member').select('person_id').where('id', '=', kai.id).executeTakeFirstOrThrow()).person_id;
+    await ctx.db.updateTable('person').set({ email: 'lea@example.org' }).where('id', '=', kaiPerson).execute();
+    expect((await ctx.app.inject({ url: `/api/v1/ics/portal.ics?token=${encodeURIComponent(old)}` })).statusCode).toBe(404);
+    await ctx.db.updateTable('person').set({ email: null }).where('id', '=', kaiPerson).execute();
+
     // Lea leaves the club: her link stops for good, also for whoever gets the address next.
     const link = new URL(((await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/calendar-feed', headers: { cookie }, payload: {} })).json() as { url: string }).url).searchParams.get('token')!;
     const feedOf = () => ctx.app.inject({ url: `/api/v1/ics/portal.ics?token=${encodeURIComponent(link)}` });

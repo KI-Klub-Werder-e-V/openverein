@@ -184,6 +184,17 @@ describe('identity provider MFA as the second factor (#140)', () => {
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);
   });
 
+  it('ends provider-MFA sessions when the provider is switched off (post-merge review)', async () => {
+    await enable();
+    config.oidcTrustMfa = true;
+    extra = { amr: ['mfa'], authTime: now() };
+    await treasurer();
+    const kai = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(200);
+    expect((await admin.put('/settings/oidc', { enabled: false, issuer, clientId: 'openverein', label: 'Rauthy' })).status).toBe(200);
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);
+  });
+
   it('confirms critical actions with a fresh provider sign-in of the same person only', async () => {
     await enable();
     config.oidcTrustMfa = true;
