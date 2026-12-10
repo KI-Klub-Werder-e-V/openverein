@@ -185,8 +185,10 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       if (config.demoMode && member) return { ok: true, demoCode: await issueLoginCode(db, org.id, email, null) };
       if (member && recent.n < 3) {
         // Not awaited: the answer must take as long for members as for unknown addresses.
+        // With the club option on, auto=1 lets the page send the sign-in POST itself; a GET of the link still consumes nothing.
+        const auto = org.portal_magic_link;
         void issueLoginCode(db, org.id, email, null)
-          .then((code) => sendSystemMail(db, org.id, 'login_code', email, { code, link: `${baseUrlOf(org)}/portal/anmelden#${new URLSearchParams({ email, code })}` }))
+          .then((code) => sendSystemMail(db, org.id, 'login_code', email, { code, link: `${baseUrlOf(org)}/portal/anmelden#${new URLSearchParams({ email, code, ...(auto ? { auto: '1' } : {}) })}` }))
           .catch((err: unknown) => req.log.error(err, 'login code mail failed'));
       }
       return { ok: true };
