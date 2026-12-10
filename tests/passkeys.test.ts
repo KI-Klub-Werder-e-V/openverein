@@ -174,6 +174,16 @@ describe('Passkeys', () => {
     expect((await trainer.get('/auth/passkeys')).body).toHaveLength(0);
   });
 
+  it('writes a failed passkey step-up to the audit trail (Codex review)', async () => {
+    await registerPasskey(adminCookie, new SoftAuthenticator());
+    const opt = await post('/auth/step-up/passkey/options', adminCookie, {});
+    const wa = waCookie(opt)!;
+    // Signed by an authenticator the account never registered.
+    const verify = await post('/auth/step-up/passkey/verify', `${adminCookie}; ${wa.name}=${wa.value}`, { response: new SoftAuthenticator().assert(opt.json().challenge) });
+    expect(verify.statusCode).toBe(400);
+    expect(await ctx.db.selectFrom('audit_event').select('action').where('action', '=', 'auth.step_up_failed').execute()).toHaveLength(1);
+  });
+
   it('rejects an assertion without a valid challenge', async () => {
     const auth = new SoftAuthenticator();
     await registerPasskey(adminCookie, auth);
