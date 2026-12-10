@@ -81,7 +81,7 @@ Erzwingt der Identitätsanbieter des Vereins (zum Beispiel Rauthy, Keycloak, Aut
 - `OIDC_MFA_AMR` nennt Faktoren im `amr` des ID-Tokens (Standard `hwk,swk,otp`). Einer davon zählt nur zusammen mit einer weiteren Methode (etwa `pwd`); `mfa` zählt immer. Mit `MULTI_TENANT` lässt sich `OIDC_TRUST_MFA` nicht einschalten.
 - `OIDC_MFA_ACR` nennt optional `acr`-Werte, die als MFA gelten.
 
-Fehlt der Nachweis im Token, verlangt OpenVerein weiter TOTP. Für kritische Aktionen zählt der Zeitpunkt der Anmeldung beim Anbieter (`auth_time`); ist er älter als zehn Minuten, meldet sich die Person dort neu an (`prompt=login`, `max_age=0`). Schalte es nur ein, wenn der Anbieter diese Werte wirklich nur nach MFA setzt: Die Einstellung gilt für alle Vereine der Installation, und schaltest Du sie wieder aus, verlangen laufende Sitzungen sofort wieder TOTP.
+Fehlt der Nachweis im Token, verlangt OpenVerein weiter TOTP. Für kritische Aktionen zählt der Zeitpunkt der Anmeldung beim Anbieter (`auth_time`); ist er älter als zehn Minuten, meldet sich die Person dort neu an (`prompt=login`, `max_age=0`). Schalte es nur ein, wenn der Anbieter diese Werte wirklich nur nach MFA setzt: Die Einstellung gilt für alle Vereine der Installation, und schaltest Du sie wieder aus, enden die laufenden Sitzungen, die sich darauf gestützt haben; die Personen melden sich neu an und bestätigen mit TOTP.
 
 ## Sichern, zurückspielen, aktualisieren, prüfen
 
