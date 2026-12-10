@@ -108,7 +108,8 @@ export async function authenticationOptions(db: Db, req: FastifyRequest, reply: 
 
 /**
  * Verifies an assertion. For a known user (expectedUserId) the credential must belong to them.
- * Returns the resolved user id (and updates the signature counter), or null.
+ * Returns the resolved user and the credential used (and updates the signature counter), or null. The caller rechecks
+ * the credential inside its own transaction: an admin reset may remove it in between.
  */
 export async function verifyAssertion(db: Db, req: FastifyRequest, reply: FastifyReply, purpose: 'login' | 'step_up', response: Record<string, unknown>, expectedUserId?: string) {
   const asserted = response as unknown as AuthenticationResponseJSON;
@@ -136,5 +137,5 @@ export async function verifyAssertion(db: Db, req: FastifyRequest, reply: Fastif
   // Only forward: of two concurrent sign-ins with the same counter, or a cloned authenticator, one is refused.
   const n = verification.authenticationInfo.newCounter;
   const r = await db.updateTable('webauthn_credential').set({ counter: n, last_used_at: new Date() }).where('id', '=', cred.id).where('counter', n > 0 ? '<' : '=', n).executeTakeFirst();
-  return Number(r.numUpdatedRows) ? cred.user_id : null;
+  return Number(r.numUpdatedRows) ? { userId: cred.user_id, credentialId: cred.id } : null;
 }

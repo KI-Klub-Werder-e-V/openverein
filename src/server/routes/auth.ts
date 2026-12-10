@@ -327,6 +327,12 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     return null;
   });
 
+  /** A failed passkey attempt on a known account, committed on its own so the error that follows cannot roll it back. */
+  async function auditPasskeyFailure(userId: string, action: 'auth.login_failed' | 'auth.step_up_failed', actor: Actor | null = null) {
+    const user = await db.selectFrom('app_user').select(['id', 'organization_id']).where('id', '=', userId).executeTakeFirst();
+    if (user) await db.transaction().execute((tx) => audit(tx, user.organization_id, actor, { action, entityType: 'app_user', entityId: user.id, diff: { method: [null, 'passkey'] } }));
+  }
+
   app.post('/auth/passkey/options', { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Anmeldung per Passkey beginnen (passwortlos, oder nach dem Passwort mit Ticket)', body: z.object({ ticket: z.string().max(200).optional() }).optional(), response: { 200: webauthnOptions } } }, async (req, reply) => {
     const userId = req.body?.ticket ? userOfTicket(req.body.ticket) : null;
     if (req.body?.ticket && !userId) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
@@ -336,11 +342,17 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/auth/passkey/verify', { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Anmeldung per Passkey abschließen', body: z.object({ ticket: z.string().max(200).optional(), response: webauthnResponse }), response: { 200: me } } }, async (req, reply) => {
     const expectedUserId = req.body.ticket ? (userOfTicket(req.body.ticket) ?? undefined) : undefined;
     if (req.body.ticket && !expectedUserId) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
-    const userId = await verifyAssertion(db, req, reply, 'login', req.body.response, expectedUserId);
-    if (!userId) throw new Problem(401, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
+    const verified = await verifyAssertion(db, req, reply, 'login', req.body.response, expectedUserId);
+    if (!verified) {
+      // A known account (after the password) gets the failure in its audit trail; an unknown credential names no one.
+      if (expectedUserId) await auditPasskeyFailure(expectedUserId, 'auth.login_failed');
+      throw new Problem(401, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
+    }
     const outcome = await db.transaction().execute(async (tx) => {
-      const user = await tx.selectFrom('app_user').selectAll().where('id', '=', userId).where('status', '=', 'active').forUpdate().executeTakeFirst();
+      const user = await tx.selectFrom('app_user').selectAll().where('id', '=', verified.userId).where('status', '=', 'active').forUpdate().executeTakeFirst();
       if (!user) return null;
+      // Under the user lock (which an admin reset also takes): the passkey must still exist.
+      if (!(await tx.selectFrom('webauthn_credential').select('id').where('id', '=', verified.credentialId).executeTakeFirst())) return null;
       // As with the password: an access signs in only on its own club's address.
       if (config.multiTenant && (await tx.selectFrom('organization').select('hostname').where('id', '=', user.organization_id).executeTakeFirst())?.hostname !== req.hostname.toLowerCase().replace(/:\d+$/, '')) return null;
       if (user.locked_until && user.locked_until > new Date()) throw new Problem(401, 'locked', 'Dieses Konto ist vorübergehend gesperrt. Bitte versuch es später erneut.');
@@ -362,9 +374,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/auth/step-up/passkey/verify', { ...limited, schema: { tags: ['auth'], summary: 'Kritische Aktion per Passkey bestätigen (gilt zehn Minuten)', body: z.object({ response: webauthnResponse }), response: { 200: z.object({ ok: z.boolean() }) } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePerson(actor);
-    const userId = await verifyAssertion(db, req, reply, 'step_up', req.body.response, actor.id);
-    if (!userId) throw new Problem(400, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
+    const verified = await verifyAssertion(db, req, reply, 'step_up', req.body.response, actor.id);
+    if (!verified) {
+      await auditPasskeyFailure(actor.id, 'auth.step_up_failed', actor);
+      throw new Problem(400, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
+    }
     await db.transaction().execute(async (tx) => {
+      await tx.selectFrom('app_user').select('id').where('id', '=', actor.id).forUpdate().executeTakeFirst();
+      if (!(await tx.selectFrom('webauthn_credential').select('id').where('id', '=', verified.credentialId).executeTakeFirst())) throw new Problem(400, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
       await tx.updateTable('app_user').set({ failed_logins: 0 }).where('id', '=', actor.id).execute();
       await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.step_up', entityType: 'app_user', entityId: actor.id });
