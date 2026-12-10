@@ -50,6 +50,17 @@ describe('own roles: rename and delete (#141)', () => {
     expect((await admin.del(`/roles/${(await builtin('Kassenwart')).id}`)).status).toBe(409);
   });
 
+  it('Review: an active API key blocks the delete, a revoked or expired one goes with the role', async () => {
+    const role = await copyOf('Kassenwart', 'Website');
+    const live = (await admin.post('/api-tokens', { name: 'Website', roleId: role.id })).body.apiToken;
+    const old = (await admin.post('/api-tokens', { name: 'Alt', roleId: role.id })).body.apiToken;
+    await ctx.db.updateTable('api_token').set({ expires_at: new Date(Date.now() - 1000) }).where('id', '=', old.id).execute();
+    expect((await admin.del(`/roles/${role.id}`)).status).toBe(409);
+    expect((await admin.post(`/api-tokens/${live.id}/revoke`, {})).status).toBe(200);
+    expect((await admin.del(`/roles/${role.id}`)).status).toBe(204);
+    expect(await ctx.db.selectFrom('api_token').select('id').where('role_id', '=', role.id).execute()).toHaveLength(0);
+  });
+
   it('checks in use under the lock: a role assigned while the delete waits is refused, not a database error', async () => {
     const role = await copyOf('Trainer:in', 'Jugend');
     const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();

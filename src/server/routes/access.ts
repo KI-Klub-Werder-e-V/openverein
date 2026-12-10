@@ -210,10 +210,12 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
       // otherwise hit the foreign key and turn a clean 409 into a database error.
       await lockOrg(tx, actor.organizationId);
       const used = await tx.selectFrom('role_grant').select('id').where('role_id', '=', r.id).executeTakeFirst();
-      const usedByToken = await tx.selectFrom('api_token').select('id').where('role_id', '=', r.id).where('revoked_at', 'is', null).executeTakeFirst();
+      const usedByToken = await tx.selectFrom('api_token').select('id').where('role_id', '=', r.id).where('revoked_at', 'is', null).where('expires_at', '>', new Date()).executeTakeFirst();
       if (used || usedByToken) throw new Problem(409, 'role-in-use', 'Die Rolle ist noch Zugängen oder API-Schlüsseln zugewiesen.');
+      // Revoked or expired keys of the role can never be used again; they go with it (their key is a required reference).
+      const dead = await tx.deleteFrom('api_token').where('role_id', '=', r.id).executeTakeFirst();
       await tx.deleteFrom('role').where('id', '=', r.id).execute();
-      await audit(tx, actor.organizationId, actor, { action: 'role.deleted', entityType: 'role', entityId: r.id, diff: { name: [r.name, null] } });
+      await audit(tx, actor.organizationId, actor, { action: 'role.deleted', entityType: 'role', entityId: r.id, diff: { name: [r.name, null], ...(Number(dead.numDeletedRows) ? { deadApiKeys: [Number(dead.numDeletedRows), 0] } : {}) } });
     });
     reply.status(204);
     return null;
