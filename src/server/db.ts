@@ -769,6 +769,15 @@ export interface LoginCodeTable {
   created_at: Generated<Date>;
 }
 
+export interface PortalCalendarTokenTable {
+  id: Generated<string>;
+  organization_id: string;
+  email: string;
+  token_hash: string;
+  created_at: Generated<Date>;
+  last_used_at: Date | null;
+}
+
 export interface PortalSessionTable {
   token_hash: string;
   organization_id: string;
@@ -1098,6 +1107,7 @@ export interface Database {
   file: FileTable;
   login_code: LoginCodeTable;
   portal_session: PortalSessionTable;
+  portal_calendar_token: PortalCalendarTokenTable;
   change_request: ChangeRequestTable;
   application_form: ApplicationFormTable;
   application: ApplicationTable;
