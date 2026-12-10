@@ -328,9 +328,9 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   /** A failed passkey attempt on a known account, committed on its own so the error that follows cannot roll it back. */
-  async function auditPasskeyFailure(userId: string, action: 'auth.login_failed' | 'auth.step_up_failed') {
+  async function auditPasskeyFailure(userId: string, action: 'auth.login_failed' | 'auth.step_up_failed', actor: Actor | null = null) {
     const user = await db.selectFrom('app_user').select(['id', 'organization_id']).where('id', '=', userId).executeTakeFirst();
-    if (user) await db.transaction().execute((tx) => audit(tx, user.organization_id, null, { action, entityType: 'app_user', entityId: user.id, diff: { method: [null, 'passkey'] } }));
+    if (user) await db.transaction().execute((tx) => audit(tx, user.organization_id, actor, { action, entityType: 'app_user', entityId: user.id, diff: { method: [null, 'passkey'] } }));
   }
 
   app.post('/auth/passkey/options', { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Anmeldung per Passkey beginnen (passwortlos, oder nach dem Passwort mit Ticket)', body: z.object({ ticket: z.string().max(200).optional() }).optional(), response: { 200: webauthnOptions } } }, async (req, reply) => {
@@ -376,7 +376,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     requirePerson(actor);
     const verified = await verifyAssertion(db, req, reply, 'step_up', req.body.response, actor.id);
     if (!verified) {
-      await auditPasskeyFailure(actor.id, 'auth.step_up_failed');
+      await auditPasskeyFailure(actor.id, 'auth.step_up_failed', actor);
       throw new Problem(400, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
     }
     await db.transaction().execute(async (tx) => {
