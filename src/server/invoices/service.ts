@@ -148,6 +148,12 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
   return { number, total };
 }
 
+/** Records a payment on an invoice (manual entry and PayPal); the caller refreshes the payment status and audits. */
+export async function insertAllocation(tx: Db, a: { organizationId: string; invoiceId: string; amountCents: number; bookedOn: string; method: 'cash' | 'transfer' | 'direct_debit' | 'other' | 'paypal'; note: string | null; createdBy: string | null }) {
+  const r = await tx.insertInto('allocation').values({ organization_id: a.organizationId, invoice_id: a.invoiceId, amount_cents: a.amountCents, booked_on: a.bookedOn, method: a.method, note: a.note, created_by: a.createdBy }).returning('id').executeTakeFirstOrThrow();
+  return r.id;
+}
+
 /** Recomputes the paid amount from confirmed allocations and derives the payment status. */
 export async function refreshPayment(tx: Db, invoiceId: string) {
   const inv = await tx.selectFrom('invoice').select(['id', 'status', 'total_cents']).where('id', '=', invoiceId).forUpdate().executeTakeFirstOrThrow();

@@ -140,7 +140,7 @@ describe('managed hosting (several clubs)', () => {
 
   it('catches a reference from another schema, keeps the OIDC secret out of the export, and records operator actions', async () => {
     const a = await club('TSV A', 'verein-a.example.org', 'admin-a@example.org');
-    await ctx.db.updateTable('organization').set({ oidc_enabled: true, oidc_issuer: 'https://idp.example.org', oidc_client_id: 'ov', oidc_client_secret_encrypted: encrypt('streng-geheimes-oidc-secret') }).where('id', '=', a.id).execute();
+    await ctx.db.updateTable('organization').set({ oidc_enabled: true, oidc_issuer: 'https://idp.example.org', oidc_client_id: 'ov', oidc_client_secret_encrypted: encrypt('streng-geheimes-oidc-secret'), paypal_client_id: 'pp', paypal_client_secret_encrypted: encrypt('streng-geheimes-paypal-secret') }).where('id', '=', a.id).execute();
     const zip = await operator('GET', `/tenants/${a.id}/export.zip`);
     expect(zip.statusCode).toBe(200);
     expect(zip.headers['cache-control']).toBe('private, no-store');
@@ -148,6 +148,8 @@ describe('managed hosting (several clubs)', () => {
     expect(text).toContain('verein-a.example.org');
     expect(text).not.toContain('streng-geheimes-oidc-secret');
     expect(text).not.toContain('oidc_client_secret');
+    expect(text).not.toContain('streng-geheimes-paypal-secret');
+    expect(text).not.toContain('paypal_client_secret');
 
     const user = await ctx.db.selectFrom('app_user').select('id').where('organization_id', '=', a.id).executeTakeFirstOrThrow();
     await sql`create schema ext; create table ext.link (user_id uuid references public.app_user (id)); insert into ext.link values (${sql.lit(user.id)})`.execute(ctx.db);

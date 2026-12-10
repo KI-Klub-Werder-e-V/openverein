@@ -159,6 +159,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'invoice.dunning_hold': 'Mahnpause gesetzt',
   'invoice.issued': 'Rechnung ausgestellt',
   'invoice.payment': 'Zahlung erfasst',
+  'invoice.paypal_unallocated': 'PayPal-Zahlung ohne offene Rechnung (erstatten)',
   'invoice.payment_reversed': 'Zahlung zurückgenommen',
   'invoice.written_off': 'Ausgebucht',
   'mandate.created': 'SEPA-Mandat erfasst',
@@ -195,6 +196,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'auth.oidc_linked': 'Vereins-Konto verknüpft',
   'auth.oidc_refused': 'Anmeldung über das Vereins-Konto abgelehnt',
   'settings.oidc': 'Anmeldung über das Vereins-Konto geändert',
+  'settings.paypal': 'PayPal-Zugang geändert',
 };
 
 /** "Kassenwart" → "Kassenwart (Kopie)", then "(Kopie 2)", …: a copy of a copy does not stack suffixes. */

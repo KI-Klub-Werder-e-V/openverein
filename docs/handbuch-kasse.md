@@ -13,6 +13,7 @@ Für Finanzdaten brauchst Du die Anmeldung mit zweitem Faktor (App wie Aegis, 2F
 5. **Bank → „Bankkonto anlegen“**: jedes Vereinskonto mit Anfangssaldo zum Stichtag, ab dem Ihr in OpenVerein bucht.
 6. **Rechnungstexte** (Einstellungen → Verein → Rechnungen → Standardtexte): ein Text über und einer unter den Positionen, mit Platzhaltern wie {{vorname}} oder {{faellig}}. Sie gelten für jede Rechnung ohne eigenen Text, auch im Beitragslauf.
 7. **Verwendungszweck der Lastschrift** (Einstellungen → Verein): zum Beispiel „Beitrag {{mitgliedsnummer}} {{zeitraum}}“, damit Mitglieder die Abbuchung auf dem Kontoauszug erkennen.
+8. **PayPal** (Einstellungen → Verein → PayPal, nur Admins): Client-ID, Secret und Webhook-ID einer PayPal-App eintragen, zuerst mit der Sandbox testen. Die angezeigte Webhook-Adresse bei PayPal für das Ereignis „Payment capture completed“ hinterlegen. Mitglieder sehen dann bei offenen Rechnungen ohne Lastschrift den Knopf „Mit PayPal bezahlen“. OpenVerein bucht die Zahlung auf das Geldkonto „PayPal“ (Buchhaltung → Einstellungen, sonst auf das Bankkonto). Gebühren und die Auszahlung aufs Bankkonto buchst Du selbst. Kommt Geld für eine schon bezahlte Rechnung, steht im Protokoll „PayPal-Zahlung ohne offene Rechnung (erstatten)“.
 
 ## 2. Beiträge
 

@@ -5,6 +5,7 @@ import type { Me } from '../../../shared/auth.ts';
 import { BRAND_INK, contrast, PORTAL_FEATURE_KEYS, PORTAL_FEATURES, type Organization } from '../../../shared/organization.ts';
 import { INVOICE_TEXT_PLACEHOLDERS } from '../../../shared/invoices.ts';
 import { InlineEdit } from '../../components/InlineEdit.tsx';
+import { PaypalSettings } from './PaypalSettings.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
@@ -116,6 +117,7 @@ export function ClubSettings({ me }: { me: Me }) {
           </dd>
         </dl>
       </section>
+      {me.roles.includes('Admin') && <PaypalSettings />}
       <section className="section" aria-labelledby="membership">
         <h2 id="membership">Mitgliedschaft</h2>
         <dl className="facts">

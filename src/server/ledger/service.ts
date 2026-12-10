@@ -121,7 +121,7 @@ export async function syncAllocations(db: Db, organizationId: string) {
   const ctx = await paymentContext(db, organizationId);
   let posted = 0;
   for (const a of pending) {
-    const money = a.method === 'cash' ? settings.cash_account_id : (a.ledger_account_id ?? settings.bank_account_id);
+    const money = a.method === 'cash' ? settings.cash_account_id : a.method === 'paypal' ? (settings.paypal_account_id ?? settings.bank_account_id) : (a.ledger_account_id ?? settings.bank_account_id);
     const out = a.kind === 'credit_note';
     const lines = await paymentLines(db, ctx, a, Number(a.amount_cents), money);
     if (!lines) continue;

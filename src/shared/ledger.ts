@@ -55,6 +55,8 @@ export const ledgerSettings = z.object({
   feeAccountId: z.uuid().nullable(),
   otherIncomeAccountId: z.uuid().nullable(),
   dunningAccountId: z.uuid().nullable(),
+  /** money account for PayPal payments (null = bank account) */
+  paypalAccountId: z.uuid().nullable(),
   lockDate: z.string().nullable(),
   /** month (1–12) the fiscal year starts in, on its first day */
   fiscalYearStartMonth: z.number().int().min(1).max(12),

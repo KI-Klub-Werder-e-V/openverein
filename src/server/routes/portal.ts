@@ -28,7 +28,7 @@ import { imageTypeOf, profileOf, saveProfile, setPhoto, stripPhotoMetadata } fro
 import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, profileDto, profileInput } from '../../shared/profiles.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { epcPayload, FONT, FONT_BOLD } from '../invoices/pdf.ts';
-import { storedPdf, type IssueSnapshot } from '../invoices/service.ts';
+import { RECEIVABLE_KINDS, storedPdf, type IssueSnapshot } from '../invoices/service.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { orgToday } from '../members/query.ts';
 import { resolvePortalFeatures, type PortalFeature } from '../../shared/organization.ts';
@@ -37,6 +37,8 @@ import { eligibleMembers, pollResults } from './polls.ts';
 import { addDays as addDaysIso } from '../../shared/dates.ts';
 import { occurrences } from '../../shared/recurrence.ts';
 import { ics } from './events.ts';
+import { completePayment, payableBlocker, paypalConfigOf } from '../payments/service.ts';
+import { createOrder } from '../payments/paypal.ts';
 
 export const PORTAL_COOKIE = 'ov_portal';
 
@@ -372,7 +374,66 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/portal/invoices', { schema: { tags, summary: 'Meine Rechnungen', security: [] } }, async (req, reply) => {
     const u = await portalUser(req, reply);
-    return (await ownInvoices(u)).map((i) => ({ id: i.id, number: i.number, kind: i.kind, status: i.status, issueDate: i.issue_date, dueDate: i.due_date, totalCents: i.total_cents, openCents: ['open', 'partially_paid'].includes(i.status) ? i.total_cents - i.paid_cents : 0, directDebit: (i.recipient as IssueSnapshot | null)?.paymentMethod === 'direct_debit' }));
+    // PayPal is offered in the browser only; an agent never starts a payment.
+    const paypal = !u.session.viaToken && !!(await paypalConfigOf(db, u.organizationId));
+    return (await ownInvoices(u)).map((i) => {
+      const openCents = ['open', 'partially_paid'].includes(i.status) ? i.total_cents - i.paid_cents : 0;
+      const directDebit = (i.recipient as IssueSnapshot | null)?.paymentMethod === 'direct_debit';
+      return { id: i.id, number: i.number, kind: i.kind, status: i.status, issueDate: i.issue_date, dueDate: i.due_date, totalCents: i.total_cents, openCents, directDebit, paypal: paypal && openCents > 0 && !directDebit && RECEIVABLE_KINDS.includes(i.kind) };
+    });
+  });
+
+  // ---------- PayPal (browser only, redirect checkout) ----------
+
+  const paypalBlocked = { 'not-open': 'Diese Rechnung ist nicht mehr offen.', 'direct-debit': 'Diese Rechnung wird per Lastschrift eingezogen. Bitte zahle sie nicht zusätzlich.', 'in-collection': 'Diese Rechnung steckt in einem laufenden Lastschrifteinzug.' } as const;
+
+  app.post('/portal/invoices/:id/paypal', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } }, schema: { tags, summary: 'Offene Rechnung mit PayPal bezahlen: legt eine Zahlung an und gibt die Adresse bei PayPal zurück', security: [], params: z.object({ id: z.uuid() }), body: z.object({}).optional(), response: { 201: z.object({ paymentId: z.uuid(), url: z.string() }) } } }, async (req, reply) => {
+    const { u, inv } = await ownInvoice(req, reply);
+    if (u.session.viaToken) throw new Problem(403, 'person-required', 'Bezahlen geht nur angemeldet im Portal, nicht mit einem Token.');
+    const c = await paypalConfigOf(db, u.organizationId);
+    if (!c) throw notFound('PayPal');
+    // The amount is always the open amount, decided here; the browser sends none.
+    const b = await payableBlocker(db, inv.id);
+    if (b.reason) throw new Problem(409, b.reason, paypalBlocked[b.reason]);
+    const p = await db.insertInto('paypal_payment').values({ organization_id: u.organizationId, invoice_id: inv.id, amount_cents: b.open }).returning('id').executeTakeFirstOrThrow();
+    const base = baseUrlOf(await db.selectFrom('organization').select('hostname').where('id', '=', u.organizationId).executeTakeFirst());
+    try {
+      const o = await createOrder({ paymentId: p.id, amountCents: b.open, description: `Rechnung ${inv.number ?? ''}`.trim(), returnUrl: `${base}/portal/rechnungen?zahlung=${p.id}`, cancelUrl: `${base}/portal/rechnungen?abgebrochen=1` }, c);
+      await db.updateTable('paypal_payment').set({ paypal_order_id: o.orderId }).where('id', '=', p.id).execute();
+      reply.status(201);
+      return { paymentId: p.id, url: o.approveUrl };
+    } catch (err) {
+      req.log.warn({ err }, 'PayPal order failed');
+      await db.deleteFrom('paypal_payment').where('id', '=', p.id).where('paypal_order_id', 'is', null).execute();
+      throw new Problem(502, 'paypal-unavailable', 'PayPal antwortet gerade nicht.', 'Versuch es gleich noch einmal oder überweise den Betrag.');
+    }
+  });
+
+  app.post('/portal/paypal/:paymentId/capture', { config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }, schema: { tags, summary: 'Nach der Rückkehr von PayPal die Zahlung abschließen', security: [], params: z.object({ paymentId: z.uuid() }), body: z.object({}).optional(), response: { 200: z.object({ status: z.enum(['paid', 'unclear']) }) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    if (u.session.viaToken) throw new Problem(403, 'person-required', 'Bezahlen geht nur angemeldet im Portal, nicht mit einem Token.');
+    const p = await db.selectFrom('paypal_payment').select(['id', 'invoice_id']).where('id', '=', req.params.paymentId).where('organization_id', '=', u.organizationId).executeTakeFirst();
+    // Someone else's payment looks like a missing one.
+    if (!p || !(await ownInvoices(u)).some((i) => i.id === p.invoice_id)) throw notFound('Zahlung');
+    // Also when switched off meanwhile: the member may already have paid.
+    const c = await paypalConfigOf(db, u.organizationId, { enabled: false });
+    if (!c) throw notFound('PayPal');
+    const r = await completePayment(db, p.id, c, (msg) => req.log.warn(msg));
+    switch (r) {
+      case 'paid':
+      case 'already_paid':
+        return { status: 'paid' as const };
+      case 'unclear':
+        return { status: 'unclear' as const };
+      case 'not_paid':
+        throw new Problem(402, 'paypal-not-paid', 'PayPal hat die Zahlung nicht abgeschlossen.', 'Es wurde nichts abgebucht. Du kannst es noch einmal versuchen.');
+      case 'other_in_flight':
+        throw new Problem(409, 'paypal-in-flight', 'Gerade wird eine andere Zahlung für diese Rechnung bestätigt.', 'Lade die Seite in einer Minute neu. Doppelt abgebucht wird nichts.');
+      case 'invoice_changed':
+        throw new Problem(409, 'invoice-changed', 'Die Rechnung hat sich inzwischen geändert.', 'Diese Zahlung haben wir nicht abgebucht. Lade die Seite neu.');
+      case 'unknown':
+        throw notFound('Zahlung');
+    }
   });
 
   async function ownInvoice(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {

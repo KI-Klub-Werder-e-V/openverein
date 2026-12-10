@@ -56,6 +56,7 @@ import { policeCheckRoutes } from './routes/policeChecks.ts';
 import { offerRoutes } from './routes/offers.ts';
 import { taskRoutes } from './routes/tasks.ts';
 import { operatorRoutes } from './routes/operator.ts';
+import { paypalRoutes } from './routes/paypal.ts';
 import { oidcRoutes } from './routes/oidc.ts';
 import { sepaRoutes } from './routes/sepa.ts';
 import { invoiceRoutes } from './routes/invoices.ts';
@@ -120,7 +121,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
   });
   await app.register(swaggerUi, { routePrefix: '/api/docs' });
 
-  const DEMO_LOCKED = /^\/api\/v1\/(users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import)(\/|$)/;
+  const DEMO_LOCKED = /^\/api\/v1\/(users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import|settings\/paypal)(\/|$)/;
   // The one upload the demo takes: a portal receipt, whose bytes the route swaps for a stand-in PDF.
   const DEMO_STAND_IN = '/api/v1/portal/expenses/files';
   const isApi = (url: string) => {
@@ -222,6 +223,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
       await api.register(taskRoutes);
       await api.register(operatorRoutes);
       await api.register(oidcRoutes);
+      await api.register(paypalRoutes);
     },
     { prefix: '/api/v1' },
   );
