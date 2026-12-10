@@ -8,7 +8,7 @@ describe('Steuerhinweis auf Rechnungen ohne Umsatzsteuer', () => {
     // Vorgabe der Beitragspläne: Sphäre nicht gesetzt.
     expect(isMemberFee({ kind: 'membership', fee_run_id: 'r1' }, [line(), line()])).toBe(true);
     expect(isMemberFee({ kind: 'membership', fee_run_id: null }, [line(0, 'ideell')])).toBe(true);
-    // Storno und Gutschrift erben die Beitragslauf-Kennung und folgen der Rechnung, die sie aufheben.
+    // Ein Storno erbt die Beitragslauf-Kennung und folgt der Rechnung, die es aufhebt.
     expect(isMemberFee({ kind: 'cancellation', fee_run_id: 'r1' }, [line()])).toBe(true);
     expect(isMemberFee({ kind: 'cancellation', fee_run_id: null }, [line()])).toBe(false);
     // Unechter Beitrag: der Beitragsplan bucht ausdrücklich in den Zweckbetrieb oder den wirtschaftlichen Betrieb.

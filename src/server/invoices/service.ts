@@ -65,14 +65,15 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
   const person = await tx.selectFrom('person').selectAll().where('id', '=', inv.recipient_person_id).executeTakeFirstOrThrow();
   const member = inv.member_id ? await tx.selectFrom('member').select(['membership_number', 'payment_method']).where('id', '=', inv.member_id).executeTakeFirst() : undefined;
   const mandate = await tx.selectFrom('sepa_mandate').select('reference').where('person_id', '=', inv.recipient_person_id).where('status', '=', 'active').executeTakeFirst();
-  const cancels = inv.cancels_invoice_id ? await tx.selectFrom('invoice').select('number').where('id', '=', inv.cancels_invoice_id).executeTakeFirst() : undefined;
+  const cancels = inv.cancels_invoice_id ? await tx.selectFrom('invoice').select(['number', 'recipient']).where('id', '=', inv.cancels_invoice_id).executeTakeFirst() : undefined;
 
   // The sphere the booking will use: the line's, else its account's default (lines without an account post to the fee
   // account), else ideell — so a fee plan booking to a course-fee account in the Zweckbetrieb is no genuine fee.
   const ledger = await tx.selectFrom('ledger_setting').select('fee_account_id').where('organization_id', '=', organizationId).executeTakeFirst();
   const accounts = await tx.selectFrom('ledger_account').select(['id', 'default_sphere']).where('organization_id', '=', organizationId).execute();
   const sphereOf = (l: { sphere: Sphere | null; account_id: string | null }) => l.sphere ?? accounts.find((a) => a.id === (l.account_id ?? ledger?.fee_account_id))?.default_sphere ?? 'ideell';
-  const memberFee = isMemberFee(inv, lines.map((l) => ({ taxRate: Number(l.tax_rate), sphere: sphereOf(l) })));
+  // A cancellation says what the invoice it cancels said, whatever the accounts look like now.
+  const memberFee = cancels ? !!(cancels.recipient as IssueSnapshot | null)?.memberFee : isMemberFee(inv, lines.map((l) => ({ taxRate: Number(l.tax_rate), sphere: sphereOf(l) })));
   const isCancellation = inv.kind === 'cancellation';
   const pattern = isCancellation ? org.cancellation_number_pattern : org.invoice_number_pattern;
   const taken = async (n: string) => !!(await tx.selectFrom('invoice').select('id').where('organization_id', '=', organizationId).where('number', '=', n).executeTakeFirst());
@@ -204,7 +205,6 @@ export async function storedPdf(db: Db, organizationId: string, invoiceId: strin
     paymentText,
     epc,
     org: snap.org,
-    // Positionen und Art sind nach dem Ausstellen unveränderlich (DB-Trigger), die Antwort bleibt also dieselbe.
     // Frozen at issue, like the XRechnung; invoices issued before keep the wording their XML has.
     memberFee: !!snap.memberFee,
     demo: snap.org.isDemo,
