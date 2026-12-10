@@ -836,7 +836,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const email = u.email.toLowerCase();
     await db.transaction().execute(async (tx) => {
       await tx.insertInto('portal_calendar_token').values({ organization_id: u.organizationId, email, token_hash: sha256(token) })
-        .onConflict((oc) => oc.columns(['organization_id', 'email']).doUpdateSet({ token_hash: sha256(token), created_at: new Date(), last_used_at: null })).execute();
+        .onConflict((oc) => oc.columns(['organization_id', 'email']).doUpdateSet({ token_hash: sha256(token), created_at: sql`now()`, last_used_at: null })).execute();
       await audit(tx, u.organizationId, null, { action: 'portal.calendar_feed_created', entityType: 'organization', entityId: u.organizationId });
     });
     return { url: await feedUrl(u.organizationId, token) };
@@ -862,10 +862,10 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const { current, memberIds } = await membershipsForEmail(t.organization_id, t.email, t.created_at);
     if (!current) {
       // The membership ended: the link goes for good, so it cannot pass to whoever gets the address next.
-      await db.deleteFrom('portal_calendar_token').where('id', '=', t.id).execute();
+      await db.deleteFrom('portal_calendar_token').where('token_hash', '=', sha256(req.query.token)).execute();
       throw notFound('Kalender');
     }
-    await db.updateTable('portal_calendar_token').set({ last_used_at: new Date() }).where('id', '=', t.id).execute();
+    await db.updateTable('portal_calendar_token').set({ last_used_at: new Date() }).where('token_hash', '=', sha256(req.query.token)).execute();
     reply.header('content-type', 'text/calendar; charset=utf-8').header('cache-control', 'private, max-age=900');
     // Termine switched off: an empty calendar, and the link works again once they are back on.
     if (!memberIds.length) return ics(org.name, org.time_zone, []);
