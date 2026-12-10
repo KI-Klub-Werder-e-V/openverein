@@ -26,7 +26,7 @@ describe('TOTP', () => {
   it('keeps finance closed for a treasurer until TOTP is set up, on every request', async () => {
     const cookie = await invite('Kassenwart');
     const kasse = client(ctx.app, { cookie });
-    expect((await kasse.get('/auth/me')).body.mfa).toEqual({ required: true, enrolled: false });
+    expect((await kasse.get('/auth/me')).body.mfa).toMatchObject({ required: true, enrolled: false });
     const refused = await kasse.get('/invoices');
     expect(refused.status).toBe(403);
     expect(refused.body.type).toContain('totp-required');

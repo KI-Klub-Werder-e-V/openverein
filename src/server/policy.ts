@@ -31,7 +31,7 @@ export interface Actor {
   /** the personal token's id when via = 'token' (jobs keep its narrowed rights) */
   tokenId?: string;
   /** Second factor of a signed-in user (absent for API tokens). */
-  mfa?: { required: boolean; enrolled: boolean; at: Date | null };
+  mfa?: { required: boolean; enrolled: boolean; at: Date | null; oidc?: boolean };
 }
 
 /** Modules whose data or writes need the second factor (spec auth: finance roles). */
@@ -49,7 +49,9 @@ const STEP_UP_MS = 10 * 60_000;
 export function requireStepUp(actor: Actor) {
   if (!actor.mfa) return;
   if (!actor.mfa.enrolled) throw new Problem(403, 'totp-required', 'Dafür brauchst Du die Anmeldung mit zweitem Faktor.', 'Richte sie unter Einstellungen → Sicherheit ein.');
-  if (!actor.mfa.at || Date.now() - actor.mfa.at.getTime() > STEP_UP_MS) throw new Problem(403, 'step-up-required', 'Bitte bestätige mit Deinem Code aus der Authenticator-App.', 'Für diese Aktion muss die letzte Bestätigung jünger als zehn Minuten sein.');
+  if (!actor.mfa.at || Date.now() - actor.mfa.at.getTime() > STEP_UP_MS) {
+    throw new Problem(403, 'step-up-required', actor.mfa.oidc ? 'Bitte melde Dich kurz neu beim Vereins-Konto an.' : 'Bitte bestätige mit Deinem Code aus der Authenticator-App.', 'Für diese Aktion muss die letzte Bestätigung jünger als zehn Minuten sein.', actor.mfa.oidc ? { via: 'oidc' } : undefined);
+  }
 }
 
 const rank: Record<Level, number> = { none: 0, read: 1, write: 2 };

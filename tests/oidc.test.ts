@@ -13,7 +13,9 @@ config.oidcAllowPrivate = true;
 const ctx = await testApp();
 let issuer = '';
 let server: Server;
-let next: { email: string; verified: boolean; nonce: string; sub: string } = { email: '', verified: true, nonce: '', sub: 'sub-1' };
+let next: { email: string; verified: boolean; nonce: string; sub: string; amr?: string[]; acr?: string; authTime?: number } = { email: '', verified: true, nonce: '', sub: 'sub-1' };
+/** Claims the provider adds to the next ID token (amr, acr, auth_time), for the MFA tests (#140). */
+let extra: { amr?: string[]; acr?: string; authTime?: number } = {};
 const keys = await generateKeyPair('RS256');
 const jwk = { ...(await exportJWK(keys.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
 
@@ -23,7 +25,7 @@ beforeAll(async () => {
     if (req.url === '/.well-known/openid-configuration') return json({ issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`, response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['RS256'], code_challenge_methods_supported: ['S256'] });
     if (req.url === '/jwks') return json({ keys: [jwk] });
     if (req.url === '/token' && req.method === 'POST') {
-      const idToken = await new SignJWT({ email: next.email, email_verified: next.verified, nonce: next.nonce }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience('openverein').setSubject(next.sub).setIssuedAt().setExpirationTime('5m').sign(keys.privateKey);
+      const idToken = await new SignJWT({ email: next.email, email_verified: next.verified, nonce: next.nonce, ...(extra.amr ? { amr: extra.amr } : {}), ...(extra.acr ? { acr: extra.acr } : {}), ...(extra.authTime ? { auth_time: extra.authTime } : {}) }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience('openverein').setSubject(next.sub).setIssuedAt().setExpirationTime('5m').sign(keys.privateKey);
       return json({ access_token: 'at', token_type: 'Bearer', expires_in: 300, id_token: idToken });
     }
     res.statusCode = 404;
@@ -43,6 +45,8 @@ beforeEach(async () => {
   await reset(ctx.db);
   adminCookie = (await setupClub(ctx.app)).cookie;
   admin = client(ctx.app, { cookie: adminCookie });
+  extra = {};
+  config.oidcTrustMfa = false;
 });
 
 /** Starts the flow like a browser, then returns from the provider with a code for `email`. */
@@ -119,5 +123,111 @@ describe('sign-in through the club identity provider (OIDC)', () => {
     } finally {
       config.oidcAllowPrivate = true;
     }
+  });
+});
+
+describe('identity provider MFA as the second factor (#140)', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+  const cookieOf = (res: { headers: Record<string, unknown> }) => [res.headers['set-cookie']].flat().map(String).find((c) => c.startsWith('ov_session='))?.split(';')[0];
+  async function enable() {
+    const s = await admin.put('/settings/oidc', { enabled: true, issuer, clientId: 'openverein', clientSecret: 'geheim', label: 'Rauthy' });
+    expect(s.status, JSON.stringify(s.body)).toBe(200);
+  }
+  /** A treasurer (finance write, needs a second factor) without TOTP. */
+  async function treasurer() {
+    const roleId = (await admin.get('/roles')).body.find((r: { name: string }) => r.name === 'Kassenwart').id;
+    const invited = await admin.post('/users', { name: 'Kai Kasse', email: 'kai@example.org', grants: [{ roleId, scopeGroupIds: null }] });
+    await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token: invited.body.inviteToken, password: 'ein-sehr-langes-passwort' } });
+  }
+
+  it('changes nothing while OIDC_TRUST_MFA is off', async () => {
+    await enable();
+    extra = { amr: ['mfa'], authTime: now() };
+    const res = await signInVia('erika@example.org', true, false, 'sub-erika');
+    expect(res.headers.location).toMatch(/^\/anmelden#ticket=/);
+    await treasurer();
+    const kai = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).json().type).toContain('totp-required');
+  });
+
+  it('skips the TOTP step and opens finance data when the token proves MFA', async () => {
+    await enable();
+    config.oidcTrustMfa = true;
+    extra = { amr: ['pwd', 'hwk'], authTime: now() };
+    const erika = await signInVia('erika@example.org', true, false, 'sub-erika');
+    expect(erika.headers.location).toBe('/anmelden');
+    const me = (await ctx.app.inject({ url: '/api/v1/auth/me', headers: { cookie: cookieOf(erika)! } })).json();
+    expect(me.mfa).toMatchObject({ enrolled: true, oidc: true, totp: true });
+
+    await treasurer();
+    const kai = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(200);
+    // Without the claim, or with a single factor alone (RFC 8176), TOTP stays required.
+    extra = { amr: ['otp'], authTime: now() };
+    const single = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: single } })).json().type).toContain('totp-required');
+    extra = { amr: ['pwd'], authTime: now() };
+    const plain = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: plain } })).json().type).toContain('totp-required');
+    // acr counts only if configured.
+    config.oidcMfaAcr = ['urn:mfa'];
+    extra = { acr: 'urn:mfa', authTime: now() };
+    const acr = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: acr } })).statusCode).toBe(200);
+    config.oidcMfaAcr = [];
+    // Switching trust off again ends those sessions, also for Erika who has TOTP but skipped it; a plain one stays.
+    config.oidcTrustMfa = false;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: cookieOf(erika)! } })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ url: '/api/v1/auth/me', headers: { cookie: plain } })).statusCode).toBe(200);
+    config.oidcTrustMfa = true;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);
+  });
+
+  it('confirms critical actions with a fresh provider sign-in of the same person only', async () => {
+    await enable();
+    config.oidcTrustMfa = true;
+    extra = { amr: ['mfa'], authTime: now() - 20 * 60 };
+    const session = cookieOf(await signInVia('erika@example.org', true, false, 'sub-erika'))!;
+    const settings = { enabled: true, issuer, clientId: 'openverein', label: 'Rauthy' };
+    const stale = await ctx.app.inject({ method: 'PUT', url: '/api/v1/settings/oidc', headers: { cookie: session }, payload: settings });
+    expect(stale.statusCode).toBe(403);
+    expect(stale.json()).toMatchObject({ via: 'oidc' });
+
+    const stepUp = async (authTime: number, sub = 'sub-erika', email = 'erika@example.org') => {
+      const start = await ctx.app.inject({ url: '/api/v1/auth/oidc/start?stepup=1&zurueck=%2Feinstellungen%2Fanmeldung', headers: { cookie: session } });
+      expect(start.statusCode, start.body).toBe(302);
+      const to = new URL(String(start.headers.location));
+      expect(to.searchParams.get('prompt')).toBe('login');
+      expect(to.searchParams.get('max_age')).toBe('0');
+      const flow = [start.headers['set-cookie']].flat().map(String).find((c) => c.startsWith('ov_oidc='))!.split(';')[0]!;
+      next = { email, verified: true, nonce: to.searchParams.get('nonce')!, sub };
+      extra = { amr: ['mfa'], authTime };
+      return ctx.app.inject({ url: `/api/v1/auth/oidc/callback?code=abc&state=${to.searchParams.get('state')}`, headers: { cookie: `${flow}; ${session}` } });
+    };
+    // An old provider authentication or another person does not confirm.
+    expect((await stepUp(now() - 20 * 60)).headers.location).toBe('/einstellungen/anmeldung#bestaetigung=fehlgeschlagen');
+    await treasurer();
+    // Someone else signing in there neither confirms nor gets an identity linked.
+    expect((await stepUp(now(), 'sub-kai', 'kai@example.org')).headers.location).toBe('/einstellungen/anmeldung#bestaetigung=unbekannt');
+    expect(await ctx.db.selectFrom('oidc_identity').select('id').where('subject', '=', 'sub-kai').execute()).toHaveLength(0);
+    expect((await ctx.app.inject({ method: 'PUT', url: '/api/v1/settings/oidc', headers: { cookie: session }, payload: settings })).statusCode).toBe(403);
+
+    const ok = await stepUp(now());
+    expect(ok.headers.location).toBe('/einstellungen/anmeldung');
+    expect((await ctx.app.inject({ method: 'PUT', url: '/api/v1/settings/oidc', headers: { cookie: session }, payload: settings })).statusCode).toBe(200);
+    // Switching trust off ends that session, even for a person who also has TOTP.
+    config.oidcTrustMfa = false;
+    expect((await ctx.app.inject({ method: 'PUT', url: '/api/v1/settings/oidc', headers: { cookie: session }, payload: settings })).statusCode).toBe(401);
+  });
+
+  it('refuses a step-up without trust, without a session, or with a foreign return address', async () => {
+    await enable();
+    expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start?stepup=1', headers: { cookie: adminCookie } })).statusCode).toBe(409);
+    config.oidcTrustMfa = true;
+    expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start?stepup=1' })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start?stepup=1&zurueck=%2F%2Fevil.example', headers: { cookie: adminCookie } })).statusCode).toBe(400);
+    expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start?stepup=1&zurueck=https%3A%2F%2Fevil.example', headers: { cookie: adminCookie } })).statusCode).toBe(400);
+    expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start?stepup=1&zurueck=%2Fmitglieder%3Fq%3Da%2Bb', headers: { cookie: adminCookie } })).statusCode).toBe(302);
   });
 });

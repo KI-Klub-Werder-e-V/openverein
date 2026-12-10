@@ -32,10 +32,19 @@ export const config = {
   oidcAllowHttp: env.OIDC_ALLOW_HTTP === 'true',
   /** OIDC issuers (and the endpoints they name) in private networks: only for development and tests. */
   oidcAllowPrivate: env.OIDC_ALLOW_PRIVATE === 'true',
+  /**
+   * Count an OIDC sign-in as the second factor when the ID token proves MFA (#140): `amr` holds `mfa`, or a factor from
+   * oidcMfaAmr together with another method (RFC 8176: `otp` alone is one factor), or `acr` is one of oidcMfaAcr.
+   * Off by default; only for one provider the operator controls (refused with MULTI_TENANT, where clubs set their own).
+   */
+  oidcTrustMfa: env.OIDC_TRUST_MFA === 'true',
+  oidcMfaAmr: (env.OIDC_MFA_AMR ?? 'hwk,swk,otp').split(',').map((s) => s.trim()).filter(Boolean),
+  oidcMfaAcr: (env.OIDC_MFA_ACR ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   /** Managed hosting: the most mails per minute any one club may send through the shared server. */
   mailPerMinuteMax: Number(env.MAIL_PER_MINUTE_MAX ?? 60),
 };
 if (config.multiTenant && config.operatorToken.length < 32) throw new Error('MULTI_TENANT=true braucht OPERATOR_TOKEN mit mindestens 32 Zeichen.');
+if (config.multiTenant && config.oidcTrustMfa) throw new Error('OIDC_TRUST_MFA gilt nur für einen Verein: Mit MULTI_TENANT richtet jeder Verein seinen eigenen Anbieter ein.');
 if (config.multiTenant && config.demoMode) throw new Error('DEMO_MODE und MULTI_TENANT schließen sich aus.');
 
 /** Whole hours between demo resets, 0 to switch them off; anything else stops the start (a typo must not mean "never"). */
