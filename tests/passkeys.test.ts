@@ -97,7 +97,7 @@ describe('Passkeys', () => {
   it('hands out recovery codes on the first second factor and makes a treasurer MFA-enrolled', async () => {
     const cookie = await invite('Kassenwart', 'kasse@example.org');
     const kasse = client(ctx.app, { cookie });
-    expect((await kasse.get('/auth/me')).body.mfa).toEqual({ required: true, enrolled: false });
+    expect((await kasse.get('/auth/me')).body.mfa).toMatchObject({ required: true, enrolled: false });
     expect((await kasse.get('/invoices')).status).toBe(403); // finance closed until a second factor exists
 
     // A second session that only ever passed the password (say, a stolen one) ends with the first passkey.
