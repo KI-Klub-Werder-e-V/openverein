@@ -115,6 +115,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'member.export': 'Liste exportiert',
   'member.bulk.add_to_group': 'Sammelaktion: Gruppe hinzugefügt',
   'member.bulk.end_group': 'Sammelaktion: Gruppe beendet',
+  'member.bulk.assign_fee': 'Sammelaktion: Beitrag zugeordnet',
   'group.created': 'Gruppe angelegt',
   'group.updated': 'Gruppe geändert',
   'group.archived': 'Gruppe archiviert',

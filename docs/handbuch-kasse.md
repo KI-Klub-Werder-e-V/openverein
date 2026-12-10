@@ -22,6 +22,8 @@ Für Finanzdaten brauchst Du die Anmeldung mit zweitem Faktor (App wie Aegis, 2F
 
 **Zuordnen**: Im Mitglied (Mitglieder → Name → „Beitrag zuordnen“) wählst Du Beitragsart und Beginn. Dort stellst Du auch die Zahlungsart ein: Überweisung, Lastschrift (braucht ein gültiges Mandat) oder bar.
 
+**Vielen Mitgliedern auf einmal zuordnen**: In der Mitgliederliste die Mitglieder auswählen (oder per Filter „Alle … auswählen“), dann „Beitrag“. Du wählst Beitrag, Beginn und ob es der Hauptbeitrag ist, und siehst vor dem Speichern, wer ihn bekommt. Wer den Beitrag schon hat oder schon einen anderen Hauptbeitrag, wird übersprungen. Direkt danach kannst Du alles mit „Rückgängig“ zurücknehmen.
+
 **Pause und befristete Ermäßigung** (Mitglied → Beiträge → „Pausieren oder ermäßigen“): Eine Pause (Elternzeit, Verletzung) berechnet für ihre Tage nichts; ein angebrochener Monat zählt voll. Eine Ermäßigung um Prozent oder um einen Betrag gilt für Zeiträume, die in ihrer Zeit beginnen. Beides geht nur für Tage, die noch nicht abgerechnet sind.
 
 **Erlöskonto je Beitragsart und Artikel** (Beiträge → Beitragsart → „Buchung“, Rechnungen → Artikel → „Buchung“): Konto, Sphäre und Kostenstelle, auf die bezahlte Beiträge und Artikel gebucht werden, zum Beispiel Kurse im Zweckbetrieb. Ohne Angabe gilt das Konto aus den Buchhaltungs-Einstellungen.

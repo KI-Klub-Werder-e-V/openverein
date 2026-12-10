@@ -210,10 +210,14 @@ export const memberList = z.object({ items: z.array(memberListItem), total: z.nu
 export const bulkBody = z
   .object({
     ids: z.array(z.uuid()).min(1).max(5000),
-    action: z.enum(['add_to_group', 'end_group', 'set_payment_method']),
+    action: z.enum(['add_to_group', 'end_group', 'set_payment_method', 'assign_fee']),
     /** group actions */
     groupId: z.uuid().optional(),
+    /** group actions and assign_fee (valid from) */
     date: date.optional(),
+    /** assign_fee (needs fees:write): an active fee plan, as main fee unless isMain is false */
+    feePlanId: z.uuid().optional(),
+    isMain: z.boolean().optional(),
     /** set_payment_method (needs fees:write) */
     paymentMethod: z.enum(PAYMENT_METHODS).optional(),
     /** check everything and report the changes per member without writing (always inline) */
@@ -222,6 +226,9 @@ export const bulkBody = z
   .superRefine((b, ctx) => {
     if (b.action === 'set_payment_method') {
       if (!b.paymentMethod) ctx.addIssue({ code: 'custom', path: ['paymentMethod'], message: 'Pflichtfeld.' });
+    } else if (b.action === 'assign_fee') {
+      if (!b.feePlanId) ctx.addIssue({ code: 'custom', path: ['feePlanId'], message: 'Pflichtfeld.' });
+      if (!b.date) ctx.addIssue({ code: 'custom', path: ['date'], message: 'Pflichtfeld.' });
     } else {
       if (!b.groupId) ctx.addIssue({ code: 'custom', path: ['groupId'], message: 'Pflichtfeld.' });
       if (!b.date) ctx.addIssue({ code: 'custom', path: ['date'], message: 'Pflichtfeld.' });
@@ -230,7 +237,7 @@ export const bulkBody = z
 export const bulkResult = z.object({
   succeeded: z.number(),
   skipped: z.array(z.object({ id: z.string(), reason: z.string() })),
-  /** per changed member: before and after in words; `from` is the previous raw value for an undo */
+  /** per changed member: before and after in words; `from` is the previous raw value for an undo (assign_fee: the new assignment's id) */
   changes: z.array(z.object({ id: z.uuid(), name: z.string(), number: z.string(), before: z.string(), after: z.string(), from: z.string().nullable() })),
 });
 
