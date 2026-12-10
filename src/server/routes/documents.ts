@@ -5,7 +5,6 @@ import { fileDto, filePatch, folder, folderInput, MAX_FILE_BYTES } from '../../s
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { FileTable, FolderTable, RetentionClass } from '../db.ts';
-import { orUnchanged } from '../db.ts';
 import { deleteChain, deletionBlocker, lockChain } from '../files/chain.ts';
 import { getBlob, putBlob } from '../files/store.ts';
 import { notFound, Problem } from '../http/problem.ts';
@@ -145,12 +144,12 @@ export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       const f = await tx
         .updateTable('folder')
-        .set(orUnchanged({
+        .set({
           ...(req.body.name ? { name: req.body.name } : {}),
           ...(req.body.parentId !== undefined ? { parent_id: req.body.parentId ?? null } : {}),
           ...(req.body.groupIds !== undefined ? { group_ids: req.body.groupIds?.length ? req.body.groupIds : null } : {}),
           ...(req.body.shareWithMembers !== undefined ? { share_with_members: req.body.shareWithMembers } : {}),
-        }))
+        })
         .where('id', '=', before.id)
         .returningAll()
         .executeTakeFirstOrThrow();

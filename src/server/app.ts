@@ -135,6 +135,13 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
     if (route.config?.agent && route.schema?.operationId) routeAgentMeta.set(String(route.schema.operationId), route.config.agent);
   });
   registerAgentTokens(app, db);
+  // An empty PATCH changes nothing: answered here, before a handler builds an UPDATE without columns (invalid SQL)
+  // or writes an audit event for nothing.
+  app.addHook('preHandler', async (req) => {
+    if (req.method === 'PATCH' && req.body && typeof req.body === 'object' && !Array.isArray(req.body) && Object.keys(req.body).length === 0) {
+      throw new Problem(400, 'nothing-to-change', 'Nichts zu ändern.', 'Schick mindestens ein Feld mit, das sich ändern soll.');
+    }
+  });
 
   app.addHook('onRequest', async (req, reply) => {
     // The route pattern where there is one: a percent-encoded path (/%61pi/…) is routed like the plain one.

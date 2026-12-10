@@ -5,7 +5,6 @@ import { customField, customFieldInput, customFieldPatch } from '../../shared/cu
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
-import { orUnchanged } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { fieldsFor } from '../members/custom.ts';
 import { requirePermission, type Actor } from '../policy.ts';
@@ -71,12 +70,12 @@ export const customFieldRoutes: FastifyPluginAsyncZod = async (app) => {
         const missing = [...new Set(inUse.map((r) => r.v))].filter((v) => !b.options!.includes(v));
         if (missing.length) throw new Problem(409, 'option-in-use', `Diese Auswahl wird noch verwendet: ${missing.join(', ')}.`);
       }
-      await tx.updateTable('custom_field').set(orUnchanged({
+      await tx.updateTable('custom_field').set({
         ...(b.label !== undefined ? { label: b.label } : {}), ...(b.type !== undefined ? { type: b.type } : {}), ...(b.options !== undefined ? { options: b.options } : {}),
         ...(b.required !== undefined ? { required: b.required } : {}), ...(b.position !== undefined ? { position: b.position } : {}),
         ...(b.visibleToMember !== undefined ? { visible_to_member: b.visibleToMember } : {}), ...(b.editableByMember !== undefined ? { editable_by_member: b.editableByMember } : {}),
         ...(b.sensitive !== undefined ? { sensitive: b.sensitive } : {}), ...(b.archived !== undefined ? { archived_at: b.archived ? new Date() : null } : {}),
-      })).where('id', '=', f.id).execute();
+      }).where('id', '=', f.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'custom_field.updated', entityType: 'custom_field', entityId: f.id, diff: Object.fromEntries(Object.entries(b).map(([k, v]) => [k, [k === 'archived' ? !!f.archived_at : (f as Record<string, unknown>)[k.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase())] ?? null, v]])) });
     });
     return (await dto(actor, req.params.id))[0]!;

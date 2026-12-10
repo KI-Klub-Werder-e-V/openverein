@@ -48,7 +48,7 @@ describe('PATCH changes only what the client sends', () => {
     expect({ opening: acc.openingBalanceCents, lead: acc.minLeadDays }).toEqual({ opening: 100000, lead: 5 });
   });
 
-  it('an empty PATCH changes nothing and answers with the resource', async () => {
+  it('an empty PATCH is refused as nothing to change, never a server error, and writes no audit event', async () => {
     await reset(ctx.db);
     const admin = client(ctx.app, { cookie: (await setupClub(ctx.app)).cookie });
     const kw = (await admin.get('/roles')).body.find((r: { name: string }) => r.name.startsWith('Kassenwart'));
@@ -70,15 +70,18 @@ describe('PATCH changes only what the client sends', () => {
     const failed: Record<string, number> = {};
     const ev = (await admin.post('/events', { calendarId: cal.id, title: 'Training', startsAt: `${d}T10:00`, endsAt: `${d}T12:00` })).body;
     const evRes = await admin.patch(`/events/${ev.eventId}`, {});
-    if (evRes.status !== 200) failed.events = evRes.status;
+    if (evRes.status !== 200) failed.events = evRes.status; // its scope default makes the body non-empty: a no-op save
     for (const [path, r] of Object.entries(made)) {
       expect(r.body.id, `${path} ${JSON.stringify(r.body)}`).toBeTruthy();
       const res = await admin.patch(`/${path}/${r.body.id}`, {});
-      if (res.status !== 200) failed[path] = res.status;
+      if (res.status !== 400 || res.body.type !== 'https://openverein.org/problems/nothing-to-change') failed[path] = res.status;
     }
     const acc = (await admin.get('/ledger/accounts')).body[0];
     const res = await admin.patch(`/ledger/accounts/${acc.id}`, {});
-    if (res.status !== 200) failed['ledger/accounts'] = res.status;
+    if (res.status !== 400) failed['ledger/accounts'] = res.status;
     expect(failed).toEqual({});
+    // Unknown fields are stripped by the schema, so the body is empty after validation too.
+    expect((await admin.patch(`/roles/${made.roles!.body.id}`, { unknown: 1 })).status).toBe(400);
+    expect(await ctx.db.selectFrom('audit_event').select('id').where('action', 'in', ['role.updated', 'calendar.updated', 'task.updated']).execute()).toHaveLength(0);
   });
 });
