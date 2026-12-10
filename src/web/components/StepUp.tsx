@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { startAuthentication } from '@simplewebauthn/browser';
 import { api, ApiError, setStepUpHandler } from '../lib/api.ts';
 import { useMe } from '../lib/session.tsx';
 
@@ -13,7 +14,8 @@ export function StepUpPrompt() {
   const [error, setError] = useState<string>();
   const dialog = useRef<HTMLDialogElement>(null);
   const me = useMe();
-  const hasTotp = me.data?.mfa.totp ?? true;
+  // Without TOTP or a passkey, the provider sign-in is the only way to confirm.
+  const hasOwnFactor = (me.data?.mfa.totp ?? true) || !!me.data?.mfa.passkey;
 
   useEffect(() => {
     setStepUpHandler((problem) => new Promise<boolean>((resolve) => {
@@ -49,6 +51,17 @@ export function StepUpPrompt() {
       setError(err instanceof ApiError ? (err.problem.errors?.[0]?.message ?? err.problem.title) : 'Das hat nicht geklappt.');
     }
   }
+  async function withPasskey() {
+    setError(undefined);
+    try {
+      const optionsJSON = await api('/auth/step-up/passkey/options', { method: 'POST' });
+      const response = await startAuthentication({ optionsJSON: optionsJSON as Parameters<typeof startAuthentication>[0]['optionsJSON'] });
+      await api('/auth/step-up/passkey/verify', { method: 'POST', body: { response } });
+      finish(true);
+    } catch (err) {
+      setError(err instanceof ApiError ? (err.problem.errors?.[0]?.message ?? err.problem.title) : 'Die Bestätigung per Passkey wurde abgebrochen.');
+    }
+  }
 
   return (
     <dialog ref={dialog} className="stepup" aria-labelledby="stepup-title" onCancel={(e) => { e.preventDefault(); finish(false); }}>
@@ -57,16 +70,16 @@ export function StepUpPrompt() {
         {viaOidc && (
           <>
             <p className="muted">Diese Aktion braucht eine frische Anmeldung beim Vereins-Konto. Danach kommst Du hierher zurück und führst die Aktion noch einmal aus.</p>
-            {!hasTotp && error && <p className="error" role="alert">{error}</p>}
+            {!hasOwnFactor && error && <p className="error" role="alert">{error}</p>}
             <div className="actions-row" style={{ marginTop: 0 }}>
               <a className="btn btn-primary" href={`/api/v1/auth/oidc/start?stepup=1&zurueck=${encodeURIComponent(location.pathname + location.search)}`}>Beim Vereins-Konto anmelden</a>
-              {!hasTotp && <button type="button" className="btn btn-ghost" onClick={() => finish(false)}>Abbrechen</button>}
+              {!hasOwnFactor && <button type="button" className="btn btn-ghost" onClick={() => finish(false)}>Abbrechen</button>}
             </div>
           </>
         )}
-        {(!viaOidc || hasTotp) && (
+        {(!viaOidc || hasOwnFactor) && (
           <>
-            <p className="muted">{viaOidc ? 'Oder mit einem frischen Code aus Deiner Authenticator-App:' : 'Diese Aktion braucht einen frischen Code aus Deiner Authenticator-App.'}</p>
+            <p className="muted">{viaOidc ? 'Oder mit Deinem eigenen zweiten Faktor:' : 'Diese Aktion braucht einen frischen Code aus Deiner Authenticator-App.'}</p>
             <div className="field">
               <label htmlFor="stepup-code">Code</label>
               <input id="stepup-code" name="code" className="input" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-invalid={!!error} aria-describedby={error ? 'stepup-error' : undefined} />
@@ -74,6 +87,7 @@ export function StepUpPrompt() {
             </div>
             <div className="actions-row" style={{ marginTop: 0 }}>
               <button className="btn btn-primary">Bestätigen</button>
+              <button type="button" className="btn" onClick={() => void withPasskey()}>Mit Passkey</button>
               <button type="button" className="btn btn-ghost" onClick={() => finish(false)}>Abbrechen</button>
             </div>
           </>

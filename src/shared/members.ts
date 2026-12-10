@@ -1,4 +1,5 @@
 import { PAYMENT_METHODS } from './fees.ts';
+import { patchOf } from './patch.ts';
 import { z } from 'zod';
 
 export const MEMBER_STATUSES = ['applicant', 'future', 'active', 'resigned', 'former', 'rejected'] as const;
@@ -48,7 +49,7 @@ const personBase = z.object({
   vatId: z.preprocess((v) => (typeof v === 'string' ? v.replace(/\s+/g, '').toUpperCase() : v), z.string().regex(/^[A-Z]{2}[A-Z0-9]{2,13}$/, 'Format: Länderkürzel und Nummer, z. B. DE123456789.').nullish().or(z.literal('').transform(() => null))).optional(),
 });
 
-/** For create: with defaults. For patch, personBase.partial() keeps absent fields absent. */
+/** For create: with defaults. For patch, patchOf(personBase) keeps absent fields absent. */
 export const personFields = personBase.extend({
   kind: personBase.shape.kind.default('natural'),
   country: personBase.shape.country.default('DE'),
@@ -80,8 +81,7 @@ export const memberCreate = personFields
 export type MemberCreate = z.input<typeof memberCreate>;
 
 /** Status is not editable here; it only changes through the transition actions. */
-export const memberPatch = personBase
-  .partial()
+export const memberPatch = patchOf(personBase)
   .extend({
     joinDate: date.optional(),
     applicationDate: date.nullish(),
@@ -198,6 +198,8 @@ export const memberListQuery = z.object({
   email: z.enum(['present', 'missing', 'undeliverable']).optional(),
   /** open receivables (open or partly paid invoices) */
   openBalance: z.stringbool().optional(),
+  /** fee liability: 'active' (a recurring fee > 0 falls due today, after pauses and reductions), 'none' (beitragsfrei), or a fee plan id (members with a current assignment of that plan) */
+  fee: z.union([z.enum(['active', 'none']), z.uuid()]).optional(),
   /** one custom field filter: `<field id>:<value>` (text matches partly, others exactly) */
   cf: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:.{1,100}$/, 'Format: <Feld-ID>:<Wert>').optional(),
   sort: z.enum(['name', 'number', 'joinDate']).default('name'),

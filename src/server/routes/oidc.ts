@@ -159,9 +159,9 @@ export const oidcRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.clearCookie(COOKIE, { path: '/api/v1/auth/oidc' }).redirect(signIn);
     }
     reply.clearCookie(COOKIE, { path: '/api/v1/auth/oidc' });
-    // With a second factor, the provider sign-in replaces only the password; the code is still asked for, unless the
-    // provider proved MFA and the operator trusts that (#140).
-    if (user.totp_enabled_at && !config.demoMode && !mfa.proven) return reply.redirect(`${signIn}#ticket=${encodeURIComponent(ticketFor(user.id))}`);
+    // With a second factor, the provider sign-in replaces only the password; the factor is still asked for (TOTP or
+    // passkey, as everywhere else), unless the provider proved MFA and the operator trusts that (#140).
+    if ((user.totp_enabled_at || user.passkey_count > 0) && !config.demoMode && !mfa.proven) return reply.redirect(`${signIn}#ticket=${encodeURIComponent(ticketFor(user.id))}`);
     const token = await db.transaction().execute(async (tx) => {
       await tx.updateTable('app_user').set({ last_login_at: new Date() }).where('id', '=', user.id).execute();
       await audit(tx, user.organization_id, userActor(user), { action: 'auth.login_oidc', entityType: 'app_user', entityId: user.id, ...(mfa.proven ? { diff: { mfa: 'oidc' } } : {}) });

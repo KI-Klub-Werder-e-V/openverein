@@ -8,7 +8,7 @@ Mit Strg+K (auf dem Mac ⌘K) öffnest Du überall die Suche. Sie findet Mitglie
 
 1. **Einstellungen → Verein**: Name, Anschrift, E-Mail. Diese Angaben stehen auf Briefen, Bescheinigungen und im Mitgliederportal.
 2. **Gruppen** (Gruppen → „Gruppe anlegen“): Abteilungen, Mannschaften, Vorstand. Jede Gruppe hat eine Linienfarbe. „Nur für die Verwaltung“ blendet eine Gruppe im Portal und in Briefen an Mitglieder aus.
-3. **Zugänge** (Einstellungen → Zugänge): eine Person, ein Zugang. Die Rolle bestimmt, was jemand sieht und darf. Abteilungsleitungen und Trainer:innen lassen sich auf ihre Gruppen begrenzen. Felder wie IBAN, Notiz oder Geburtsdatum lassen sich je Rolle sperren (Einstellungen → Rollen).
+3. **Zugänge** (Einstellungen → Zugänge): eine Person, ein Zugang. Die Rolle bestimmt, was jemand sieht und darf. Abteilungsleitungen und Trainer:innen lassen sich auf ihre Gruppen begrenzen. Felder wie IBAN, Notiz oder Geburtsdatum lassen sich je Rolle sperren (Einstellungen → Rollen). Eigene Rollen entstehen dort als Kopie einer eingebauten; sie lassen sich umbenennen und wieder löschen, solange sie keinem Zugang und keinem API-Schlüssel zugewiesen sind. Die eingebauten Rollen bleiben unverändert.
 4. **Mitglieder übernehmen** (Einstellungen → Import): CSV-Datei, zum Beispiel der Export aus easyVerein. Erst kommt ein Probelauf, der nichts schreibt und jede Zeile erklärt. Danach importierst Du genau das, was der Probelauf gezeigt hat.
 
 Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgaben und die ersten Schritte. Mit „Übersicht anpassen“ ordnest Du die Abschnitte oder blendest sie aus.
@@ -35,6 +35,8 @@ Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgab
 
 - **Kalender** (Termine → „Kalender“): zum Beispiel Training für alle oder Vorstand nur für den Vorstand. Je Kalender gibt es einen Abo-Link für Google, Apple oder Outlook, und auf Wunsch einen öffentlichen Kalender für die Vereinswebsite.
 - **Termine** mit Wiederholung, Höchstzahl, Warteliste und Teilnahmegebühr. Für Kinder bis zu einem Alter ist auch eine ermäßigte Gebühr möglich. Mit Gebühr bekommt jede Zusage automatisch eine Rechnung.
+- **Termin ohne Rückmeldung**: Beim Anlegen kannst Du „Rückmeldungen einsammeln“ abwählen. Dann steht der Termin einfach fest — kein Zu- und Absagen, keine Teilnehmerliste. Passt für Sommerfest, Hallendienst oder Mitgliederversammlung.
+- **Später ändern**: „Bearbeiten …“ im Termin öffnet Titel, Kalender, Datum, Ort, Wiederholung und Beschreibung. Dort schaltest Du Rückmeldungen auch nachträglich ein oder aus; vorhandene Antworten bleiben erhalten und erscheinen wieder, sobald Du sie erneut einschaltest. Bei einer Serie wählst Du, ob die Änderung nur diesen Termin, diesen und alle folgenden oder die ganze Serie betrifft.
 - **ICS importieren**: Termine aus einer Kalenderdatei übernehmen, zum Beispiel den Hallenplan. Ein zweiter Import derselben Datei legt nichts doppelt an.
 - **Anwesenheit** trägst Du ab Beginn eines Termins ein. „Anwesenheit {Jahr}“ im Kalender lädt die Liste für Zuschussanträge herunter.
 - **Ohne Netz in der Halle**: Öffne den Termin, solange Du noch Verbindung hast. Was Du danach ohne Verbindung einträgst, wartet auf dem Gerät und wird gesendet, sobald wieder Netz da ist. Lass den Browser bis dahin offen.
@@ -61,7 +63,7 @@ Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgab
 
 Mitglieder melden sich unter `/portal` mit einem Code an, den sie per E-Mail bekommen. Kommt die Mail nicht an, gibt ein Admin im Mitglied einen „Portal-Code“ aus.
 
-Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre Zuwendungsbestätigungen und die freigegebenen Dokumente. Sie können Auslagen einreichen, an Umfragen teilnehmen und kündigen. Was sie im Portal dürfen, stellst Du unter Einstellungen → Verein → Mitgliederportal ein; jede Gruppe kann einzelne Punkte erlauben oder verbieten. Änderungen an Name, Adresse oder Bankverbindung prüft der Verein, bevor sie gelten. Sie stehen auf der Übersicht.
+Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre Zuwendungsbestätigungen und die freigegebenen Dokumente. Unter „Termine“ sehen sie außerdem die für sie sichtbaren Termine der nächsten Monate, sagen bei kostenlosen Terminen zu oder ab und abonnieren ihren persönlichen Kalender in Google, Apple oder Outlook. Den Abo-Link erzeugen sie selbst; ein neuer Link macht den alten ungültig, und mit einer neuen E-Mail-Adresse erlischt er. Sie können Auslagen einreichen, an Umfragen teilnehmen und kündigen. Was sie im Portal dürfen, stellst Du unter Einstellungen → Verein → Mitgliederportal ein; jede Gruppe kann einzelne Punkte erlauben oder verbieten. Änderungen an Name, Adresse oder Bankverbindung prüft der Verein, bevor sie gelten. Sie stehen auf der Übersicht.
 
 ## 9. Datenschutz
 
@@ -72,6 +74,9 @@ Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre
 
 ## 10. Sicherheit
 
-- **Zweiter Faktor** (Einstellungen → Sicherheit): Pflicht für alle mit Finanzrechten.
+- **Zweiter Faktor** (Einstellungen → Sicherheit): Pflicht für alle mit Finanzrechten. Zwei Arten stehen zur Wahl und gelten gleich viel — eine **Authenticator-App** (sechsstelliger Code) oder ein **Passkey** (Fingerabdruck, Gesicht oder Geräte-PIN). Du kannst auch beides einrichten.
+- **Passkey**: Neben dem zweiten Faktor dient er zum Anmelden ganz ohne Passwort und zum Bestätigen kritischer Aktionen. Ein Passkey gehört zu einem Gerät; für Laptop und Handy legst Du je einen an.
+- **Wiederherstellungscodes**: Beim Einrichten des ersten zweiten Faktors bekommst Du zehn Stück, jeder gilt einmal. Bewahre sie außerhalb des Geräts auf — sie sind Dein Weg zurück, wenn das Handy weg ist. Sie funktionieren auch, wenn Dein einziger zweiter Faktor ein Passkey war.
+- **Gerät verloren und keine Codes mehr?** Ein Admin setzt den zweiten Faktor im Zugang zurück (Einstellungen → Zugänge). Das entfernt die Authenticator-App **und** alle Passkeys dieses Zugangs; die Person richtet danach neu ein.
 - **Anmeldung über das Vereins-Konto**: Hat der Verein Konten bei Google Workspace, Microsoft oder Nextcloud, kann ein Admin sie unter Einstellungen → Sicherheit einrichten. Anmelden können sich so nur Zugänge, die es schon gibt. Hat der Betrieb `OIDC_TRUST_MFA` eingeschaltet und Dein Anbieter MFA erzwungen, fragt OpenVerein danach keinen Code mehr ab; kritische Aktionen bestätigst Du mit einer frischen Anmeldung beim Vereins-Konto.
 - **Offene Anmeldungen** siehst und beendest Du unter Einstellungen → Sicherheit.

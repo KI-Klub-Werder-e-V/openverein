@@ -44,7 +44,7 @@ test('oauth: an admin who signs in during the flow comes back to the consent and
   await expect(page).toHaveURL(/\/anmelden/);
   await page.getByLabel('E-Mail').fill(ADMIN.email);
   await page.getByLabel('Passwort').fill(ADMIN.password);
-  await page.getByRole('button', { name: 'Anmelden' }).click();
+  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
   const saved = existsSync('test-results/.e2e-admin.json') ? (JSON.parse(readFileSync('test-results/.e2e-admin.json', 'utf8')) as { secret: string }) : null;
   // The e2e admin has a second factor: the code step comes first (or, without one, the next page).
   await page.waitForFunction(() => !location.pathname.startsWith('/anmelden') || !!document.querySelector('input[autocomplete="one-time-code"]'));
@@ -68,7 +68,7 @@ test('oauth: an abandoned connection does not catch a later, ordinary sign-in', 
   await page.goto('/anmelden');
   await page.getByLabel('E-Mail').fill(ADMIN.email);
   await page.getByLabel('Passwort').fill(ADMIN.password);
-  await page.getByRole('button', { name: 'Anmelden' }).click();
+  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
   await page.waitForFunction(() => !location.pathname.startsWith('/anmelden') || !!document.querySelector('input[autocomplete="one-time-code"]'));
   const saved = existsSync('test-results/.e2e-admin.json') ? (JSON.parse(readFileSync('test-results/.e2e-admin.json', 'utf8')) as { secret: string }) : null;
   if (saved && (await page.getByLabel('Code').isVisible())) {

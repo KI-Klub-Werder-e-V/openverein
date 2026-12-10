@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { lineInput } from './invoices.ts';
+import { patchOf } from './patch.ts';
 
 export const OFFER_STATUS_LABEL = { draft: 'Entwurf', sent: 'Verschickt', accepted: 'Angenommen', declined: 'Abgelehnt', converted: 'In Rechnung' } as const;
 export type OfferStatus = keyof typeof OFFER_STATUS_LABEL;
@@ -11,7 +12,7 @@ export const offerCreate = z.object({
   closingText: z.string().trim().max(2000).nullish(),
   lines: z.array(lineInput).min(1, 'Mindestens eine Position.').max(200),
 });
-export const offerPatch = offerCreate.omit({ memberId: true }).partial();
+export const offerPatch = patchOf(offerCreate.omit({ memberId: true }));
 
 export const offer = z.object({
   id: z.uuid(),

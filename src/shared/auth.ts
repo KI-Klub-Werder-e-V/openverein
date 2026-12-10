@@ -28,7 +28,7 @@ export const me = z.object({
   restricted: z.array(z.string()).default([]),
   /** Second factor: required for finance roles; enrolled once set up. */
   /** enrolled: TOTP set up, or (oidc) this session's identity provider proved MFA; totp: TOTP set up */
-  mfa: z.object({ required: z.boolean(), enrolled: z.boolean(), oidc: z.boolean().optional(), totp: z.boolean().optional() }),
+  mfa: z.object({ required: z.boolean(), enrolled: z.boolean(), oidc: z.boolean().optional(), totp: z.boolean().optional(), passkey: z.boolean().optional() }),
   /** order and hidden sections of the overview (empty order = default) */
   overviewLayout: z.object({ order: z.array(z.string()), hidden: z.array(z.string()) }).default({ order: [], hidden: [] }),
 });

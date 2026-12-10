@@ -75,6 +75,9 @@ declare module 'fastify' {
   }
 }
 
+/** Body schemas of all PATCH routes, so a test can check that none fills in fields the client did not send. */
+export const patchBodies = new Map<string, unknown>();
+
 /** `GET /members/:id/fees` → `getMembersIdFees`; `/api/v1` is left out. */
 export function operationIdOf(method: string, url: string) {
   const words = url.replace(/^\/api\/v1/, '').split(/[/._-]+/).filter(Boolean).map((w) => w.replace(/^:/, '').replace(/[^A-Za-z0-9]/g, ''));
@@ -127,10 +130,18 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
 
   // Every operation gets a stable id (method + route pattern) unless it names one: MCP tools and the CLI call it.
   app.addHook('onRoute', (route) => {
+    if (String(route.method) === 'PATCH' && route.schema?.body) patchBodies.set(route.url, route.schema.body);
     if (route.schema && !route.schema.operationId) route.schema.operationId = operationIdOf(String(route.method), route.url);
     if (route.config?.agent && route.schema?.operationId) routeAgentMeta.set(String(route.schema.operationId), route.config.agent);
   });
   registerAgentTokens(app, db);
+  // An empty PATCH changes nothing: answered here, before a handler builds an UPDATE without columns (invalid SQL)
+  // or writes an audit event for nothing.
+  app.addHook('preHandler', async (req) => {
+    if (req.method === 'PATCH' && req.body && typeof req.body === 'object' && !Array.isArray(req.body) && Object.keys(req.body).length === 0) {
+      throw new Problem(400, 'nothing-to-change', 'Nichts zu ändern.', 'Schick mindestens ein Feld mit, das sich ändern soll.');
+    }
+  });
 
   app.addHook('onRequest', async (req, reply) => {
     // The route pattern where there is one: a percent-encoded path (/%61pi/…) is routed like the plain one.
