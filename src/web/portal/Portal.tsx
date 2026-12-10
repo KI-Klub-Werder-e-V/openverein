@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
-import { Bot, Camera, FileText, Home, LogOut, Receipt, ReceiptText, Wallet } from 'lucide-react';
+import { Bot, CalendarDays, Camera, FileText, Home, LogOut, Receipt, ReceiptText, Wallet } from 'lucide-react';
 import { EXPENSE_STATUS_LABEL } from '../../shared/expenses.ts';
 import { AgentTokens } from '../components/AgentTokens.tsx';
 import { PortalProfile } from './Profile.tsx';
@@ -70,6 +70,7 @@ export function PortalApp() {
         <Route path="/portal/dokumente" element={me.data.documents ? <PortalDocuments /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/auslagen" element={me.data.members.some((m) => m.features.expenses) ? <PortalExpenses me={me.data} /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/agenten" element={me.data.members.some((m) => m.features.agents) || me.data.agentTokens ? <PortalAgents canCreate={me.data.members.some((m) => m.features.agents)} /> : <Navigate to="/portal" replace />} />
+        <Route path="/portal/termine" element={me.data.members.some((m) => m.features.events) ? <PortalEvents me={me.data} /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/profil/:id" element={<PortalProfile />} />
         <Route path="*" element={<Navigate to="/portal" replace />} />
       </Routes>
@@ -117,6 +118,7 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
       <nav className="portal-tabs" aria-label="Mitgliederportal">
         <NavLink to="/portal" end><Home size={20} aria-hidden /><span>Übersicht</span></NavLink>
         {me.members.some((m) => m.features.invoices) && <NavLink to="/portal/rechnungen"><Receipt size={20} aria-hidden /><span>Rechnungen</span></NavLink>}
+        {me.members.some((m) => m.features.events) && <NavLink to="/portal/termine"><CalendarDays size={20} aria-hidden /><span>Termine</span></NavLink>}
         {me.documents && <NavLink to="/portal/dokumente"><FileText size={20} aria-hidden /><span>Dokumente</span></NavLink>}
         {me.members.some((m) => m.features.expenses) && <NavLink to="/portal/auslagen"><Wallet size={20} aria-hidden /><span>Auslagen</span></NavLink>}
         {(me.members.some((m) => m.features.agents) || me.agentTokens) && <NavLink to="/portal/agenten"><Bot size={20} aria-hidden /><span>Agenten</span></NavLink>}
@@ -614,6 +616,125 @@ function PollAnswer({ poll, memberId, current, label }: { poll: PortalPoll; memb
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions-row" style={{ marginTop: 'var(--s-2)' }}><button className="btn">{current ? 'Antwort ändern' : 'Antworten'}</button>{current && <span className="meta">Du hast geantwortet.</span>}</div>
     </form>
+  );
+}
+
+interface PortalEvent { eventId: string; date: string; title: string; location: string | null; description: string | null; startsAt: string; endsAt: string; allDay: boolean; calendarName: string; color: string; recurring: boolean; rsvp: boolean; priceCents: number | null; maxParticipants: number | null; yesCount: number; waitlistCount: number; mine: { memberId: string; status: string }[] }
+
+const iso = (d: Date) => d.toLocaleDateString('sv-SE');
+const hhmm = (ts: string) => ts.slice(11, 16);
+
+/** Read-only calendar of the member's visible events, with RSVP for free events and a personal subscription link. */
+function PortalEvents({ me }: { me: PortalMe }) {
+  useTitle('Termine');
+  const qc = useQueryClient();
+  const from = iso(new Date());
+  const to = iso(new Date(Date.now() + 120 * 86_400_000));
+  const events = useQuery({ queryKey: ['portal-events', from, to], queryFn: () => api<PortalEvent[]>(`/portal/events?from=${from}&to=${to}`) });
+  const feed = useQuery({ queryKey: ['portal-calendar-feed'], queryFn: () => api<{ active: boolean; createdAt: string | null }>('/portal/calendar-feed') });
+  // The link is shown only right after it is made; only its hash is stored.
+  const [url, setUrl] = useState<string>();
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // One request at a time: a second click would make the first link invalid while it is still shown.
+  async function feedAction(method: 'POST' | 'DELETE', confirmText?: string) {
+    if (busy || (confirmText && !window.confirm(confirmText))) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await api<{ url: string } | null>('/portal/calendar-feed', { method, body: {} });
+      setUrl(method === 'POST' ? r?.url : undefined);
+      await qc.invalidateQueries({ queryKey: ['portal-calendar-feed'] });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.problem.title : 'Das hat nicht geklappt.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const stopsOld = 'Kalender, die den bisherigen Link abonniert haben, bekommen danach keine Termine mehr. Fortfahren?';
+  const [error, setError] = useState<string>();
+
+  async function rsvp(e: PortalEvent, memberId: string, status: 'yes' | 'no' | 'maybe') {
+    setError(undefined);
+    try {
+      await api(`/portal/events/${e.eventId}/occurrences/${e.date}/rsvp`, { method: 'PUT', body: { memberId, status } });
+      await qc.invalidateQueries({ queryKey: ['portal-events'] });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.problem.title : 'Das hat nicht geklappt.');
+    }
+  }
+
+  let lastDate = '';
+  return (
+    <>
+      <h1 className="portal-h1">Termine</h1>
+      {feed.data && (
+        <section className="portal-card" aria-labelledby="feed-h" style={{ marginBottom: 'var(--s-5)' }}>
+          <h2 id="feed-h" style={{ marginTop: 0 }}>In Deinen Kalender</h2>
+          <p className="muted">Abonniere diesen Link in Google, Apple oder Outlook (als Kalender-Abo eintragen, nicht herunterladen). Neue und abgesagte Termine erscheinen dann automatisch; Google aktualisiert nur alle paar Stunden.</p>
+          {url ? (
+            <>
+              <div className="actions-row" style={{ marginTop: 0 }}>
+                <input className="input" readOnly value={url} aria-label="Kalender-Abo-Link" onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, minWidth: 0 }} />
+                <button className="btn" onClick={() => { void navigator.clipboard?.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? 'Kopiert' : 'Kopieren'}</button>
+              </div>
+              <p className="meta">Wir zeigen den Link nur jetzt. Wer ihn hat, sieht Deine Termine; gib ihn nicht weiter. <button className="btn btn-ghost" disabled={busy} onClick={() => void feedAction('DELETE', stopsOld)}>Link sperren</button></p>
+            </>
+          ) : feed.data.active ? (
+            <div className="actions-row" style={{ marginTop: 0 }}>
+              <span className="muted">Du hast einen Abo-Link{feed.data.createdAt ? ` vom ${formatDate(feed.data.createdAt.slice(0, 10))}` : ''}.</span>
+              <button className="btn" disabled={busy} onClick={() => void feedAction('POST', stopsOld)}>Neuen Link erzeugen</button>
+              <button className="btn btn-ghost" disabled={busy} onClick={() => void feedAction('DELETE', stopsOld)}>Link sperren</button>
+            </div>
+          ) : (
+            <div className="actions-row" style={{ marginTop: 0 }}><button className="btn" disabled={busy} onClick={() => void feedAction('POST')}>Abo-Link erzeugen</button></div>
+          )}
+          {feed.data.active && !url && <p className="meta">Ein neuer Link macht den alten ungültig.</p>}
+        </section>
+      )}
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {events.data?.length === 0 && <p className="muted">In den nächsten Wochen sind keine Termine eingetragen.</p>}
+      <ul className="portal-list">
+        {events.data?.map((e) => {
+          const head = e.date !== lastDate;
+          lastDate = e.date;
+          const full = e.maxParticipants !== null && e.yesCount >= e.maxParticipants;
+          return (
+            <Fragment key={`${e.eventId}-${e.date}`}>
+              {head && <li className="portal-day"><strong>{formatDate(e.date)}</strong></li>}
+              <li className="portal-event">
+                <div className="portal-row">
+                  <span>
+                    <span className="name"><span aria-hidden style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 8, background: e.color, marginRight: 6 }} />{e.title}</span>
+                    <div className="meta">{e.allDay ? 'ganztägig' : `${hhmm(e.startsAt)}–${hhmm(e.endsAt)}`}{e.location ? ` · ${e.location}` : ''} · {e.calendarName}</div>
+                  </span>
+                </div>
+                {e.priceCents ? (
+                  <p className="meta">Kostenpflichtig ({euro(e.priceCents)}) – Anmeldung über den Verein.</p>
+                ) : e.rsvp ? (
+                  <div className="portal-rsvp">
+                    {e.maxParticipants !== null && <p className="meta">{e.yesCount}/{e.maxParticipants} Plätze{e.waitlistCount > 0 ? `, ${e.waitlistCount} auf der Warteliste` : ''}</p>}
+                    {me.members.filter((m) => m.features.events).map((m) => {
+                      const mine = e.mine.find((x) => x.memberId === m.memberId)?.status;
+                      return (
+                        <div key={m.memberId} className="actions-row" style={{ marginTop: 'var(--s-2)', alignItems: 'center' }}>
+                          {me.members.length > 1 && <span className="meta" style={{ marginRight: 'auto' }}>{m.firstName ?? m.name}</span>}
+                          <button className={`btn ${mine === 'yes' ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={mine === 'yes'} onClick={() => void rsvp(e, m.memberId, 'yes')}>{mine === 'yes' ? 'Zugesagt' : full && mine !== 'waitlist' ? 'Auf Warteliste' : 'Zusagen'}</button>
+                          <button className={`btn ${mine === 'maybe' ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={mine === 'maybe'} onClick={() => void rsvp(e, m.memberId, 'maybe')}>Vielleicht</button>
+                          <button className={`btn ${mine === 'no' ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={mine === 'no'} onClick={() => void rsvp(e, m.memberId, 'no')}>Absagen</button>
+                          {mine === 'waitlist' && <span className="meta">Warteliste</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </li>
+            </Fragment>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 
