@@ -145,11 +145,12 @@ export const PORTAL_FEATURES = {
   agents: 'Agenten-Tokens',
   resignation: 'Kündigen',
   contact: 'Kontakt zum Verein anzeigen',
+  directory: 'Mitgliederverzeichnis',
 } as const;
 export type PortalFeature = keyof typeof PORTAL_FEATURES;
 export const PORTAL_FEATURE_KEYS = Object.keys(PORTAL_FEATURES) as [PortalFeature, ...PortalFeature[]];
-/** The club setting when it has never been touched. On by default, except agent tokens: handing portal access to an AI agent is off until the club turns it on. */
-export const PORTAL_FEATURE_DEFAULTS: Record<PortalFeature, boolean> = { profile: true, profilePage: true, bank: true, invoices: true, mandate: true, documents: true, expenses: true, events: true, agents: false, resignation: true, contact: true };
+/** The club setting when it has never been touched. On by default, except agent tokens (portal access for an AI agent) and the member directory (shows members to each other): both stay off until the club turns them on. */
+export const PORTAL_FEATURE_DEFAULTS: Record<PortalFeature, boolean> = { profile: true, profilePage: true, bank: true, invoices: true, mandate: true, documents: true, expenses: true, events: true, agents: false, resignation: true, contact: true, directory: false };
 export const portalFeatures = z.object(Object.fromEntries(PORTAL_FEATURE_KEYS.map((k) => [k, z.boolean()])) as Record<PortalFeature, z.ZodBoolean>);
 export const portalOverrides = z.partialRecord(z.enum(PORTAL_FEATURE_KEYS), z.enum(['allow', 'deny']));
 

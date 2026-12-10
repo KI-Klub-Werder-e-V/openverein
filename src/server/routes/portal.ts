@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { email as emailSchema } from '../../shared/auth.ts';
 import { expenseClaimInput } from '../../shared/expenses.ts';
 import { formatDate, proposeExitDate } from '../../shared/dates.ts';
+import { ageOn } from '../../shared/applications.ts';
 import { isValidIban, normalizeIban } from '../../shared/iban.ts';
 import { postalCodeProblem } from '../../shared/members.ts';
 import { audit } from '../audit.ts';
@@ -323,6 +324,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return {
       email: u.email,
       documents: sharedDocs || hasReceipts,
+      directory: directoryViewer(u, today),
       agentTokens,
       // The contact shows if it is on for any of the memberships under this address.
       club: { name: org.name, email: u.members.some((m) => m.features.contact) ? org.email : null, isDemo: org.is_demo },
@@ -655,6 +657,66 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       // Chrome's PDF viewer refuses sandboxed documents.
       .header('content-security-policy', f.mime_type === 'application/pdf' ? "default-src 'none'" : "default-src 'none'; sandbox")
       .send(await getBlob(f.sha256));
+  });
+
+  // ---------- Member directory (change portal-verzeichnis) ----------
+
+  const directoryEntry = z.object({
+    memberId: z.uuid(),
+    name: z.string(),
+    groups: z.array(z.object({ name: z.string(), color: z.string() })),
+    email: z.string().nullable(),
+    profile: z.object({ bio: z.string().nullable(), place: z.string().nullable(), organisation: z.string().nullable(), links: z.array(z.object({ label: z.string(), url: z.string() })) }).nullable(),
+  });
+
+  /** On the list: active, or resigned until the exit date. */
+  const inDirectory = (m: { status: string; exit_date: string | null }, today: string) => (m.status === 'active' || m.status === 'resigned') && (!m.exit_date || m.exit_date >= today);
+  /** Only an own membership opens the directory: a household payer without one of their own does not see the club's members. */
+  const directoryViewer = (u: PortalUser, today: string) => u.members.some((m) => !m.viaHousehold && inDirectory(m, today) && m.features.directory);
+
+  app.get('/portal/directory', { schema: { tags, summary: 'Mitgliederverzeichnis: aktuelle Mitglieder mit dem, was sie für Mitglieder freigeben', security: [], response: { 200: z.array(directoryEntry) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    const today = await orgToday(db, u.organizationId);
+    if (!directoryViewer(u, today)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
+    reply.header('cache-control', 'private, no-store');
+    const rows = await db
+      .selectFrom('member')
+      .innerJoin('person', 'person.id', 'member.person_id')
+      .leftJoin('member_profile', 'member_profile.member_id', 'member.id')
+      .select(['member.id', 'member.status', 'member.exit_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.email', 'person.birth_date', 'member_profile.display_name', 'member_profile.bio', 'member_profile.place', 'member_profile.organisation', 'member_profile.contact_visibility', 'member_profile.approved_at'])
+      .select(sql<{ label: string; url: string }[]>`coalesce((select jsonb_agg(jsonb_build_object('label', l.label, 'url', l.url) order by l.position) from member_profile_link l where l.profile_id = member_profile.id), '[]'::jsonb)`.as('links'))
+      .where('member.organization_id', '=', u.organizationId)
+      .where('member.status', 'in', ['active', 'resigned'])
+      .where('person.anonymised_at', 'is', null)
+      .where((eb) => eb.or([eb('member_profile.hidden', 'is', null), eb('member_profile.hidden', '=', false)]))
+      .execute();
+    const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', u.organizationId).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
+    const memberships = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id')
+      .select(['group_membership.member_id', 'club_group.name', 'club_group.color', 'club_group.visible_to_members', 'club_group.portal_overrides'])
+      .where('group_membership.organization_id', '=', u.organizationId).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null)
+      .orderBy('club_group.name').execute();
+    const groupsOf = Map.groupBy(memberships, (g) => g.member_id);
+    return rows
+      .filter((r) => {
+        if (!inDirectory(r, today)) return false;
+        // Children stay out, whatever the groups say: their names are not for every adult member.
+        if (r.birth_date && ageOn(r.birth_date, today) < 18) return false;
+        const f = resolvePortalFeatures(club, (groupsOf.get(r.id) ?? []).map((g) => g.portal_overrides as Record<string, string>));
+        // Listed is who could open the directory, and who can hide themselves on the profile page.
+        return f.directory && f.profilePage;
+      })
+      .map((r) => {
+        // Profile text only in the version the board approved; the contact address only where the member shares it with members.
+        const approved = !!r.approved_at;
+        return {
+          memberId: r.id,
+          name: (approved && r.display_name) || (r.kind === 'organisation' ? r.company_name : [r.first_name, r.last_name].filter(Boolean).join(' ')) || '',
+          groups: (groupsOf.get(r.id) ?? []).filter((g) => g.visible_to_members).map((g) => ({ name: g.name, color: g.color })),
+          email: (r.contact_visibility === 'members' || r.contact_visibility === 'public') && r.email ? r.email : null,
+          profile: approved ? { bio: r.bio, place: r.place, organisation: r.organisation, links: r.links } : null,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
   });
 
   // A donation receipt is the donor's own tax document: only for memberships under their own address, never via the household payer.

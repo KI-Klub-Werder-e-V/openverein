@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router';
-import { Bot, CalendarDays, Camera, FileText, Home, LogOut, Receipt, ReceiptText, Wallet } from 'lucide-react';
+import { Bot, CalendarDays, Camera, FileText, Home, LogOut, Receipt, ReceiptText, Users, Wallet } from 'lucide-react';
 import { EXPENSE_STATUS_LABEL } from '../../shared/expenses.ts';
 import { AgentTokens } from '../components/AgentTokens.tsx';
 import { PortalProfile } from './Profile.tsx';
@@ -41,7 +41,7 @@ interface PortalMember {
   pending: { field: string; value: string; requestedAt: string }[];
   resignationProposal: string | null;
 }
-interface PortalMe { email: string; documents: boolean; agentTokens: boolean; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
+interface PortalMe { email: string; documents: boolean; directory: boolean; agentTokens: boolean; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
 interface PortalInvoice { id: string; number: string; kind: string; status: string; issueDate: string; dueDate: string | null; totalCents: number; openCents: number; directDebit: boolean; paypal?: boolean }
 
 const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
@@ -72,6 +72,7 @@ export function PortalApp() {
         <Route path="/portal/auslagen" element={me.data.members.some((m) => m.features.expenses) ? <PortalExpenses me={me.data} /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/agenten" element={me.data.members.some((m) => m.features.agents) || me.data.agentTokens ? <PortalAgents canCreate={me.data.members.some((m) => m.features.agents)} /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/termine" element={me.data.members.some((m) => m.features.events) ? <PortalEvents me={me.data} /> : <Navigate to="/portal" replace />} />
+        <Route path="/portal/mitglieder" element={me.data.directory ? <PortalDirectory /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/profil/:id" element={<PortalProfile />} />
         <Route path="*" element={<Navigate to="/portal" replace />} />
       </Routes>
@@ -123,10 +124,11 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
       <main className="portal-main" id="main">{children}</main>
       <nav className="portal-tabs" aria-label="Mitgliederportal">
         <NavLink to="/portal" end><Home size={20} aria-hidden /><span>Übersicht</span></NavLink>
-        {me.members.some((m) => m.features.invoices) && <NavLink to="/portal/rechnungen"><Receipt size={20} aria-hidden /><span>Rechnungen</span></NavLink>}
+        {me.members.some((m) => m.features.invoices) && <NavLink to="/portal/rechnungen"><Receipt size={20} aria-hidden /><span>Rech&shy;nungen</span></NavLink>}
         {me.members.some((m) => m.features.events) && <NavLink to="/portal/termine"><CalendarDays size={20} aria-hidden /><span>Termine</span></NavLink>}
-        {me.documents && <NavLink to="/portal/dokumente"><FileText size={20} aria-hidden /><span>Dokumente</span></NavLink>}
+        {me.documents && <NavLink to="/portal/dokumente"><FileText size={20} aria-hidden /><span>Doku&shy;mente</span></NavLink>}
         {me.members.some((m) => m.features.expenses) && <NavLink to="/portal/auslagen"><Wallet size={20} aria-hidden /><span>Auslagen</span></NavLink>}
+        {me.directory && <NavLink to="/portal/mitglieder"><Users size={20} aria-hidden /><span>Mit&shy;glieder</span></NavLink>}
         {(me.members.some((m) => m.features.agents) || me.agentTokens) && <NavLink to="/portal/agenten"><Bot size={20} aria-hidden /><span>Agenten</span></NavLink>}
       </nav>
     </div>
@@ -466,6 +468,39 @@ function PortalDocuments() {
           </ul>
         </section>
       ))}
+    </>
+  );
+}
+
+interface DirectoryEntry { memberId: string; name: string; groups: { name: string; color: string }[]; email: string | null; profile: { bio: string | null; place: string | null; organisation: string | null; links: { label: string; url: string }[] } | null }
+
+function PortalDirectory() {
+  useTitle('Mitglieder');
+  const { data } = useQuery({ queryKey: ['portal-directory'], queryFn: () => api<DirectoryEntry[]>('/portal/directory') });
+  return (
+    <>
+      <h1 className="portal-h1">Mitglieder</h1>
+      <p className="muted">Hier siehst Du, wer im Verein ist. Kontaktadresse und Profiltext erscheinen nur, wenn das Mitglied sie für Mitglieder freigegeben hat.</p>
+      {data?.length === 0 && <p className="muted">Noch niemand steht im Verzeichnis.</p>}
+      <ul className="portal-list portal-directory">
+        {data?.map((d) => {
+          const facts = [d.profile?.organisation, d.profile?.place].filter(Boolean).join(' · ');
+          return (
+            <li key={d.memberId}>
+              <strong>{d.name}</strong>
+              {facts && <span className="meta">{facts}</span>}
+              {d.groups.length > 0 && <div className="portal-groups">{d.groups.map((g, i) => <GroupBadge key={i} {...g} />)}</div>}
+              {d.profile?.bio && <p>{d.profile.bio}</p>}
+              {(d.email || !!d.profile?.links.length) && (
+                <p className="portal-directory-links">
+                  {d.email && <a href={`mailto:${d.email}`}>{d.email}</a>}
+                  {d.profile?.links.map((l, i) => <a key={i} href={l.url} target="_blank" rel="noreferrer noopener">{l.label}</a>)}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </>
   );
 }

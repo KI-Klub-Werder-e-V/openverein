@@ -124,7 +124,7 @@ export function PortalProfile() {
             <label key={v} className="radio-row"><input type="radio" name="contactVisibility" value={v} defaultChecked={p.contactVisibility === v} /><span>{CONTACT_VISIBILITY_LABEL[v]}</span></label>
           ))}
         </fieldset>
-        <label className="radio-row"><input type="checkbox" name="hidden" defaultChecked={p.hidden} /><span><strong>Profil verbergen</strong><span className="meta"> wirkt sofort, ohne Freigabe</span></span></label>
+        <label className="radio-row"><input type="checkbox" name="hidden" defaultChecked={p.hidden} /><span><strong>Profil verbergen</strong><span className="meta"> wirkt sofort, ohne Freigabe, auch im Mitgliederverzeichnis</span></span></label>
         {saved && <p className="profile-saved" role="status">Gespeichert.</p>}
         <button className="btn btn-primary btn-block" disabled={busy} aria-busy={busy}>Speichern</button>
       </form>
