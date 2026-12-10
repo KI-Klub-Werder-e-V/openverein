@@ -4,6 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Cake, ChevronLeft, ChevronRight, Download, Link2, Plus, Upload } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { PARTICIPATION_LABEL, type Calendar, type Occurrence, type OccurrenceDetail } from '../../shared/events.ts';
+import { addDays } from '../../shared/dates.ts';
 import { euro } from '../../shared/fees.ts';
 import { COLOR_LABEL, COURT_COLORS } from '../../shared/groups.ts';
 import { displayName, type MemberListItem } from '../../shared/members.ts';
@@ -243,51 +244,71 @@ function CreateEvent({ calendars, date, onClose, onCreated }: { calendars: Calen
   );
 }
 
-/** The simplified repeat choice behind an event's RRULE (what CreateEvent offers). */
-function repeatOf(rrule: string | null): 'none' | 'weekly' | 'biweekly' | 'monthly' {
+/**
+ * The simplified repeat choice behind an event's RRULE (what CreateEvent offers), or null for a rule the form cannot
+ * show (daily, other intervals, a count): the form then leaves the repetition alone instead of rewriting it.
+ */
+function repeatOf(rrule: string | null): 'none' | 'weekly' | 'biweekly' | 'monthly' | null {
   if (!rrule) return 'none';
   try {
     const r = parseRule(rrule);
-    if (r.freq === 'MONTHLY') return 'monthly';
-    if (r.freq === 'WEEKLY') return r.interval === 2 ? 'biweekly' : 'weekly';
-  } catch { /* a rule we can't map back (e.g. DAILY): treat as weekly for the UI */ }
-  return 'weekly';
+    if (r.count) return null;
+    if (r.freq === 'MONTHLY' && r.interval === 1 && !r.byDay.length) return 'monthly';
+    if (r.freq === 'WEEKLY' && (r.interval === 1 || r.interval === 2)) return r.interval === 2 ? 'biweekly' : 'weekly';
+  } catch { /* unknown rule */ }
+  return null;
 }
+
+/** Whole days from a to b (YYYY-MM-DD). */
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; calendars: Calendar[]; onClose: () => void; onSaved: (o: OccurrenceDetail) => void }) {
   const qc = useQueryClient();
   const rule = useMemo(() => { try { return o.rrule ? parseRule(o.rrule) : null; } catch { return null; } }, [o.rrule]);
   const [scope, setScope] = useState<'this' | 'following' | 'all'>('all');
-  const [repeat, setRepeat] = useState<'none' | 'weekly' | 'biweekly' | 'monthly'>(repeatOf(o.rrule));
+  const shown = repeatOf(o.rrule);
+  const [repeat, setRepeat] = useState<'none' | 'weekly' | 'biweekly' | 'monthly'>(shown ?? 'weekly');
+  // The repetition is sent only when someone touched its controls; otherwise the stored rule stays as it is.
+  const [repeatTouched, setRepeatTouched] = useState(false);
   const [allDay, setAllDay] = useState(o.allDay);
   const [rsvp, setRsvp] = useState(o.rsvp);
   const [error, setError] = useState<ApiError>();
   const [day, setDay] = useState(o.date);
   const weekday = DAY_CODES[(new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7]!;
   // Changing only one occurrence turns it into a standalone event, so a repetition can't apply there.
-  const editRecurrence = scope !== 'this';
+  const editRecurrence = scope !== 'this' && shown !== null;
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const d = String(f.get('date'));
-    const body: Record<string, unknown> = {
-      scope,
-      date: o.date,
-      calendarId: f.get('calendarId'),
-      title: f.get('title'),
-      location: f.get('location') || null,
-      description: f.get('description') || null,
-      allDay,
-      startsAt: `${d}T${allDay ? '00:00' : f.get('start')}`,
-      endsAt: `${d}T${allDay ? '23:59' : f.get('end')}`,
-      rsvp,
-      maxParticipants: rsvp && f.get('max') ? Number(f.get('max')) : null,
-      priceCents: rsvp && f.get('priceCents') && f.get('priceCents') !== '0' ? Number(f.get('priceCents')) : null,
-      childPriceCents: rsvp && f.get('childUpToAge') ? Number(f.get('childPriceCents') || 0) : null,
-      childUpToAge: rsvp && f.get('childUpToAge') ? Number(f.get('childUpToAge')) : null,
-    };
-    if (editRecurrence) body.recurrence = repeat === 'none' ? null : { freq: repeat === 'monthly' ? 'MONTHLY' : 'WEEKLY', interval: repeat === 'biweekly' ? 2 : 1, byDay: repeat === 'monthly' ? [] : f.getAll('byDay'), until: f.get('until') || null };
+    // Only what changed: the server applies every field it gets to the chosen scope, so an untouched field must not
+    // carry this occurrence's values onto the whole series.
+    const body: Record<string, unknown> = { scope, date: o.date };
+    const set = (key: string, value: unknown, before: unknown) => { if (value !== before) body[key] = value; };
+    set('calendarId', f.get('calendarId'), o.calendarId);
+    set('title', f.get('title'), o.title);
+    set('location', f.get('location') || null, o.location);
+    set('description', f.get('description') || null, o.description);
+    set('rsvp', rsvp, o.rsvp);
+    const start = allDay ? '00:00' : String(f.get('start'));
+    const end = allDay ? '23:59' : String(f.get('end'));
+    if (d !== o.date || allDay !== o.allDay || start !== time(o.startsAt) || end !== time(o.endsAt)) {
+      // The whole series moves from its first date by the same number of days; a multi-day event keeps its length.
+      const first = scope === 'all' && o.recurring ? addDays(o.seriesStart, daysBetween(o.date, d)) : d;
+      const length = daysBetween(o.startsAt.slice(0, 10), o.endsAt.slice(0, 10));
+      body.allDay = allDay;
+      body.startsAt = `${first}T${start}`;
+      body.endsAt = `${addDays(first, length)}T${end}`;
+    }
+    // Without Rückmeldungen these fields are hidden; they keep their values for when it is switched on again.
+    if (rsvp) {
+      set('maxParticipants', f.get('max') ? Number(f.get('max')) : null, o.maxParticipants);
+      set('priceCents', f.get('priceCents') && f.get('priceCents') !== '0' ? Number(f.get('priceCents')) : null, o.priceCents);
+      set('childPriceCents', f.get('childUpToAge') ? Number(f.get('childPriceCents') || 0) : null, o.childPriceCents);
+      set('childUpToAge', f.get('childUpToAge') ? Number(f.get('childUpToAge')) : null, o.childUpToAge);
+    }
+    if (editRecurrence && repeatTouched) body.recurrence = repeat === 'none' ? null : { freq: repeat === 'monthly' ? 'MONTHLY' : 'WEEKLY', interval: repeat === 'biweekly' ? 2 : 1, byDay: repeat === 'monthly' ? [] : f.getAll('byDay'), until: f.get('until') || null };
     setError(undefined);
     try {
       const saved = await api<OccurrenceDetail>(`/events/${o.eventId}`, { method: 'PATCH', body });
@@ -327,8 +348,9 @@ function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; ca
           </div>
         )}
         <Field label="Ort" name="location" defaultValue={o.location ?? ''} placeholder="Sporthalle, Feld 2" />
+        {scope !== 'this' && shown === null && <p className="meta">Diese Serie wiederholt sich auf eine Art, die das Formular nicht abbilden kann. Die Wiederholung bleibt, wie sie ist.</p>}
         {editRecurrence && (
-          <>
+          <div onChange={() => setRepeatTouched(true)}>
             <div className="field">
               <label htmlFor="rep">Wiederholen</label>
               <select id="rep" className="select" style={{ width: '100%' }} value={repeat} onChange={(e) => setRepeat(e.target.value as typeof repeat)}>
@@ -347,7 +369,7 @@ function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; ca
               </fieldset>
             )}
             {repeat !== 'none' && <Field label="Bis (optional)" name="until" type="date" defaultValue={rule?.until ?? ''} hint="Ohne Enddatum läuft die Serie weiter, bis Du sie beendest." />}
-          </>
+          </div>
         )}
         <label className="check"><input type="checkbox" checked={rsvp} onChange={(e) => setRsvp(e.target.checked)} /> Rückmeldungen einsammeln (Zu-/Absagen)</label>
         {!rsvp && <p className="meta">Fester Termin: keine Zu-/Absage, keine Teilnehmerliste. Bereits eingetragene Rückmeldungen bleiben erhalten.</p>}

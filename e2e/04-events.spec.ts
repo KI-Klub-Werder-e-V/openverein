@@ -71,3 +71,25 @@ test('events: edit button changes title, location and turns RSVP on', async ({ p
   await expect(after.getByText('Vereinsheim')).toBeVisible();
   await expect(after.getByRole('heading', { name: 'Rückmeldungen' })).toBeVisible();
 });
+
+test('events: renaming a whole series from a later date keeps its start and its repetition (review)', async ({ page }) => {
+  await signIn(page);
+  const cal = await (await page.request.post('/api/v1/calendars', { data: { name: 'Training' } })).json();
+  const first = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const third = new Date(Date.now() + 9 * 86_400_000).toISOString().slice(0, 10);
+  const ev = await (await page.request.post('/api/v1/events', { data: { calendarId: cal.id, title: 'Camp', startsAt: `${first}T09:00`, endsAt: `${first}T17:00`, priceCents: 2500, recurrence: { freq: 'DAILY', count: 4 } } })).json();
+
+  await page.goto(`/termine/${ev.eventId}/${third}`);
+  await page.getByRole('dialog', { name: 'Camp' }).getByRole('button', { name: 'Bearbeiten …' }).click();
+  const edit = page.getByRole('dialog', { name: 'Termin bearbeiten' });
+  await expect(edit.getByText('Die Wiederholung bleibt, wie sie ist.')).toBeVisible();
+  await edit.getByLabel('Titel').fill('Sommercamp');
+  // Switching Rückmeldungen off and on again must not drop the price.
+  await edit.getByLabel('Rückmeldungen einsammeln (Zu-/Absagen)').uncheck();
+  await edit.getByLabel('Rückmeldungen einsammeln (Zu-/Absagen)').check();
+  await edit.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('dialog', { name: 'Sommercamp' })).toBeVisible();
+
+  const o = await (await page.request.get(`/api/v1/events/${ev.eventId}/occurrences/${first}`)).json();
+  expect({ title: o.title, rrule: o.rrule, seriesStart: o.seriesStart, price: o.priceCents }).toEqual({ title: 'Sommercamp', rrule: 'FREQ=DAILY;COUNT=4', seriesStart: first, price: 2500 });
+});
