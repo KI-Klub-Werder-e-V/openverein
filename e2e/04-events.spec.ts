@@ -93,3 +93,19 @@ test('events: renaming a whole series from a later date keeps its start and its 
   const o = await (await page.request.get(`/api/v1/events/${ev.eventId}/occurrences/${first}`)).json();
   expect({ title: o.title, rrule: o.rrule, seriesStart: o.seriesStart, price: o.priceCents }).toEqual({ title: 'Sommercamp', rrule: 'FREQ=DAILY;COUNT=4', seriesStart: first, price: 2500 });
 });
+
+test('events: an unreadable fee blocks saving instead of keeping the old one silently (post-merge review)', async ({ page }) => {
+  await signIn(page);
+  const cal = await (await page.request.post('/api/v1/calendars', { data: { name: 'Ausflug' } })).json();
+  const next = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const ev = await (await page.request.post('/api/v1/events', { data: { calendarId: cal.id, title: 'Fahrt', startsAt: `${next}T09:00`, endsAt: `${next}T17:00`, priceCents: 2500 } })).json();
+
+  await page.goto(`/termine/${ev.eventId}/${ev.date}`);
+  await page.getByRole('dialog', { name: 'Fahrt' }).getByRole('button', { name: 'Bearbeiten …' }).click();
+  const edit = page.getByRole('dialog', { name: 'Termin bearbeiten' });
+  await edit.getByLabel('Teilnahmegebühr (optional)').fill('30,-');
+  await edit.getByRole('button', { name: 'Speichern' }).click();
+  await expect(edit.getByText('Bitte einen Betrag wie 12,50 eingeben.')).toBeVisible();
+  await expect(edit).toBeVisible();
+  expect((await (await page.request.get(`/api/v1/events/${ev.eventId}/occurrences/${ev.date}`)).json()).priceCents).toBe(2500);
+});
