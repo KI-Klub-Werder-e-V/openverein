@@ -212,8 +212,13 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
       const usedByToken = await tx.selectFrom('api_token').select('id').where('role_id', '=', r.id).where('revoked_at', 'is', null).where('expires_at', '>', new Date()).executeTakeFirst();
       if (used || usedByToken) throw new Problem(409, 'role-in-use', 'Die Rolle ist noch Zugängen oder API-Schlüsseln zugewiesen.');
       // Revoked or expired keys of the role can never be used again; they go with it (their key is a required reference).
-      const dead = await tx.deleteFrom('api_token').where('role_id', '=', r.id).executeTakeFirst();
-      await tx.deleteFrom('role').where('id', '=', r.id).execute();
+      // Only those: a key or grant created meanwhile without the lock still blocks the delete below (foreign key).
+      const dead = await tx.deleteFrom('api_token').where('organization_id', '=', actor.organizationId).where('role_id', '=', r.id).where((w) => w.or([w('revoked_at', 'is not', null), w('expires_at', '<=', new Date())])).executeTakeFirst();
+      const gone = await tx.deleteFrom('role').where('organization_id', '=', actor.organizationId).where('id', '=', r.id).executeTakeFirst().catch((err: { code?: string }) => {
+        if (err.code === '23503') throw new Problem(409, 'role-in-use', 'Die Rolle ist noch Zugängen oder API-Schlüsseln zugewiesen.');
+        throw err;
+      });
+      if (!Number(gone.numDeletedRows)) throw notFound('Rolle');
       await audit(tx, actor.organizationId, actor, { action: 'role.deleted', entityType: 'role', entityId: r.id, diff: { name: [r.name, null], ...(Number(dead.numDeletedRows) ? { deadApiKeys: [Number(dead.numDeletedRows), 0] } : {}) } });
     });
     reply.status(204);
