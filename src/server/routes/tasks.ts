@@ -7,7 +7,6 @@ import { task, taskInput, taskPatch } from '../../shared/tasks.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
-import { orUnchanged } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { mailer, senderOf } from '../mail/transport.ts';
 import { loadMemberRow, orgToday } from '../members/query.ts';
@@ -119,13 +118,13 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
     const assignee = b.assigneeUserId ? await assigneeOf(db, actor, b.assigneeUserId) : null;
     const t = await db.transaction().execute(async (tx) => {
       const t = await editable(tx, actor, req.params.id);
-      await tx.updateTable('task').set(orUnchanged({
+      await tx.updateTable('task').set({
         ...(b.title !== undefined ? { title: b.title } : {}),
         ...(b.note !== undefined ? { note: b.note } : {}),
         ...(b.dueOn !== undefined ? { due_on: b.dueOn } : {}),
         ...(b.assigneeUserId !== undefined ? { assignee_user_id: b.assigneeUserId } : {}),
         ...(b.done !== undefined ? { done_at: b.done ? new Date() : null, done_by: b.done ? userId : null } : {}),
-      })).where('id', '=', t.id).execute();
+      }).where('id', '=', t.id).execute();
       await audit(tx, actor.organizationId, actor, { action: b.done === true ? 'task.done' : b.done === false ? 'task.reopened' : 'task.updated', entityType: 'task', entityId: t.id });
       return t;
     });

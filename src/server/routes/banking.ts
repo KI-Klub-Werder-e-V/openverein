@@ -12,7 +12,6 @@ import { parseBankCsv } from '../banking/csv.ts';
 import { autoMatch, invoiceNumberRegex, processReturn, suggestionsFor } from '../banking/matching.ts';
 import { loadRules, ruleMatches, rulesFor } from '../banking/rules.ts';
 import type { Db, Sphere } from '../db.ts';
-import { orUnchanged } from '../db.ts';
 import { blindIndex, decrypt, encrypt, maskIban } from '../crypto.ts';
 import { CONSTRAINT_MESSAGES, notFound, Problem } from '../http/problem.ts';
 import { refreshPayment } from '../invoices/service.ts';
@@ -151,7 +150,7 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     if (b.openingBalanceCents !== undefined) values.opening_balance_cents = b.openingBalanceCents;
     if (b.openingDate !== undefined) values.opening_date = b.openingDate;
     await db.transaction().execute(async (tx) => {
-      const r = await tx.updateTable('bank_account').set(orUnchanged(values)).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+      const r = await tx.updateTable('bank_account').set(values).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
       if (!Number(r.numUpdatedRows)) throw notFound('Bankkonto');
       await audit(tx, actor.organizationId, actor, { action: 'bank_account.updated', entityType: 'bank_account', entityId: req.params.id, diff: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, [null, v]])) });
     });

@@ -21,7 +21,6 @@ import { audit } from '../audit.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { requireActor, sha256 } from '../auth/session.ts';
 import type { Db, Level } from '../db.ts';
-import { orUnchanged } from '../db.ts';
 import { CONSTRAINT_MESSAGES, forbidden, notFound, Problem } from '../http/problem.ts';
 import { visibleDiffKeys } from '../members/custom.ts';
 import { maskCustom, maskDiff, orgToday } from '../members/query.ts';
@@ -189,7 +188,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     if (req.body.restrictedFields) values.restricted_fields = req.body.restrictedFields.filter((f) => (RESTRICTABLE_FIELDS as readonly string[]).includes(f));
     const r = await db.transaction().execute(async (tx) => {
       await lockOrg(tx, actor.organizationId);
-      const r = await tx.updateTable('role').set(orUnchanged(values)).where('id', '=', before.id).returningAll().executeTakeFirstOrThrow();
+      const r = await tx.updateTable('role').set(values).where('id', '=', before.id).returningAll().executeTakeFirstOrThrow();
       await audit(tx, actor.organizationId, actor, { action: 'role.updated', entityType: 'role', entityId: r.id, diff: { name: [before.name, r.name], permissions: [before.permissions, r.permissions], restrictedFields: [before.restricted_fields, r.restricted_fields] } });
       await assertAdminRemains(tx, actor.organizationId);
       return r;
