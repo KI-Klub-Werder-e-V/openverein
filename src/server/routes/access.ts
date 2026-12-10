@@ -103,7 +103,8 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
       status: u.status,
       invited: !u.password_hash,
       lastLoginAt: u.last_login_at?.toISOString() ?? null,
-      totpEnabled: !!u.totp_enabled_at,
+      // Any second factor (app or passkey): the admin sees it and can reset it.
+      totpEnabled: !!u.totp_enabled_at || u.passkey_count > 0,
       grants: grants.map((g) => ({ id: g.id, roleId: g.role_id, roleName: g.name, scopeGroupIds: g.scope_group_ids })),
     };
   }

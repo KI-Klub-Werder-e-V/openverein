@@ -314,10 +314,12 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     requirePerson(actor);
     requireStepUp(actor);
     await db.transaction().execute(async (tx) => {
-      const user = await tx.selectFrom('app_user').select(['passkey_count']).where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow();
+      const user = await tx.selectFrom('app_user').select(['passkey_count', 'totp_enabled_at']).where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow();
       const del = await tx.deleteFrom('webauthn_credential').where('id', '=', req.params.id).where('user_id', '=', actor.id).returning('id').executeTakeFirst();
       if (!del) throw new Problem(404, 'not-found', 'Diesen Passkey gibt es nicht.');
       await tx.updateTable('app_user').set({ passkey_count: Math.max(0, user.passkey_count - 1) }).where('id', '=', actor.id).execute();
+      // The last second factor gone: its recovery codes go too (a new factor hands out new ones).
+      if (user.passkey_count <= 1 && !user.totp_enabled_at) await tx.deleteFrom('totp_recovery_code').where('user_id', '=', actor.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.passkey_removed', entityType: 'app_user', entityId: actor.id });
     });
     reply.status(204);

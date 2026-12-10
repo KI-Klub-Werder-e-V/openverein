@@ -35,7 +35,7 @@ async function currentActor(db: Db, job: Job, lock = false): Promise<Actor> {
   // In the mutation's transaction the token row is locked: a revocation either lands before (the job stops) or after.
   const t = await (lock ? q.forShare() : q).executeTakeFirst();
   if (!t) throw new JobError('Das Agenten-Token, das die Aufgabe gestartet hat, gilt nicht mehr.');
-  return { kind: 'user', via: 'token', tokenId: t.id, id: user.id, userId: user.id, name: `${user.name} (Agent: ${t.name})`, organizationId: job.organization_id, grants: capGrants(grants, t) };
+  return { kind: 'user', via: 'token', tokenId: t.id, id: user.id, userId: user.id, name: `${user.name} (Agent: ${t.name})`, organizationId: job.organization_id, grants: capGrants(grants, t), mfa };
 }
 
 /** Runs queued jobs one after another until none is left; returns how many ran. */
