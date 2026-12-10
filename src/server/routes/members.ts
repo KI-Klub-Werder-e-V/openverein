@@ -21,7 +21,7 @@ import {
 } from '../../shared/members.ts';
 import { audit, diffOf } from '../audit.ts';
 import { emailHash } from '../mail/worker.ts';
-import { assertGroup, BULK_INLINE_MAX, memberBulk } from '../members/bulk.ts';
+import { assertGroup, BULK_INLINE_MAX, bulkModule, memberBulk } from '../members/bulk.ts';
 import { jobDto, jobSchema } from './jobs.ts';
 import { lockFees } from '../fees/lock.ts';
 import { memberListPdf, vcard } from '../members/lists.ts';
@@ -549,11 +549,11 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     return memberDetail(db, actor, req.params.id);
   });
 
-  app.post('/members/bulk', { schema: { tags, summary: 'Viele Mitglieder auf einmal ändern: Gruppe hinzufügen oder beenden, Zahlweise setzen (fees:write). dryRun zeigt die Änderungen je Mitglied, ohne zu speichern. Über 100 Mitglieder als Hintergrundaufgabe, Antwort 202', body: bulkBody, response: { 200: bulkResult, 202: jobSchema } } }, async (req, reply) => {
+  app.post('/members/bulk', { schema: { tags, summary: 'Viele Mitglieder auf einmal ändern: Gruppe hinzufügen oder beenden (members:write), Zahlweise setzen oder Beitrag zuordnen (fees:write). dryRun zeigt die Änderungen je Mitglied, ohne zu speichern. Über 100 Mitglieder als Hintergrundaufgabe, Antwort 202', body: bulkBody, response: { 200: bulkResult, 202: jobSchema } } }, async (req, reply) => {
     const actor = requireActor(req);
-    requirePermission(actor, 'members', 'write');
+    // Fee actions need fee write rights (with the second factor), not member write rights: the treasurer uses them.
+    requirePermission(actor, bulkModule(req.body.action), 'write');
     if (req.body.groupId) await assertGroup(db, actor, req.body.groupId);
-    if (req.body.action === 'set_payment_method') requirePermission(actor, 'fees', 'write');
     if (!req.body.dryRun && req.body.ids.length > BULK_INLINE_MAX) {
       // The selection is frozen now; the job re-checks the starting user's rights and scope when it runs.
       const job = await db.insertInto('job').values({ organization_id: actor.organizationId, kind: 'member_bulk', created_by: actor.userId, token_id: actor.tokenId ?? null, params: JSON.stringify(req.body) }).returningAll().executeTakeFirstOrThrow();

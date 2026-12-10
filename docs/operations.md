@@ -60,6 +60,17 @@ Worauf Du achten musst:
 
 Eine bestehende Installation stellst Du um, indem Du `REVERSE_PROXY=external`, `APP_BIND_ADDRESS`, `APP_PORT` und `TRUST_PROXY` in `deploy/.env` einträgst, `docker stop` für den laufenden Caddy-Container ausführst und `./ovctl update` startest.
 
+### Ohne `ovctl` installiert? Übernehmen statt neu installieren
+
+Hast Du OpenVerein von Hand mit `docker compose up -d` aus `deploy/` gestartet, gibt es `deploy/.env` schon. `ovctl` übernimmt diese Installation mit ihren Daten. Installiere nicht neu: Eine frische Datenbank merkt sich den neuen `DATA_KEY`, und Deine Sicherung passt dann nicht mehr dazu.
+
+1. Prüfe, dass `deploy/.env` `DOMAIN`, `SMTP_URL`, `MAIL_FROM`, `POSTGRES_PASSWORD` und `DATA_KEY` enthält, und sichere vorher mit Deinen eigenen Mitteln.
+2. Mit vorhandenem Proxy: Trage `REVERSE_PROXY=external`, `APP_PORT`, `APP_BIND_ADDRESS` und `TRUST_PROXY` (siehe Tabelle oben) in `deploy/.env` ein.
+3. Hast Du den Stack unter einem eigenen Projektnamen gestartet (`docker compose ls` zeigt ihn), trage ihn als `COMPOSE_PROJECT_NAME` ein. Sonst findet `ovctl` Deine Container und Volumes nicht.
+4. `./ovctl doctor`, dann `./ovctl backup`. Ab jetzt laufen `backup`, `restore` und `update` wie nach `ovctl install`.
+
+`ovctl` liest nur `compose.yml` und `compose.external.yml`. Eigene Änderungen an diesen Dateien oder eine `compose.override.yml` nimmt es nicht mit, und `update` bricht ab, wenn `git pull` sie überschreiben würde.
+
 **DATA_KEY** in `deploy/.env` verschlüsselt die Bankdaten. Die Datenbank speichert einen Fingerabdruck davon. Ein Server, der mit einem anderen Schlüssel startet, hält mit „DATA_KEY passt nicht zu dieser Datenbank“ an, statt Bankdaten mit einem zweiten Schlüssel zu schreiben (zum Beispiel, wenn Du ein Backup auf einen neuen Server zurückspielst: Kopiere vorher den alten `DATA_KEY` in `deploy/.env`). Ohne den Schlüssel lassen sich die IBANs in einem Backup nicht lesen. Bewahre eine Kopie getrennt von den Backups auf (Passwortmanager, versiegelter Umschlag beim Vorstand), nicht auf derselben Festplatte.
 
 ## Sichern, zurückspielen, aktualisieren, prüfen

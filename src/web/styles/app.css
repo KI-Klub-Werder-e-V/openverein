@@ -665,8 +665,14 @@ input[type='range'] { accent-color: var(--accent); }
 .menu-list { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; min-width: 220px; padding: var(--s-1); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
 .menu-list a { display: block; padding: var(--s-2) var(--s-3); border-radius: 2px; text-decoration: none; font-size: var(--text-sm); }
 .menu-list a:hover, .menu-list a:focus-visible { background: var(--surface-sunk); }
-.menu-list button { display: block; width: 100%; padding: var(--s-2) var(--s-3); border: 0; border-radius: 2px; background: none; color: var(--ink); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
-.menu-list button:hover, .menu-list button:focus-visible { background: var(--surface-sunk); }
+/* Menüzeilen, keine Knöpfe: ein echtes .btn darin behält sein Aussehen (sonst schlägt diese Regel mit (0,1,1)
+   das .btn-primary mit (0,1,0) — „Anwenden“ im Filter und „Speichern“ beim Ansicht-Speichern sahen aus wie Menüzeilen). */
+.menu-list button:not(.btn) { display: block; width: 100%; padding: var(--s-2) var(--s-3); border: 0; border-radius: 2px; background: none; color: var(--ink); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.menu-list button:not(.btn):hover, .menu-list button:not(.btn):focus-visible { background: var(--surface-sunk); }
+/* Kein Platz nach unten: das Menü klappt nach oben (Klasse von `useMenuFlip` beim Öffnen gesetzt).
+   Ein Menü, das höher ist als der Platz daneben, bekommt stattdessen einen eigenen Scrollbalken. */
+.menu-list { max-height: min(70dvh, 560px); overflow-y: auto; }
+.menu-list.menu-up { top: auto; bottom: calc(100% + 4px); }
 /* A menu at the right end of a bar opens to the left. */
 .menu-end .menu-list { left: auto; right: 0; }
 .input-file { height: auto; padding: var(--s-2); }
@@ -906,11 +912,12 @@ td[data-over] { color: var(--danger); font-weight: 600; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); }
 .fchip { display: inline-flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-1) 0 var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font: inherit; font-size: var(--text-sm); color: var(--ink-2); white-space: nowrap; }
 .fchip strong { color: var(--ink); font-weight: 600; }
-.fchip button { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; background: none; color: var(--ink-3); border-radius: 2px; cursor: pointer; }
-.fchip button:hover { background: var(--surface-sunk); color: var(--ink); }
+/* Nur das „×“ des Chips, nicht jeder Knopf darin: im Chip-Menü steckt der Filter-Editor mit eigenen Knöpfen. */
+.fchip > button { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; background: none; color: var(--ink-3); border-radius: 2px; cursor: pointer; }
+.fchip > button:hover { background: var(--surface-sunk); color: var(--ink); }
 .fchip-add { padding: 0 var(--s-3) 0 var(--s-2); border-style: dashed; background: transparent; cursor: pointer; gap: var(--s-1); }
 .fchip-add:hover { border-style: solid; background: var(--surface); color: var(--ink); }
-@media (pointer: coarse) { .fchip { height: 44px; } .fchip button { width: 36px; height: 42px; } }
+@media (pointer: coarse) { .fchip { height: 44px; } .fchip > button { width: 36px; height: 42px; } }
 
 /* Radio cards: a choice whose consequence sits in the second line. */
 .choice { display: grid; gap: var(--s-2); margin: 0; padding: 0; border: 0; }
@@ -1163,7 +1170,7 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
 .viewpick-list li { display: flex; align-items: center; }
 .viewpick-list li > button:first-child, .facet-editor li > button { flex: 1; display: grid; justify-items: start; text-align: left; gap: 0; padding: var(--s-2) var(--s-3); border: 0; border-radius: 2px; background: none; font: inherit; font-size: var(--text-sm); color: var(--ink); cursor: pointer; min-height: 36px; width: 100%; }
 .viewpick-list li > button:first-child:hover, .facet-editor li > button:hover { background: var(--surface-sunk); }
-.viewpick-list [aria-current='true'], .facet-editor [aria-current='true'] { font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
+.viewpick-list [aria-current='true'], .viewpick-list li > button[aria-current='true'], .facet-editor button[aria-current='true'] { font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
 .viewpick-add { display: flex; align-items: center; gap: var(--s-2); border: 0; border-top: 1px solid var(--line); background: none; font: inherit; font-size: var(--text-sm); color: var(--ink-2); padding: var(--s-3); cursor: pointer; text-align: left; }
 .viewpick-add:hover { color: var(--ink); }
 .viewpick-save { display: grid; gap: var(--s-3); padding: var(--s-3); border-top: 1px solid var(--line); }
@@ -1231,7 +1238,7 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
   .members-table .m-line { flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-1); font-size: var(--text-sm); color: var(--ink-2); }
   .members-table .m-amount { text-align: right; white-space: nowrap; }
   .filters { flex-wrap: nowrap; overflow-x: auto; margin-right: calc(-1 * var(--s-4)); padding-right: var(--s-4); }
-  .filters .menu-list { position: fixed; left: var(--s-4); right: var(--s-4); top: auto; }
+  .filters .menu-list { position: fixed; left: var(--s-4); right: var(--s-4); top: auto; bottom: auto; }
   .filters-aside { display: none; }
   /* Import/export collapses to its icon; the label stays for screen readers. */
   .io-menu .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

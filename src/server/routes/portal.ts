@@ -98,6 +98,7 @@ function pendingText(field: ChangeField, value: string) {
 export async function pruneSignIns(db: Db) {
   await db.deleteFrom('login_code').where('created_at', '<', new Date(Date.now() - 7 * 86_400_000)).execute();
   await db.deleteFrom('portal_session').where('expires_at', '<', new Date()).execute();
+  await db.deleteFrom('webauthn_challenge').where('expires_at', '<', new Date()).execute();
   await db.deleteFrom('portal_verify_failure').where('day', '<', sql<string>`current_date - 2`).execute();
 }
 

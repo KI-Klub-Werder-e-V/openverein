@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { LayoutGrid, LogOut, Menu, Search, UserPlus, Users, Wallet } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api.ts';
+import { useMenuFlip } from '../lib/hooks.ts';
 import { nav, NAV_GROUPS, navCount, type NavItem } from '../lib/nav.ts';
 import { waitingRows } from '../lib/waiting.ts';
 import type { Command } from '../lib/commands.ts';
@@ -30,6 +31,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
     void qc.invalidateQueries({ queryKey: ['overview-counts'] });
   }, [location.pathname, qc]);
   useAttendanceSync(me.id);
+  useMenuFlip();
   useBrandColors(me.organization.brandPrimary, me.organization.brandSecondary);
   const legacyMarks = useLegacyMarks();
 
