@@ -3,7 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { isValidBic, isValidCreditorId, isValidIban, normalizeIban } from '../../shared/iban.ts';
-import { checkCustomValue } from '../../shared/customFields.ts';
+import { checkCustomValue, CUSTOM_FIELD_TYPE_LABEL } from '../../shared/customFields.ts';
 import { contactTypeOf, countryCode, customCell, genderOf, MANDATE_TARGETS, norm, parseCsvLines, parseDate, paymentMethodOf, PRESETS, suggestMapping, tableHeader, TARGETS, type CustomTarget, type MandateTarget, type Preset, type Target } from '../../shared/import.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
@@ -180,7 +180,13 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       const custom: Record<string, unknown> = {};
       for (const [id, v] of Object.entries(rawCustom)) {
         const f = fields.find((x) => x.id === id)!;
-        const r = checkCustomValue({ ...f, required: false }, customCell(f.type, v));
+        const cell = customCell(f.type, v);
+        // An empty cell never gets here, so an unreadable date, number or Yes/No is named instead of dropped in silence.
+        if (cell === undefined) {
+          errors.push(`${f.label} „${v}“ ist kein ${CUSTOM_FIELD_TYPE_LABEL[f.type]}.`);
+          continue;
+        }
+        const r = checkCustomValue({ ...f, required: false }, cell);
         if (r.ok) custom[id] = r.value;
         else errors.push(`${r.message} („${v}“)`);
       }

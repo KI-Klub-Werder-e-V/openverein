@@ -18,6 +18,7 @@ import { applyScope, loadMemberRow, orgToday } from '../members/query.ts';
 import { config } from '../config.ts';
 import { tenantForRequest } from '../tenant.ts';
 import { requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
+import { patchOf } from '../../shared/patch.ts';
 
 const idParam = z.object({ id: z.uuid() });
 const tags = ['events'];
@@ -144,7 +145,7 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
     return { id: c.id, name: c.name, color: c.color, groupIds: c.group_ids, hasFeed: false, public: c.public, publicOrigins: c.public_origins };
   });
 
-  app.patch('/calendars/:id', { schema: { tags, summary: 'Kalender ändern', params: idParam, body: calendarInput.partial(), response: { 200: calendar } } }, async (req) => {
+  app.patch('/calendars/:id', { schema: { tags, summary: 'Kalender ändern', params: idParam, body: patchOf(calendarInput), response: { 200: calendar } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'events', 'write');
     if (scopeOf(actor, 'events', 'write') !== null) throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', undefined, { permission: 'events:write (ganzer Verein)' });

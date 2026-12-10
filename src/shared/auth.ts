@@ -20,7 +20,7 @@ export const me = z.object({
   id: z.uuid(),
   name: z.string(),
   email: z.string(),
-  organization: z.object({ id: z.uuid(), name: z.string(), isDemo: z.boolean() }),
+  organization: z.object({ id: z.uuid(), name: z.string(), isDemo: z.boolean(), brandPrimary: z.string().nullable(), brandSecondary: z.string().nullable() }),
   /** Effective level per module, so the UI can hide what the user may not use. The API enforces it regardless. */
   permissions: z.record(z.string(), levelSchema),
   roles: z.array(z.string()),
