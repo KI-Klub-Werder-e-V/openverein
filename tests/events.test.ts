@@ -204,6 +204,24 @@ describe('events', () => {
     expect(f.body.participants.find((p: { memberId: string }) => p.memberId === kid).invoiceId).toBeNull();
   });
 
+  it('creates fixed events without participation when rsvp is off, and toggles it later', async () => {
+    // A date in the future, because answering closes once the event has started.
+    const d = future(14);
+    const ev = (await admin.post('/events', { calendarId, title: 'Sommerfest', startsAt: `${d}T15:00`, endsAt: `${d}T20:00`, rsvp: false })).body;
+    expect(ev.rsvp).toBe(false);
+    const m = await member('Fest');
+    expect((await admin.put(`/events/${ev.eventId}/occurrences/${d}/participants/${m}`, { status: 'yes' })).status).toBe(409);
+    // Turning rsvp on later lets members answer; turning it off again refuses new answers.
+    expect((await admin.patch(`/events/${ev.eventId}`, { rsvp: true })).body.rsvp).toBe(true);
+    expect((await admin.put(`/events/${ev.eventId}/occurrences/${d}/participants/${m}`, { status: 'yes' })).status).toBe(200);
+    expect((await admin.patch(`/events/${ev.eventId}`, { rsvp: false })).body.rsvp).toBe(false);
+    expect((await admin.put(`/events/${ev.eventId}/occurrences/${d}/participants/${m}`, { status: 'no' })).status).toBe(409);
+    // Switching answers off only hides them: the earlier "yes" is still there when they are switched back on.
+    expect((await admin.patch(`/events/${ev.eventId}`, { rsvp: true })).body.rsvp).toBe(true);
+    const back = await admin.get(`/events/${ev.eventId}/occurrences/${d}`);
+    expect(back.body.participants.find((p: { memberId: string }) => p.memberId === m).status).toBe('yes');
+  });
+
   it('Codex review #6: a single occurrence cannot take a new rule', async () => {
     const ev = (await admin.post('/events', { calendarId, title: 'Training', startsAt: '2026-12-01T18:00', endsAt: '2026-12-01T19:30', recurrence: { freq: 'WEEKLY', byDay: ['TU'] } })).body;
     const r = await admin.patch(`/events/${ev.eventId}`, { scope: 'this', date: '2026-12-08', title: 'Sondertraining', recurrence: { freq: 'WEEKLY', byDay: ['TH'] } });
