@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { LayoutGrid, LogOut, Menu, Search, UserPlus, Users, Wallet } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api.ts';
+import { useMenuFlip } from '../lib/hooks.ts';
 import { nav, NAV_GROUPS, navCount, type NavItem } from '../lib/nav.ts';
 import { waitingRows } from '../lib/waiting.ts';
 import type { Command } from '../lib/commands.ts';
@@ -30,6 +31,8 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
     void qc.invalidateQueries({ queryKey: ['overview-counts'] });
   }, [location.pathname, qc]);
   useAttendanceSync(me.id);
+  useMenuFlip();
+  useBrandColors(me.organization.brandPrimary, me.organization.brandSecondary);
   const legacyMarks = useLegacyMarks();
 
   useEffect(() => {
@@ -155,4 +158,24 @@ function RailLink({ n, count }: { n: NavItem; count: number }) {
       {count > 0 && <span className="rail-count">{count}<span className="sr-only"> offen</span></span>}
     </NavLink>
   );
+}
+
+/** Club colours override the token defaults on <html>, so sheets and popovers outside the shell follow too. */
+function useBrandColors(primary: string | null, secondary: string | null) {
+  useEffect(() => {
+    const vars: Record<string, string | null> = {
+      '--rail': primary,
+      '--rail-raised': primary && `color-mix(in oklab, ${primary}, white 8%)`,
+      '--accent': secondary,
+      '--focus': secondary,
+      '--accent-hover': secondary && `color-mix(in oklab, ${secondary}, black 14%)`,
+      '--accent-soft': secondary && `color-mix(in oklab, ${secondary}, white 88%)`,
+    };
+    const root = document.documentElement.style;
+    for (const [k, v] of Object.entries(vars)) {
+      if (v) root.setProperty(k, v);
+      else root.removeProperty(k);
+    }
+    return () => Object.keys(vars).forEach((k) => root.removeProperty(k));
+  }, [primary, secondary]);
 }

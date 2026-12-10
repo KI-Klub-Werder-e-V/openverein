@@ -9,6 +9,8 @@ export interface XInvoice {
   dueDate: string | null;
   precedingNumber: string | null;
   note: string | null;
+  /** echter Mitgliedsbeitrag: nicht steuerbar, also nie der Grund nach § 19 UStG */
+  memberFee?: boolean;
   seller: { name: string; street: string; postalCode: string; city: string; country: string; vatId: string | null; taxNumber: string | null; registerNumber: string | null; contactName: string; contactPhone: string; contactEmail: string; smallBusiness: boolean };
   buyer: { name: string; street: string; postalCode: string; city: string; country: string; reference: string; address: string; vatId: string | null };
   payment: { kind: 'transfer'; iban: string; bic: string | null; accountName: string } | { kind: 'direct_debit'; mandateReference: string; creditorId: string; debtorIban: string };
@@ -23,10 +25,16 @@ const d102 = (iso: string) => iso.replaceAll('-', '');
 const qty = (q: number) => (Number.isInteger(q) ? q.toFixed(0) : q.toFixed(4).replace(/0+$/, ''));
 
 
-/** Category and reason for a rate: 0 % is exempt (Mitgliedsbeiträge, § 19 UStG for small businesses). */
-function category(ratePct: number, smallBusiness: boolean) {
+/**
+ * Category and reason for a rate: 0 % is exempt (Mitgliedsbeiträge, § 19 UStG for small businesses). A real
+ * membership fee is not taxable at all, so it never carries the § 19 reason — not even for a small business,
+ * whose own turnovers are taxable and only exempt (§ 19 Abs. 1 UStG).
+ */
+function category(ratePct: number, smallBusiness: boolean, memberFee: boolean) {
+  const exempt = { code: 'E', rate: 0, reason: 'Nicht steuerbar oder steuerfrei (z. B. echter Mitgliedsbeitrag)' };
+  if (ratePct === 0 && memberFee) return exempt;
   if (smallBusiness) return { code: 'E', rate: 0, reason: 'Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG' };
-  if (ratePct === 0) return { code: 'E', rate: 0, reason: 'Nicht steuerbar oder steuerfrei (z. B. echter Mitgliedsbeitrag)' };
+  if (ratePct === 0) return exempt;
   return { code: 'S', rate: ratePct, reason: null };
 }
 
@@ -59,7 +67,7 @@ export function missingFields(x: Omit<XInvoice, 'lines' | 'number' | 'typeCode' 
 export function xrechnungCii(x: XInvoice): string {
   const cats = new Map<string, { code: string; rate: number; reason: string | null; idx: number[] }>();
   x.lines.forEach((l, i) => {
-    const c = category(l.ratePct, x.seller.smallBusiness);
+    const c = category(l.ratePct, x.seller.smallBusiness, !!x.memberFee);
     const key = `${c.code}:${c.rate}`;
     cats.set(key, { ...c, idx: [...(cats.get(key)?.idx ?? []), i] });
   });
@@ -83,7 +91,7 @@ export function xrechnungCii(x: XInvoice): string {
 
   const lines = x.lines
     .map((l, i) => {
-      const c = category(l.ratePct, x.seller.smallBusiness);
+      const c = category(l.ratePct, x.seller.smallBusiness, !!x.memberFee);
       const net = netOf[i]!;
       // Net unit price with four decimals; the line amount is authoritative (BT-131). Prices are never negative
       // (BR-27): a discount line has a negative quantity instead.

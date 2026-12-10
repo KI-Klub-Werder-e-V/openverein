@@ -7,7 +7,7 @@ import { CHILDREN } from './exports/full.ts';
 import { notFound, Problem } from './http/problem.ts';
 
 /** Keyed by user, not by club; everything else carries organization_id or is a child in CHILDREN. */
-const USER_CHILDREN = ['session', 'totp_recovery_code'];
+const USER_CHILDREN = ['session', 'totp_recovery_code', 'webauthn_credential', 'webauthn_challenge'];
 /** Global records about the club that must outlive it. */
 const KEEP = new Set(['operator_event']);
 

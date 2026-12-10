@@ -89,11 +89,15 @@ Das System MUSS (SHALL) Briefe in Postleitzahl-Reihenfolge zu einem PDF zusammen
 - **THEN** wird eine Leerseite eingefügt, damit der nächste Brief auf einem neuen Blatt beginnt
 
 ### Requirement: Feste Platzhalterliste
-Das System MUSS (SHALL) Platzhalter nur aus einer festen Liste anbieten (Vorname, Nachname, vollständiger Name, Mitgliedsnummer, Vereinsname sowie bei Rechnungs-E-Mails Rechnungsnummer, Betrag, offener Betrag, Fälligkeitsdatum, Mahnbezeichnung) und unbekannte Platzhalter in der Vorschau sichtbar lassen.
+Das System MUSS (SHALL) Platzhalter nur aus einer festen Liste anbieten (Vorname, Nachname, vollständiger Name, Mitgliedsnummer, Vereinsname, ein Link zur Anmeldung im Mitgliederportal sowie bei Rechnungs-E-Mails Rechnungsnummer, Betrag, offener Betrag, Fälligkeitsdatum, Mahnbezeichnung) und unbekannte Platzhalter in der Vorschau sichtbar lassen.
 
 #### Scenario: Unbekannter Platzhalter
 - **WHEN** der Text `{{iban}}` enthält
 - **THEN** zeigen Vorschau und E-Mail `{{iban}}` unverändert
+
+#### Scenario: Link zum Mitgliederportal
+- **WHEN** eine Vorlage den Portal-Platzhalter verwendet
+- **THEN** setzen Vorschau und E-Mail die Anmeldeadresse des Mitgliederportals ein, beim passenden Vereins-Host
 
 ### Requirement: Rechnungs-E-Mail über den bevorzugten Kanal
 Das System MUSS (SHALL) ausgestellte Rechnungen einer Liste oder eines Beitragslaufs per E-Mail mit dem eigenen PDF jeder Empfänger:in senden und die Rechnungen, deren Empfänger:innen Briefe bevorzugen oder keine zustellbare Adresse haben, zum Drucken zurückgeben.

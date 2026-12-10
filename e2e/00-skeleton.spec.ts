@@ -28,7 +28,7 @@ test('first run: set up the club, use the command palette, rename the club, log 
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
   await page.getByLabel('E-Mail').fill('erika@example.org');
   await page.getByLabel('Passwort').fill('korrekt-pferd-batterie');
-  await page.getByRole('button', { name: 'Anmelden' }).click();
+  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Erika');
 
   // Admins hold finance rights: the banner asks for the second factor until it is set up.

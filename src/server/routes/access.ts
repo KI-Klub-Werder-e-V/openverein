@@ -28,6 +28,7 @@ import { policeCheckRows } from '../members/policeChecks.ts';
 import { overviewCounts } from '../../shared/auth.ts';
 import { RECEIVABLE_KINDS } from '../invoices/service.ts';
 import { type Actor, can, FINANCE_MODULES, level, loadGrants, MODULES, type Module, requirePermission, requireStepUp, RESTRICTABLE_FIELDS, restrictedFields, scopeOf, requirePerson } from '../policy.ts';
+import { patchOf } from '../../shared/patch.ts';
 
 CONSTRAINT_MESSAGES.role_organization_id_name_key = 'Eine Rolle mit diesem Namen gibt es schon.';
 
@@ -103,7 +104,8 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
       status: u.status,
       invited: !u.password_hash,
       lastLoginAt: u.last_login_at?.toISOString() ?? null,
-      totpEnabled: !!u.totp_enabled_at,
+      // Any second factor (app or passkey): the admin sees it and can reset it.
+      totpEnabled: !!u.totp_enabled_at || u.passkey_count > 0,
       grants: grants.map((g) => ({ id: g.id, roleId: g.role_id, roleName: g.name, scopeGroupIds: g.scope_group_ids })),
     };
   }
@@ -171,7 +173,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     return { id: r.id, name: r.name, builtin: false, permissions: normalisePermissions(r.permissions), restrictedFields: r.restricted_fields };
   });
 
-  app.patch('/roles/:id', { schema: { tags: ['access'], summary: 'Eigene Rolle ändern (eingebaute Rollen sind unveränderlich)', params: idParam, body: roleCreate.partial(), response: { 200: role } } }, async (req) => {
+  app.patch('/roles/:id', { schema: { tags: ['access'], summary: 'Eigene Rolle ändern (eingebaute Rollen sind unveränderlich)', params: idParam, body: patchOf(roleCreate), response: { 200: role } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
     requireStepUp(actor);
@@ -188,7 +190,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     const r = await db.transaction().execute(async (tx) => {
       await lockOrg(tx, actor.organizationId);
       const r = await tx.updateTable('role').set(values).where('id', '=', before.id).returningAll().executeTakeFirstOrThrow();
-      await audit(tx, actor.organizationId, actor, { action: 'role.updated', entityType: 'role', entityId: r.id, diff: { permissions: [before.permissions, r.permissions], restrictedFields: [before.restricted_fields, r.restricted_fields] } });
+      await audit(tx, actor.organizationId, actor, { action: 'role.updated', entityType: 'role', entityId: r.id, diff: { name: [before.name, r.name], permissions: [before.permissions, r.permissions], restrictedFields: [before.restricted_fields, r.restricted_fields] } });
       await assertAdminRemains(tx, actor.organizationId);
       return r;
     });
@@ -203,12 +205,22 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     const r = (await rolesById(actor)).get(req.params.id);
     if (!r) throw notFound('Rolle');
     if (r.builtin_key) throw new Problem(409, 'builtin-role', 'Eingebaute Rollen lassen sich nicht löschen.');
-    const used = await db.selectFrom('role_grant').select('id').where('role_id', '=', r.id).executeTakeFirst();
-    const usedByToken = await db.selectFrom('api_token').select('id').where('role_id', '=', r.id).where('revoked_at', 'is', null).executeTakeFirst();
-    if (used || usedByToken) throw new Problem(409, 'role-in-use', 'Die Rolle ist noch Zugängen oder API-Schlüsseln zugewiesen.');
     await db.transaction().execute(async (tx) => {
-      await tx.deleteFrom('role').where('id', '=', r.id).execute();
-      await audit(tx, actor.organizationId, actor, { action: 'role.deleted', entityType: 'role', entityId: r.id, diff: { name: [r.name, null] } });
+      // Under the lock, like every other write here: a grant issued between the check and the delete would
+      // otherwise hit the foreign key and turn a clean 409 into a database error.
+      await lockOrg(tx, actor.organizationId);
+      const used = await tx.selectFrom('role_grant').select('id').where('role_id', '=', r.id).executeTakeFirst();
+      const usedByToken = await tx.selectFrom('api_token').select('id').where('role_id', '=', r.id).where('revoked_at', 'is', null).where('expires_at', '>', new Date()).executeTakeFirst();
+      if (used || usedByToken) throw new Problem(409, 'role-in-use', 'Die Rolle ist noch Zugängen oder API-Schlüsseln zugewiesen.');
+      // Revoked or expired keys of the role can never be used again; they go with it (their key is a required reference).
+      // Only those: a key or grant created meanwhile without the lock still blocks the delete below (foreign key).
+      const dead = await tx.deleteFrom('api_token').where('organization_id', '=', actor.organizationId).where('role_id', '=', r.id).where((w) => w.or([w('revoked_at', 'is not', null), w('expires_at', '<=', new Date())])).executeTakeFirst();
+      const gone = await tx.deleteFrom('role').where('organization_id', '=', actor.organizationId).where('id', '=', r.id).executeTakeFirst().catch((err: { code?: string }) => {
+        if (err.code === '23503') throw new Problem(409, 'role-in-use', 'Die Rolle ist noch Zugängen oder API-Schlüsseln zugewiesen.');
+        throw err;
+      });
+      if (!Number(gone.numDeletedRows)) throw notFound('Rolle');
+      await audit(tx, actor.organizationId, actor, { action: 'role.deleted', entityType: 'role', entityId: r.id, diff: { name: [r.name, null], ...(Number(dead.numDeletedRows) ? { deadApiKeys: [Number(dead.numDeletedRows), 0] } : {}) } });
     });
     reply.status(204);
     return null;
@@ -258,7 +270,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     return { user: await userDto(u.id), ...invite, mailed: await sendInvite(actor, u.email, u.name, invite.inviteToken) };
   });
 
-  app.post('/users/:id/totp/reset', { schema: { tags: ['access'], summary: 'Zweiten Faktor eines Zugangs zurücksetzen (Handy verloren); die Person richtet ihn neu ein', params: idParam, body: z.object({}).optional(), response: { 200: user } } }, async (req) => {
+  app.post('/users/:id/totp/reset', { schema: { tags: ['access'], summary: 'Zweiten Faktor eines Zugangs zurücksetzen, TOTP wie Passkeys (Handy verloren); die Person richtet ihn neu ein', params: idParam, body: z.object({}).optional(), response: { 200: user } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
     requireStepUp(actor);
@@ -267,8 +279,11 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     await assertCanManage(actor, u.id);
     if (u.id === actor.userId) throw new Problem(409, 'self-reset', 'Deinen eigenen zweiten Faktor richtest Du unter Sicherheit neu ein.');
     await db.transaction().execute(async (tx) => {
-      await tx.updateTable('app_user').set({ totp_secret_encrypted: null, totp_enabled_at: null, totp_last_step: null, updated_at: new Date() }).where('id', '=', u.id).execute();
+      await tx.updateTable('app_user').set({ totp_secret_encrypted: null, totp_enabled_at: null, totp_last_step: null, passkey_count: 0, updated_at: new Date() }).where('id', '=', u.id).execute();
       await tx.deleteFrom('totp_recovery_code').where('user_id', '=', u.id).execute();
+      // „Zweiter Faktor" heißt TOTP *oder* Passkey, also muss ein Reset beide abräumen: sonst bleibt ein Zugang,
+      // dessen einziger Faktor ein Passkey war, an ein verlorenes Gerät gebunden — und seine Codes sind weg.
+      await tx.deleteFrom('webauthn_credential').where('user_id', '=', u.id).execute();
       // Sessions confirmed with the old factor end too, and so do the agent tokens made with them.
       await tx.deleteFrom('session').where('user_id', '=', u.id).execute();
       await tx.updateTable('personal_token').set({ revoked_at: new Date() }).where('user_id', '=', u.id).where('revoked_at', 'is', null).execute();

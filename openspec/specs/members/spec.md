@@ -26,15 +26,27 @@ Das System MUSS (SHALL) die Status `applicant`, `future`, `active`, `resigned`, 
 - **THEN** lehnt das System dies ab und verweist auf die Übergangsaktionen
 
 ### Requirement: Kündigungs- und Austrittsdatum
-Das System MUSS (SHALL) ein Austrittsdatum verlangen, sobald ein Kündigungsdatum gesetzt ist, das Austrittsdatum aus der Kündigungsregel des Vereins vorschlagen (zum Beispiel Quartalsende mit 6 Wochen Frist), warnen, wenn das eingegebene Austrittsdatum gegen die Regel verstößt, ein Austrittsdatum vor dem Eintrittsdatum ablehnen und den Austrittsgrund aus einer konfigurierbaren Liste übernehmen.
+Das System MUSS (SHALL) ein Austrittsdatum verlangen, sobald ein Kündigungsdatum gesetzt ist, das Austrittsdatum aus der Kündigungsregel des Vereins vorschlagen (zum Beispiel Quartalsende mit 6 Wochen Frist) und ein Kulanzdatum (das Ende des laufenden Austrittszeitraums ohne Kündigungsfrist) als zweite Wahl anbieten, warnen, wenn das eingegebene Austrittsdatum gegen die Regel verstößt, ein Austrittsdatum vor dem Eintrittsdatum ablehnen und den Austrittsgrund aus einer konfigurierbaren Liste oder als Freitext übernehmen. Vor dem Speichern MUSS das System zeigen, was sich zum Austrittsdatum ändert: jede Gruppenmitgliedschaft und Beitragszuordnung, die darüber hinaus laufen würde (jeweils abwählbar, standardmäßig beendet), und als feste Zeilen Portalzugang, offene Rechnungen, ein aktives Mandat und Mitglieder, für die diese Person im Haushalt zahlt. Das Speichern MUSS die gewählten Gruppenmitgliedschaften und Beitragszuordnungen in derselben Transaktion zum Austrittsdatum beenden und ihre bisherigen Enddaten merken; die Rücknahme der Kündigung MUSS genau diese Enddaten wiederherstellen.
 
 #### Scenario: Vorgeschlagenes Austrittsdatum
 - **WHEN** eine Kündigung am 10. Mai unter der Regel „Quartalsende, 6 Wochen Frist“ eingeht
 - **THEN** ist das vorgeschlagene Austrittsdatum der 30. Juni
 
+#### Scenario: Kulanzdatum
+- **WHEN** eine Kündigung am 4. Dezember unter der Regel „Jahresende, 3 Monate Frist“ eingeht
+- **THEN** ist das vorgeschlagene Austrittsdatum der 31. Dezember des Folgejahres und das Kulanzdatum der 31. Dezember dieses Jahres
+
 #### Scenario: Austritt vor Eintritt
 - **WHEN** ein Austrittsdatum vor dem Eintrittsdatum eingegeben wird
 - **THEN** lehnt das System es ab
+
+#### Scenario: Gruppe behalten
+- **WHEN** eine Kündigung mit angehakter Beitragszuordnung und nicht angehakter Gruppenmitgliedschaft „Vorstand“ gespeichert wird
+- **THEN** endet die Beitragszuordnung zum Austrittsdatum und die Vorstandsmitgliedschaft läuft weiter
+
+#### Scenario: Rücknahme stellt Beendetes wieder her
+- **WHEN** eine Kündigung eine Gruppenmitgliedschaft beendet hat, deren eigenes Enddatum nach dem Austrittsdatum lag, und die Kündigung zurückgenommen wird
+- **THEN** hat diese Mitgliedschaft wieder ihr früheres Enddatum und die Beitragszuordnung läuft ohne Ende weiter
 
 ### Requirement: Ehemalige Mitglieder standardmäßig ausgeblendet
 Das System MUSS (SHALL) Mitglieder mit Status `former` standardmäßig in jeder Liste, jedem Filterergebnis, jedem Export und jeder E-Mail-Empfängerauswahl ausblenden und sie nur über einen sichtbaren Schalter „ehemalige Mitglieder einbeziehen“ anzeigen, dessen Zustand mit der Ansicht gespeichert wird.
@@ -95,7 +107,7 @@ Das System MUSS (SHALL) Haushalte abbilden mit Name, einer zahlenden Person, die
 - **THEN** verweigert das System dies
 
 ### Requirement: Mitgliederlisten mit facettierter Suche und gespeicherten Ansichten
-Das System MUSS (SHALL) eine tippfehlertolerante globale Suche über Name, Mitgliedsnummer, E-Mail und Ort bieten, Facetten (Status, Gruppe zu einem Datum, Altersbereich, Ein- und Austrittszeitraum, Zahlungsart, Mandatsstatus, Haushalt, offener Saldo über 0, benutzerdefinierte Felder), die über Facetten mit UND und innerhalb einer Facette mit ODER verknüpft werden, eine per Tastatur bedienbare Spaltenauswahl mit Breite und Sortierung je Benutzer:in sowie private oder mit einer Rolle geteilte gespeicherte Ansichten; eine geteilte Ansicht MUSS Spalten weglassen, die die betrachtende Person nicht sehen darf; IBANs DÜRFEN NICHT per Fragment durchsuchbar sein, nur per exakter vollständiger IBAN für Benutzer:innen mit IBAN-Recht; die erste Seite von 2.000 Mitgliedern mit 10 Spalten MUSS in unter 500 ms Serverzeit rendern.
+Das System MUSS (SHALL) eine tippfehlertolerante globale Suche über Name, Mitgliedsnummer, E-Mail und Ort bieten, Facetten (Status, Gruppe zu einem Datum, Altersbereich, Ein- und Austrittszeitraum, Zahlungsart, Mandatsstatus, Haushalt, offener Saldo über 0, benutzerdefinierte Felder), die über Facetten mit UND und innerhalb einer Facette mit ODER verknüpft werden und als entfernbare Chips erscheinen, die ihren Editor an Ort und Stelle öffnen, eine per Tastatur bedienbare Spaltenauswahl mit Spalten je Benutzer:in sowie private oder mit einer Rolle geteilte gespeicherte Ansichten, die zusammen mit den eingebauten Statusansichten in einer Auswahl angeboten werden und die Rolle nennen, mit der sie geteilt sind; eine geteilte Ansicht MUSS Spalten weglassen, die die betrachtende Person nicht sehen darf; Beitrags-, Zahlungs- und Offener-Betrag-Spalten DÜRFEN NUR für Benutzer:innen mit dem passenden Leserecht für Beiträge, SEPA oder Rechnungen erscheinen; IBANs DÜRFEN NICHT per Fragment durchsuchbar sein, nur per exakter vollständiger IBAN für Benutzer:innen mit IBAN-Recht; die erste Seite von 2.000 Mitgliedern mit 10 Spalten MUSS in unter 500 ms Serverzeit rendern.
 
 #### Scenario: Geteilte Ansicht beachtet Berechtigungen
 - **WHEN** ein:e Trainer:in eine geteilte Ansicht mit einer IBAN-Spalte öffnet
@@ -104,6 +116,14 @@ Das System MUSS (SHALL) eine tippfehlertolerante globale Suche über Name, Mitgl
 #### Scenario: Suche nach IBAN-Fragment
 - **WHEN** eine Benutzerin nach `DE89 3704` sucht
 - **THEN** wird über die IBAN kein Mitglied gefunden
+
+#### Scenario: Offene Beträge nur mit Rechnungsrecht
+- **WHEN** eine Benutzerin ohne Leserecht für Rechnungen die Mitgliederliste lädt
+- **THEN** tragen die Einträge keinen offenen Betrag und die Liste keine offene Summe
+
+#### Scenario: Finanzspalten folgen dem Bereich jedes Moduls
+- **WHEN** eine Benutzerin alle Mitglieder lesen darf, Beiträge, SEPA und Rechnungen aber nur für die Gruppe „Fußball“ (oder Finanz-Schreibrechte ohne zweiten Faktor hat)
+- **THEN** erscheinen Beitragsplan, Zahlungsart, Mandat und offener Betrag nur bei Mitgliedern von „Fußball“ (ohne zweiten Faktor bei keinem), die offene Summe addiert nur diese, und eine Geld-Facette (Mandat, offener Saldo, Zahlungsart) grenzt die Liste auf sie ein
 
 ### Requirement: CSV- und XLSX-Export gefilterter Listen
 Das System MUSS (SHALL) genau den aktuellen Filter, die Spalten und die Sortierung als CSV (UTF-8 mit BOM, Trennzeichen `;`, optional deutsches Dezimalkomma) oder XLSX (typisierte Daten und Zahlen) exportieren, eingeschränkte Felder nicht als Spalten anbieten, CSV-Zellen, die mit `=`, `+`, `-` oder `@` beginnen, maskieren, Exporte über 1.000 Zeilen als Hintergrundjobs ausführen und die Datei 7 Tage aufbewahren sowie jeden Export mit Filter, Spalten und Zeilenzahl, aber ohne die Daten, im Audit-Protokoll festhalten.
@@ -189,11 +209,19 @@ Das System MUSS (SHALL) eine gespeicherte Ansicht als Parameter der Liste speich
 - **THEN** wird die Anfrage mit einer Erklärung abgelehnt, weil schon der Filter offenlegen würde, wer Geld schuldet
 
 ### Requirement: Massenaktionen über alle Filterergebnisse
-Das System MUSS (SHALL) Benutzer:innen alle zum aktuellen Filter passenden Mitglieder auswählen lassen, eine Massenaktion nach Anzeige der Anzahl und fünf Beispielnamen bestätigen lassen und Aktionen über mehr als 100 Mitglieder als Hintergrundjob mit Ergebnis je Datensatz ausführen.
+Das System MUSS (SHALL) Benutzer:innen alle zum aktuellen Filter passenden Mitglieder auswählen lassen, eine Massenaktion nach Anzeige der Änderungen je Mitglied (vorher und nachher, jedes Mitglied abwählbar) bestätigen lassen und Aktionen über mehr als 100 Mitglieder als Hintergrundjob mit Ergebnis je Datensatz ausführen. Ein Probelauf MUSS dieselben Prüfungen wie der echte Lauf durchlaufen, ohne zu schreiben. Massenaktionen MÜSSEN das Hinzufügen zu und Beenden einer Gruppenmitgliedschaft sowie das Ändern der Zahlungsart umfassen; eine Änderung der Zahlungsart braucht Beitrags-Schreibrechte, schreibt ein Audit-Ereignis je Mitglied und lässt sich mit derselben Aktion und den vorherigen Werten rückgängig machen.
 
 #### Scenario: Große Auswahl
 - **WHEN** ein Admin 101 gefilterte Mitglieder einer Gruppe hinzufügt
 - **THEN** antwortet die API mit 202 und einem Job, und der abgeschlossene Job meldet 101 erfolgreich und keine übersprungen
+
+#### Scenario: Vorschau der Massenänderung
+- **WHEN** ein Admin einen Probelauf anfordert, der drei Lastschrift-Mitglieder auf Überweisung umstellt
+- **THEN** listet die Antwort die drei mit „Lastschrift“ vorher und „Überweisung“ nachher, und nichts wird gespeichert
+
+#### Scenario: Zahlungsart ohne Beitragsrechte
+- **WHEN** eine Benutzerin mit Mitglieder-, aber ohne Beitrags-Schreibrechte die Zahlungsart per Massenaktion ändert
+- **THEN** wird die Anfrage abgelehnt
 
 ### Requirement: Jährliche Bestandserhebung für den Sportbund
 Das System MUSS (SHALL) die Mitglieder zum 1. Januar eines gewählten Jahres nach Altersstufe und Geschlecht melden, für den ganzen Verein und je Abteilung, anhand von Ein- und Austrittsdatum statt des heutigen Status.
@@ -224,11 +252,15 @@ Das System MUSS (SHALL) geleistete Arbeitsstunden je Mitglied und Jahr gegen ein
 - **THEN** zeigt die Übersicht 2,5 offene Stunden und 37,50 €, und das Abrechnen erstellt einen Rechnungsentwurf über 37,50 €; erneutes Abrechnen erstellt keinen
 
 ### Requirement: Mitgliedsbescheinigung
-Das System MUSS (SHALL) für ein Mitglied eine Mitgliedsbescheinigung als PDF erzeugen, verfügbar für Mitarbeitende für Mitglieder in ihrem Zuständigkeitsbereich und für das Mitglied im Portal.
+Das System MUSS (SHALL) für ein Mitglied eine Mitgliedsbescheinigung als PDF erzeugen, verfügbar für Mitarbeitende für Mitglieder in ihrem Zuständigkeitsbereich und für das Mitglied im Portal. Im Portal MUSS sich die Bescheinigung wie eine Rechnung im PDF-Betrachter des Browsers öffnen.
 
 #### Scenario: Mitglied lädt die eigene herunter
 - **WHEN** ein Mitglied seine Portalkarte öffnet und die Bescheinigung herunterlädt
 - **THEN** nennt das PDF die Mitgliedschaft seit dem Eintrittsdatum; die Bescheinigung eines anderen Mitglieds ist für es nicht verfügbar
+
+#### Scenario: Bescheinigung öffnet sich auf dem Handy
+- **WHEN** ein Mitglied im Portal auf „Mitgliedsbescheinigung“ tippt
+- **THEN** öffnet sich das PDF in einem neuen Tab statt eines stillen Downloads
 
 ### Requirement: Warnungen zu Zahlung und Zugang
 Das System MUSS (SHALL) im Mitgliedsdatensatz warnen bei fehlender Zahlungsart, Lastschrift ohne aktives Mandat und einem Verwaltungskonto mit der E-Mail-Adresse des Mitglieds.
@@ -261,4 +293,76 @@ Das System MUSS (SHALL) verliehene Ehrungen mit Titel, Datum und Beschluss erfas
 #### Scenario: Silberne Nadel
 - **WHEN** ein Mitglied am 14.03. die "Silberne Ehrennadel" erhält
 - **THEN** zeigt die Ehrungsliste des Jahres sie beim Mitglied
+
+### Requirement: Facette E-Mail-Adresse
+Das System MUSS (SHALL) die Mitgliederliste nach der E-Mail-Adresse filtern können: „vorhanden“ (Adresse, die nicht gesperrt ist), „fehlt“ (keine Adresse) und „unzustellbar“ (nach einem Bounce oder von Hand gesperrt; eine Abmeldung vom Rundschreiben zählt nicht). Die Facette gilt wie jede andere auch für die Auswahl aller Treffer, Exporte und gespeicherte Ansichten. Wer die E-Mail-Adresse nicht sehen darf, MUSS 403 erhalten; „unzustellbar“ verlangt zusätzlich Leserechte für Kommunikation.
+
+#### Scenario: Aufteilung
+- **WHEN** ein Mitglied eine Adresse hat, eines keine und eines eine nach einem Bounce gesperrte
+- **THEN** zeigt jede der drei Optionen genau eines dieser Mitglieder
+
+#### Scenario: Ausgeblendetes Feld
+- **WHEN** eine Rolle die E-Mail-Adresse ausblendet und nach „fehlt“ filtert
+- **THEN** lehnt das System die Anfrage mit 403 ab
+
+### Requirement: Fixed debtor numbers for payers
+The system SHALL give a person a numeric debtor number when the first invoice addressed to them is issued, from a per-club counter starting at 10000. A debtor number SHALL be unique within the club, SHALL never change and SHALL never be handed out again, even after the person was deleted. Numbers taken over by an import SHALL be kept as they are and the counter SHALL continue above the highest of them. The migration SHALL number existing payers (persons with an issued invoice and household payers) in the order of their first invoice.
+
+#### Scenario: First issued invoice
+- **WHEN** the first invoice to a person without a debtor number is issued
+- **THEN** the person gets the next number of the club's counter, and a draft alone assigns none
+
+#### Scenario: Imported numbers
+- **WHEN** an import sets debtor number 10500 and a new payer is invoiced afterwards
+- **THEN** the new payer gets 10501
+
+### Requirement: Payer summary and account statement
+The system SHALL show for a member who pays (the household payer or the member), the payer's debtor number, the household, and the members whose fees the payer pays (only those inside the user's fees scope), to users who may read fees. Users who may read invoices for the whole club SHALL see the payer's account statement (it spans every member the payer pays for, so a grant limited to groups is refused): issued invoices, credit notes and cancellations and confirmed payments in date order with debit, credit and running balance (positive: owed to the club), as a table on the member and as PDF.
+
+#### Scenario: Child in a household
+- **WHEN** a board member opens the fees tab of a child whose parent pays for the household
+- **THEN** it says "Zahlt: <parent>" with the parent's debtor number, and the mandate section says the parent's mandate is used
+
+### Requirement: Contact type
+The system SHALL keep one contact type per person: `member` for persons with a membership, otherwise one of `address`, `customer`, `sponsor`, `contributor`, `employee`, `supplier` (default `address`). The type SHALL appear in the Art. 15 export.
+
+#### Scenario: Non-member payer
+- **WHEN** a household payer is not a member
+- **THEN** the payer summary names the payer with the contact type "Adresse"
+
+### Requirement: Built-in view for incomplete mandates
+The member list SHALL offer the built-in view "Mandat unvollständig": members who pay by direct debit without an active mandate (their own or the household payer's), including mandates whose signature is missing.
+
+#### Scenario: Signature missing
+- **WHEN** a mandate is saved with "Unterschrift fehlt noch"
+- **THEN** the member appears in the view "Mandat unvollständig"
+
+### Requirement: Police check records
+The system SHALL let users with write access to `proofs` record the inspection of an extended police certificate (§ 72a SGB VIII) for a member's person with inspection date, issue date, the name of who inspected, whether an entry relevant under § 72a exists (yes or no), the next due date and an optional note. The next due date SHALL default to the issue date plus the club's validity in years (5 unless changed, 1 to 10). The system SHALL NOT store a copy, scan or the content of the certificate; the form SHALL say so. The issue date SHALL not be after the inspection date and the inspection SHALL not be in the future. Recording and deleting a record SHALL be audited without its note.
+
+#### Scenario: Inspection recorded
+- **WHEN** a board member records an inspection on 2026-03-01 of a certificate issued on 2026-02-10 without relevant entry
+- **THEN** the record is stored with due date 2031-02-10 and the person's status is valid
+
+#### Scenario: No certificate content
+- **WHEN** a client sends extra fields such as the certificate text or a file
+- **THEN** the system ignores them and stores only the listed fields
+
+### Requirement: Police check required by group
+The system SHALL let users with write access to groups mark a group as requiring a police check. A person SHALL count as required while one of their members has a current spell in such a non-archived group. The status per person SHALL be `entry` when the latest record says a relevant entry exists, `overdue` when its due date has passed, `due` when it falls within the next three months, `valid` otherwise, and `missing` when a required person has no record.
+
+#### Scenario: Trainer without record
+- **WHEN** a member joins the group "Übungsleitung Jugend", which requires a police check, and has no record
+- **THEN** the person shows as missing on the list and the member detail warns with a way to record the inspection
+
+### Requirement: Police check list and reminders
+The system SHALL list every required person and every person with a record, filterable by status, to users who may read `proofs`, limited to their group scope. `GET /overview/counts` SHALL report the numbers of missing, overdue, due and entry statuses among required persons for users who may read `proofs` for the whole club (null otherwise), and the overview SHALL show them as one row of waiting work leading to the list.
+
+#### Scenario: Overview reminder
+- **WHEN** two required persons have no record and one record is due next month
+- **THEN** the overview shows "2 Führungszeugnisse fehlen oder sind abgelaufen" and mentions the one due soon
+
+#### Scenario: Not permitted
+- **WHEN** a user whose roles grant no `proofs` access opens the list or a member's records
+- **THEN** the system answers 403 and the member detail shows no police check section or warning
 

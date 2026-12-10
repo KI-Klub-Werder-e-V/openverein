@@ -51,7 +51,7 @@ Lizenz: [AGPL-3.0](LICENSE). Status: frühe Entwicklung, Stück für Stück geba
 | Bücher | Einnahmen-Überschuss-Rechnung (EÜR) auf einem ausgeglichenen Journal, an das nur angehängt wird (GoBD-Festschreibung, Stornos), Belege und Kassenbuch, Kontobewegungen sammeln und buchen, eigene Steuersätze, DATEV-Export, Kassenbericht als PDF, Soll-Ist-Vergleich, Ehrenamtspauschalen, Spenden und Zuwendungsbestätigungen nach BMF-Muster (Geld- und Sachspenden) per Mail oder Brief |
 | Vereinsleben | Termine mit Zu- und Absagen, Warteliste und Anwesenheitslisten für Fördermittel, ICS-Feed und -Import, öffentliches Kalender-Widget, Mail mit Vorlagen und Versandprotokoll, Dokumente mit Ordnerrechten, Inventar und Verleih, Umfragen, Aufgaben, Mitgliederversammlungen und Vorstandssitzungen mit Protokoll |
 | Portal | Selbstbedienung für Mitglieder: Datenänderungen, Rechnungen mit GiroCode, Dokumente, Termine mit Rückmeldung und persönlichem Kalender-Abo, Umfragen, Auslagenerstattung, Haushaltsvertretung für den Zahler, Funktionen pro Verein und Gruppe schaltbar |
-| Plattform | Rollen mit Spartenbezug und Feldbeschränkungen, TOTP für die Finanzen, API-Tokens und OpenAPI, signierte Webhooks, Hintergrundjobs, Komplettexport, DSGVO-Werkzeuge, `ovctl` für Installation, Backup, Wiederherstellung und Update |
+| Plattform | Rollen mit Spartenbezug und Feldbeschränkungen, zweiter Faktor für die Finanzen wahlweise per Authenticator-App oder Passkey (WebAuthn), passwortlose Anmeldung mit Passkey, API-Tokens und OpenAPI, signierte Webhooks, Hintergrundjobs, Komplettexport, DSGVO-Werkzeuge, `ovctl` für Installation, Backup, Wiederherstellung und Update |
 
 ## Demo ausprobieren
 
