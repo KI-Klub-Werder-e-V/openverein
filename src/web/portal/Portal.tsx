@@ -635,22 +635,24 @@ function PortalEvents({ me }: { me: PortalMe }) {
   // The link is shown only right after it is made; only its hash is stored.
   const [url, setUrl] = useState<string>();
   const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  async function makeLink() {
+  // One request at a time: a second click would make the first link invalid while it is still shown.
+  async function feedAction(method: 'POST' | 'DELETE', confirmText?: string) {
+    if (busy || (confirmText && !window.confirm(confirmText))) return;
+    setBusy(true);
     setError(undefined);
     try {
-      setUrl((await api<{ url: string }>('/portal/calendar-feed', { method: 'POST', body: {} })).url);
+      const r = await api<{ url: string } | null>('/portal/calendar-feed', { method, body: {} });
+      setUrl(method === 'POST' ? r?.url : undefined);
       await qc.invalidateQueries({ queryKey: ['portal-calendar-feed'] });
     } catch (err) {
       setError(err instanceof ApiError ? err.problem.title : 'Das hat nicht geklappt.');
+    } finally {
+      setBusy(false);
     }
   }
-  async function revokeLink() {
-    setError(undefined);
-    await api('/portal/calendar-feed', { method: 'DELETE', body: {} });
-    setUrl(undefined);
-    await qc.invalidateQueries({ queryKey: ['portal-calendar-feed'] });
-  }
+  const stopsOld = 'Kalender, die den bisherigen Link abonniert haben, bekommen danach keine Termine mehr. Fortfahren?';
   const [error, setError] = useState<string>();
 
   async function rsvp(e: PortalEvent, memberId: string, status: 'yes' | 'no' | 'maybe') {
@@ -677,16 +679,16 @@ function PortalEvents({ me }: { me: PortalMe }) {
                 <input className="input" readOnly value={url} aria-label="Kalender-Abo-Link" onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, minWidth: 0 }} />
                 <button className="btn" onClick={() => { void navigator.clipboard?.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? 'Kopiert' : 'Kopieren'}</button>
               </div>
-              <p className="meta">Wir zeigen den Link nur jetzt. Wer ihn hat, sieht Deine Termine; gib ihn nicht weiter.</p>
+              <p className="meta">Wir zeigen den Link nur jetzt. Wer ihn hat, sieht Deine Termine; gib ihn nicht weiter. <button className="btn btn-ghost" disabled={busy} onClick={() => void feedAction('DELETE', stopsOld)}>Link sperren</button></p>
             </>
           ) : feed.data.active ? (
             <div className="actions-row" style={{ marginTop: 0 }}>
               <span className="muted">Du hast einen Abo-Link{feed.data.createdAt ? ` vom ${formatDate(feed.data.createdAt.slice(0, 10))}` : ''}.</span>
-              <button className="btn" onClick={() => void makeLink()}>Neuen Link erzeugen</button>
-              <button className="btn btn-ghost" onClick={() => void revokeLink()}>Link sperren</button>
+              <button className="btn" disabled={busy} onClick={() => void feedAction('POST', stopsOld)}>Neuen Link erzeugen</button>
+              <button className="btn btn-ghost" disabled={busy} onClick={() => void feedAction('DELETE', stopsOld)}>Link sperren</button>
             </div>
           ) : (
-            <div className="actions-row" style={{ marginTop: 0 }}><button className="btn" onClick={() => void makeLink()}>Abo-Link erzeugen</button></div>
+            <div className="actions-row" style={{ marginTop: 0 }}><button className="btn" disabled={busy} onClick={() => void feedAction('POST')}>Abo-Link erzeugen</button></div>
           )}
           {feed.data.active && !url && <p className="meta">Ein neuer Link macht den alten ungültig.</p>}
         </section>

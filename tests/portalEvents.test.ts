@@ -97,4 +97,43 @@ describe('portal calendar', () => {
     expect((await get(`/portal/events?from=${from}&to=${to}`, cookie)).json()).toEqual([]);
     expect((await put(`/portal/events/${free}/occurrences/${day}/rsvp`, { memberId: m.id, status: 'yes' }, cookie)).statusCode).toBe(403);
   });
+
+  it('Review: no link via an agent token, the link ends with the membership, and a household member with Termine off opens nothing', async () => {
+    const lea = (await admin.post('/members', { firstName: 'Lea', lastName: 'Leser', email: 'lea@example.org', joinDate: '2024-01-01' })).body;
+    const cookie = await signIn('lea@example.org');
+    await admin.patch('/organization', { portalFeatures: { agents: true } });
+    const made = await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/tokens', headers: { cookie }, payload: { name: 'Agent' } });
+    expect(made.statusCode, made.body).toBe(201);
+    const token = made.json().token as string;
+    const agent = client(ctx.app, { token });
+    const viaAgent = await agent.post('/portal/calendar-feed', {});
+    expect(viaAgent.status, JSON.stringify(viaAgent.body)).toBe(403);
+    expect((await agent.del('/portal/calendar-feed')).status).toBe(403);
+
+    // Payer Pia sees Termine; her household member Kai is on the board, but his own group switches Termine off.
+    const pia = (await admin.post('/members', { firstName: 'Pia', lastName: 'Zahler', email: 'pia@example.org', joinDate: '2024-01-01' })).body;
+    const kai = (await admin.post('/members', { firstName: 'Kai', lastName: 'Zahler', joinDate: '2024-01-01' })).body;
+    const piaPerson = (await ctx.db.selectFrom('member').select('person_id').where('id', '=', pia.id).executeTakeFirstOrThrow()).person_id;
+    const hh = await admin.post('/households', { name: 'Zahler', payerPersonId: piaPerson });
+    expect(hh.status, JSON.stringify(hh.body)).toBe(201);
+    for (const m of [pia, kai]) await ctx.db.updateTable('member').set({ household_id: hh.body.id }).where('id', '=', m.id).execute();
+    const off = (await admin.post('/groups', { name: 'Ohne Termine', shortCode: 'OT' })).body.id;
+    expect((await admin.patch(`/groups/${off}`, { portalOverrides: { events: 'deny' } })).status).toBe(200);
+    const board = (await admin.post('/groups', { name: 'Vorstand', shortCode: 'VS', kind: 'board' })).body.id;
+    for (const g of [off, board]) await admin.post('/group-memberships', { memberId: kai.id, groupId: g, validFrom: '2024-01-01' });
+    const open = (await admin.post('/calendars', { name: 'Vereinstermine' })).body.id;
+    const internal = (await admin.post('/calendars', { name: 'Vorstand intern', groupIds: [board] })).body.id;
+    await admin.post('/events', { calendarId: open, title: 'Sommerfest', startsAt: `${day}T15:00`, endsAt: `${day}T20:00` });
+    await admin.post('/events', { calendarId: internal, title: 'Vorstandssitzung', startsAt: `${day}T19:00`, endsAt: `${day}T20:00` });
+    const pc = await signIn('pia@example.org');
+    const titles = ((await get(`/portal/events?from=${from}&to=${to}`, pc)).json() as { title: string }[]).map((e) => e.title);
+    expect(titles).toContain('Sommerfest');
+    expect(titles).not.toContain('Vorstandssitzung');
+
+    // Lea leaves the club: her link stops for good, also for whoever gets the address next.
+    const link = new URL(((await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/calendar-feed', headers: { cookie }, payload: {} })).json() as { url: string }).url).searchParams.get('token')!;
+    await ctx.db.updateTable('member').set({ status: 'former', exit_date: '2025-01-01' }).where('id', '=', lea.id).execute();
+    expect((await ctx.app.inject({ url: `/api/v1/ics/portal.ics?token=${encodeURIComponent(link)}` })).statusCode).toBe(404);
+    expect(await ctx.db.selectFrom('portal_calendar_token').select('id').where('email', '=', 'lea@example.org').execute()).toEqual([]);
+  });
 });

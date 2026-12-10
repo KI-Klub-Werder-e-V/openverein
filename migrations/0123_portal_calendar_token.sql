@@ -3,7 +3,7 @@
 create table portal_calendar_token (
   id uuid primary key default uuidv7(),
   organization_id uuid not null references organization(id),
-  email text not null,
+  email text not null check (email = lower(email)),
   token_hash text not null unique,
   created_at timestamptz not null default now(),
   last_used_at timestamptz,

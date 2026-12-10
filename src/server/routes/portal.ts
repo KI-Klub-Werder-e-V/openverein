@@ -143,6 +143,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!members.length) {
       if (s.viaToken) await db.deleteFrom('personal_token').where('organization_id', '=', s.organization_id).where('kind', '=', 'member').where('email', '=', s.email.toLowerCase()).execute();
       else await db.deleteFrom('portal_session').where('token_hash', '=', s.token_hash).execute();
+      await db.deleteFrom('portal_calendar_token').where('organization_id', '=', s.organization_id).where('email', '=', s.email.toLowerCase()).execute();
       throw new Problem(401, 'unauthenticated', 'Unter dieser Adresse gibt es keine aktuelle Mitgliedschaft mehr.');
     }
     // What each membership may do here: the club's switches, overridden by the member's current groups.
@@ -707,7 +708,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
   async function calendarsForMembers(orgId: string, memberIds: string[]) {
     const today = await orgToday(db, orgId);
     const groups = memberIds.length
-      ? (await db.selectFrom('group_membership').select('group_id').distinct().where('member_id', 'in', memberIds).where('valid_from', '<=', today).where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>=', today)])).execute()).map((r) => r.group_id)
+      ? (await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').where('club_group.archived_at', 'is', null).select('group_membership.group_id').distinct().where('group_membership.member_id', 'in', memberIds).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).execute()).map((r) => r.group_id)
       : [];
     const cals = await db.selectFrom('calendar').select(['id', 'name', 'color', 'group_ids']).where('organization_id', '=', orgId).orderBy('name').execute();
     return cals.filter((c) => !c.group_ids || c.group_ids.some((g) => groups.includes(g)));
@@ -842,6 +843,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.delete('/portal/calendar-feed', { schema: { tags, summary: 'Kalender-Abo-Link widerrufen', security: [], body: z.object({}).optional(), response: { 204: z.null() } } }, async (req, reply) => {
     const u = await portalUser(req, reply);
+    if (u.session.viaToken) throw new Problem(403, 'person-required', 'Den Kalender-Link sperrst Du angemeldet im Portal, nicht mit einem Agenten-Token.');
     await db.transaction().execute(async (tx) => {
       const r = await tx.deleteFrom('portal_calendar_token').where('organization_id', '=', u.organizationId).where('email', '=', u.email.toLowerCase()).executeTakeFirst();
       if (Number(r.numDeletedRows)) await audit(tx, u.organizationId, null, { action: 'portal.calendar_feed_revoked', entityType: 'organization', entityId: u.organizationId });
@@ -850,8 +852,8 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return null;
   });
 
-  // Login-free ICS subscription for a member: the secret token (encrypted org+email) stands in for the session, so the
-  // feed keeps working past the 30-day portal idle. A member without a current membership gets an empty calendar.
+  // Login-free ICS subscription for a member: the stored secret (hash only) stands in for the session, so the feed keeps
+  // working past the 30-day portal idle. Without a current membership the link ends for good.
   app.get('/ics/portal.ics', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags, summary: 'Persönlicher Mitglieder-Kalender als ICS-Abo (geheimer Link)', security: [], querystring: z.object({ token: z.string().max(200) }) } }, async (req, reply) => {
     const t = await db.selectFrom('portal_calendar_token').select(['id', 'organization_id', 'email']).where('token_hash', '=', sha256(req.query.token)).executeTakeFirst();
     if (!t) throw notFound('Kalender');
@@ -861,7 +863,12 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     reply.header('content-type', 'text/calendar; charset=utf-8').header('cache-control', 'private, max-age=900');
     if (!org) throw notFound('Kalender');
     const { memberIds, eventsOn } = await membershipsForEmail(payload.o, payload.e);
-    if (!memberIds.length || !eventsOn) return ics(org.name, org.time_zone, []);
+    if (!memberIds.length) {
+      // So it cannot pass to whoever gets the address next.
+      await db.deleteFrom('portal_calendar_token').where('id', '=', t.id).execute();
+      throw notFound('Kalender');
+    }
+    if (!eventsOn) return ics(org.name, org.time_zone, []);
     const cals = await calendarsForMembers(payload.o, memberIds);
     const events = cals.length ? await db.selectFrom('event').selectAll().where('calendar_id', 'in', cals.map((c) => c.id)).execute() : [];
     return ics(org.name, org.time_zone, events);

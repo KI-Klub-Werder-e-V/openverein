@@ -1,6 +1,6 @@
 - [x] Portal-Schalter `events` („Termine ansehen", Standard an) in `PORTAL_FEATURES`/`PORTAL_FEATURE_DEFAULTS`
 - [x] `GET /portal/events`: sichtbare Kalender (vereinsweit + eigene Gruppen), Serien aufgelöst, eigene Rückmeldung je Occurrence
 - [x] `PUT /portal/events/:id/occurrences/:date/rsvp`: nur kostenlose Termine, Kapazität/Warteliste/Nachrücken, Anmeldefrist
-- [x] Persönlicher ICS-Feed: `GET /portal/calendar-feed` (Link) + `GET /ics/portal.ics` (login-frei, verschlüsselter Token)
+- [x] Persönlicher ICS-Feed: `GET`/`POST`/`DELETE /portal/calendar-feed` (Status, erzeugen/erneuern, sperren) + `GET /ics/portal.ics` (login-frei, gespeicherter Hash)
 - [x] Portal-UI: Reiter „Termine", Agenda mit RSVP und Abo-Link-Box
 - [x] Tests (Sichtbarkeit, RSVP/Warteliste, kostenpflichtig abgelehnt, Schalter aus, ICS-Token); Agent-Operation-IDs ergänzt
