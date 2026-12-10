@@ -130,14 +130,23 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
 function PortalLogin() {
   useTitle('Mitgliederportal');
   const qc = useQueryClient();
-  // The link in the mail only fills in the form; signing in always needs a click, so mail scanners cannot use the code.
-  const fromLink = new URLSearchParams(location.hash.slice(1));
+  // The link in the mail fills in the form; signing in needs a click unless the club turned on "Anmeldung per Link" (auto=1).
+  const [fromLink] = useState(() => new URLSearchParams(location.hash.slice(1)));
   const [email, setEmail] = useState(fromLink.get('email') ?? '');
   const [step, setStep] = useState<'email' | 'code'>(fromLink.get('code') ? 'code' : 'email');
   const [code, setCode] = useState(fromLink.get('code') ?? '');
   const [error, setError] = useState<ApiError>();
   const [busy, setBusy] = useState(false);
   const [demo, setDemo] = useState(false);
+  // Club option "Anmeldung per Link": the page sends the POST once on load (the ref survives StrictMode's double effect).
+  const autoTried = useRef(false);
+  useEffect(() => {
+    if (autoTried.current || fromLink.get('auto') !== '1' || !fromLink.get('email') || !/^\d{6}$/.test(fromLink.get('code') ?? '')) return;
+    autoTried.current = true;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    void submitCode();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, with the values from the link
+  }, []);
 
   async function requestCode(e: FormEvent) {
     e.preventDefault();
@@ -156,6 +165,9 @@ function PortalLogin() {
   }
   async function verify(e: FormEvent) {
     e.preventDefault();
+    await submitCode();
+  }
+  async function submitCode() {
     setError(undefined);
     setBusy(true);
     try {

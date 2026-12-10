@@ -7,7 +7,7 @@ import type { Db } from './db.ts';
  * (MULTI_TENANT=true): the club whose host name the request came in on, or none.
  */
 export async function tenantForRequest(db: Db, req: Pick<FastifyRequest, 'hostname'>) {
-  const q = db.selectFrom('organization').select(['id', 'hostname']);
+  const q = db.selectFrom('organization').select(['id', 'hostname', 'portal_magic_link']);
   if (!config.multiTenant) return q.orderBy('created_at').executeTakeFirst();
   const host = req.hostname.toLowerCase().replace(/:\d+$/, '');
   return q.where('hostname', '=', host).executeTakeFirst();

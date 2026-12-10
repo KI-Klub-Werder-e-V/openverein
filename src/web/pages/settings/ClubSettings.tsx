@@ -162,6 +162,8 @@ export function ClubSettings({ me }: { me: Me }) {
             <li key={k}><label className="check"><input type="checkbox" disabled={!canWrite} checked={org.portalFeatures[k] ?? true} onChange={(e) => void save({ portalFeatures: { ...org.portalFeatures, [k]: e.target.checked } })} /> {PORTAL_FEATURES[k]}</label></li>
           ))}
         </ul>
+        <label className="check" style={{ marginTop: 'var(--s-4)' }}><input type="checkbox" disabled={!canWrite} checked={org.portalMagicLink} onChange={(e) => void save({ portalMagicLink: e.target.checked })} /> Anmeldung direkt über den Link in der Code-E-Mail</label>
+        <p className="meta" style={{ maxWidth: '70ch' }}>Mitglieder müssen den Code dann nicht eintippen. Manche Mail-Sicherheitsprüfungen öffnen Links vorab. Führen sie dabei JavaScript aus, melden sie sich selbst an: Der Code ist dann verbraucht, und die Prüfung sieht die Portalseite dieses Mitglieds. Lass die Einstellung aus, wenn Dir das zu weit geht.</p>
       </section>
     </>
   );

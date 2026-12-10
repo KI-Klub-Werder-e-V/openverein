@@ -77,6 +77,7 @@ export interface OrganizationTable {
   offer_number_pattern: Generated<string>;
   birthday_greetings: Generated<'off' | 'round' | 'all'>;
   anniversary_greetings: Generated<boolean>;
+  portal_magic_link: Generated<boolean>;
   police_check_valid_years: Generated<number>;
   hostname: string | null;
   oidc_enabled: Generated<boolean>;
