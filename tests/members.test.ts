@@ -3,6 +3,8 @@ import { processJobs } from '../src/server/jobs/worker.ts';
 import { refreshMemberStatuses } from '../src/server/members/status.ts';
 import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
+// Always eight years old, so the age brackets below never age out of the test.
+const childBirthDate = `${new Date().getFullYear() - 8}-01-01`;
 const ctx = await testApp();
 afterAll(() => ctx.close());
 
@@ -388,7 +390,7 @@ describe('Beitragspflicht-Filter', () => {
     const plan = await admin.post('/fee-plans', { name: 'Kinderfrei', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12, ageBrackets: [{ upToAge: 17, amountCents: 0 }] } });
     expect(plan.status, JSON.stringify(plan.body)).toBe(201);
     const adult = await member({ firstName: 'Alt', lastName: 'Erwachsen', birthDate: '1980-01-01' });
-    const child = await member({ firstName: 'Jung', lastName: 'Kind', birthDate: '2015-06-01' });
+    const child = await member({ firstName: 'Jung', lastName: 'Kind', birthDate: childBirthDate });
     const overridden = await member({ firstName: 'Null', lastName: 'Override', birthDate: '1980-01-01' });
     expect((await admin.post(`/members/${adult.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
     expect((await admin.post(`/members/${child.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
@@ -409,7 +411,7 @@ describe('Beitragspflicht-Filter', () => {
     const plan = await admin.post('/fee-plans', { name: 'Gestaffelt', version: { validFrom: '2020-01-01', amountCents: 0, intervalMonths: 12, ageBrackets: [{ upToAge: 12, amountCents: 0 }, { upToAge: 99, amountCents: 6000 }] } });
     expect(plan.status, JSON.stringify(plan.body)).toBe(201);
     const adult = await member({ firstName: 'Anna', lastName: 'Erwachsen', birthDate: '1980-01-01' }); // → 99er-Stufe, 60 €
-    const kid = await member({ firstName: 'Kurt', lastName: 'Klein', birthDate: '2015-06-01' }); // → 12er-Stufe, 0 €
+    const kid = await member({ firstName: 'Kurt', lastName: 'Klein', birthDate: childBirthDate }); // → 12er-Stufe, 0 €
     expect((await admin.post(`/members/${adult.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
     expect((await admin.post(`/members/${kid.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
 
