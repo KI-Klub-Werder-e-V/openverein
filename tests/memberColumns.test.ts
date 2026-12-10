@@ -74,8 +74,8 @@ describe('member list columns and export (#164)', () => {
 
     const formula = (await admin.post('/custom-fields', { key: 'formel', label: '=HYPERLINK("x");Spalte', type: 'text' })).body.id as string;
     const head = String((await admin.get(`/members/export.csv?columns=custom:${formula}`)).body).replace(/^\uFEFF/, '').split('\r\n')[0];
-    expect(head.startsWith('Nachname;Vorname;Firma;"')).toBe(true);
-    expect(head).not.toMatch(/;=HYPERLINK/);
+    expect(head?.startsWith('Nachname;Vorname;Firma;"')).toBe(true);
+    expect(head ?? '').not.toMatch(/;=HYPERLINK/);
   });
 
   it('shows IBANs only after a second factor is set up, even where the role does not require one', async () => {
