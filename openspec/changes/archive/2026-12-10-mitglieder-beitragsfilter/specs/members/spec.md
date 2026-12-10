@@ -30,3 +30,11 @@ Das System MUSS (SHALL) eine tippfehlertolerante globale Suche über Name, Mitgl
 #### Scenario: Beitragspflicht-Facette ohne Beitragsrecht
 - **WHEN** ein Zugang ohne das Recht „Beiträge" nach Beitragspflicht filtert
 - **THEN** lehnt die API die Anfrage mit 403 ab
+
+#### Scenario: Offene Beträge nur mit Rechnungsrecht
+- **WHEN** eine Benutzerin ohne Leserecht für Rechnungen die Mitgliederliste lädt
+- **THEN** tragen die Einträge keinen offenen Betrag und die Liste keine offene Summe
+
+#### Scenario: Finanzspalten folgen dem Bereich jedes Moduls
+- **WHEN** eine Benutzerin alle Mitglieder lesen darf, Beiträge, SEPA und Rechnungen aber nur für die Gruppe „Fußball“ (oder Finanz-Schreibrechte ohne zweiten Faktor hat)
+- **THEN** erscheinen Beitragsplan, Zahlungsart, Mandat und offener Betrag nur bei Mitgliedern von „Fußball“ (ohne zweiten Faktor bei keinem), die offene Summe addiert nur diese, und eine Geld-Facette (Mandat, offener Saldo, Zahlungsart) grenzt die Liste auf sie ein
