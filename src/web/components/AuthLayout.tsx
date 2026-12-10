@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useBranding, useBrandColors } from '../lib/branding.ts';
 
 /** Court lines of a sports hall floor, crossing the hall-blue panel. Purely decorative. */
 function CourtLines() {
@@ -18,11 +19,18 @@ function CourtLines() {
 }
 
 export function AuthLayout({ children }: { children: ReactNode }) {
+  const b = useBranding();
+  useBrandColors(b?.brandPrimary, b?.brandSecondary);
+  // Waits for the answer, so a club's sign-in page never flashes "OpenVerein" first.
+  const name = b ? (b.portalName ?? b.name ?? 'OpenVerein') : '';
   return (
     <div className="auth">
       <aside className="auth-aside">
         <CourtLines />
-        <div className="brand">OpenVerein</div>
+        <div className="brand">
+          {b?.logoUrl && <img className="brand-logo" src={b.logoUrl} alt="" />}
+          <span>{name}</span>
+        </div>
         <p>Mitglieder, Beiträge und Lastschriften für Deinen Verein. Offen, exportierbar, Deins.</p>
       </aside>
       <main className="auth-main">

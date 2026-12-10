@@ -4,6 +4,7 @@ import { Link, Navigate, useNavigate } from 'react-router';
 import { api, ApiError } from '../lib/api.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import { AuthLayout } from './AuthLayout.tsx';
+import { useBranding } from '../lib/branding.ts';
 
 const RETURN_KEY = 'ov-returns';
 type Returns = Record<string, { path: string; at: number }>;
@@ -61,12 +62,13 @@ interface View { clientName: string; redirectUri: string; requestedAccess: 'read
 /** Before anyone is signed in: who are you, member or club administration? */
 export function ConnectChooser() {
   useTitle('KI-Client verbinden');
+  const b = useBranding();
   const search = location.search;
   const navigate = useNavigate();
   return (
     <AuthLayout>
       <h1>KI-Client verbinden</h1>
-      <p>Ein KI-Client (zum Beispiel Claude oder ChatGPT) möchte für Dich auf OpenVerein zugreifen. Melde Dich an. Danach entscheidest Du, was er darf.</p>
+      <p>Ein KI-Client (zum Beispiel Claude oder ChatGPT) möchte für Dich auf {b?.portalName ?? b?.name ?? 'OpenVerein'} zugreifen. Melde Dich an. Danach entscheidest Du, was er darf.</p>
       <div className="connect-choices">
         <a className="btn btn-primary btn-block" href={`/portal/verbinden${search}`}>Ich bin Mitglied</a>
         <Link className="btn btn-block" to="/anmelden" onClick={(e) => { e.preventDefault(); navigate(`/anmelden?weiter=${rememberReturn(`/verbinden${search}`)}`); }}>Ich arbeite in der Vereinsverwaltung</Link>

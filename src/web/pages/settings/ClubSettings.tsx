@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Me } from '../../../shared/auth.ts';
@@ -6,7 +6,9 @@ import { BRAND_INK, contrast, PORTAL_FEATURE_KEYS, PORTAL_FEATURES, type Organiz
 import { INVOICE_TEXT_PLACEHOLDERS } from '../../../shared/invoices.ts';
 import { InlineEdit } from '../../components/InlineEdit.tsx';
 import { PaypalSettings } from './PaypalSettings.tsx';
-import { api, ApiError } from '../../lib/api.ts';
+import { api, ApiError, uploadFile } from '../../lib/api.ts';
+import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES } from '../../../shared/profiles.ts';
+import { useBranding } from '../../lib/branding.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
 const EXIT_AT = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende' } as const;
@@ -28,6 +30,27 @@ export function ClubSettings({ me }: { me: Me }) {
     }
     qc.setQueryData(['organization'], updated);
     await qc.invalidateQueries({ queryKey: ['me'] });
+    await qc.invalidateQueries({ queryKey: ['branding'] });
+  }
+
+  const branding = useBranding();
+  const [logoError, setLogoError] = useState<string>();
+  async function logo(change: () => Promise<Organization>) {
+    setLogoError(undefined);
+    try {
+      qc.setQueryData(['organization'], await change());
+      await qc.invalidateQueries({ queryKey: ['branding'] });
+    } catch (err) {
+      setLogoError(err instanceof ApiError ? (err.problem.detail ?? err.problem.title) : 'Das hat nicht geklappt.');
+    }
+  }
+  function pickLogo(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.currentTarget.files?.[0];
+    // Cleared, so choosing the same file again uploads again; cancelling the dialog changes nothing.
+    e.currentTarget.value = '';
+    if (!file) return;
+    if (file.size > PROFILE_PHOTO_MAX) return setLogoError('Das Logo ist größer als 2 MB.');
+    void logo(() => uploadFile<Organization>('/organization/logo', file, {}));
   }
 
   if (!org) return <div className="skeleton" style={{ width: 280 }} />;
@@ -40,6 +63,29 @@ export function ClubSettings({ me }: { me: Me }) {
         <dl className="facts">
           <dt>Name</dt>
           <dd>{canWrite ? <InlineEdit label="Name des Vereins" value={org.name} onSave={(name) => save({ name })} /> : org.name}</dd>
+          <dt>Portalname</dt>
+          <dd>
+            {edit('Portalname', 'portalName')}
+            <p className="meta">Steht statt „OpenVerein“ auf den Anmeldeseiten, im Mitgliederportal und im Fenstertitel, zum Beispiel „Klubraum“. Ohne Portalname zeigen Anmeldeseiten und Portal den Namen des Vereins.</p>
+          </dd>
+          <dt>Logo</dt>
+          <dd>
+            <div className="logo-row">
+              {org.hasLogo && branding?.logoUrl && <img className="logo-preview" src={branding.logoUrl} alt="Aktuelles Logo" />}
+              {canWrite && (
+                <>
+                  <label className="btn">
+                    {org.hasLogo ? 'Anderes Logo' : 'Logo hochladen'}
+                    <input type="file" accept={PROFILE_PHOTO_TYPES.join(',')} className="sr-only" onChange={pickLogo} />
+                  </label>
+                  {org.hasLogo && <button type="button" className="btn btn-ghost" onClick={() => void logo(() => api<Organization>('/organization/logo', { method: 'DELETE' }))}>Logo entfernen</button>}
+                </>
+              )}
+              {!org.hasLogo && !canWrite && '—'}
+            </div>
+            {logoError && <p className="field-error" role="alert">{logoError}</p>}
+            <p className="meta">PNG, JPG oder WebP, höchstens 2 MB. Erscheint auf den Anmeldeseiten und im Mitgliederportal.</p>
+          </dd>
           <dt>Zeitzone</dt>
           <dd>{org.timeZone}</dd>
           <dt>Vereinsfarben</dt>

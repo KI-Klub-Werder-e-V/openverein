@@ -15,6 +15,7 @@ import { GroupBadge } from '../components/GroupBadge.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { bytes } from '../lib/format.ts';
 import { useTitle } from '../lib/useTitle.ts';
+import { useBranding, useBrandColors } from '../lib/branding.ts';
 import type { PortalFeature } from '../../shared/organization.ts';
 
 interface PortalMember {
@@ -102,6 +103,8 @@ function useOnline() {
 function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
   const qc = useQueryClient();
   const online = useOnline();
+  const b = useBranding();
+  useBrandColors(b?.brandPrimary, b?.brandSecondary);
   async function logout() {
     await api('/portal/auth/logout', { method: 'POST' });
     qc.setQueryData(['portal-me'], null);
@@ -109,7 +112,10 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
   return (
     <div className="portal">
       <header className="portal-top">
-        <span className="portal-club">{me.club.name}</span>
+        <span className="portal-club">
+          {b?.logoUrl && <img className="brand-logo" src={b.logoUrl} alt="" />}
+          <span>{b?.portalName || me.club.name}</span>
+        </span>
         <button className="portal-logout" onClick={() => void logout()}><LogOut size={16} aria-hidden /> <span>Abmelden</span></button>
       </header>
       {me.club.isDemo && <div className="demo-banner" role="note"><strong>Demo</strong> Alle Personen und Zahlen hier sind erfunden. Gib keine echten Daten ein.</div>}
