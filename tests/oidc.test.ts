@@ -166,9 +166,11 @@ describe('identity provider MFA as the second factor (#140)', () => {
     const acr = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: acr } })).statusCode).toBe(200);
     config.oidcMfaAcr = [];
-    // Switching trust off again closes those sessions' finance access.
+    // Switching trust off again ends those sessions, also for Erika who has TOTP but skipped it; a plain one stays.
     config.oidcTrustMfa = false;
-    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).json().type).toContain('totp-required');
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: cookieOf(erika)! } })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ url: '/api/v1/auth/me', headers: { cookie: plain } })).statusCode).toBe(200);
   });
 
   it('confirms critical actions with a fresh provider sign-in of the same person only', async () => {
@@ -203,9 +205,9 @@ describe('identity provider MFA as the second factor (#140)', () => {
     const ok = await stepUp(now());
     expect(ok.headers.location).toBe('/einstellungen/anmeldung');
     expect((await ctx.app.inject({ method: 'PUT', url: '/api/v1/settings/oidc', headers: { cookie: session }, payload: settings })).statusCode).toBe(200);
-    // Switching trust off voids that confirmation, even for a person who also has TOTP.
+    // Switching trust off ends that session, even for a person who also has TOTP.
     config.oidcTrustMfa = false;
-    expect((await ctx.app.inject({ method: 'PUT', url: '/api/v1/settings/oidc', headers: { cookie: session }, payload: settings })).json().type).toContain('step-up-required');
+    expect((await ctx.app.inject({ method: 'PUT', url: '/api/v1/settings/oidc', headers: { cookie: session }, payload: settings })).statusCode).toBe(401);
   });
 
   it('refuses a step-up without trust, without a session, or with a foreign return address', async () => {

@@ -51,7 +51,7 @@ const returnPath = z.string().max(300).regex(/^\/(?![/\\])[A-Za-z0-9/_\-.~%?=&+,
  */
 export function oidcMfa(claims: client.IDToken | undefined) {
   if (!config.oidcTrustMfa || !claims) return { proven: false, at: null };
-  const amr = Array.isArray(claims.amr) ? claims.amr.map(String) : [];
+  const amr = Array.isArray(claims.amr) ? claims.amr.filter((v): v is string => typeof v === 'string' && v.length > 0) : [];
   const proven = amr.includes('mfa') || (new Set(amr).size >= 2 && amr.some((v) => config.oidcMfaAmr.includes(v))) || (typeof claims.acr === 'string' && config.oidcMfaAcr.includes(claims.acr));
   const at = typeof claims.auth_time === 'number' ? new Date(Math.min(claims.auth_time * 1000, Date.now())) : null;
   return { proven, at };

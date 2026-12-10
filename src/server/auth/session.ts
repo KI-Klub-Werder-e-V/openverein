@@ -101,6 +101,8 @@ async function userFromCookie(db: Db, req: FastifyRequest, reply: FastifyReply):
     .where('session.token_hash', '=', hashed)
     .where('session.expires_at', '>', new Date())
     .where('app_user.status', '=', 'active')
+    // Trust in the provider's MFA withdrawn: sessions that skipped our own second factor on it end, also for TOTP users.
+    .$if(!config.oidcTrustMfa, (qb) => qb.where('session.mfa_oidc', '=', false))
     .executeTakeFirst();
   if (!row) return null;
   await db
