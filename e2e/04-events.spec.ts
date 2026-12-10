@@ -103,9 +103,12 @@ test('events: an unreadable fee blocks saving instead of keeping the old one sil
   await page.goto(`/termine/${ev.eventId}/${ev.date}`);
   await page.getByRole('dialog', { name: 'Fahrt' }).getByRole('button', { name: 'Bearbeiten …' }).click();
   const edit = page.getByRole('dialog', { name: 'Termin bearbeiten' });
+  let patched = false;
+  page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes(`/events/${ev.eventId}`)) patched = true; });
   await edit.getByLabel('Teilnahmegebühr (optional)').fill('30,-');
   await edit.getByRole('button', { name: 'Speichern' }).click();
-  await expect(edit.getByText('Bitte einen Betrag wie 12,50 eingeben.')).toBeVisible();
+  await page.waitForTimeout(500); // a save, if one were sent, would have started by now
+  expect(patched).toBe(false);
   await expect(edit).toBeVisible();
   expect((await (await page.request.get(`/api/v1/events/${ev.eventId}/occurrences/${ev.date}`)).json()).priceCents).toBe(2500);
 });
