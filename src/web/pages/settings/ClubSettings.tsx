@@ -2,7 +2,7 @@ import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Me } from '../../../shared/auth.ts';
-import { BRAND_INK, contrast, PORTAL_FEATURE_KEYS, PORTAL_FEATURES, type Organization } from '../../../shared/organization.ts';
+import { BRAND_INK, contrast, PORTAL_FEATURE_DEFAULTS, PORTAL_FEATURE_KEYS, PORTAL_FEATURES, type Organization } from '../../../shared/organization.ts';
 import { INVOICE_TEXT_PLACEHOLDERS } from '../../../shared/invoices.ts';
 import { InlineEdit } from '../../components/InlineEdit.tsx';
 import { PaypalSettings } from './PaypalSettings.tsx';
@@ -207,7 +207,7 @@ export function ClubSettings({ me }: { me: Me }) {
         <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Was Mitglieder im Portal tun können. Jede Gruppe kann einzelne Punkte für ihre Mitglieder erlauben oder verbieten (Gruppen → Gruppe → Im Portal); ein Verbot geht vor.</p>
         <ul className="check-list">
           {PORTAL_FEATURE_KEYS.map((k) => (
-            <li key={k}><label className="check"><input type="checkbox" disabled={!canWrite} checked={org.portalFeatures[k] ?? true} onChange={(e) => void save({ portalFeatures: { ...org.portalFeatures, [k]: e.target.checked } })} /> {PORTAL_FEATURES[k]}</label></li>
+            <li key={k}><label className="check"><input type="checkbox" disabled={!canWrite} checked={org.portalFeatures[k] ?? PORTAL_FEATURE_DEFAULTS[k]} onChange={(e) => void save({ portalFeatures: { ...org.portalFeatures, [k]: e.target.checked } })} /> {PORTAL_FEATURES[k]}</label></li>
           ))}
         </ul>
         <label className="check" style={{ marginTop: 'var(--s-4)' }}><input type="checkbox" disabled={!canWrite} checked={org.portalMagicLink} onChange={(e) => void save({ portalMagicLink: e.target.checked })} /> Anmeldung direkt über den Link in der Code-E-Mail</label>

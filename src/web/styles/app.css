@@ -552,6 +552,12 @@ li.agenda-item { display: flex; gap: var(--s-2); align-items: center; cursor: de
 .portal-tabs a { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--s-2) 0; min-height: 56px; justify-content: center; color: var(--ink-2); text-decoration: none; font-size: var(--text-xs); position: relative; }
 .portal-tabs a[aria-current='page'] { color: var(--ink); font-weight: 600; }
 .portal-tabs a[aria-current='page']::before { content: ''; position: absolute; top: -1px; left: 30%; right: 30%; height: 3px; background: var(--accent); }
+.portal-tabs span { white-space: nowrap; }
+/* With every function on there are seven tabs: smaller labels, the long ones break at their soft hyphens, so all fit down to 360 px. */
+@media (max-width: 719px) {
+  .portal-tabs:has(> a:nth-child(7)) { grid-auto-columns: minmax(0, 1fr); }
+  .portal-tabs:has(> a:nth-child(7)) span { font-size: calc(var(--text-xs) * 0.8); line-height: 1.15; text-align: center; white-space: normal; }
+}
 .portal-due { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); margin-bottom: var(--s-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); text-decoration: none; }
 /* the same short court line as group badges, in the action colour */
 .portal-due::before { content: ''; flex: none; width: 14px; height: 2px; background: var(--accent); }
@@ -573,6 +579,11 @@ li.agenda-item { display: flex; gap: var(--s-2); align-items: center; cursor: de
 .portal-list > li { border-bottom: 1px solid var(--line); padding: var(--s-3) 0; }
 .portal-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3); }
 .portal-row .num { text-align: right; }
+.portal-directory { margin-top: var(--s-4); }
+.portal-directory > li { display: grid; gap: var(--s-1); }
+.portal-directory p { margin: 0; overflow-wrap: anywhere; }
+.portal-directory .portal-groups { margin-bottom: 0; }
+.portal-directory-links { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
 .portal-qr { margin: var(--s-3) 0 0; display: grid; justify-items: start; gap: var(--s-2); }
 .portal-qr img { border: 1px solid var(--line); border-radius: var(--radius); }
 .portal-docs h2 { font-family: var(--font-display); font-size: var(--text-lg); margin: var(--s-5) 0 var(--s-2); }

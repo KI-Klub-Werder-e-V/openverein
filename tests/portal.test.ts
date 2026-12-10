@@ -379,3 +379,62 @@ describe('member portal', () => {
     expect((await lead.post(`/members/${m}/portal-code`, {})).status).toBe(403);
   });
 });
+
+describe('member directory (portal-verzeichnis)', () => {
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const profile = (memberId: string, v: Record<string, unknown>) => ctx.db.selectFrom('member').select('organization_id').where('id', '=', memberId).executeTakeFirstOrThrow()
+    .then((m) => ctx.db.insertInto('member_profile').values({ organization_id: m.organization_id, member_id: memberId, type_key: 'profi', ...v }).returning('id').executeTakeFirstOrThrow());
+
+  it('is off by default, lists what members share with members, and keeps out the hidden, the departed and denied groups', async () => {
+    const add = async (firstName: string, email?: string) => (await admin.post('/members', { firstName, lastName: 'Klub', ...(email ? { email } : {}), joinDate: '2020-01-01' })).body as { id: string; personId: string };
+    const anna = await add('Anna', 'anna@example.org');
+    const bert = await add('Bert', 'bert@example.org');
+    const cora = await add('Cora', 'cora@example.org');
+    const dora = await add('Dora', 'dora@example.org');
+    const egon = await add('Egon', 'egon@example.org');
+    const kid = await add('Kim');
+    const payer = await add('Paula', 'paula@example.org');
+    // A child without any group, and a member who cannot reach the profile page (so cannot hide there).
+    const mia = (await admin.post('/members', { firstName: 'Mia', lastName: 'Klub', birthDate: day(-10 * 365), joinDate: '2020-01-01' })).body as { id: string };
+    const pia = await add('Pia', 'pia@example.org');
+    const cookie = await signIn('anna@example.org');
+    expect((await get('/portal/directory', cookie)).statusCode).toBe(403);
+
+    await admin.patch('/organization', { portalFeatures: { directory: true } });
+    const p = await profile(anna.id, { display_name: 'Anni', bio: 'Baut Roboter.', place: 'Werder', contact_visibility: 'members', approved_at: new Date() });
+    await ctx.db.insertInto('member_profile_link').values({ profile_id: p.id, label: 'Website', url: 'https://anni.example.org', position: 0 }).execute();
+    // Not approved: the chosen name and text wait for the board; the address is shared all the same.
+    await profile(bert.id, { display_name: 'Ungeprüft', bio: 'Noch nicht freigegeben.', contact_visibility: 'public' });
+    await profile(cora.id, { hidden: true, contact_visibility: 'members', approved_at: new Date() });
+    await ctx.db.updateTable('member').set({ status: 'resigned', exit_date: day(30) }).where('id', '=', dora.id).execute();
+    await ctx.db.updateTable('member').set({ status: 'resigned', exit_date: day(-1) }).where('id', '=', egon.id).execute();
+    const kids = (await admin.post('/groups', { name: 'Kinder', shortCode: 'KI' })).body.id;
+    await admin.patch(`/groups/${kids}`, { portalOverrides: { directory: 'deny' } });
+    await admin.post('/group-memberships', { memberId: kid.id, groupId: kids, validFrom: '2020-01-01' });
+    const noProfile = (await admin.post('/groups', { name: 'Ohne Profil', shortCode: 'OP' })).body.id;
+    await admin.patch(`/groups/${noProfile}`, { portalOverrides: { profilePage: 'deny' } });
+    await admin.post('/group-memberships', { memberId: pia.id, groupId: noProfile, validFrom: '2020-01-01' });
+    expect(mia.id).toBeTruthy();
+    const team = (await admin.post('/groups', { name: 'Team', shortCode: 'TM' })).body.id;
+    const internal = (await admin.post('/groups', { name: 'Intern', shortCode: 'IN', visibleToMembers: false })).body.id;
+    for (const g of [team, internal]) await admin.post('/group-memberships', { memberId: anna.id, groupId: g, validFrom: '2020-01-01' });
+
+    expect((await get('/portal/me', cookie)).json().directory).toBe(true);
+    const r = await get('/portal/directory', cookie);
+    expect(r.headers['cache-control']).toBe('private, no-store');
+    const list = r.json() as { name: string; email: string | null; groups: { name: string }[]; profile: unknown }[];
+    expect(list.map((d) => d.name)).toEqual(['Anni', 'Bert Klub', 'Dora Klub', 'Paula Klub']);
+    expect(list[0]).toMatchObject({ email: 'anna@example.org', groups: [{ name: 'Team' }], profile: { bio: 'Baut Roboter.', place: 'Werder', links: [{ label: 'Website', url: 'https://anni.example.org' }] } });
+    expect(list[1]).toMatchObject({ email: 'bert@example.org', profile: null });
+    // No profile, or contact for the board only: no address.
+    expect(list[2]!.email).toBeNull();
+
+    // A household payer whose own membership ended sees nothing, though they still manage the child.
+    await admin.post('/households', { name: 'Familie Klub', payerPersonId: payer.personId, memberIds: [payer.id, kid.id] });
+    await ctx.db.updateTable('member').set({ status: 'former', exit_date: day(-1) }).where('id', '=', payer.id).execute();
+    const paula = await signIn('paula@example.org');
+    expect((await get('/portal/me', paula)).json().members.map((m: { name: string }) => m.name)).toEqual(['Kim Klub']);
+    expect((await get('/portal/me', paula)).json().directory).toBe(false);
+    expect((await get('/portal/directory', paula)).statusCode).toBe(403);
+  });
+});
