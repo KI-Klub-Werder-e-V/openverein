@@ -10,7 +10,7 @@ import { getBlob, putBlob } from '../files/store.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { uploadName } from '../http/upload.ts';
 import { loadMemberRow, orgToday } from '../members/query.ts';
-import { requirePermission, scopeOf, type Actor } from '../policy.ts';
+import { can, requirePermission, scopeOf, type Actor } from '../policy.ts';
 import { patchOf } from '../../shared/patch.ts';
 
 const tags = ['documents'];
@@ -30,8 +30,19 @@ export function effectiveGroups(folders: FolderRow[], id: string | null): string
   return null;
 }
 
+// The online signed mandate carries the full IBAN: the same rule as IBAN columns in member lists (cf. ibanActor/seesIban
+// in members.ts): a SEPA reader whose grant does not hide the IBAN, for this member, with an enrolled second factor.
+const ibanActor = (actor: Actor): Actor => ({ ...actor, grants: actor.grants.filter((g) => g.permissions.sepa && g.permissions.sepa !== 'none' && !g.restricted.includes('iban')) });
+const signedMandate = sql<boolean>`exists (select 1 from sepa_mandate s where s.signature_file_id = file.id)`;
+
 export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
+
+  async function seesIbanOf(actor: Actor, memberId: string) {
+    const a = ibanActor(actor);
+    if (!can(actor, 'sepa', 'read') || actor.mfa?.enrolled !== true || !a.grants.length) return false;
+    return loadMemberRow(db, a, memberId, 'read', 'sepa').then(() => true, () => false);
+  }
 
   // Uploads send raw bytes. application/octet-stream is not a CORS-simple type, so a cross-site form cannot send it;
   // the origin check in app.ts still applies.
@@ -69,8 +80,11 @@ export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
     await assertPlace(actor, f, mode);
     // Place, retention and hold belong to the whole document; they change only through its current version.
     if (mode === 'write' && f.superseded_at) throw new Problem(409, 'superseded', 'Das ist eine ältere Fassung. Ändere die aktuelle.');
+    if (!f.member_id || !(await db.selectFrom('sepa_mandate').select('id').where('signature_file_id', '=', f.id).executeTakeFirst())) return f;
+    // Hidden, as in the listing, from anyone who may not see this member's IBAN.
+    if (!(await seesIbanOf(actor, f.member_id))) throw notFound('Datei');
     // An online signed mandate is the evidence the bank may ask for; it stays exactly as it was made.
-    if (mode === 'write' && (await db.selectFrom('sepa_mandate').select('id').where('signature_file_id', '=', f.id).executeTakeFirst())) {
+    if (mode === 'write') {
       throw new Problem(409, 'signed-mandate', 'Ein online unterschriebenes Mandat lässt sich nicht ändern oder löschen.', 'Für eine neue Bankverbindung leg ein neues Mandat an.');
     }
     return f;
@@ -190,6 +204,7 @@ export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
       await assertPlace(actor, place, 'read');
       let q = db.selectFrom('file').selectAll().where('organization_id', '=', actor.organizationId).where('superseded_at', 'is', null).where('purpose', '=', 'document');
       q = place.member_id ? q.where('member_id', '=', place.member_id) : q.where('member_id', 'is', null).where('folder_id', place.folder_id ? '=' : 'is', place.folder_id);
+      if (place.member_id && !(await seesIbanOf(actor, place.member_id))) q = q.where(sql<boolean>`not ${signedMandate}`);
       return dtos(await q.orderBy('name').execute());
     },
   );

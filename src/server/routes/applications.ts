@@ -374,18 +374,31 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         if (data.mandate && a.iban_encrypted) {
           // Without the bank's written agreement to online mandates, the mandate waits for a signature, unless the
           // applicant signed on screen (the club chose that setting; the handbook tells it to ask its bank).
-          const pending = !org.electronic_mandates_agreed && !a.signature_file_id;
+          let pending = !org.electronic_mandates_agreed && !a.signature_file_id;
           const iban = decrypt(a.iban_encrypted);
           const m = await insertMandate(tx, actor, { personId: member.person_id, memberId, membershipNumber: member.membership_number, today, signedOn: a.application_date, accountHolder: data.mandate.accountHolder, iban, type: 'recurrent', pendingEvidence: pending });
           if (a.signature_file_id) {
             const sig = await tx.selectFrom('file').select(['id', 'sha256']).where('id', '=', a.signature_file_id).executeTakeFirstOrThrow();
-            const pdf = await signedMandatePdf({ club: org.name, creditorId: org.creditor_id, reference: m.reference, signedOn: m.signed_on, member: `${data.firstName} ${data.lastName}`, accountHolder: data.mandate.accountHolder, iban, signature: await getBlob(sig.sha256), signedAt: a.signed_at!, ip: a.signature_ip });
-            const sha = await putBlob(pdf);
-            const doc = await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: memberId, purpose: 'document', sha256: sha, size_bytes: pdf.length, mime_type: 'application/pdf', name: `SEPA-Mandat ${m.reference} (online unterschrieben).pdf`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
-            await tx.updateTable('sepa_mandate').set({ signature_file_id: doc.id }).where('id', '=', m.id).execute();
+            const mandate = data.mandate;
             // The drawn image goes with the member from now on (erasure takes it along).
             await tx.updateTable('file').set({ member_id: memberId }).where('id', '=', sig.id).execute();
-            await audit(tx, actor.organizationId, actor, { action: 'mandate.signed_online', entityType: 'member', entityId: memberId, diff: { reference: [null, m.reference], file: [null, doc.id], sha256: [null, sha] } });
+            // A signature that cannot be embedded never blocks the acceptance: the mandate then goes the paper way.
+            const pdf = await (async () => signedMandatePdf({ club: org.name, creditorId: org.creditor_id, reference: m.reference, signedOn: m.signed_on, member: `${data.firstName} ${data.lastName}`, accountHolder: mandate.accountHolder, iban, signature: await getBlob(sig.sha256), signedAt: a.signed_at!, ip: a.signature_ip }))().catch((err: unknown) => {
+              req.log.warn({ err }, 'signed mandate PDF failed');
+              return null;
+            });
+            if (!pdf) {
+              if (!org.electronic_mandates_agreed) {
+                await tx.updateTable('sepa_mandate').set({ status: 'pending_evidence', updated_at: new Date() }).where('id', '=', m.id).execute();
+                pending = true;
+              }
+              await audit(tx, actor.organizationId, actor, { action: 'mandate.signature_unusable', entityType: 'member', entityId: memberId, diff: { reference: [null, m.reference] } });
+            } else {
+              const sha = await putBlob(pdf);
+              const doc = await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: memberId, purpose: 'document', sha256: sha, size_bytes: pdf.length, mime_type: 'application/pdf', name: `SEPA-Mandat ${m.reference} (online unterschrieben).pdf`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
+              await tx.updateTable('sepa_mandate').set({ signature_file_id: doc.id }).where('id', '=', m.id).execute();
+              await audit(tx, actor.organizationId, actor, { action: 'mandate.signed_online', entityType: 'member', entityId: memberId, diff: { reference: [null, m.reference], file: [null, doc.id], sha256: [null, sha] } });
+            }
           }
           await tx.updateTable('member').set({ payment_method: 'direct_debit' }).where('id', '=', memberId).execute();
           mandateStatus = pending ? 'pending_evidence' : 'active';
@@ -426,9 +439,13 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
 
 /** Retention: spam goes after 30 days, rejected applications are scrubbed after 6 months (hourly job). */
 export async function pruneApplications(db: Db) {
-  await db.deleteFrom('application').where('status', '=', 'spam').where('created_at', '<', new Date(Date.now() - 30 * 86_400_000)).execute();
+  const spamCutoff = new Date(Date.now() - 30 * 86_400_000);
+  const scrubCutoff = new Date(Date.now() - 183 * 86_400_000);
+  // Signature files first (their bytes go in the next file sweep): the application row is the only thing pointing at them.
+  const signatures = db.selectFrom('application').select('signature_file_id').where('signature_file_id', 'is not', null)
+    .where((eb) => eb.or([eb('status', '=', 'spam').and('created_at', '<', spamCutoff), eb('status', '=', 'rejected').and('decided_at', '<', scrubCutoff)]));
+  await db.deleteFrom('file').where('purpose', '=', 'signature').where('id', 'in', signatures).execute();
+  await db.deleteFrom('application').where('status', '=', 'spam').where('created_at', '<', spamCutoff).execute();
   // Everything that identifies the applicant goes: data, IBAN and its ending, the signature, the keyed e-mail hash, the free-text reason.
-  const old = (q: Db) => q.selectFrom('application').where('status', '=', 'rejected').where('decided_at', '<', new Date(Date.now() - 183 * 86_400_000));
-  await db.deleteFrom('file').where('purpose', '=', 'signature').where('id', 'in', old(db).select('signature_file_id').where('signature_file_id', 'is not', null)).execute();
-  await db.updateTable('application').set({ payload: JSON.stringify({}), iban_encrypted: null, iban_last4: null, reason: null, signed_at: null, signature_ip: null, email_hash: sql<string>`md5(random()::text || id::text)` }).where('status', '=', 'rejected').where('decided_at', '<', new Date(Date.now() - 183 * 86_400_000)).where(sql<boolean>`payload <> '{}'::jsonb`).execute();
+  await db.updateTable('application').set({ payload: JSON.stringify({}), iban_encrypted: null, iban_last4: null, reason: null, signed_at: null, signature_ip: null, email_hash: sql<string>`md5(random()::text || id::text)` }).where('status', '=', 'rejected').where('decided_at', '<', scrubCutoff).where(sql<boolean>`payload <> '{}'::jsonb`).execute();
 }

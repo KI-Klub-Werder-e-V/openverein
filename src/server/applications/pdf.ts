@@ -64,7 +64,10 @@ export function signedMandatePdf(o: { club: string; creditorId: string | null; r
   doc.registerFont('bold', FONT_BOLD);
   const chunks: Buffer[] = [];
   doc.on('data', (c: Buffer) => chunks.push(c));
-  const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
   const row = (label: string, value: string) => {
     const y = doc.y;
     doc.font('text').fontSize(9).fillColor('#47525f').text(label, mm(25), y, { width: mm(45) });
