@@ -46,7 +46,7 @@ export function parseSignature(dataUrl: string): { png: Buffer } | { error: stri
       idat.push(data);
     } else {
       if (idat.length) idatDone = true;
-      if (type === 'IEND') ended = true;
+      if (type === 'IEND') { if (len !== 0) return invalid; ended = true; }
       // An unknown critical chunk (upper-case first letter) changes how the image reads; ancillary ones are dropped.
       else if (type.charCodeAt(0) < 0x61) return invalid;
     }
