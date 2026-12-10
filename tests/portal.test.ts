@@ -381,6 +381,13 @@ describe('member portal', () => {
 });
 
 describe('member directory (portal-verzeichnis)', () => {
+  // A session row instead of the mailed code: the code request is rate-limited per address across this whole file.
+  async function sessionFor(email: string) {
+    const token = randomBytes(32).toString('base64url');
+    const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();
+    await ctx.db.insertInto('portal_session').values({ token_hash: sha256(token), organization_id: org.id, email, expires_at: new Date(Date.now() + 3_600_000) }).execute();
+    return `${PORTAL_COOKIE}=${token}`;
+  }
   const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
   const profile = (memberId: string, v: Record<string, unknown>) => ctx.db.selectFrom('member').select('organization_id').where('id', '=', memberId).executeTakeFirstOrThrow()
     .then((m) => ctx.db.insertInto('member_profile').values({ organization_id: m.organization_id, member_id: memberId, type_key: 'profi', ...v }).returning('id').executeTakeFirstOrThrow());
@@ -397,7 +404,7 @@ describe('member directory (portal-verzeichnis)', () => {
     // A child without any group, and a member who cannot reach the profile page (so cannot hide there).
     const mia = (await admin.post('/members', { firstName: 'Mia', lastName: 'Klub', birthDate: day(-10 * 365), joinDate: '2020-01-01' })).body as { id: string };
     const pia = await add('Pia', 'pia@example.org');
-    const cookie = await signIn('anna@example.org');
+    const cookie = await sessionFor('anna@example.org');
     expect((await get('/portal/directory', cookie)).statusCode).toBe(403);
 
     await admin.patch('/organization', { portalFeatures: { directory: true } });
@@ -432,7 +439,7 @@ describe('member directory (portal-verzeichnis)', () => {
     // A household payer whose own membership ended sees nothing, though they still manage the child.
     await admin.post('/households', { name: 'Familie Klub', payerPersonId: payer.personId, memberIds: [payer.id, kid.id] });
     await ctx.db.updateTable('member').set({ status: 'former', exit_date: day(-1) }).where('id', '=', payer.id).execute();
-    const paula = await signIn('paula@example.org');
+    const paula = await sessionFor('paula@example.org');
     expect((await get('/portal/me', paula)).json().members.map((m: { name: string }) => m.name)).toEqual(['Kim Klub']);
     expect((await get('/portal/me', paula)).json().directory).toBe(false);
     expect((await get('/portal/directory', paula)).statusCode).toBe(403);
