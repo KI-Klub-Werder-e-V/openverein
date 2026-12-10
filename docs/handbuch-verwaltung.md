@@ -36,6 +36,8 @@ Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgab
 
 - **Kalender** (Termine → „Kalender“): zum Beispiel Training für alle oder Vorstand nur für den Vorstand. Je Kalender gibt es einen Abo-Link für Google, Apple oder Outlook, und auf Wunsch einen öffentlichen Kalender für die Vereinswebsite.
 - **Termine** mit Wiederholung, Höchstzahl, Warteliste und Teilnahmegebühr. Für Kinder bis zu einem Alter ist auch eine ermäßigte Gebühr möglich. Mit Gebühr bekommt jede Zusage automatisch eine Rechnung.
+- **Termin ohne Rückmeldung**: Beim Anlegen kannst Du „Rückmeldungen einsammeln“ abwählen. Dann steht der Termin einfach fest — kein Zu- und Absagen, keine Teilnehmerliste. Passt für Sommerfest, Hallendienst oder Mitgliederversammlung.
+- **Später ändern**: „Bearbeiten …“ im Termin öffnet Titel, Kalender, Datum, Ort, Wiederholung und Beschreibung. Dort schaltest Du Rückmeldungen auch nachträglich ein oder aus; vorhandene Antworten bleiben erhalten und erscheinen wieder, sobald Du sie erneut einschaltest. Bei einer Serie wählst Du, ob die Änderung nur diesen Termin, diesen und alle folgenden oder die ganze Serie betrifft.
 - **ICS importieren**: Termine aus einer Kalenderdatei übernehmen, zum Beispiel den Hallenplan. Ein zweiter Import derselben Datei legt nichts doppelt an.
 - **Anwesenheit** trägst Du ab Beginn eines Termins ein. „Anwesenheit {Jahr}“ im Kalender lädt die Liste für Zuschussanträge herunter.
 - **Ohne Netz in der Halle**: Öffne den Termin, solange Du noch Verbindung hast. Was Du danach ohne Verbindung einträgst, wartet auf dem Gerät und wird gesendet, sobald wieder Netz da ist. Lass den Browser bis dahin offen.
@@ -62,7 +64,7 @@ Die Übersicht zeigt Kennzahlen, Änderungswünsche aus dem Portal, Deine Aufgab
 
 Mitglieder melden sich unter `/portal` mit einem Code an, den sie per E-Mail bekommen. Kommt die Mail nicht an, gibt ein Admin im Mitglied einen „Portal-Code“ aus.
 
-Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre Zuwendungsbestätigungen und die freigegebenen Dokumente. Sie können Auslagen einreichen, an Umfragen teilnehmen und kündigen. Was sie im Portal dürfen, stellst Du unter Einstellungen → Verein → Mitgliederportal ein; jede Gruppe kann einzelne Punkte erlauben oder verbieten. Änderungen an Name, Adresse oder Bankverbindung prüft der Verein, bevor sie gelten. Sie stehen auf der Übersicht.
+Im Portal sehen Mitglieder ihre Daten und Gruppen, Rechnungen mit GiroCode, ihre Zuwendungsbestätigungen und die freigegebenen Dokumente. Unter „Termine“ sehen sie außerdem die für sie sichtbaren Termine der nächsten Monate, sagen bei kostenlosen Terminen zu oder ab und abonnieren ihren persönlichen Kalender in Google, Apple oder Outlook. Den Abo-Link erzeugen sie selbst; ein neuer Link macht den alten ungültig, und mit einer neuen E-Mail-Adresse erlischt er. Sie können Auslagen einreichen, an Umfragen teilnehmen und kündigen. Was sie im Portal dürfen, stellst Du unter Einstellungen → Verein → Mitgliederportal ein; jede Gruppe kann einzelne Punkte erlauben oder verbieten. Änderungen an Name, Adresse oder Bankverbindung prüft der Verein, bevor sie gelten. Sie stehen auf der Übersicht.
 
 ## 9. Datenschutz
 

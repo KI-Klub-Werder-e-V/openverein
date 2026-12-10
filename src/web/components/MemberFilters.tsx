@@ -19,6 +19,7 @@ export const FILTERS = {
   austritt_von: 'exitFrom',
   austritt_bis: 'exitTo',
   mandat: 'mandate',
+  beitrag: 'fee',
   haushalt: 'household',
   email: 'email',
   offen: 'openBalance',
@@ -173,12 +174,16 @@ export function FilterChips({ me, params, onApply, aside }: { me: Me; params: UR
   const { data: groups } = useGroups();
   const { data: fields } = useCustomFields();
   const liveFields = fields?.filter((f) => !f.archived) ?? [];
+  // Beitragspflicht offers the two states plus every fee plan by name, so "who pays plan X" is one chip.
+  const mayFees = (me.permissions.fees ?? 'none') !== 'none';
+  const { data: feePlans } = useQuery({ queryKey: ['fee-plans'], queryFn: () => api<{ id: string; name: string }[]>('/fee-plans'), enabled: mayFees });
   // Facets only for data the user may see (the API refuses the others).
   const facets: Facet[] = [
     { id: 'status', label: 'Status', keys: ['ansicht'], kind: 'options', options: VIEWS.filter((v) => v.status).map((v) => [v.key, v.label]) },
     { id: 'gruppe', label: 'Gruppe', keys: ['gruppe'], kind: 'options', options: groups?.map((g) => [g.id, g.name]) ?? [] },
     { id: 'zahlweise', label: 'Zahlweise', keys: ['zahlweise'], kind: 'options', options: (['direct_debit', 'transfer', 'cash', 'none'] as const).map((k) => [k, PAYMENT_METHOD_LABEL[k]]), may: (me.permissions.fees ?? 'none') !== 'none' },
     { id: 'mandat', label: 'SEPA-Mandat', keys: ['mandat'], kind: 'options', options: [['active', 'aktiv'], ['none', 'keins']], may: (me.permissions.sepa ?? 'none') !== 'none' },
+    { id: 'beitrag', label: 'Beitragspflicht', keys: ['beitrag'], kind: 'options', options: [['active', 'beitragspflichtig'], ['none', 'beitragsfrei'], ...(feePlans ?? []).map((p): [string, string] => [p.id, `Beitrag: ${p.name}`])], may: mayFees },
     { id: 'alter', label: 'Alter', keys: ['alter_von', 'alter_bis'], kind: 'number', may: !me.restricted.includes('birth_date') },
     { id: 'eintritt', label: 'Eintritt', keys: ['eintritt_von', 'eintritt_bis'], kind: 'date' },
     { id: 'austritt', label: 'Austritt', keys: ['austritt_von', 'austritt_bis'], kind: 'date' },

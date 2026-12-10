@@ -114,6 +114,7 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
   await tx.deleteFrom('consent').where('person_id', '=', personId).execute();
   if (p.email) {
     await tx.deleteFrom('portal_session').where('organization_id', '=', organizationId).where(sql`lower(email)`, '=', p.email.toLowerCase()).execute();
+    await tx.deleteFrom('portal_calendar_token').where('organization_id', '=', organizationId).where('email', '=', p.email.toLowerCase()).execute();
     await tx.deleteFrom('login_code').where('organization_id', '=', organizationId).where('email_hash', '=', emailHash(p.email)).execute();
   }
   // Audit entries keep what happened and when, not the values (the trigger allows exactly this inside the scrub).
