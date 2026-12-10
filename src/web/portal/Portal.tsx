@@ -631,8 +631,26 @@ function PortalEvents({ me }: { me: PortalMe }) {
   const from = iso(new Date());
   const to = iso(new Date(Date.now() + 120 * 86_400_000));
   const events = useQuery({ queryKey: ['portal-events', from, to], queryFn: () => api<PortalEvent[]>(`/portal/events?from=${from}&to=${to}`) });
-  const feed = useQuery({ queryKey: ['portal-calendar-feed'], queryFn: () => api<{ url: string }>('/portal/calendar-feed') });
+  const feed = useQuery({ queryKey: ['portal-calendar-feed'], queryFn: () => api<{ active: boolean; createdAt: string | null }>('/portal/calendar-feed') });
+  // The link is shown only right after it is made; only its hash is stored.
+  const [url, setUrl] = useState<string>();
   const [copied, setCopied] = useState(false);
+
+  async function makeLink() {
+    setError(undefined);
+    try {
+      setUrl((await api<{ url: string }>('/portal/calendar-feed', { method: 'POST', body: {} })).url);
+      await qc.invalidateQueries({ queryKey: ['portal-calendar-feed'] });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.problem.title : 'Das hat nicht geklappt.');
+    }
+  }
+  async function revokeLink() {
+    setError(undefined);
+    await api('/portal/calendar-feed', { method: 'DELETE', body: {} });
+    setUrl(undefined);
+    await qc.invalidateQueries({ queryKey: ['portal-calendar-feed'] });
+  }
   const [error, setError] = useState<string>();
 
   async function rsvp(e: PortalEvent, memberId: string, status: 'yes' | 'no' | 'maybe') {
@@ -653,10 +671,24 @@ function PortalEvents({ me }: { me: PortalMe }) {
         <section className="portal-card" aria-labelledby="feed-h" style={{ marginBottom: 'var(--s-5)' }}>
           <h2 id="feed-h" style={{ marginTop: 0 }}>In Deinen Kalender</h2>
           <p className="muted">Abonniere diesen Link in Google, Apple oder Outlook (als Kalender-Abo eintragen, nicht herunterladen). Neue und abgesagte Termine erscheinen dann automatisch; Google aktualisiert nur alle paar Stunden.</p>
-          <div className="actions-row" style={{ marginTop: 0 }}>
-            <input className="input" readOnly value={feed.data.url} aria-label="Kalender-Abo-Link" onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, minWidth: 0 }} />
-            <button className="btn" onClick={() => { void navigator.clipboard?.writeText(feed.data!.url); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? 'Kopiert' : 'Kopieren'}</button>
-          </div>
+          {url ? (
+            <>
+              <div className="actions-row" style={{ marginTop: 0 }}>
+                <input className="input" readOnly value={url} aria-label="Kalender-Abo-Link" onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, minWidth: 0 }} />
+                <button className="btn" onClick={() => { void navigator.clipboard?.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? 'Kopiert' : 'Kopieren'}</button>
+              </div>
+              <p className="meta">Wir zeigen den Link nur jetzt. Wer ihn hat, sieht Deine Termine; gib ihn nicht weiter.</p>
+            </>
+          ) : feed.data.active ? (
+            <div className="actions-row" style={{ marginTop: 0 }}>
+              <span className="muted">Du hast einen Abo-Link{feed.data.createdAt ? ` vom ${formatDate(feed.data.createdAt.slice(0, 10))}` : ''}.</span>
+              <button className="btn" onClick={() => void makeLink()}>Neuen Link erzeugen</button>
+              <button className="btn btn-ghost" onClick={() => void revokeLink()}>Link sperren</button>
+            </div>
+          ) : (
+            <div className="actions-row" style={{ marginTop: 0 }}><button className="btn" onClick={() => void makeLink()}>Abo-Link erzeugen</button></div>
+          )}
+          {feed.data.active && !url && <p className="meta">Ein neuer Link macht den alten ungültig.</p>}
         </section>
       )}
       {error && <div className="alert alert-error" role="alert">{error}</div>}

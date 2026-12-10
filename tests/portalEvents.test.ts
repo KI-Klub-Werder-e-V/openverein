@@ -48,13 +48,28 @@ describe('portal calendar', () => {
     expect((await seen()).sort()).toEqual(['Sommerfest', 'Vorstandssitzung']);
 
     // The personal subscription link works without a session and survives independently of the 30-day login.
-    const feed = (await get('/portal/calendar-feed', cookie)).json() as { url: string };
-    const token = new URL(feed.url).searchParams.get('token')!;
-    const ics = await ctx.app.inject({ url: `/api/v1/ics/portal.ics?token=${encodeURIComponent(token)}` });
+    expect((await get('/portal/calendar-feed', cookie)).json()).toMatchObject({ active: false });
+    const make = async () => new URL(((await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/calendar-feed', headers: { cookie }, payload: {} })).json() as { url: string }).url).searchParams.get('token')!;
+    const feedOf = (token: string) => ctx.app.inject({ url: `/api/v1/ics/portal.ics?token=${encodeURIComponent(token)}` });
+    const token = await make();
+    expect((await get('/portal/calendar-feed', cookie)).json()).toMatchObject({ active: true });
+    const ics = await feedOf(token);
     expect(ics.statusCode).toBe(200);
     expect(ics.body).toContain('BEGIN:VCALENDAR');
     expect(ics.body).toContain('Sommerfest');
-    expect((await ctx.app.inject({ url: '/api/v1/ics/portal.ics?token=nonsense' })).statusCode).toBe(404);
+    expect((await feedOf('nonsense')).statusCode).toBe(404);
+
+    // Review: a new link replaces the old one, revoking ends it, and it goes with the address.
+    const second = await make();
+    expect((await feedOf(token)).statusCode).toBe(404);
+    expect((await feedOf(second)).statusCode).toBe(200);
+    expect((await ctx.app.inject({ method: 'DELETE', url: '/api/v1/portal/calendar-feed', headers: { cookie }, payload: {} })).statusCode).toBe(204);
+    expect((await feedOf(second)).statusCode).toBe(404);
+    const third = await make();
+    await admin.patch(`/members/${m.id}`, { email: 'lea.neu@example.org' });
+    expect((await feedOf(third)).statusCode).toBe(404);
+    const actions = (await ctx.db.selectFrom('audit_event').select('action').where('action', 'like', 'portal.calendar_feed%').execute()).map((r) => r.action);
+    expect(actions).toEqual(expect.arrayContaining(['portal.calendar_feed_created', 'portal.calendar_feed_revoked']));
   });
 
   it('lets members RSVP to free events with a waitlist, but not to paid ones, and respects the switch', async () => {

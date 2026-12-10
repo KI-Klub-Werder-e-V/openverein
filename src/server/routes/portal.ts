@@ -17,7 +17,7 @@ import { postalCodeProblem } from '../../shared/members.ts';
 import { audit } from '../audit.ts';
 import { sha256 } from '../auth/session.ts';
 import { config } from '../config.ts';
-import { blindIndex, decrypt, encrypt } from '../crypto.ts';
+import { blindIndex, encrypt } from '../crypto.ts';
 import { memberTokenCreate, personalToken, tokenCreated } from '../../shared/agents.ts';
 import { assertRoom, newToken, tokenList } from '../agents/tokens.ts';
 import { checkRequest, consentInput, consentView, decide, hostBase } from '../agents/oauth.ts';
@@ -728,8 +728,9 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const today = await orgToday(db, orgId);
     const overrides = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.portal_overrides'])
       .where('group_membership.member_id', 'in', members.map((m) => m.memberId)).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute();
-    const eventsOn = members.some((m) => resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>)).events);
-    return { memberIds: members.map((m) => m.memberId), eventsOn };
+    // Only memberships with Termine switched on count: another household member's groups must not open calendars.
+    const on = members.filter((m) => resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>)).events);
+    return { memberIds: on.map((m) => m.memberId), eventsOn: on.length > 0 };
   }
 
   app.get('/portal/events', { schema: { tags, summary: 'Termine der für mich sichtbaren Kalender in einem Zeitraum', security: [], querystring: z.object({ from: z.iso.date(), to: z.iso.date() }) } }, async (req, reply) => {
@@ -737,7 +738,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const { from, to } = req.query;
     if (!u.members.some((m) => m.features.events) || to < from) return [];
     if (addDaysIso(from, 400) < to) throw new Problem(400, 'range', 'Bitte höchstens ein gutes Jahr auf einmal abfragen.');
-    const cals = await calendarsForMembers(u.organizationId, u.members.map((m) => m.memberId));
+    const cals = await calendarsForMembers(u.organizationId, u.members.filter((m) => m.features.events).map((m) => m.memberId));
     if (!cals.length) return [];
     const events = await db.selectFrom('event').selectAll().where('calendar_id', 'in', cals.map((c) => c.id))
       .where(sql<boolean>`starts_at::date <= ${to}::date`).where((eb) => eb.or([eb('rrule', 'is not', null), eb(sql`ends_at::date`, '>=', from)])).execute();
@@ -811,19 +812,51 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return { status };
   });
 
-  app.get('/portal/calendar-feed', { schema: { tags, summary: 'Mein persönlicher Kalender-Abo-Link (ICS, ohne Ablauf)', security: [], response: { 200: z.object({ url: z.string() }) } } }, async (req, reply) => {
-    const u = await portalUser(req, reply);
+  const feedUrl = async (orgId: string, token: string) => `${baseUrlOf(await db.selectFrom('organization').select('hostname').where('id', '=', orgId).executeTakeFirstOrThrow())}/api/v1/ics/portal.ics?token=${token}`;
+  const eventsOnly = (u: Awaited<ReturnType<typeof portalUser>>) => {
     if (!u.members.some((m) => m.features.events)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
-    const org = await db.selectFrom('organization').select('hostname').where('id', '=', u.organizationId).executeTakeFirstOrThrow();
-    const token = Buffer.from(encrypt(JSON.stringify({ o: u.organizationId, e: u.email.toLowerCase() })), 'utf8').toString('base64url');
-    return { url: `${baseUrlOf(org)}/api/v1/ics/portal.ics?token=${token}` };
+  };
+
+  app.get('/portal/calendar-feed', { schema: { tags, summary: 'Ob ein persönlicher Kalender-Abo-Link besteht (der Link selbst wird nur beim Erzeugen gezeigt)', security: [], response: { 200: z.object({ active: z.boolean(), createdAt: z.string().nullable() }) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    eventsOnly(u);
+    const t = await db.selectFrom('portal_calendar_token').select('created_at').where('organization_id', '=', u.organizationId).where('email', '=', u.email.toLowerCase()).executeTakeFirst();
+    return { active: !!t, createdAt: t?.created_at.toISOString() ?? null };
+  });
+
+  // A new link replaces the old one, which stops working. Only signed in at the portal, not with an agent token: a
+  // revocable token must not mint a link that outlives it.
+  app.post('/portal/calendar-feed', { schema: { tags, summary: 'Kalender-Abo-Link erzeugen; ein neuer Link macht den alten ungültig', security: [], body: z.object({}).optional(), response: { 200: z.object({ url: z.string() }) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    if (u.session.viaToken) throw new Problem(403, 'person-required', 'Den Kalender-Link erzeugst Du angemeldet im Portal, nicht mit einem Agenten-Token.');
+    eventsOnly(u);
+    const token = randomBytes(32).toString('base64url');
+    const email = u.email.toLowerCase();
+    await db.transaction().execute(async (tx) => {
+      await tx.insertInto('portal_calendar_token').values({ organization_id: u.organizationId, email, token_hash: sha256(token) })
+        .onConflict((oc) => oc.columns(['organization_id', 'email']).doUpdateSet({ token_hash: sha256(token), created_at: new Date(), last_used_at: null })).execute();
+      await audit(tx, u.organizationId, null, { action: 'portal.calendar_feed_created', entityType: 'organization', entityId: u.organizationId });
+    });
+    return { url: await feedUrl(u.organizationId, token) };
+  });
+
+  app.delete('/portal/calendar-feed', { schema: { tags, summary: 'Kalender-Abo-Link widerrufen', security: [], body: z.object({}).optional(), response: { 204: z.null() } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    await db.transaction().execute(async (tx) => {
+      const r = await tx.deleteFrom('portal_calendar_token').where('organization_id', '=', u.organizationId).where('email', '=', u.email.toLowerCase()).executeTakeFirst();
+      if (Number(r.numDeletedRows)) await audit(tx, u.organizationId, null, { action: 'portal.calendar_feed_revoked', entityType: 'organization', entityId: u.organizationId });
+    });
+    reply.status(204);
+    return null;
   });
 
   // Login-free ICS subscription for a member: the secret token (encrypted org+email) stands in for the session, so the
   // feed keeps working past the 30-day portal idle. A member without a current membership gets an empty calendar.
-  app.get('/ics/portal.ics', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags, summary: 'Persönlicher Mitglieder-Kalender als ICS-Abo (geheimer Link)', security: [], querystring: z.object({ token: z.string().max(4000) }) } }, async (req, reply) => {
-    let payload: { o: string; e: string };
-    try { payload = JSON.parse(decrypt(Buffer.from(req.query.token, 'base64url').toString('utf8'))) as { o: string; e: string }; } catch { throw notFound('Kalender'); }
+  app.get('/ics/portal.ics', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags, summary: 'Persönlicher Mitglieder-Kalender als ICS-Abo (geheimer Link)', security: [], querystring: z.object({ token: z.string().max(200) }) } }, async (req, reply) => {
+    const t = await db.selectFrom('portal_calendar_token').select(['id', 'organization_id', 'email']).where('token_hash', '=', sha256(req.query.token)).executeTakeFirst();
+    if (!t) throw notFound('Kalender');
+    await db.updateTable('portal_calendar_token').set({ last_used_at: new Date() }).where('id', '=', t.id).execute();
+    const payload = { o: t.organization_id, e: t.email };
     const org = await db.selectFrom('organization').select(['name', 'time_zone']).where('id', '=', payload.o).executeTakeFirst();
     reply.header('content-type', 'text/calendar; charset=utf-8').header('cache-control', 'private, max-age=900');
     if (!org) throw notFound('Kalender');
