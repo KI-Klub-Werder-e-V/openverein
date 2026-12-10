@@ -39,6 +39,8 @@ export function useMenuFlip() {
       // nach unten schiebt das Menü die Seite wenigstens auf.
       if (needed <= above) {
         list.classList.add('menu-up');
+        // Wächst das Menü danach (etwa „Als Ansicht speichern“), scrollt es, statt über den oberen Rand zu wachsen.
+        list.style.maxHeight = `${Math.round(above - 8)}px`;
         return;
       }
       // Es passt nirgends: die größere Seite nehmen und auf die sichtbare Höhe deckeln (eigener Scrollbalken).
