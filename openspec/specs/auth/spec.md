@@ -22,7 +22,7 @@ Das System MUSS (SHALL) Benutzer:innen nur mit E-Mail und Zugangsdaten anmelden 
 - **THEN** fragt das Formular nur nach E-Mail und Passwort (oder einem Einmalcode), nicht nach einem Vereinscode
 
 ### Requirement: TOTP als Pflicht für Finanzrollen
-Das System MUSS (SHALL) die TOTP-Einrichtung für alle Benutzer:innen mit Schreibzugriff auf Beiträge, Rechnungen, SEPA, Bank, Buchhaltung oder Spenden sowie für die Rollen Steuerberater:in und Kassenprüfer:in verlangen; die Pflicht MUSS bei jeder Anmeldung und jeder Anfrage durchgesetzt werden, nicht nur bei der Einrichtung, und die Einrichtung MUSS zehn gehashte Einmal-Wiederherstellungscodes ausgeben.
+Das System MUSS (SHALL) einen zweiten Faktor (TOTP oder Passkey) für alle Benutzer:innen mit Schreibzugriff auf Beiträge, Rechnungen, SEPA, Bank, Buchhaltung oder Spenden sowie für die Rollen Steuerberater:in und Kassenprüfer:in verlangen; die Pflicht MUSS bei jeder Anmeldung und jeder Anfrage durchgesetzt werden, nicht nur bei der Einrichtung, und die Erst-Einrichtung MUSS zehn gehashte Einmal-Wiederherstellungscodes ausgeben.
 
 #### Scenario: Finanzrolle ohne TOTP
 - **WHEN** eine Benutzer:in die Rolle Kassenwart:in erhält und TOTP nicht eingerichtet hat
@@ -36,12 +36,24 @@ Das System MUSS (SHALL) die TOTP-Einrichtung für alle Benutzer:innen mit Schrei
 - **WHEN** ein Wiederherstellungscode einmal benutzt wurde
 - **THEN** schlägt eine erneute Nutzung fehl
 
+#### Scenario: Passkey erfüllt die Finanz-Pflicht
+- **WHEN** eine Benutzer:in mit Finanzrolle nur einen Passkey (kein TOTP) eingerichtet hat
+- **THEN** sind schreibende Finanzaktionen erlaubt, als wäre TOTP eingerichtet
+
+#### Scenario: Anmeldung über das Vereins-Konto mit Passkey als einzigem Faktor
+- **WHEN** ein Zugang, dessen einziger zweiter Faktor ein Passkey ist, sich über das Vereins-Konto (OIDC) anmeldet
+- **THEN** wird die Sitzung erst nach dem zweiten Faktor angelegt, genauso wie nach einem Passwort
+
 ### Requirement: Erneute TOTP-Bestätigung (Step-up) für kritische Aktionen
-Das System MUSS (SHALL) eine TOTP-Bestätigung aus den letzten 10 Minuten verlangen, bevor ein Einzugslauf erzeugt, ein heruntergeladener Einzugslauf freigegeben, die Periodensperre verschoben, Spendenbescheinigungen ausgestellt, API-Token angelegt, Rollen geändert oder der vollständige Datenexport ausgeführt wird.
+Das System MUSS (SHALL) eine Bestätigung des zweiten Faktors (frischer TOTP-Code oder Passkey) aus den letzten 10 Minuten verlangen, bevor ein Einzugslauf erzeugt, ein heruntergeladener Einzugslauf freigegeben, die Periodensperre verschoben, Spendenbescheinigungen ausgestellt, API-Token angelegt, Rollen geändert oder der vollständige Datenexport ausgeführt wird.
 
 #### Scenario: Veralteter zweiter Faktor
 - **WHEN** eine Kassenwart:in, deren letzte TOTP-Prüfung 25 Minuten zurückliegt, die Periodensperre zurückverlegt
 - **THEN** fragt das System vor dem Anwenden der Änderung nach einem frischen TOTP-Code
+
+#### Scenario: Step-up per Passkey
+- **WHEN** eine Benutzer:in eine kritische Aktion per Passkey bestätigt
+- **THEN** gilt der zweite Faktor als frisch bestätigt und die Aktion wird ausgeführt
 
 ### Requirement: Per E-Mail versandte Einmalcodes für Mitglieder
 Das System MUSS (SHALL) Mitgliedern die Anmeldung mit einem 6-stelligen, per E-Mail versandten Code erlauben, der nach 10 Minuten abläuft und 5 Versuche zulässt; der Link in der E-Mail MUSS den Code nur eintragen und für die Anmeldung einen Klick (POST) verlangen, damit Mail-Scanner, die Links vorab abrufen, ihn nicht verbrauchen. Mitglieder DÜRFEN zusätzlich ein Passwort oder einen Passkey festlegen.
@@ -99,11 +111,15 @@ Das System MUSS (SHALL) Admins und Mitglieder per E-Mail mit einer Einmal-Einlad
 - **THEN** lehnt das System ihn ab und bietet die normale Anmeldung an
 
 ### Requirement: Authentifizierungsereignisse werden auditiert
-Das System MUSS (SHALL) Anmeldungen, Abmeldungen, fehlgeschlagene Anmeldungen, Sperren, TOTP-Einrichtung und die Nutzung von Wiederherstellungscodes ins Audit-Protokoll schreiben.
+Das System MUSS (SHALL) Anmeldungen, Abmeldungen, fehlgeschlagene Anmeldungen, Sperren, die Einrichtung des zweiten Faktors (TOTP wie Passkey), das Entfernen eines Passkeys und die Nutzung von Wiederherstellungscodes ins Audit-Protokoll schreiben.
 
 #### Scenario: Fehlgeschlagene Anmeldung protokolliert
 - **WHEN** eine Anmeldung fehlschlägt
 - **THEN** erfasst ein Audit-Ereignis das Konto, die gehashte IP und die Zeit, ohne das versuchte Passwort
+
+#### Scenario: Passkey-Einrichtung protokolliert
+- **WHEN** eine Benutzer:in einen Passkey registriert oder entfernt
+- **THEN** erfasst ein Audit-Ereignis das Konto und die Zeit
 
 ### Requirement: Ersteinrichtung
 Das System MUSS (SHALL) der ersten Besucher:in einer leeren Installation erlauben, in einem Schritt den Verein (Name der Organisation) und das erste Admin-Konto (Name, E-Mail, Passwort mit mindestens 12 Zeichen) anzulegen, sie anzumelden und jede weitere Einrichtung abzulehnen, sobald eine Organisation existiert.
@@ -129,4 +145,65 @@ Das System MUSS (SHALL) einem Admin (mit erneuter Bestätigung (Step-up)) erlaub
 #### Scenario: Verlorenes Handy
 - **WHEN** ein Admin den zweiten Faktor einer Kassenwart:in zurücksetzt, die ihr Handy verloren hat
 - **THEN** enden die Sitzungen der Kassenwart:in, und die nächste Anmeldung fordert sie auf, TOTP erneut einzurichten
+
+### Requirement: MFA des Identitätsanbieters als zweiter Faktor
+Das System MUSS (SHALL), wenn der Betrieb es einschaltet (standardmäßig aus), eine OIDC-Anmeldung als zweiten Faktor anerkennen, deren ID-Token MFA belegt (ein konfigurierter `amr`- oder `acr`-Wert). Eine solche Sitzung MUSS für die TOTP-Pflicht der Finanzrollen als abgesichert gelten, ihre letzte Bestätigung ist `auth_time` des Tokens. Für kritische Aktionen MUSS eine ältere Bestätigung durch eine neue Anmeldung beim Anbieter (`prompt=login`, `max_age=0`) erneuert werden können, die nur für dieselbe Person mit MFA-Nachweis und einer Anmeldezeit der letzten fünf Minuten zählt. Ohne Nachweis MUSS TOTP wie bisher verlangt werden; Passwort-Anmeldungen ändern sich nicht.
+
+#### Scenario: Token belegt MFA
+- **WHEN** die Einstellung an ist und sich eine Kassenwart:in ohne TOTP über OIDC mit `amr` = `pwd` und `hwk` (zwei Faktoren) anmeldet
+- **THEN** erhält sie eine Sitzung mit Zugriff auf Finanzdaten ohne TOTP-Schritt
+
+#### Scenario: Kein Nachweis
+- **WHEN** das ID-Token keinen konfigurierten `amr`- oder `acr`-Wert trägt
+- **THEN** verlangt das System TOTP wie bisher
+
+#### Scenario: Step-up beim Anbieter
+- **WHEN** die Anmeldezeit einer solchen Sitzung älter als zehn Minuten ist und die Person eine kritische Aktion ausführt
+- **THEN** fordert das System eine neue Anmeldung beim Anbieter, und eine Anmeldung einer anderen Person oder mit veralteter `auth_time` bestätigt nicht
+
+### Requirement: Anmeldung und zweiter Faktor mit Passkey
+Das System MUSS (SHALL) Passkeys (WebAuthn/FIDO2) als zweiten Faktor unterstützen: angemeldete Benutzer:innen MÜSSEN Passkeys registrieren, benennen und entfernen können, und eine passwortlose Anmeldung per Passkey MUSS als mit zweitem Faktor bestätigt gelten. Registrierung und Anmeldung MÜSSEN User-Verification verlangen, die Challenge MUSS kurzlebig und einmalig sein, und RP-ID und Herkunft MÜSSEN gegen den Request-Host geprüft werden.
+
+#### Scenario: Passkey registrieren
+- **WHEN** eine angemeldete Benutzer:in ohne zweiten Faktor einen Passkey registriert und mit ihrem Passwort bestätigt
+- **THEN** wird der öffentliche Schlüssel gespeichert, der Zugang gilt als mit zweitem Faktor eingerichtet und es werden zehn Wiederherstellungscodes ausgegeben
+
+#### Scenario: Passwortlose Anmeldung
+- **WHEN** eine Benutzer:in mit registriertem Passkey „Mit Passkey anmelden" wählt und die User-Verification besteht
+- **THEN** wird die Sitzung angelegt und als zweiter Faktor bestätigt, ohne Passwort oder TOTP-Code
+
+#### Scenario: Passkey als zweiter Faktor nach dem Passwort
+- **WHEN** eine Benutzer:in mit zweitem Faktor das Passwort eingibt und danach einen Passkey statt eines TOTP-Codes verwendet
+- **THEN** wird die Sitzung angelegt und als zweiter Faktor bestätigt
+
+#### Scenario: Abgelaufene oder fremde Challenge abgelehnt
+- **WHEN** eine Passkey-Antwort mit abgelaufener, bereits benutzter oder nicht zum Request-Host passender Challenge eintrifft
+- **THEN** lehnt das System die Anmeldung ab und legt keine Sitzung an
+
+#### Scenario: Letzten Passkey entfernen
+- **WHEN** eine Benutzer:in ihren einzigen Passkey entfernt und kein TOTP eingerichtet ist
+- **THEN** gilt der Zugang nicht mehr als mit zweitem Faktor eingerichtet und schreibende Finanzaktionen werden wieder abgelehnt
+
+#### Scenario: Zweiten Faktor eines Zugangs zurücksetzen
+- **WHEN** eine verwaltende Person den zweiten Faktor eines Zugangs zurücksetzt, dessen einziger Faktor ein Passkey ist
+- **THEN** werden auch die Passkeys dieses Zugangs entfernt, sodass er nicht an das verlorene Gerät gebunden bleibt, und die Person richtet einen neuen zweiten Faktor ein
+
+### Requirement: Wiederherstellungscodes gelten für jeden zweiten Faktor
+Das System MUSS (SHALL) Wiederherstellungscodes unabhängig von der Art des zweiten Faktors einlösbar halten: Ein Zugang, dessen einziger zweiter Faktor ein Passkey ist, MUSS sich mit einem seiner Codes anmelden und kritische Aktionen bestätigen können. Ein sechsstelliger Code MUSS ohne eingerichtetes TOTP abgelehnt werden.
+
+#### Scenario: Anmeldung mit Wiederherstellungscode ohne TOTP
+- **WHEN** ein Zugang mit Passkey, aber ohne TOTP, nach dem Passwort einen seiner Wiederherstellungscodes eingibt
+- **THEN** wird die Sitzung angelegt und gilt als mit zweitem Faktor bestätigt
+
+#### Scenario: Sechsstelliger Code ohne Authenticator-App
+- **WHEN** derselbe Zugang einen sechsstelligen Code eingibt
+- **THEN** wird er abgelehnt, weil kein TOTP eingerichtet ist
+
+#### Scenario: Kritische Aktion mit Wiederherstellungscode bestätigen
+- **WHEN** ein Zugang mit Passkey, aber ohne TOTP, eine kritische Aktion bestätigen muss und den Passkey nicht zur Hand hat
+- **THEN** gilt ein Wiederherstellungscode als frische Bestätigung des zweiten Faktors
+
+#### Scenario: Code eines anderen Zugangs
+- **WHEN** ein Wiederherstellungscode eines anderen Zugangs eingegeben wird
+- **THEN** wird er abgelehnt
 

@@ -107,7 +107,7 @@ Das System MUSS (SHALL) Haushalte abbilden mit Name, einer zahlenden Person, die
 - **THEN** verweigert das System dies
 
 ### Requirement: Mitgliederlisten mit facettierter Suche und gespeicherten Ansichten
-Das System MUSS (SHALL) eine tippfehlertolerante globale Suche über Name, Mitgliedsnummer, E-Mail und Ort bieten, Facetten (Status, Gruppe zu einem Datum, Altersbereich, Ein- und Austrittszeitraum, Zahlungsart, Mandatsstatus, Haushalt, offener Saldo über 0, benutzerdefinierte Felder), die über Facetten mit UND und innerhalb einer Facette mit ODER verknüpft werden und als entfernbare Chips erscheinen, die ihren Editor an Ort und Stelle öffnen, eine per Tastatur bedienbare Spaltenauswahl mit Spalten je Benutzer:in sowie private oder mit einer Rolle geteilte gespeicherte Ansichten, die zusammen mit den eingebauten Statusansichten in einer Auswahl angeboten werden und die Rolle nennen, mit der sie geteilt sind; eine geteilte Ansicht MUSS Spalten weglassen, die die betrachtende Person nicht sehen darf; Beitrags-, Zahlungs- und Offener-Betrag-Spalten DÜRFEN NUR für Benutzer:innen mit dem passenden Leserecht für Beiträge, SEPA oder Rechnungen erscheinen; IBANs DÜRFEN NICHT per Fragment durchsuchbar sein, nur per exakter vollständiger IBAN für Benutzer:innen mit IBAN-Recht; die erste Seite von 2.000 Mitgliedern mit 10 Spalten MUSS in unter 500 ms Serverzeit rendern.
+Das System MUSS (SHALL) eine tippfehlertolerante globale Suche über Name, Mitgliedsnummer, E-Mail und Ort bieten, Facetten (Status, Gruppe zu einem Datum, Altersbereich, Ein- und Austrittszeitraum, Zahlungsart, Mandatsstatus, Beitragspflicht, Haushalt, offener Saldo über 0, benutzerdefinierte Felder), die über Facetten mit UND und innerhalb einer Facette mit ODER verknüpft werden, eine per Tastatur bedienbare Spaltenauswahl mit Breite und Sortierung je Benutzer:in sowie private oder mit einer Rolle geteilte gespeicherte Ansichten; eine geteilte Ansicht MUSS Spalten weglassen, die die betrachtende Person nicht sehen darf; IBANs DÜRFEN NICHT per Fragment durchsuchbar sein, nur per exakter vollständiger IBAN für Benutzer:innen mit IBAN-Recht; die erste Seite von 2.000 Mitgliedern mit 10 Spalten MUSS in unter 500 ms Serverzeit rendern.
 
 #### Scenario: Geteilte Ansicht beachtet Berechtigungen
 - **WHEN** ein:e Trainer:in eine geteilte Ansicht mit einer IBAN-Spalte öffnet
@@ -116,6 +116,26 @@ Das System MUSS (SHALL) eine tippfehlertolerante globale Suche über Name, Mitgl
 #### Scenario: Suche nach IBAN-Fragment
 - **WHEN** eine Benutzerin nach `DE89 3704` sucht
 - **THEN** wird über die IBAN kein Mitglied gefunden
+
+#### Scenario: Nach Beitragspflicht filtern
+- **WHEN** ein Mitglied eine zum heutigen Tag gültige Beitragszuordnung (Haupt- oder Zusatzbeitrag) eines wiederkehrenden Beitrags mit effektivem Betrag über 0 € hat, die heute nicht pausiert ist, und ein anderes keine Zuordnung hat
+- **THEN** erscheint das erste im Filter „beitragspflichtig" und das zweite im Filter „beitragsfrei"
+
+#### Scenario: Zugeordneter Beitrag, der 0 € kostet, gilt als beitragsfrei
+- **WHEN** ein Mitglied einen Beitrag zugeordnet hat, dessen effektiver Betrag zum heutigen Tag 0 € ist (etwa durch eine Altersstufe „Kinder frei" oder einen Override von 0 €)
+- **THEN** erscheint es im Filter „beitragsfrei" und nicht in „beitragspflichtig", weil im Beitragslauf keine Rechnung entsteht
+
+#### Scenario: Pausiert, auf 0 € ermäßigt oder einmalig
+- **WHEN** der Beitrag eines Mitglieds heute pausiert ist, eine heute laufende Ermäßigung ihn auf 0 € senkt oder der Beitrag einmalig ist
+- **THEN** erscheint es im Filter „beitragsfrei"; Alter und Preis gelten dabei zum heutigen Tag, nicht zum Beginn des Abrechnungszeitraums
+
+#### Scenario: Nach einem bestimmten Beitrag filtern
+- **WHEN** nach einem bestimmten Beitrag gefiltert wird
+- **THEN** erscheinen nur Mitglieder mit einer aktuell gültigen Zuordnung genau dieses Beitrags
+
+#### Scenario: Beitragspflicht-Facette ohne Beitragsrecht
+- **WHEN** ein Zugang ohne das Recht „Beiträge" nach Beitragspflicht filtert
+- **THEN** lehnt die API die Anfrage mit 403 ab
 
 #### Scenario: Offene Beträge nur mit Rechnungsrecht
 - **WHEN** eine Benutzerin ohne Leserecht für Rechnungen die Mitgliederliste lädt
@@ -209,7 +229,7 @@ Das System MUSS (SHALL) eine gespeicherte Ansicht als Parameter der Liste speich
 - **THEN** wird die Anfrage mit einer Erklärung abgelehnt, weil schon der Filter offenlegen würde, wer Geld schuldet
 
 ### Requirement: Massenaktionen über alle Filterergebnisse
-Das System MUSS (SHALL) Benutzer:innen alle zum aktuellen Filter passenden Mitglieder auswählen lassen, eine Massenaktion nach Anzeige der Änderungen je Mitglied (vorher und nachher, jedes Mitglied abwählbar) bestätigen lassen und Aktionen über mehr als 100 Mitglieder als Hintergrundjob mit Ergebnis je Datensatz ausführen. Ein Probelauf MUSS dieselben Prüfungen wie der echte Lauf durchlaufen, ohne zu schreiben. Massenaktionen MÜSSEN das Hinzufügen zu und Beenden einer Gruppenmitgliedschaft sowie das Ändern der Zahlungsart umfassen; eine Änderung der Zahlungsart braucht Beitrags-Schreibrechte, schreibt ein Audit-Ereignis je Mitglied und lässt sich mit derselben Aktion und den vorherigen Werten rückgängig machen.
+Das System MUSS (SHALL) Benutzer:innen alle zum aktuellen Filter passenden Mitglieder auswählen lassen, eine Massenaktion nach Anzeige der Änderungen je Mitglied (vorher und nachher, jedes Mitglied abwählbar) bestätigen lassen und Aktionen über mehr als 100 Mitglieder als Hintergrundjob mit Ergebnis je Datensatz ausführen. Ein Probelauf MUSS dieselben Prüfungen wie der echte Lauf durchlaufen, ohne zu schreiben. Massenaktionen MÜSSEN das Hinzufügen zu und Beenden einer Gruppenmitgliedschaft, das Ändern der Zahlungsart und das Zuordnen eines aktiven Beitrags ab einem Datum umfassen; Zahlungsart und Beitrag brauchen Beitrags-Schreibrechte mit eingerichtetem zweitem Faktor (Mitglieder-Leserechte genügen), Gruppenaktionen Mitglieder-Schreibrechte; beide schreiben ein Audit-Ereignis je Mitglied. Eine Änderung der Zahlungsart lässt sich mit derselben Aktion und den vorherigen Werten rückgängig machen, eine Beitragszuordnung durch Löschen der angelegten Zuordnungen, solange nicht abgerechnet ist; das Rückgängig gilt für Läufe ohne Hintergrundaufgabe. Mitglieder, die den Beitrag zu dem Datum schon haben oder bei einem Hauptbeitrag schon einen anderen Hauptbeitrag haben, MÜSSEN mit Grund übersprungen werden.
 
 #### Scenario: Große Auswahl
 - **WHEN** ein Admin 101 gefilterte Mitglieder einer Gruppe hinzufügt
@@ -222,6 +242,18 @@ Das System MUSS (SHALL) Benutzer:innen alle zum aktuellen Filter passenden Mitgl
 #### Scenario: Zahlungsart ohne Beitragsrechte
 - **WHEN** eine Benutzerin mit Mitglieder-, aber ohne Beitrags-Schreibrechte die Zahlungsart per Massenaktion ändert
 - **THEN** wird die Anfrage abgelehnt
+
+#### Scenario: Beitrag vielen Mitgliedern zuordnen
+- **WHEN** die Kasse drei Mitgliedern ohne Hauptbeitrag und einem mit Hauptbeitrag den Hauptbeitrag „Erwachsene“ ab 01.01. zuordnet
+- **THEN** erhalten die drei je eine Zuordnung ab 01.01. mit Audit-Ereignis, und das vierte wird mit dem Grund „schon ein Hauptbeitrag“ übersprungen
+
+#### Scenario: Stillgelegter Beitrag
+- **WHEN** jemand per Massenaktion einen stillgelegten Beitrag zuordnet
+- **THEN** wird die Anfrage mit 409 abgelehnt und nichts gespeichert
+
+#### Scenario: Kasse ohne Mitglieder-Schreibrechte
+- **WHEN** die Kasse mit Mitglieder-Leserechten und Beitrags-Schreibrechten einen Beitrag per Massenaktion zuordnet
+- **THEN** wird er zugeordnet, eine Gruppenaktion derselben Person aber abgelehnt
 
 ### Requirement: Jährliche Bestandserhebung für den Sportbund
 Das System MUSS (SHALL) die Mitglieder zum 1. Januar eines gewählten Jahres nach Altersstufe und Geschlecht melden, für den ganzen Verein und je Abteilung, anhand von Ein- und Austrittsdatum statt des heutigen Status.
@@ -365,4 +397,19 @@ The system SHALL list every required person and every person with a record, filt
 #### Scenario: Not permitted
 - **WHEN** a user whose roles grant no `proofs` access opens the list or a member's records
 - **THEN** the system answers 403 and the member detail shows no police check section or warning
+
+### Requirement: Wählbare Spalten in Liste und Export
+Das System MUSS (SHALL) in der Mitgliederliste neben den bisherigen Spalten E-Mail, Telefon, Geburtsdatum, Straße, PLZ, Land, Austritt, IBAN und jedes nicht archivierte eigene Feld als Spalte anbieten, die gewählten Spalten in einer von der Benutzerin festgelegten Reihenfolge zeigen und den CSV-Export auf Wunsch mit genau diesen Spalten in dieser Reihenfolge (plus Name) erzeugen. Eingeschränkte Felder, sensible eigene Felder und Finanzspalten MÜSSEN dabei serverseitig nach denselben Rechten wie bisher weggelassen werden. Eine IBAN DARF NUR mit SEPA-Leserecht im Bereich des Mitglieds, ohne IBAN-Einschränkung und mit eingerichtetem zweitem Faktor erscheinen, in der Liste maskiert, im Export vollständig.
+
+#### Scenario: Export mit gewählten Spalten
+- **WHEN** eine Benutzerin die Spalten E-Mail, ein eigenes Feld und IBAN in dieser Reihenfolge exportiert
+- **THEN** enthält die CSV Nachname, Vorname, Firma, E-Mail, das eigene Feld und IBAN in dieser Reihenfolge, und das Audit-Protokoll nennt die Spalten
+
+#### Scenario: IBAN ohne zweiten Faktor
+- **WHEN** eine Benutzerin mit SEPA-Leserecht, aber ohne eingerichteten zweiten Faktor die IBAN-Spalte wählt
+- **THEN** bleibt die Spalte in Liste und Export leer bzw. fehlt
+
+#### Scenario: Eingeschränkte Felder
+- **WHEN** die Steuerberatung E-Mail, Telefon, Geburtsdatum und IBAN exportiert
+- **THEN** enthält die CSV nur Name und die übrigen gewählten Spalten
 
