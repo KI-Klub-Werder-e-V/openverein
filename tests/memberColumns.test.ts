@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -55,6 +55,27 @@ describe('member list columns and export (#164)', () => {
     const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Trainer:in', [fb]) });
     expect((await trainer.get('/members')).body.items[0]).not.toHaveProperty('ibanMasked');
     expect(String((await trainer.get('/members/export.csv?columns=iban,email')).body).replace(/^\uFEFF/, '').split('\r\n')[0]).toBe('Nachname;Vorname;Firma;E-Mail');
+  });
+
+  it('Review: a second role without SEPA rights does not lift the IBAN restriction; headers are escaped and not cached', async () => {
+    const { fb } = await setup();
+    const roles = (await admin.get('/roles')).body as { id: string; name: string }[];
+    const id = (n: string) => roles.find((r) => r.name === n)!.id;
+    const created = await admin.post('/users', { name: 'Doppelrolle', email: 'doppel@example.org', grants: [{ roleId: id('Steuerberatung'), scopeGroupIds: null }, { roleId: id('Trainer:in'), scopeGroupIds: [fb] }] });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const res = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token: created.body.inviteToken, password: 'ein-sehr-langes-passwort' } });
+    const cookie = `ov_session=${res.cookies.find((c) => c.name === 'ov_session')!.value}`;
+    await enrollTotp(ctx.app, cookie);
+    const both = client(ctx.app, { cookie });
+    expect((await both.get('/members')).body.items[0]).not.toHaveProperty('ibanMasked');
+    const csv = await both.get('/members/export.csv?columns=iban,nr');
+    expect(String(csv.body)).not.toContain(IBAN);
+    expect(csv.headers['cache-control']).toBe('private, no-store');
+
+    const formula = (await admin.post('/custom-fields', { key: 'formel', label: '=HYPERLINK("x");Spalte', type: 'text' })).body.id as string;
+    const head = String((await admin.get(`/members/export.csv?columns=custom:${formula}`)).body).replace(/^\uFEFF/, '').split('\r\n')[0];
+    expect(head.startsWith('Nachname;Vorname;Firma;"')).toBe(true);
+    expect(head).not.toMatch(/;=HYPERLINK/);
   });
 
   it('shows IBANs only after a second factor is set up, even where the role does not require one', async () => {

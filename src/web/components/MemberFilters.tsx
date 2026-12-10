@@ -322,16 +322,19 @@ export type ColumnKey = (typeof COLUMNS)[number]['key'] | `custom:${string}`;
 const DEFAULT_COLUMNS: ColumnKey[] = ['nr', 'groups', 'status', 'fee', 'payment', 'open'];
 const STORE = 'ov.members.columns';
 
+/** Columns that show a restrictable field: offered only when the user may see it. */
+const RESTRICTED_BY: Partial<Record<string, string>> = { email: 'email', phone: 'phone', birth: 'birth_date', iban: 'iban' };
+
 export function useColumns(me: Me) {
   const fields = useCustomFields();
   const allowed: { key: ColumnKey; label: string }[] = [
-    ...COLUMNS.filter((c) => !('perm' in c) || (me.permissions[c.perm] ?? 'none') !== 'none'),
+    ...COLUMNS.filter((c) => (!('perm' in c) || (me.permissions[c.perm] ?? 'none') !== 'none') && !me.restricted.includes(RESTRICTED_BY[c.key] ?? '') && (c.key !== 'iban' || me.mfa.enrolled)),
     ...(fields.data ?? []).filter((f) => !f.archived).map((f) => ({ key: `custom:${f.id}` as const, label: f.label })),
   ];
   const [chosen, setChosen] = useState<ColumnKey[]>(() => {
     try {
       const v = JSON.parse(localStorage.getItem(STORE) ?? 'null');
-      return Array.isArray(v) ? v : DEFAULT_COLUMNS;
+      return Array.isArray(v) ? [...new Set(v as ColumnKey[])] : DEFAULT_COLUMNS;
     } catch {
       return DEFAULT_COLUMNS;
     }

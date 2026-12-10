@@ -200,7 +200,9 @@ function invoiceInScope(actor: Actor, today: string) {
 const seesMoney = (actor: Actor, m: 'fees' | 'sepa' | 'invoices') => can(actor, m, 'read') && !(actor.mfa?.required && !actor.mfa.enrolled);
 /** IBANs in lists and exports: SEPA read rights, IBAN not restricted, and a second factor set up even where the role does not require one (#164). */
 // Fails closed: an actor without second-factor state (API key) sees no IBAN.
-const seesIban = (actor: Actor) => seesMoney(actor, 'sepa') && !restrictedFields(actor).has('iban') && actor.mfa?.enrolled === true;
+// Per grant, not per actor: only grants that read SEPA and do not restrict the IBAN open it, each within its own scope.
+const ibanActor = (actor: Actor): Actor => ({ ...actor, grants: actor.grants.filter((g) => g.permissions.sepa && g.permissions.sepa !== 'none' && !g.restricted.includes('iban')) });
+const seesIban = (actor: Actor) => seesMoney(actor, 'sepa') && actor.mfa?.enrolled === true && ibanActor(actor).grants.length > 0;
 /** The active mandate's encrypted IBAN; the household payer's mandate counts for its members. */
 const mandateIban = sql<string | null>`(select s.iban_encrypted from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id) order by s.signed_on desc limit 1)`;
 
@@ -220,6 +222,7 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string, iba
     sql<boolean>`${applyScope(actor, today, 'read', 'fees')(eb)}`.as('in_fees'),
     sql<boolean>`${applyScope(actor, today, 'read', 'sepa')(eb)}`.as('in_sepa'),
     sql<boolean>`${applyScope(actor, today, 'read', 'invoices')(eb)}`.as('in_invoices'),
+    sql<boolean>`${applyScope(ibanActor(actor), today, 'read', 'sepa')(eb)}`.as('in_iban'),
     'member.payment_method',
     // The main fee running today; the household payer's mandate counts for its members (as in the warnings).
     eb.selectFrom('fee_assignment as a').innerJoin('fee_plan as p', 'p.id', 'a.fee_plan_id').select('p.name').whereRef('a.member_id', '=', 'member.id').where('a.valid_from', '<=', today).where((w) => w.or([w('a.valid_to', 'is', null), w('a.valid_to', '>=', today)])).orderBy('a.is_main', 'desc').orderBy('a.valid_from').limit(1).as('fee_plan'),
@@ -232,7 +235,7 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string, iba
     out.set(r.id, {
       ...(fees && r.in_fees ? { feePlan: r.fee_plan ?? null, paymentMethod: r.payment_method } : {}),
       ...(sepa && r.in_sepa ? { mandate: r.has_mandate ? 'active' : 'none' } : {}),
-      ...(iban && r.in_sepa ? (ibanAs === 'full' ? { iban: r.iban_encrypted ? decrypt(r.iban_encrypted) : null } : { ibanMasked: r.iban_encrypted ? maskIban(decrypt(r.iban_encrypted)) : null }) : {}),
+      ...(iban && r.in_iban ? (ibanAs === 'full' ? { iban: r.iban_encrypted ? decrypt(r.iban_encrypted) : null } : { ibanMasked: r.iban_encrypted ? maskIban(decrypt(r.iban_encrypted)) : null }) : {}),
       ...(invoices && r.in_invoices ? { openCents: Number(r.open_cents) } : {}),
     } as ExportMoney);
   }
@@ -335,9 +338,9 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       ...(await fieldsFor(db, actor)).map((f): [string, string, (r: (typeof rows)[number]) => unknown] => [f.label, '', (r) => customText(f.type, (r.custom as Record<string, unknown>)[f.id])]),
     ];
     const visible = columns.filter(([, field]) => !field || !hidden.has(field));
-    const lines = [visible.map(([h]) => h).join(';'), ...rows.map((r) => visible.map(([, , get]) => csvCell(get(r))).join(';'))];
+    const lines = [visible.map(([h]) => csvCell(h)).join(';'), ...rows.map((r) => visible.map(([, , get]) => csvCell(get(r))).join(';'))];
     await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { filter: req.query, columns: visible.map(([h]) => h), rows: rows.length } });
-    reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="mitglieder-${today}.csv"`);
+    reply.header('content-type', 'text/csv; charset=utf-8').header('cache-control', 'private, no-store').header('content-disposition', `attachment; filename="mitglieder-${today}.csv"`);
     return '﻿' + lines.join('\r\n') + '\r\n';
   });
 
