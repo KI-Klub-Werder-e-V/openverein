@@ -452,17 +452,25 @@ describe('Beitragspflicht-Filter', () => {
     for (const m of [paused, reduced, half]) expect((await admin.post(`/members/${m.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
     expect((await admin.post(`/members/${oneOff.id}/fee-assignments`, { feePlanId: once.body.id, validFrom: '2024-01-01' })).status).toBe(201);
     const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();
-    const adjust = async (memberId: string, v: { kind: 'pause' | 'reduction'; reduction_percent?: number }) => {
+    const adjust = async (memberId: string, v: { kind: 'pause' | 'reduction'; reduction_percent?: number; reduction_cents?: number }) => {
       const fa = await ctx.db.selectFrom('fee_assignment').select('id').where('member_id', '=', memberId).executeTakeFirstOrThrow();
       await ctx.db.insertInto('fee_adjustment').values({ organization_id: org.id, assignment_id: fa.id, starts_on: '2020-01-01', ends_on: '2099-12-31', reason: 'Test', ...v }).execute();
     };
     await adjust(paused.id, { kind: 'pause' });
     await adjust(reduced.id, { kind: 'reduction', reduction_percent: 100 });
     await adjust(half.id, { kind: 'reduction', reduction_percent: 50 });
+    const fixed = await member({ firstName: 'Fritz', lastName: 'Fest' });
+    expect((await admin.post(`/members/${fixed.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    await adjust(fixed.id, { kind: 'reduction', reduction_cents: 6000 });
+    // Left the club, but the assignment was never ended: the engine bills nothing after the exit.
+    const left = await member({ firstName: 'Lea', lastName: 'Weg' });
+    expect((await admin.post(`/members/${left.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    await ctx.db.updateTable('member').set({ exit_date: '2025-01-31' }).where('id', '=', left.id).execute();
 
     expect(ids(await admin.get('/members?fee=active'))).toEqual([half.id]);
     const none = ids(await admin.get('/members?fee=none'));
-    for (const m of [paused, reduced, oneOff]) expect(none).toContain(m.id);
+    for (const m of [paused, reduced, oneOff, fixed]) expect(none).toContain(m.id);
+    expect(ids(await admin.get('/members?fee=active&includeFormer=true'))).not.toContain(left.id);
   });
 
   it('falls back to the base amount without a birth date, and is beitragsfrei when no price version applies yet', async () => {

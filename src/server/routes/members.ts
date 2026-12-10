@@ -169,7 +169,8 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
         order by r.starts_on desc limit 1
       ) red on true
       where fa.member_id = member.id and v.interval_months is not null
-        and coalesce(fa.first_period_start, fa.valid_from) <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date)
+        and member.status not in ('applicant', 'rejected') and (member.exit_date is null or member.exit_date >= ${today}::date)
+        and greatest(coalesce(fa.first_period_start, fa.valid_from), fa.valid_from) <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date)
         and not exists (select 1 from fee_adjustment pa where pa.assignment_id = fa.id and pa.kind = 'pause' and ${today}::date between pa.starts_on and pa.ends_on)
         and case
           when red.reduction_percent is not null then round(a.cents * (100 - red.reduction_percent) / 100.0)
