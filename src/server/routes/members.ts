@@ -139,20 +139,20 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
   if (q.email === 'undeliverable') query = query.where(blocked);
   if (q.openBalance) query = query.where(sql<boolean>`exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)})`);
   if (q.fee === 'active' || q.fee === 'none') {
-    // Beitragspflicht = a fee actually falls due today: for the current main assignment, the effective amount
-    // (override, else the age bracket matching the age today, else the plan's current base amount) is > 0.
-    // Mirrors the fee engine's per-member amount (src/server/fees/engine.ts); household discounts, which only
-    // apply on the invoice, are not considered here. A one-off/calendar price with no version today → no fee.
+    // Beitragspflicht = a fee falls due today: some current assignment (main or add-on) of a recurring plan, not
+    // paused today, whose effective amount is > 0 — override, else the age bracket matching the age today, else the
+    // plan's current base amount, less a reduction running today (as src/server/fees/engine.ts `reduce`). The engine
+    // takes age and price at the start of each billing period; this filter takes them today. Household discounts,
+    // which only apply on the invoice, are not considered. A one-off plan, or no price version today → no fee.
     const owes = sql<boolean>`exists (
       select 1 from fee_assignment fa
       cross join lateral (
-        select pv.amount_cents, pv.age_brackets from fee_plan_version pv
+        select pv.amount_cents, pv.age_brackets, pv.interval_months from fee_plan_version pv
         where pv.fee_plan_id = fa.fee_plan_id and pv.valid_from <= ${today}::date
         order by pv.valid_from desc limit 1
       ) v
-      where fa.member_id = member.id and fa.is_main
-        and fa.valid_from <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date)
-        and coalesce(
+      cross join lateral (
+        select coalesce(
           fa.override_cents,
           (select (b->>'amountCents')::int from jsonb_array_elements(v.age_brackets) b
             where person.birth_date is not null
@@ -161,7 +161,21 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
                   <= (b->>'upToAge')::int
             order by (b->>'upToAge')::int asc limit 1),
           v.amount_cents
-        ) > 0
+        ) as cents
+      ) a
+      left join lateral (
+        select r.reduction_cents, r.reduction_percent from fee_adjustment r
+        where r.assignment_id = fa.id and r.kind = 'reduction' and ${today}::date between r.starts_on and r.ends_on
+        order by r.starts_on desc limit 1
+      ) red on true
+      where fa.member_id = member.id and v.interval_months is not null
+        and coalesce(fa.first_period_start, fa.valid_from) <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date)
+        and not exists (select 1 from fee_adjustment pa where pa.assignment_id = fa.id and pa.kind = 'pause' and ${today}::date between pa.starts_on and pa.ends_on)
+        and case
+          when red.reduction_percent is not null then round(a.cents * (100 - red.reduction_percent) / 100.0)
+          when red.reduction_cents is not null then greatest(0, a.cents - red.reduction_cents)
+          else a.cents
+        end > 0
     )`;
     query = query.where(q.fee === 'active' ? owes : sql<boolean>`not ${owes}`);
   } else if (q.fee) {

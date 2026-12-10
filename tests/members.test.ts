@@ -431,17 +431,38 @@ describe('Beitragspflicht-Filter', () => {
     expect(none).toContain(future.id);
   });
 
-  it('ignores add-on (non-main) assignments for liability but keeps them in the plan filter', async () => {
+  it('counts add-on assignments too, as the fee engine bills every assignment', async () => {
     const plan = await admin.post('/fee-plans', { name: 'Zusatz', version: { validFrom: '2020-01-01', amountCents: 5000, intervalMonths: 12 } });
     expect(plan.status).toBe(201);
     const addon = await member({ firstName: 'Zoe', lastName: 'Zusatz' });
     expect((await admin.post(`/members/${addon.id}/fee-assignments`, { feePlanId: plan.body.id, isMain: false, validFrom: '2024-01-01' })).status).toBe(201);
 
-    // No main fee → not beitragspflichtig, even though 50 € are assigned.
-    expect((await admin.get('/members?fee=active')).body.total).toBe(0);
-    expect(ids(await admin.get('/members?fee=none'))).toContain(addon.id);
-    // The specific-plan filter is assignment-based and includes add-ons.
+    expect(ids(await admin.get('/members?fee=active'))).toEqual([addon.id]);
     expect(ids(await admin.get(`/members?fee=${plan.body.id}`))).toEqual([addon.id]);
+  });
+
+  it('Review: a fee paused or reduced to 0 today, or a one-off plan, is beitragsfrei', async () => {
+    const plan = await admin.post('/fee-plans', { name: 'Jahresbeitrag', version: { validFrom: '2020-01-01', amountCents: 6000, intervalMonths: 12 } });
+    const once = await admin.post('/fee-plans', { name: 'Aufnahmegebühr', version: { validFrom: '2020-01-01', amountCents: 2000, intervalMonths: null } });
+    expect(once.status, JSON.stringify(once.body)).toBe(201);
+    const paused = await member({ firstName: 'Paula', lastName: 'Pause' });
+    const reduced = await member({ firstName: 'Rudi', lastName: 'Rabatt' });
+    const half = await member({ firstName: 'Hanna', lastName: 'Halb' });
+    const oneOff = await member({ firstName: 'Olaf', lastName: 'Einmal' });
+    for (const m of [paused, reduced, half]) expect((await admin.post(`/members/${m.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    expect((await admin.post(`/members/${oneOff.id}/fee-assignments`, { feePlanId: once.body.id, validFrom: '2024-01-01' })).status).toBe(201);
+    const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();
+    const adjust = async (memberId: string, v: { kind: 'pause' | 'reduction'; reduction_percent?: number }) => {
+      const fa = await ctx.db.selectFrom('fee_assignment').select('id').where('member_id', '=', memberId).executeTakeFirstOrThrow();
+      await ctx.db.insertInto('fee_adjustment').values({ organization_id: org.id, assignment_id: fa.id, starts_on: '2020-01-01', ends_on: '2099-12-31', reason: 'Test', ...v }).execute();
+    };
+    await adjust(paused.id, { kind: 'pause' });
+    await adjust(reduced.id, { kind: 'reduction', reduction_percent: 100 });
+    await adjust(half.id, { kind: 'reduction', reduction_percent: 50 });
+
+    expect(ids(await admin.get('/members?fee=active'))).toEqual([half.id]);
+    const none = ids(await admin.get('/members?fee=none'));
+    for (const m of [paused, reduced, oneOff]) expect(none).toContain(m.id);
   });
 
   it('falls back to the base amount without a birth date, and is beitragsfrei when no price version applies yet', async () => {

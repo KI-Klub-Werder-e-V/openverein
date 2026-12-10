@@ -12,12 +12,16 @@ Das System MUSS (SHALL) eine tippfehlertolerante globale Suche über Name, Mitgl
 - **THEN** wird über die IBAN kein Mitglied gefunden
 
 #### Scenario: Nach Beitragspflicht filtern
-- **WHEN** ein Mitglied eine zum heutigen Tag gültige Haupt-Beitragszuordnung mit effektivem Betrag über 0 € hat und ein anderes keine Zuordnung hat
+- **WHEN** ein Mitglied eine zum heutigen Tag gültige Beitragszuordnung (Haupt- oder Zusatzbeitrag) eines wiederkehrenden Beitrags mit effektivem Betrag über 0 € hat, die heute nicht pausiert ist, und ein anderes keine Zuordnung hat
 - **THEN** erscheint das erste im Filter „beitragspflichtig" und das zweite im Filter „beitragsfrei"
 
 #### Scenario: Zugeordneter Beitrag, der 0 € kostet, gilt als beitragsfrei
 - **WHEN** ein Mitglied einen Beitrag zugeordnet hat, dessen effektiver Betrag zum heutigen Tag 0 € ist (etwa durch eine Altersstufe „Kinder frei" oder einen Override von 0 €)
 - **THEN** erscheint es im Filter „beitragsfrei" und nicht in „beitragspflichtig", weil im Beitragslauf keine Rechnung entsteht
+
+#### Scenario: Pausiert, auf 0 € ermäßigt oder einmalig
+- **WHEN** der Beitrag eines Mitglieds heute pausiert ist, eine heute laufende Ermäßigung ihn auf 0 € senkt oder der Beitrag einmalig ist
+- **THEN** erscheint es im Filter „beitragsfrei"; Alter und Preis gelten dabei zum heutigen Tag, nicht zum Beginn des Abrechnungszeitraums
 
 #### Scenario: Nach einem bestimmten Beitrag filtern
 - **WHEN** nach einem bestimmten Beitrag gefiltert wird
