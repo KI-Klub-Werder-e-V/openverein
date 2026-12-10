@@ -28,7 +28,9 @@ async function currentActor(db: Db, job: Job, lock = false): Promise<Actor> {
   // The second factor as it is now, as for a session: a reset second factor closes finance data to the job too. No
   // fresh confirmation (`at`): a job never passes a step-up check.
   const demo = config.demoMode || user.is_demo;
-  const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at || user.passkey_count > 0, at: null };
+  // A person whose second factor is the provider's MFA (#140) counts while the operator trusts it and such a session is open.
+  const oidc = config.oidcTrustMfa && !!(await db.selectFrom('session').select('token_hash').where('user_id', '=', user.id).where('mfa_oidc', '=', true).where('expires_at', '>', new Date()).executeTakeFirst());
+  const mfa = { required: !demo && mfaRequired(grants), enrolled: demo || !!user.totp_enabled_at || user.passkey_count > 0 || oidc, at: null };
   if (!job.token_id) return { kind: 'user', id: user.id, userId: user.id, name: user.name, organizationId: job.organization_id, grants, mfa };
   // Started by an agent: its token's narrowed rights, and a revoked or expired token stops the job.
   const q = db.selectFrom('personal_token').selectAll().where('id', '=', job.token_id).where('revoked_at', 'is', null).where('expires_at', '>', new Date());
