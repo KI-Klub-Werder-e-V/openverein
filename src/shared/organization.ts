@@ -53,6 +53,9 @@ export const organization = z.object({
   /** club colours as #rrggbb; null = OpenVerein default */
   brandPrimary: z.string().nullable(),
   brandSecondary: z.string().nullable(),
+  /** shown instead of "OpenVerein" on sign-in pages, in the portal and in window titles; null = club name */
+  portalName: z.string().nullable(),
+  hasLogo: z.boolean(),
 });
 export type Organization = z.infer<typeof organization>;
 
@@ -112,6 +115,7 @@ export const organizationPatch = z.object({
   einvoiceContactPhone: optText(40),
   brandPrimary: brandColor(BRAND_INK.primary),
   brandSecondary: brandColor(BRAND_INK.secondary),
+  portalName: optText(60),
   mailReplyTo: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254).nullish().or(z.literal('').transform(() => null)).optional(),
   creditorId: z.preprocess((v) => (typeof v === 'string' ? v.replace(/\s+/g, '').toUpperCase() : v), z.string().max(35).nullish().transform((v) => (v === '' ? null : v)).refine((v) => !v || isValidCreditorId(v), 'Diese Gläubiger-ID ist nicht gültig (Prüfziffer).')).optional(),
   dunningLevels: z

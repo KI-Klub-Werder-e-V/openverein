@@ -22,8 +22,7 @@ import { memberTokenCreate, personalToken, tokenCreated } from '../../shared/age
 import { assertRoom, newToken, tokenList } from '../agents/tokens.ts';
 import { checkRequest, consentInput, consentView, decide, hostBase } from '../agents/oauth.ts';
 import type { ChangeField, Db, ParticipationStatus } from '../db.ts';
-import { getBlob, putBlob } from '../files/store.ts';
-import { deleteChain, deletionBlocker, lockChain } from '../files/chain.ts';
+import { dropFile, getBlob, putBlob } from '../files/store.ts';
 import { imageTypeOf, profileOf, saveProfile, setPhoto, stripPhotoMetadata } from '../profiles/service.ts';
 import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, profileDto, profileInput } from '../../shared/profiles.ts';
 import { notFound, Problem } from '../http/problem.ts';
@@ -599,13 +598,6 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return reply.header('content-type', f.mime_type).header('x-content-type-options', 'nosniff').header('cache-control', 'private, no-store').send(await getBlob(f.sha256));
   });
 
-  /** A replaced or removed photo goes, unless something keeps it (legal hold); says whether it went. */
-  async function dropFile(tx: Db, fileId: string) {
-    const chain = await lockChain(tx, fileId);
-    if (!chain || deletionBlocker(chain, await orgToday(tx, chain[0]!.organization_id))) return false;
-    await deleteChain(tx, chain);
-    return true;
-  }
 
   app.post('/portal/expenses', { schema: { tags, summary: 'Auslage zur Erstattung einreichen', security: [], body: expenseClaimInput, response: { 201: z.object({ id: z.uuid() }) } } }, async (req, reply) => {
     const u = await portalUser(req, reply);

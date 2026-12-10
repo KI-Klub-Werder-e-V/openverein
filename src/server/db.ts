@@ -60,6 +60,8 @@ export interface OrganizationTable {
   einvoice_contact_phone: string | null;
   brand_primary: string | null;
   brand_secondary: string | null;
+  portal_name: string | null;
+  logo_file_id: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
   work_hours_required: string | null;
@@ -772,7 +774,7 @@ export interface FileTable {
   legal_hold: Generated<boolean>;
   previous_id: string | null;
   superseded_at: Date | null;
-  purpose: Generated<'document' | 'receipt' | 'export' | 'photo' | 'signature'>;
+  purpose: Generated<'document' | 'receipt' | 'export' | 'photo' | 'signature' | 'logo'>;
   uploaded_by: string | null;
   created_at: Generated<Date>;
   temporary_since: Generated<Date | null>;

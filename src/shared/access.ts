@@ -97,6 +97,8 @@ export const ACTION_LABEL: Record<string, string> = {
   'person.exported': 'Auskunft erstellt',
   'person.created': 'Person angelegt',
   'organization.update': 'Vereinsdaten geändert',
+  'organization.logo_set': 'Vereinslogo hochgeladen',
+  'organization.logo_deleted': 'Vereinslogo entfernt',
   'auth.login': 'Angemeldet',
   'auth.login_failed': 'Anmeldung fehlgeschlagen',
   'auth.login_locked': 'Anmeldung gesperrt',
