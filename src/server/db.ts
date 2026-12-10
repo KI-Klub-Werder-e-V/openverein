@@ -1,4 +1,4 @@
-import { Kysely, PostgresDialect, type Generated, type ColumnType, type Selectable } from 'kysely';
+import { Kysely, PostgresDialect, sql, type Generated, type ColumnType, type Selectable } from 'kysely';
 import type { SystemTemplateKey } from '../shared/mail.ts';
 import pg from 'pg';
 
@@ -1614,4 +1614,12 @@ export interface MemberProfileLinkTable {
   label: string;
   url: string;
   position: Generated<number>;
+}
+
+/**
+ * The values of a PATCH's UPDATE. With nothing to change (an empty body) it sets `id = id`: an empty SET is invalid
+ * SQL, and this way the handler still finds the row and answers with it unchanged.
+ */
+export function orUnchanged<T extends object>(values: T): T {
+  return Object.keys(values).length ? values : ({ id: sql`id` } as unknown as T);
 }
