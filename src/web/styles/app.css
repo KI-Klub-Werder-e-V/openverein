@@ -1364,7 +1364,7 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
   background: none; border: 0; border-radius: var(--radius);
   color: var(--rail-ink-muted); cursor: pointer;
 }
-.rail-toggle:hover { color: var(--rail-ink); background: rgb(255 255 255 / 0.06); }
+.rail-toggle:hover { color: var(--rail-ink); background: color-mix(in srgb, var(--rail-ink) 6%, transparent); }
 .rail-icon-collapsed { display: none; }
 /* The action colour has too little contrast on Hallenblau (2.3:1); on the rail the focus ring uses the rail ink. */
 .rail :focus-visible { outline-color: var(--rail-ink); }
@@ -1379,9 +1379,13 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
   .shell[data-rail='collapsed'] .rail-search,
   .shell[data-rail='collapsed'] .rail-link { justify-content: center; padding: 0; }
   .shell[data-rail='collapsed'] .rail-group { padding: var(--s-3) var(--s-2) var(--s-2); }
-  .shell[data-rail='collapsed'] .rail-group::before { content: ''; display: block; height: 1px; background: rgb(233 239 246 / 0.14); }
-  .shell[data-rail='collapsed'] .rail-count { position: absolute; top: 2px; right: 4px; margin: 0; font-size: var(--text-xs); line-height: 1; padding: 2px var(--s-1); border-radius: var(--radius); background: var(--rail-raised); }
+  .shell[data-rail='collapsed'] .rail-group::before { content: ''; display: block; height: 1px; background: color-mix(in srgb, var(--rail-ink) 14%, transparent); }
+  /* The count sits on the icon's corner in rail ink, readable on the plain and on the current (raised) entry. */
+  .shell[data-rail='collapsed'] .rail .rail-count { position: absolute; top: 1px; right: 1px; margin: 0; min-width: 16px; text-align: center; font-size: var(--text-xs); line-height: 1; padding: 2px var(--s-1); border-radius: var(--radius); background: var(--rail-ink); color: var(--rail); }
   .shell[data-rail='collapsed'] .rail-foot { flex-direction: column; padding-inline: 0; }
   .shell[data-rail='collapsed'] .rail-icon-collapsed { display: inline; }
-  .shell[data-rail='collapsed'] .rail-foot button { display: inline-flex; align-items: center; min-height: var(--control-h); }
+  .shell[data-rail='collapsed'] .rail-foot { align-items: stretch; gap: 2px; }
+  .shell[data-rail='collapsed'] .rail-foot a,
+  .shell[data-rail='collapsed'] .rail-foot button { display: flex; align-items: center; justify-content: center; min-height: var(--control-h); border-radius: var(--radius); }
+  .shell[data-rail='collapsed'] .rail-foot a[aria-current='page'] { background: var(--rail-raised); color: #fff; }
 }

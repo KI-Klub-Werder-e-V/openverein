@@ -28,6 +28,12 @@ test('rail: folds to an icon strip, keeps working and remembers it; pages use th
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Menü' })).toHaveAttribute('aria-expanded', 'false');
+  // Phones keep the bottom tab bar, whatever was chosen on the desktop.
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(page.getByRole('navigation', { name: 'Hauptbereiche' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toBeHidden();
+  expect((await page.locator('.page').boundingBox())!.x).toBeLessThan(40);
+  await page.setViewportSize({ width: 1280, height: 900 });
   if (process.env.SHOTS) {
     for (const w of [768, 1280]) {
       await page.setViewportSize({ width: w, height: 900 });

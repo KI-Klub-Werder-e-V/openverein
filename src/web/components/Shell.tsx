@@ -18,18 +18,27 @@ import { Sheet } from './Sheet.tsx';
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 /** Remembered per device: whoever folds the rail away on a small laptop wants it folded on the next visit too. */
 const RAIL_KEY = 'ov.rail-collapsed';
+/** Storage can be blocked (strict privacy settings): then the choice simply lasts for this visit. */
+function railStored(): boolean {
+  try { return localStorage.getItem(RAIL_KEY) === '1'; } catch { return false; }
+}
+function storeRail(collapsed: boolean) {
+  try {
+    if (collapsed) localStorage.setItem(RAIL_KEY, '1');
+    else localStorage.removeItem(RAIL_KEY);
+  } catch { /* not remembered, still applied */ }
+}
 
 export function Shell({ me, demo }: { me: Me; demo: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const qc = useQueryClient();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(RAIL_KEY) === '1');
-  const toggleRail = () => setCollapsed((c) => {
-    if (c) localStorage.removeItem(RAIL_KEY);
-    else localStorage.setItem(RAIL_KEY, '1');
-    return !c;
-  });
+  const [collapsed, setCollapsed] = useState(railStored);
+  const toggleRail = () => {
+    storeRail(!collapsed);
+    setCollapsed(!collapsed);
+  };
   // Phone tab bar: which sheet (Finanzen or Mehr) is open.
   const [tabSheet, setTabSheet] = useState<'finanzen' | 'mehr' | null>(null);
   const { data: counts } = useQuery({ queryKey: ['overview-counts'], queryFn: () => api<OverviewCounts>('/overview/counts') });
