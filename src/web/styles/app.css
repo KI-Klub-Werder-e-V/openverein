@@ -1382,10 +1382,9 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
   .shell[data-rail='collapsed'] .rail-group::before { content: ''; display: block; height: 1px; background: color-mix(in srgb, var(--rail-ink) 14%, transparent); }
   /* The count sits on the icon's corner in rail ink, readable on the plain and on the current (raised) entry. */
   .shell[data-rail='collapsed'] .rail .rail-count { position: absolute; top: 1px; right: 1px; margin: 0; min-width: 16px; text-align: center; font-size: var(--text-xs); line-height: 1; padding: 2px var(--s-1); border-radius: var(--radius); background: var(--rail-ink); color: var(--rail); }
-  .shell[data-rail='collapsed'] .rail-foot { flex-direction: column; padding-inline: 0; }
   .shell[data-rail='collapsed'] .rail-icon-collapsed { display: inline; }
-  .shell[data-rail='collapsed'] .rail-foot { align-items: stretch; gap: 2px; }
+  .shell[data-rail='collapsed'] .rail-foot { flex-direction: column; align-items: stretch; gap: 2px; padding-inline: 0; }
   .shell[data-rail='collapsed'] .rail-foot a,
   .shell[data-rail='collapsed'] .rail-foot button { display: flex; align-items: center; justify-content: center; min-height: var(--control-h); border-radius: var(--radius); }
-  .shell[data-rail='collapsed'] .rail-foot a[aria-current='page'] { background: var(--rail-raised); color: #fff; }
+  .shell[data-rail='collapsed'] .rail-foot a[aria-current='page'] { background: var(--rail-raised); color: var(--rail-ink); }
 }
