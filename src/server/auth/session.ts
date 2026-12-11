@@ -87,6 +87,16 @@ async function tokenActor(db: Db, token: string): Promise<Actor> {
   };
 }
 
+/**
+ * At start with OIDC_TRUST_MFA off: end every session that skipped our own second factor on the provider's MFA, also
+ * those no request presents while trust is off, so switching trust back on cannot revive a stolen cookie.
+ */
+export async function endOidcMfaSessions(db: Db) {
+  if (config.oidcTrustMfa) return 0;
+  const r = await db.deleteFrom('session').where('mfa_oidc', '=', true).executeTakeFirst();
+  return Number(r.numDeletedRows);
+}
+
 /** Resolves the session cookie to an active user, slides the idle timeout and refreshes the cookie. */
 async function userFromCookie(db: Db, req: FastifyRequest, reply: FastifyReply): Promise<(AppUser & { mfa_at: Date | null; mfa_oidc: boolean; is_demo: boolean }) | null> {
   const token = req.cookies[SESSION_COOKIE];

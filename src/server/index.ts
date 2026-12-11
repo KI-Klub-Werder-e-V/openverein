@@ -18,6 +18,7 @@ import { prunePoliceChecks } from './members/policeChecks.ts';
 import { refreshMemberStatuses } from './members/status.ts';
 import { applyAgeMoves } from './members/ageMoves.ts';
 import { migrate } from './migrate.ts';
+import { endOidcMfaSessions } from './auth/session.ts';
 import { replayErasures } from './gdpr/service.ts';
 import { pruneIdempotencyKeys } from './http/idempotency.ts';
 
@@ -31,6 +32,8 @@ try {
   process.exit(1);
 }
 const app = await buildApp(db, { logger: true });
+const ended = await endOidcMfaSessions(db);
+if (ended) app.log.warn(`${ended} sessions ended: OIDC_TRUST_MFA is off`);
 // A restored older backup must not bring erased persons back: replay the erasure log before accepting requests.
 const replayed = await replayErasures(db, app.log).catch((err: Error) => {
   app.log.fatal(err.message);

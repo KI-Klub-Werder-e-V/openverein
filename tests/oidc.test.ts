@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { config } from '../src/server/config.ts';
+import { endOidcMfaSessions } from '../src/server/auth/session.ts';
 import { client, enrollTotp, reset, setupClub, testApp } from './helpers.ts';
 
 /**
@@ -47,6 +48,8 @@ beforeEach(async () => {
   admin = client(ctx.app, { cookie: adminCookie });
   extra = {};
   config.oidcTrustMfa = false;
+  config.oidcMfaAmr = ['mfa'];
+  config.oidcMfaAcr = [];
 });
 
 /** Starts the flow like a browser, then returns from the provider with a code for `email`. */
@@ -153,7 +156,7 @@ describe('identity provider MFA as the second factor (#140)', () => {
   it('skips the TOTP step and opens finance data when the token proves MFA', async () => {
     await enable();
     config.oidcTrustMfa = true;
-    extra = { amr: ['pwd', 'hwk'], authTime: now() };
+    extra = { amr: ['mfa'], authTime: now() };
     const erika = await signInVia('erika@example.org', true, false, 'sub-erika');
     expect(erika.headers.location).toBe('/anmelden');
     const me = (await ctx.app.inject({ url: '/api/v1/auth/me', headers: { cookie: cookieOf(erika)! } })).json();
@@ -162,10 +165,18 @@ describe('identity provider MFA as the second factor (#140)', () => {
     await treasurer();
     const kai = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(200);
-    // Without the claim, or with a single factor alone (RFC 8176), TOTP stays required.
-    extra = { amr: ['otp'], authTime: now() };
-    const single = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
-    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: single } })).json().type).toContain('totp-required');
+    // amr names methods, not factors (RFC 8176): no combination of other values counts, e.g. a passwordless SMS code.
+    for (const amr of [['otp'], ['otp', 'sms'], ['pwd', 'hwk'], ['pwd', 'otp', 'swk']]) {
+      extra = { amr, authTime: now() };
+      const single = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+      expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: single } })).json().type, amr.join()).toContain('totp-required');
+    }
+    // A value the operator names in OIDC_MFA_AMR counts.
+    config.oidcMfaAmr = ['mfa', 'hwk'];
+    extra = { amr: ['hwk'], authTime: now() };
+    const hwk = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: hwk } })).statusCode).toBe(200);
+    config.oidcMfaAmr = ['mfa'];
     extra = { amr: ['pwd'], authTime: now() };
     const plain = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: plain } })).json().type).toContain('totp-required');
@@ -182,6 +193,23 @@ describe('identity provider MFA as the second factor (#140)', () => {
     expect((await ctx.app.inject({ url: '/api/v1/auth/me', headers: { cookie: plain } })).statusCode).toBe(200);
     config.oidcTrustMfa = true;
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);
+  });
+
+  it('ends every provider-MFA session at start while trust is off, also unused ones (#176 review)', async () => {
+    await enable();
+    config.oidcTrustMfa = true;
+    extra = { amr: ['mfa'], authTime: now() };
+    await treasurer();
+    const kai = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect(await endOidcMfaSessions(ctx.db)).toBe(0);
+    config.oidcTrustMfa = false;
+    expect(await endOidcMfaSessions(ctx.db)).toBe(1);
+    // Trust back on: the cookie, never presented while trust was off, stays dead.
+    config.oidcTrustMfa = true;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);
+    expect(await ctx.db.selectFrom('session').select('token_hash').where('mfa_oidc', '=', true).execute()).toHaveLength(0);
+    // A password session is untouched.
+    expect((await ctx.app.inject({ url: '/api/v1/auth/me', headers: { cookie: adminCookie } })).statusCode).toBe(200);
   });
 
   it('ends provider-MFA sessions when the provider is switched off (post-merge review)', async () => {
