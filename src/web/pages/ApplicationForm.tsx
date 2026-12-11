@@ -27,7 +27,8 @@ interface PublicForm {
 /** Public application form; also embedded by clubs in an iframe, so it carries no app chrome. */
 export function ApplicationForm() {
   const { slug } = useParams();
-  const form = useQuery({ queryKey: ['public-form', slug], queryFn: () => api<PublicForm>(`/public/forms/${slug}`), retry: false });
+  // Loaded once: the token and the mandate text the person signs under must not change while the form is open.
+  const form = useQuery({ queryKey: ['public-form', slug], queryFn: () => api<PublicForm>(`/public/forms/${slug}`), retry: false, staleTime: Infinity, refetchOnReconnect: false });
   useTitle(form.data?.title ?? 'Mitglied werden');
   const [birthDate, setBirthDate] = useState('');
   const [debit, setDebit] = useState(true);

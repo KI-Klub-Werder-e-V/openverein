@@ -5,7 +5,8 @@ alter table application add column mandate_snapshot jsonb;
 
 create function ov_application_snapshot_frozen() returns trigger language plpgsql as $$
 begin
-  if old.mandate_snapshot is not null and new.mandate_snapshot is distinct from old.mandate_snapshot then
+  -- Written only on insert, together with the signature; never set or changed later.
+  if new.mandate_snapshot is distinct from old.mandate_snapshot then
     raise exception 'signed mandate text is immutable' using errcode = 'check_violation';
   end if;
   return new;
