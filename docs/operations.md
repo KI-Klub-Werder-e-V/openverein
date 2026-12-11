@@ -81,6 +81,8 @@ Erzwingt der Identitätsanbieter des Vereins (zum Beispiel Rauthy, Keycloak, Aut
 - `OIDC_MFA_AMR` nennt die Werte im `amr` des ID-Tokens, die als MFA gelten (Standard `mfa`, mehrere durch Komma getrennt). Nur ein genannter Wert zählt, nie eine Kombination: `amr` nennt Methoden, keine Anzahl von Faktoren (RFC 8176), und eine passwortlose Anmeldung per SMS-Code meldet etwa `otp` und `sms`. Nimm einen Wert wie `hwk` nur auf, wenn Dein Anbieter ihn ausschließlich nach MFA setzt. Mit `MULTI_TENANT` lässt sich `OIDC_TRUST_MFA` nicht einschalten.
 - `OIDC_MFA_ACR` nennt optional `acr`-Werte, die als MFA gelten.
 
+**Hast Du `OIDC_MFA_AMR` vor Dezember 2026 selbst gesetzt** (etwa `hwk,swk,otp`), prüfe den Wert: Früher zählte ein solcher Wert nur zusammen mit einer zweiten Methode, jetzt reicht er allein. Steht dort ein Wert wie `otp`, den Dein Anbieter auch ohne MFA setzt, entferne ihn. Das Update beendet einmalig alle Sitzungen, die sich auf die MFA des Anbieters gestützt haben.
+
 Fehlt der Nachweis im Token, verlangt OpenVerein weiter TOTP. Für kritische Aktionen zählt der Zeitpunkt der Anmeldung beim Anbieter (`auth_time`); ist er älter als zehn Minuten, meldet sich die Person dort neu an (`prompt=login`, `max_age=0`). Schalte es nur ein, wenn der Anbieter diese Werte wirklich nur nach MFA setzt: Die Einstellung gilt für alle Vereine der Installation, und schaltest Du sie wieder aus, enden beim Neustart alle Sitzungen, die sich darauf gestützt haben (auch solche, die gerade niemand nutzt); die Personen melden sich neu an und bestätigen mit TOTP.
 
 ## Sichern, zurückspielen, aktualisieren, prüfen
