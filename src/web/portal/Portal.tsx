@@ -16,6 +16,7 @@ import { api, ApiError } from '../lib/api.ts';
 import { bytes } from '../lib/format.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import { useBranding, useBrandColors } from '../lib/branding.ts';
+import { useInstanceConfig } from '../lib/session.tsx';
 import type { PortalFeature } from '../../shared/organization.ts';
 
 interface PortalMember {
@@ -140,7 +141,10 @@ function PortalLogin() {
   const qc = useQueryClient();
   // The link in the mail fills in the form; signing in needs a click unless the club turned on "Anmeldung per Link" (auto=1).
   const [fromLink] = useState(() => new URLSearchParams(location.hash.slice(1)));
-  const [email, setEmail] = useState(fromLink.get('email') ?? '');
+  // The public demo fills in one of its members, as the board's sign-in fills in the demo account.
+  const demoEmail = useInstanceConfig().data?.demoMemberEmail;
+  const [typed, setEmail] = useState(fromLink.get('email') ?? undefined);
+  const email = typed ?? demoEmail ?? '';
   const [step, setStep] = useState<'email' | 'code'>(fromLink.get('code') ? 'code' : 'email');
   const [code, setCode] = useState(fromLink.get('code') ?? '');
   const [error, setError] = useState<ApiError>();
@@ -194,6 +198,7 @@ function PortalLogin() {
       {step === 'email' ? (
         <>
           <p>Gib die E-Mail-Adresse ein, die der Verein von Dir hat. Wir schicken Dir einen Code.</p>
+          {demoEmail && <div className="alert alert-warn" style={{ marginBottom: 'var(--s-5)' }}>Demo: Die Adresse eines erfundenen Mitglieds steht schon im Feld. Statt einer E-Mail erscheint der Code gleich hier.</div>}
           <form className="form" onSubmit={requestCode} noValidate>
             {error && !error.problem.errors && <div className="alert alert-error" role="alert">{error.problem.title} {error.problem.detail}</div>}
             <Field label="E-Mail" name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={error?.fieldError('email')} required />
