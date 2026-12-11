@@ -4,6 +4,8 @@ Dieses Handbuch ist für alle, die im Verein Mitglieder, Termine und Post betreu
 
 Mit Strg+K (auf dem Mac ⌘K) öffnest Du überall die Suche. Sie findet Mitglieder, auch wenn Du Dich vertippst, und springt zu jeder Seite.
 
+Brauchst Du mehr Platz, etwa für breite Tabellen, klappst Du die Leiste links mit dem Symbol neben dem Vereinsnamen ein. Dann zeigt sie nur noch Symbole, und der Name jedes Eintrags erscheint, wenn Du mit der Maus darüber fährst. Dieses Gerät merkt sich Deine Wahl.
+
 ## 1. Der Anfang
 
 1. **Einstellungen → Verein**: Name, Anschrift, E-Mail. Diese Angaben stehen auf Briefen, Bescheinigungen und im Mitgliederportal.

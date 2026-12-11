@@ -62,7 +62,10 @@ kbd {
 .rail > * { position: relative; }
 /* Short windows: the nav needs the room, the floor markings go. */
 @media (max-height: 879px) { .rail::before, .rail::after { display: none; } }
+.rail-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-1); }
 .rail-club {
+  flex: 1;
+  min-width: 0;
   font-family: var(--font-display);
   font-weight: 600;
   font-size: var(--text-lg);
@@ -115,7 +118,8 @@ kbd {
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar { display: none; }
-.page { padding: var(--s-7) var(--s-7) var(--s-8); max-width: 1440px; width: 100%; }
+/* Uses the whole width (#188); text blocks keep their own measure. */
+.page { padding: var(--s-7) var(--s-7) var(--s-8); width: 100%; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; margin-bottom: var(--s-6); padding-bottom: var(--s-4); position: relative; }
 /* Court line under every page title: a hairline with a short stroke in the action colour. Lines only, no boxes. */
 .page-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(to right, var(--accent) 32px, transparent 32px), linear-gradient(to bottom, transparent 1px, var(--line) 1px); }
@@ -1350,4 +1354,34 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
   body:has(.report-sheet) .report-sheet, body:has(.report-sheet) .report-sheet * { visibility: visible; }
   .report-sheet { position: absolute; inset: 0 auto auto 0; width: 100%; }
   .report-sheet .no-print { display: none; }
+}
+
+/* ---------- Collapsible rail (#188) ---------- */
+.rail-toggle {
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--control-h); height: var(--control-h);
+  background: none; border: 0; border-radius: var(--radius);
+  color: var(--rail-ink-muted); cursor: pointer;
+}
+.rail-toggle:hover { color: var(--rail-ink); background: rgb(255 255 255 / 0.06); }
+.rail-icon-collapsed { display: none; }
+/* The action colour has too little contrast on Hallenblau (2.3:1); on the rail the focus ring uses the rail ink. */
+.rail :focus-visible { outline-color: var(--rail-ink); }
+/* Folded: an icon strip, on desktop only (phones use the tab bar). Labels stay for screen readers; the court line still marks the current page. */
+@media (min-width: 861px) {
+  .shell[data-rail='collapsed'] { grid-template-columns: var(--rail-w-collapsed) 1fr; }
+  .shell[data-rail='collapsed'] .rail { padding-inline: var(--s-2); }
+  .shell[data-rail='collapsed'] .rail::before, .shell[data-rail='collapsed'] .rail::after { display: none; }
+  .shell[data-rail='collapsed'] .rail-club { display: none; }
+  .shell[data-rail='collapsed'] .rail-top { justify-content: center; margin-bottom: var(--s-4); }
+  .shell[data-rail='collapsed'] .rail-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .shell[data-rail='collapsed'] .rail-search,
+  .shell[data-rail='collapsed'] .rail-link { justify-content: center; padding: 0; }
+  .shell[data-rail='collapsed'] .rail-group { padding: var(--s-3) var(--s-2) var(--s-2); }
+  .shell[data-rail='collapsed'] .rail-group::before { content: ''; display: block; height: 1px; background: rgb(233 239 246 / 0.14); }
+  .shell[data-rail='collapsed'] .rail-count { position: absolute; top: 2px; right: 4px; margin: 0; font-size: var(--text-xs); line-height: 1; padding: 2px var(--s-1); border-radius: var(--radius); background: var(--rail-raised); }
+  .shell[data-rail='collapsed'] .rail-foot { flex-direction: column; padding-inline: 0; }
+  .shell[data-rail='collapsed'] .rail-icon-collapsed { display: inline; }
+  .shell[data-rail='collapsed'] .rail-foot button { display: inline-flex; align-items: center; min-height: var(--control-h); }
 }

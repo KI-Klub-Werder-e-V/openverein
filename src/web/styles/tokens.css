@@ -68,6 +68,7 @@
   --radius: 4px;
   --control-h: 36px;
   --rail-w: 240px;
+  --rail-w-collapsed: 64px;
   --sheet-w: min(520px, 100vw);
   --shadow-sheet: -12px 0 32px rgb(20 32 46 / 0.12);
   --shadow-pop: 0 12px 32px rgb(20 32 46 / 0.18);
