@@ -12,6 +12,7 @@ import { imageTypeOf, stripPhotoMetadata } from '../profiles/service.ts';
 import { dropFile, getBlob, putBlob } from '../files/store.ts';
 import { tenantForRequest } from '../tenant.ts';
 import { notFound, Problem } from '../http/problem.ts';
+import { config } from '../config.ts';
 
 const toDto = (o: Selectable<Database['organization']>) => ({
   id: o.id,
@@ -127,6 +128,8 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
       const actor = requireActor(req);
       requirePermission(actor, 'settings', 'write');
       const values: Record<string, unknown> = {};
+      // One visitor's colours would restyle the public demo for everyone until the next reset.
+      if (config.demoMode && ['brandPrimary', 'brandSecondary', 'portalName'].some((k) => (req.body as Record<string, unknown>)[k] !== undefined)) throw new Problem(403, 'demo', 'In der Demo ist das gesperrt.', 'Farben und Portalname lassen sich in der öffentlichen Demo nicht ändern.');
       for (const [api, col] of Object.entries(COLUMNS)) {
         const v = (req.body as Record<string, unknown>)[api];
         if (v !== undefined) values[col] = col === 'dunning_levels' || col === 'portal_features' ? JSON.stringify(v) : v;
@@ -202,7 +205,8 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     const org = await tenantForRequest(db, req);
     const o = org && (await brandingOf(org.id));
     reply.header('cache-control', 'no-cache');
-    if (!o) return { name: null, portalName: null, brandPrimary: null, brandSecondary: null, logoUrl: null };
+    // The public demo keeps OpenVerein's own look: its sign-in pages are the product's front door, not a club's.
+    if (!o || config.demoMode) return { name: null, portalName: null, brandPrimary: null, brandSecondary: null, logoUrl: null };
     return { name: o.name, portalName: o.portal_name, brandPrimary: o.brand_primary, brandSecondary: o.brand_secondary, logoUrl: o.sha256 ? `/api/v1/public/logo?v=${logoVersion(o.sha256)}` : null };
   });
 

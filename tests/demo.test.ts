@@ -57,12 +57,29 @@ describe('demo mode', () => {
 
   it('tells the web app about the demo (start page, reset interval) only in demo mode', async () => {
     const off = (await ctx.app.inject({ url: '/api/v1/config' })).json();
-    expect(off).toEqual({ demo: false, demoLogin: null, demoResetHours: null });
+    expect(off).toEqual({ demo: false, demoLogin: null, demoMemberEmail: null, demoResetHours: null });
     config.demoMode = true;
     try {
       const on = (await ctx.app.inject({ url: '/api/v1/config' })).json();
       expect(on.demo).toBe(true);
       expect(on.demoResetHours).toBe(config.demoResetHours);
+    } finally {
+      config.demoMode = false;
+    }
+  });
+
+  it('keeps OpenVerein\'s own look in the public demo and offers a member for the portal sign-in', async () => {
+    const admin = client(ctx.app, { cookie: (await setupClub(ctx.app)).cookie });
+    expect((await admin.patch('/organization', { brandPrimary: '#0b3d2e' })).status).toBe(200);
+    const m = await admin.post('/members', { firstName: 'Mia', lastName: 'Demo', birthDate: '1990-01-01', email: 'mia@example.org', joinDate: '2020-01-01' });
+    expect(m.status).toBe(201);
+    config.demoMode = true;
+    try {
+      expect((await ctx.app.inject({ url: '/api/v1/public/branding' })).json()).toEqual({ name: null, portalName: null, brandPrimary: null, brandSecondary: null, logoUrl: null });
+      expect((await admin.get('/auth/me')).body.organization.brandPrimary).toBeNull();
+      expect((await admin.patch('/organization', { brandSecondary: '#8a1c7c' })).status).toBe(403);
+      expect((await admin.patch('/organization', { city: 'Werder' })).status).toBe(200);
+      expect((await ctx.app.inject({ url: '/api/v1/config' })).json().demoMemberEmail).toBe('mia@example.org');
     } finally {
       config.demoMode = false;
     }
