@@ -4,6 +4,10 @@ export const MAX_SIGNATURE_BYTES = 200_000;
 const MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_W = 2000;
 const MAX_H = 1000;
+/** A pixel counts as ink when, laid on white, it is darker than mid-grey. */
+const INK_LUMINANCE = 128;
+/** About a short stroke of the 2.2 px pen; a dot or a speck stays below. */
+export const MIN_INK_PIXELS = 50;
 
 function chunk(type: string, data: Buffer) {
   const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
@@ -16,8 +20,8 @@ function chunk(type: string, data: Buffer) {
 
 /**
  * Checks a drawn signature at the trust boundary: a PNG data URL of at most 200 KB that the signature pad could have
- * made (8-bit RGBA, not interlaced, sane size, valid chunk order and checksums, nothing after IEND) and that is not
- * blank. Returns a canonical re-encoding (IHDR, IDAT, IEND only), so no other reader ever sees the sender's bytes,
+ * made (8-bit RGBA, not interlaced, sane size, valid chunk order and checksums, nothing after IEND) and that shows
+ * a visible signature (enough dark pixels on white). Returns a canonical re-encoding (IHDR, IDAT, IEND only), so no other reader ever sees the sender's bytes,
  * or a German reason.
  */
 export function parseSignature(dataUrl: string): { png: Buffer } | { error: string } {
@@ -66,13 +70,37 @@ export function parseSignature(dataUrl: string): { png: Buffer } | { error: stri
     return invalid;
   }
   if (raw.length !== stride * h) return invalid;
-  // The first non-zero pixel byte passes every PNG filter unchanged (all its neighbours are zero), so an image is
-  // fully transparent exactly when every filtered pixel byte is zero.
-  let blank = true;
+  // Undo the scanline filters, then count ink: pixels that show dark on white paper, as the PDF prints them. A
+  // transparent, white or faint image, or a lone dot, is no signature.
+  const px = Buffer.alloc(w * 4 * h);
+  const row = w * 4;
+  let ink = 0;
   for (let y = 0; y < h; y++) {
-    if (raw[y * stride]! > 4) return invalid;
-    for (let i = y * stride + 1; blank && i < (y + 1) * stride; i++) if (raw[i] !== 0) blank = false;
+    const filter = raw[y * stride]!;
+    if (filter > 4) return invalid;
+    for (let i = 0; i < row; i++) {
+      const x = raw[y * stride + 1 + i]!;
+      const a = i >= 4 ? px[y * row + i - 4]! : 0;
+      const b = y ? px[(y - 1) * row + i]! : 0;
+      const c = i >= 4 && y ? px[(y - 1) * row + i - 4]! : 0;
+      let pred = 0;
+      if (filter === 1) pred = a;
+      else if (filter === 2) pred = b;
+      else if (filter === 3) pred = (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+        pred = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      px[y * row + i] = (x + pred) & 0xff;
+    }
+    for (let i = y * row; i < (y + 1) * row; i += 4) {
+      const alpha = px[i + 3]! / 255;
+      const lum = 0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]!;
+      if (alpha * lum + (1 - alpha) * 255 < INK_LUMINANCE) ink++;
+    }
   }
-  if (blank) return { error: 'Die Unterschrift ist leer.' };
+  if (!ink) return { error: 'Die Unterschrift ist leer.' };
+  if (ink < MIN_INK_PIXELS) return { error: 'Die Unterschrift ist kaum zu sehen. Bitte unterschreib noch einmal deutlich.' };
   return { png: Buffer.concat([MAGIC, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]) };
 }

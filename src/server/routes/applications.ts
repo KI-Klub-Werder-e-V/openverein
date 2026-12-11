@@ -4,7 +4,7 @@ import { baseUrlFor, tenantForRequest } from '../tenant.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { ageOn, applicationDataOut, formInput, publicForm, submission, type ApplicationData } from '../../shared/applications.ts';
+import { ageOn, applicationDataOut, formInput, MANDATE_TEXT, publicForm, submission, type ApplicationData, type MandateSnapshot } from '../../shared/applications.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import { blindIndex, decrypt, encrypt } from '../crypto.ts';
@@ -132,6 +132,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
       // Bots get the same answer as people; their submission is kept as spam (without bank data) and never mailed.
       const spam = !!req.body.website || !token || token.age < MIN_FILL_MS || !!reused;
       let signature: Buffer | null = null;
+      let snapshot: MandateSnapshot | null = null;
       if (!spam) {
         const invalid = (field: string, message: string) => new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field, message }] });
         if (data.birthDate > today) throw invalid('data.birthDate', 'Das Geburtsdatum liegt in der Zukunft.');
@@ -149,7 +150,13 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
           if (!data.mandate || org.mandate_signature === 'off') throw invalid('signature', 'Dieses Formular nimmt keine Unterschrift an.');
           const parsed = parseSignature(req.body.signature);
           if ('error' in parsed) throw invalid('signature', parsed.error);
+          // The signature belongs under the text the form showed; if the club changed its creditor data since, the
+          // person signs again under the current text.
+          const shown = req.body.mandateShown;
+          if (!shown) throw invalid('mandateShown', 'Es fehlt, unter welchem Mandatstext unterschrieben wurde.');
+          if (shown.club !== org.name || shown.creditorId !== org.creditor_id) throw new Problem(409, 'mandate-changed', 'Die Angaben des Vereins zum Lastschriftmandat haben sich geändert.', 'Lade die Seite neu und unterschreib das Mandat noch einmal.');
           signature = parsed.png;
+          snapshot = { club: org.name, creditorId: org.creditor_id, text: MANDATE_TEXT(org.name, org.creditor_id) };
         } else if (data.mandate && org.mandate_signature === 'required') throw invalid('signature', 'Bitte unterschreib das Lastschriftmandat.');
       }
       const signatureSha = signature ? await putBlob(signature) : null;
@@ -178,6 +185,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
             signature_file_id: sigFile?.id ?? null,
             signed_at: sigFile ? acceptedAt : null,
             signature_ip: sigFile ? req.ip : null,
+            mandate_snapshot: sigFile && snapshot ? JSON.stringify(snapshot) : null,
           })
           .returning('id')
           .executeTakeFirstOrThrow();
@@ -383,7 +391,9 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
             // The drawn image goes with the member from now on (erasure takes it along).
             await tx.updateTable('file').set({ member_id: memberId }).where('id', '=', sig.id).execute();
             // A signature that cannot be embedded never blocks the acceptance: the mandate then goes the paper way.
-            const pdf = await (async () => signedMandatePdf({ club: org.name, creditorId: org.creditor_id, reference: m.reference, signedOn: m.signed_on, member: `${data.firstName} ${data.lastName}`, accountHolder: mandate.accountHolder, iban, signature: await getBlob(sig.sha256), signedAt: a.signed_at!, ip: a.signature_ip }))().catch((err: unknown) => {
+            // Printed under the text the person signed; applications from before the snapshot use today's settings.
+            const signed = (a.mandate_snapshot as MandateSnapshot | null) ?? { club: org.name, creditorId: org.creditor_id, text: MANDATE_TEXT(org.name, org.creditor_id) };
+            const pdf = await (async () => signedMandatePdf({ ...signed, reference: m.reference, signedOn: m.signed_on, member: `${data.firstName} ${data.lastName}`, accountHolder: mandate.accountHolder, iban, signature: await getBlob(sig.sha256), signedAt: a.signed_at!, ip: a.signature_ip }))().catch((err: unknown) => {
               req.log.warn({ err }, 'signed mandate PDF failed');
               return null;
             });

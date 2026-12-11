@@ -73,6 +73,7 @@ export function ApplicationForm() {
             note: d.note || undefined,
           },
           signature: signing && signature ? signature : undefined,
+          mandateShown: signing && signature ? { club: f!.clubName, creditorId: f!.creditorId } : undefined,
         },
       });
       setSent(minor ? d.guardianEmail : d.email);

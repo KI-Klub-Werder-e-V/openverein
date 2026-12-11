@@ -37,6 +37,8 @@ export const submission = z.object({
   data: applicationData,
   /** the mandate signed on screen: a PNG data URL of at most 200 KB (checked on the server) */
   signature: z.string().max(280_000, 'Die Unterschrift ist zu groß.').optional(),
+  /** with a signature: the creditor the form showed in the mandate text; it must still be the club's current one */
+  mandateShown: z.object({ club: z.string().max(200), creditorId: z.string().max(35).nullable() }).optional(),
 });
 
 export const publicForm = z.object({
@@ -68,6 +70,9 @@ export const formInput = z.object({
   allowedOrigins: z.array(z.url({ protocol: /^https?$/, error: 'Bitte eine Adresse mit https:// angeben.' }).transform((u) => new URL(u).origin)).max(10).default([]),
   active: z.boolean().default(true),
 });
+
+/** What the applicant signed on screen, kept with the application and printed on the signed mandate. */
+export type MandateSnapshot = { club: string; creditorId: string | null; text: string };
 
 export const MANDATE_TEXT = (club: string, creditorId: string | null) =>
   `Ich ermächtige ${club}${creditorId ? ` (Gläubiger-ID ${creditorId})` : ''}, Zahlungen von meinem Konto mittels Lastschrift einzuziehen. Zugleich weise ich mein Kreditinstitut an, die von ${club} auf mein Konto gezogenen Lastschriften einzulösen. Hinweis: Ich kann innerhalb von acht Wochen, beginnend mit dem Belastungsdatum, die Erstattung des belasteten Betrages verlangen. Es gelten dabei die mit meinem Kreditinstitut vereinbarten Bedingungen.`;

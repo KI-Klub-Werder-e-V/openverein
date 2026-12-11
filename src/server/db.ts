@@ -865,6 +865,8 @@ export interface ApplicationTable {
   signature_file_id: Generated<string | null>;
   signed_at: Generated<Date | null>;
   signature_ip: Generated<string | null>;
+  /** what was signed on screen: { club, creditorId, text } (club data only) */
+  mandate_snapshot: Generated<unknown>;
 }
 
 export interface ImportRunTable {

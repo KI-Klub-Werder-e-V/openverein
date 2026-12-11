@@ -184,7 +184,7 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
       q(db.selectFrom('participation').innerJoin('event', 'event.id', 'participation.event_id').select(['event.title as Termin', 'participation.occurrence_date as Datum', 'participation.status as Status']).where('participation.member_id', 'in', memberIds).execute()),
       q(db.selectFrom('delivery').innerJoin('message', 'message.id', 'delivery.message_id').select(['message.subject as Betreff', 'delivery.email as An', 'delivery.status as Status', 'delivery.sent_at as Gesendet']).where('delivery.person_id', '=', p.id).execute()),
       q(db.selectFrom('change_request').select(['field as Feld', 'new_value as Neu', 'status as Status', 'requested_at as Angefragt']).where('person_id', '=', p.id).execute()),
-      q(db.selectFrom('application').select(['application_date as Datum', 'payload as Angaben', 'consent as Einwilligung', 'status as Status', 'signed_at as Unterschrieben_am', 'signature_ip as Unterschrift_IP']).where('member_id', 'in', memberIds).execute()),
+      q(db.selectFrom('application').select(['application_date as Datum', 'payload as Angaben', 'consent as Einwilligung', 'status as Status', 'signed_at as Unterschrieben_am', 'signature_ip as Unterschrift_IP', 'mandate_snapshot as Unterschriebenes_Mandat']).where('member_id', 'in', memberIds).execute()),
       q(personFiles().select(['name as Datei', 'created_at as Hochgeladen', 'superseded_at as Ersetzt']).execute()),
       // Private entries too: the right of access covers every note about the person.
       q(db.selectFrom('contact_log').select(['occurred_on as Datum', 'kind as Art', 'text as Notiz']).where('person_id', '=', p.id).orderBy('occurred_on').execute()),
