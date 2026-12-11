@@ -55,10 +55,10 @@ export function applicationPdf(o: { club: string; creditorId: string | null; sub
 }
 
 /**
- * The mandate as signed on screen in the online application: full text, reference, creditor ID, date, the drawn
+ * The mandate as signed on screen in the online application: the text as shown when signing, reference, creditor ID, date, the drawn
  * signature and when and from where it was given. Stored once with the member and never changed.
  */
-export function signedMandatePdf(o: { club: string; creditorId: string | null; reference: string; signedOn: string; member: string; accountHolder: string; iban: string; signature: Buffer; signedAt: Date; ip: string | null }): Promise<Buffer> {
+export function signedMandatePdf(o: { club: string; creditorId: string | null; text: string; reference: string; signedOn: string; member: string; accountHolder: string; iban: string; signature: Buffer; signedAt: Date; ip: string | null }): Promise<Buffer> {
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(20) }, info: { Title: `SEPA-Lastschriftmandat ${o.reference}`, Author: o.club } });
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
@@ -83,7 +83,7 @@ export function signedMandatePdf(o: { club: string; creditorId: string | null; r
   row('IBAN', formatIban(o.iban));
   row('Zahlungsart', 'Wiederkehrende Zahlung');
   row('Datum', formatDate(o.signedOn));
-  doc.moveDown(0.8).font('text').fontSize(10).text(MANDATE_TEXT(o.club, o.creditorId), mm(25), undefined, { width: mm(160) }).moveDown(1.5);
+  doc.moveDown(0.8).font('text').fontSize(10).text(o.text, mm(25), undefined, { width: mm(160) }).moveDown(1.5);
   const y = doc.y;
   doc.image(o.signature, mm(25), y, { fit: [mm(80), mm(30)] });
   doc.moveTo(mm(25), y + mm(31)).lineTo(mm(105), y + mm(31)).lineWidth(0.5).stroke('#14202e');

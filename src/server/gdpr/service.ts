@@ -101,6 +101,7 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
     }
     // The drawn signature goes too (its file row may have stayed behind, e.g. without a member link).
     await tx.deleteFrom('file').where('purpose', '=', 'signature').where('id', 'in', (eb) => eb.selectFrom('application').select('signature_file_id').where('member_id', 'in', members).where('signature_file_id', 'is not', null)).execute();
+    // mandate_snapshot stays: it holds only the club's name, creditor ID and mandate text, nothing about the person.
     // The application triggers allow exactly this scrub once a decision was made.
     await tx.updateTable('application').set({ payload: '{}', iban_encrypted: null, iban_last4: null, reason: null, signed_at: null, signature_ip: null }).where('member_id', 'in', members).where('status', '<>', 'new').execute();
   }
