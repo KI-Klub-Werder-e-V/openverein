@@ -35,12 +35,12 @@ export const config = {
   /** PayPal API base instead of api-m.(sandbox.)paypal.com: only for tests (a local stand-in); never a club setting. */
   paypalApiBase: env.PAYPAL_API_BASE || null as string | null,
   /**
-   * Count an OIDC sign-in as the second factor when the ID token proves MFA (#140): `amr` holds `mfa`, or a factor from
-   * oidcMfaAmr together with another method (RFC 8176: `otp` alone is one factor), or `acr` is one of oidcMfaAcr.
+   * Count an OIDC sign-in as the second factor when the ID token proves MFA (#140): `amr` holds a value from oidcMfaAmr
+   * (default `mfa`; never a combination of methods, RFC 8176) or `acr` is one of oidcMfaAcr.
    * Off by default; only for one provider the operator controls (refused with MULTI_TENANT, where clubs set their own).
    */
   oidcTrustMfa: env.OIDC_TRUST_MFA === 'true',
-  oidcMfaAmr: (env.OIDC_MFA_AMR ?? 'hwk,swk,otp').split(',').map((s) => s.trim()).filter(Boolean),
+  oidcMfaAmr: (env.OIDC_MFA_AMR || 'mfa').split(',').map((s) => s.trim()).filter(Boolean),
   oidcMfaAcr: (env.OIDC_MFA_ACR ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   /** Managed hosting: the most mails per minute any one club may send through the shared server. */
   mailPerMinuteMax: Number(env.MAIL_PER_MINUTE_MAX ?? 60),

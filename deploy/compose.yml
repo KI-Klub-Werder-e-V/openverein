@@ -22,6 +22,10 @@ services:
       DATA_KEY: ${DATA_KEY:?DATA_KEY fehlt in deploy/.env}
       SMTP_URL: ${SMTP_URL:?SMTP_URL fehlt in deploy/.env}
       MAIL_FROM: ${MAIL_FROM:?MAIL_FROM fehlt in deploy/.env}
+      # MFA des Identitätsanbieters als zweiter Faktor (docs/operations.md); standardmäßig aus.
+      OIDC_TRUST_MFA: ${OIDC_TRUST_MFA:-false}
+      OIDC_MFA_AMR: ${OIDC_MFA_AMR:-mfa}
+      OIDC_MFA_ACR: ${OIDC_MFA_ACR:-}
     volumes: [files:/data]
     depends_on:
       db: { condition: service_healthy }
