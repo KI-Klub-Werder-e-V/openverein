@@ -44,7 +44,7 @@ const idatOf = (w: number, h: number, rgba: [number, number, number, number]) =>
 /** An 8-bit RGBA PNG, as a canvas exports it. */
 const png = (w: number, h: number, rgba: [number, number, number, number]) => Buffer.concat([MAGIC, chunk('IHDR', ihdrOf(w, h)), chunk('IDAT', idatOf(w, h, rgba)), chunk('IEND', Buffer.alloc(0))]);
 const dataUrl = (b: Buffer) => `data:image/png;base64,${b.toString('base64')}`;
-/** An RGBA PNG from a pixel function, every scanline written with the given PNG filter (0 none, 1 sub, 2 up, 4 paeth). */
+/** An RGBA PNG from a pixel function, every scanline written with the given PNG filter (0 none, 1 sub, 2 up, 3 average, 4 paeth). */
 const drawn = (w: number, h: number, at: (x: number, y: number) => number[], filter = 0) => {
   const stride = 1 + w * 4;
   const pix = (x: number, y: number, c: number) => (x < 0 || y < 0 ? 0 : at(x, y)[c]!);
