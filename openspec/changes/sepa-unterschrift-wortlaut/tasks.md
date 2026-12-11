@@ -5,7 +5,7 @@
 
 ## 2. Unterschriebener Wortlaut
 
-- [x] 2.1 Migration `0133_mandate_signed_text.sql`: `application.mandate_snapshot` (jsonb), unveränderlich per Trigger
+- [x] 2.1 Migration `0134_mandate_signed_text.sql`: `application.mandate_snapshot` (jsonb), unveränderlich per Trigger
 - [x] 2.2 Formular schickt `mandateShown`; Server lehnt abweichende Vereinsdaten mit 409 ab und speichert die Momentaufnahme
 - [x] 2.3 Annahme druckt das Mandats-PDF aus der Momentaufnahme (alte Anträge: aktuelle Vereinsdaten)
 - [x] 2.4 Art.-15-Auskunft enthält die Momentaufnahme; Anonymisierung und Bereinigung lassen sie (nur Vereinsdaten)

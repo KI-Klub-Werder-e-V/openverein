@@ -20,6 +20,6 @@ Die Nachprüfung von #179 (Issue #167, digitale Unterschrift unter dem SEPA-Mand
 
 ## Impact
 
-- Migration `0133_mandate_signed_text.sql`
+- Migration `0134_mandate_signed_text.sql`
 - `src/server/applications/signature.ts`, `src/server/applications/pdf.ts`, `src/server/routes/applications.ts`, `src/shared/applications.ts`, `src/web/pages/ApplicationForm.tsx`, `src/server/routes/privacy.ts`
 - Handbuch `docs/handbuch-verwaltung.md`
