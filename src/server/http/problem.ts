@@ -27,6 +27,7 @@ const base = 'https://openverein.org/problems/';
 /** Safe German messages for known constraints; modules add theirs. */
 export const CONSTRAINT_MESSAGES: Record<string, string> = {
   app_user_email_key: 'Es gibt schon ein Konto mit dieser E-Mail-Adresse.',
+  ledger_account_organization_id_number_key: 'Diese Kontonummer gibt es schon.',
   club_group_age_move_complete: 'Für den Wechsel nach Alter braucht es Zielgruppe, Alter und Zeitpunkt.',
   club_group_age_move_not_self: 'Eine Gruppe kann nicht in sich selbst wechseln.',
   assembly_board_group: 'Eine Vorstandssitzung braucht die eingeladene Gruppe.',

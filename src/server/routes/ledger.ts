@@ -62,13 +62,34 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
     const a = await db.transaction().execute(async (tx) => {
       const before = await tx.selectFrom('ledger_account').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
       if (!before) throw notFound('Konto');
+      const numberChanged = b.number !== undefined && b.number !== before.number;
+      const kindChanged = b.kind !== undefined && b.kind !== before.kind;
+      if ((numberChanged || kindChanged) && (await tx.selectFrom('journal_line').select('id').where('account_id', '=', before.id).executeTakeFirst()))
+        throw new Problem(409, 'account-used', 'Auf dieses Konto ist schon gebucht.', 'Nummer und Art bleiben dann fest. Leg ein neues Konto an und leg dieses still.');
+      if (kindChanged) {
+        if (before.kind === 'tax' || before.kind === 'transit') throw new Problem(409, 'account-kind-fixed', 'Steuer- und Transitkonten behalten ihre Art.');
+        // Wherever an account is referenced, OpenVerein expects a particular kind (money for bank, income for fees, ...).
+        const { rows } = await sql<{ n: number }>`select (
+            (select count(*) from ledger_setting where organization_id = ${actor.organizationId} and ${before.id}::uuid in (bank_account_id, cash_account_id, fee_account_id, other_income_account_id, dunning_account_id, paypal_account_id))
+          + (select count(*) from bank_account where ledger_account_id = ${before.id})
+          + (select count(*) from tax_rate where ${before.id}::uuid in (output_account_id, input_account_id))
+          + (select count(*) from receipt where money_account_id = ${before.id})
+          + (select count(*) from receipt_line where account_id = ${before.id})
+          + (select count(*) from bank_rule where account_id = ${before.id})
+          + (select count(*) from budget_line where account_id = ${before.id})
+          + (select count(*) from fee_plan where account_id = ${before.id})
+          + (select count(*) from article where account_id = ${before.id})
+          + (select count(*) from invoice_line where account_id = ${before.id})
+          )::int as n`.execute(tx);
+        if (rows[0]!.n > 0) throw new Problem(409, 'account-referenced', 'Dieses Konto ist schon eingetragen, die Art bleibt deshalb fest.', 'Es steht in den Buchungseinstellungen, bei einem Bankkonto, Steuersatz, Beleg, einer Bankregel, im Haushalt, bei einem Beitragsplan, Artikel oder einer Rechnung. Leg ein neues Konto mit der richtigen Art an.');
+      }
       const a = await tx
         .updateTable('ledger_account')
-        .set({ ...(b.name ? { name: b.name } : {}), ...(b.defaultSphere ? { default_sphere: b.defaultSphere } : {}), ...(b.datevNumber !== undefined ? { datev_number: b.datevNumber } : {}), ...(b.hidden !== undefined ? { hidden: b.hidden } : {}), ...(b.retired !== undefined ? { retired_at: b.retired ? new Date() : null } : {}) })
+        .set({ ...(numberChanged ? { number: b.number } : {}), ...(kindChanged ? { kind: b.kind } : {}), ...(b.name ? { name: b.name } : {}), ...(b.defaultSphere ? { default_sphere: b.defaultSphere } : {}), ...(b.datevNumber !== undefined ? { datev_number: b.datevNumber } : {}), ...(b.hidden !== undefined ? { hidden: b.hidden } : {}), ...(b.retired !== undefined ? { retired_at: b.retired ? new Date() : null } : {}) })
         .where('id', '=', before.id)
         .returningAll()
         .executeTakeFirstOrThrow();
-      await audit(tx, actor.organizationId, actor, { action: 'ledger.account_updated', entityType: 'ledger_account', entityId: a.id, diff: { name: [before.name, a.name], datev: [before.datev_number, a.datev_number], retired: [!!before.retired_at, !!a.retired_at] } });
+      await audit(tx, actor.organizationId, actor, { action: 'ledger.account_updated', entityType: 'ledger_account', entityId: a.id, diff: { number: [before.number, a.number], kind: [before.kind, a.kind], name: [before.name, a.name], datev: [before.datev_number, a.datev_number], retired: [!!before.retired_at, !!a.retired_at] } });
       return a;
     });
     const used = !!(await db.selectFrom('journal_line').select('id').where('account_id', '=', a.id).executeTakeFirst());
