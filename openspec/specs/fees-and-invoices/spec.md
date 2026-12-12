@@ -119,7 +119,7 @@ Das System MUSS (SHALL) erlauben, den Einzelpreis jeder Position netto ("zzgl.")
 - **THEN** zeigt die Rechnung 10000 Cent netto und 1900 Cent Steuer
 
 ### Requirement: Offene Posten und Mahnwesen
-Das System MUSS (SHALL) offene und teilbezahlte Forderungen und Verbindlichkeiten mit Empfänger:in, Datum, Nummer, Betrag, offenem Betrag (aus Zuordnungen berechnet, nie bearbeitet), Fälligkeit, Mahnstufe, letztem Mahndatum und Einzugsstatus auflisten; Mahnstufen (Verzugstage, Gebühr, Briefvorlage) MÜSSEN je Verein konfigurierbar sein; „Mahnvorschlag“ MUSS Rechnungen listen, die die nächste Stufe erreicht haben, und das Anwenden einer Stufe (Anlegen eines `dunning_event`) und das Versenden MÜSSEN getrennte, sichtbare Schritte sein; eine Mahngebühr MUSS eine neue Position oder Rechnung sein, nie eine Änderung der ausgestellten Rechnung.
+Das System MUSS (SHALL) offene und teilbezahlte Forderungen und Verbindlichkeiten mit Empfänger:in, Datum, Nummer, Betrag, offenem Betrag (aus Zuordnungen berechnet, nie bearbeitet), Fälligkeit, Mahnstufe, letztem Mahndatum und Einzugsstatus auflisten; Mahnstufen (Verzugstage, Gebühr, Briefvorlage) MÜSSEN je Verein konfigurierbar sein; „Mahnvorschlag“ MUSS Rechnungen listen, die die nächste Stufe erreicht haben, und das Anwenden einer Stufe (Anlegen eines `dunning_event`) und das Versenden MÜSSEN getrennte, sichtbare Schritte sein; lehnt der Server das Anwenden ab, MUSS die Oberfläche den Grund anzeigen; eine Mahnung per E-Mail MUSS je Rechnung und Mahnstufe einmal verschickt werden, also nur ausgelassen werden, wenn für die aktuelle Stufe schon eine Mahn-E-Mail unterwegs oder verschickt ist; eine Mahngebühr MUSS eine neue Position oder Rechnung sein, nie eine Änderung der ausgestellten Rechnung.
 
 #### Scenario: Mahnvorschlag
 - **WHEN** eine Rechnung 14 Tage überfällig ist und Stufe 1 14 Verzugstage hat
@@ -128,6 +128,14 @@ Das System MUSS (SHALL) offene und teilbezahlte Forderungen und Verbindlichkeite
 #### Scenario: Gebühr als eigenes Dokument
 - **WHEN** eine Stufe mit 500 Cent Gebühr angewendet wird
 - **THEN** wird die Gebühr als neue Rechnung oder Position hinzugefügt, und die ursprüngliche ausgestellte Rechnung bleibt unverändert
+
+#### Scenario: Nächste Mahnstufe per E-Mail
+- **WHEN** für eine Rechnung Stufe 1 per E-Mail verschickt wurde und danach Stufe 2 angewendet wird
+- **THEN** verschickt „Mahnung per E-Mail“ die Stufe 2, und ein zweiter Versand derselben Stufe wird als „schon früher per E-Mail verschickt“ ausgelassen
+
+#### Scenario: Abgelehntes Anwenden
+- **WHEN** „Anwenden“ für eine Stufe gedrückt wird, die nicht als Nächstes dran ist
+- **THEN** zeigt der Mahnvorschlag die Meldung des Servers, zum Beispiel „Als Nächstes ist Stufe 2 dran.“
 
 ### Requirement: Mahnpause (sollte)
 Das System MUSS (SHALL) erlauben, das Mahnwesen für eine Rechnung bis zu einem Datum mit Begründung zu pausieren, und pausierte Rechnungen MÜSSEN bis dahin in „Mahnvorschlag“ fehlen.
@@ -244,4 +252,11 @@ The system SHALL give every preview warning a cause (missing mandate, missing pa
 #### Scenario: Grouped warnings
 - **WHEN** nine members pay by direct debit without a mandate
 - **THEN** the preview shows one row "Lastschrift gewählt, aber kein gültiges Mandat" with the count 9
+
+### Requirement: Storno nur anbieten, wo es möglich ist
+Die Oberfläche MUSS (SHALL) „Stornieren“ nur bei ausgestellten Forderungen ohne gebuchte Zahlung oder Ausbuchung anbieten; Gutschriften, Stornorechnungen, ausgebuchte Rechnungen und Rechnungen mit Zahlungen MÜSSEN die Schaltfläche nicht zeigen.
+
+#### Scenario: Bezahlte Rechnung
+- **WHEN** auf eine Rechnung eine Zahlung gebucht ist
+- **THEN** zeigt die Rechnung kein „Stornieren“, bis die Zahlung zurückgebucht ist
 
