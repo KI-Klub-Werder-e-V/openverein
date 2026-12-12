@@ -35,9 +35,12 @@ const text = async (id: string) => String((await (await fetch(`${MAILPIT}/api/v1
 const post = (url: string, payload: unknown, cookie?: string) => ctx.app.inject({ method: 'POST', url: `/api/v1${url}`, headers: cookie ? { cookie } : {}, payload: payload as object });
 const get = (url: string, cookie: string) => ctx.app.inject({ method: 'GET', url: `/api/v1${url}`, headers: { cookie } });
 
+let signIns = 0;
 /** Signs in through the mailed code and returns the portal cookie. */
 async function signIn(email: string) {
-  await post('/portal/auth/request-code', { email });
+  // Own client address per sign-in: the whole file signs in more often than the per-client limits of the two routes allow.
+  const remoteAddress = `10.9.${signIns >> 8}.${signIns++ & 255}`;
+  await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/auth/request-code', remoteAddress, payload: { email } });
   // The code goes out after the answer (same timing for members and strangers), so wait for it.
   let mail: { ID: string } | undefined;
   for (let i = 0; i < 40 && !mail; i++) {
@@ -45,7 +48,7 @@ async function signIn(email: string) {
     if (!mail) await new Promise((r) => setTimeout(r, 50));
   }
   const code = (await text(mail!.ID)).match(/\b(\d{6})\b/)![1]!;
-  const r = await post('/portal/auth/verify', { email, code });
+  const r = await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/auth/verify', remoteAddress, payload: { email, code } });
   expect(r.statusCode, r.body).toBe(200);
   return String(r.headers['set-cookie']).split(';')[0]!;
 }
