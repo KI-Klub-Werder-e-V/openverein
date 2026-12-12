@@ -271,6 +271,7 @@ tr:hover .row-actions, tr:focus-within .row-actions { opacity: 1; }
 
 /* Inline-editable value */
 .inline-edit { display: flex; align-items: center; gap: var(--s-2); min-height: var(--control-h); }
+td.num > .inline-edit { justify-content: flex-end; }
 .inline-edit button.value {
   background: none; border: 0; padding: var(--s-1) var(--s-2); margin-left: calc(-1 * var(--s-2));
   font: inherit; color: inherit; text-align: left; cursor: text; border-radius: var(--radius);

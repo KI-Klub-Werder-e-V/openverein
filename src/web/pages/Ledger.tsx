@@ -354,6 +354,7 @@ export function Accounts({ me }: { me: Me }) {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<ApiError>();
   const [rowError, setRowError] = useState<string>();
+  const [rowSaved, setRowSaved] = useState<string>();
   const patch = async (id: string, body: Partial<{ number: string; kind: Account['kind']; datevNumber: string | null; hidden: boolean; retired: boolean; name: string }>) => {
     await api(`/ledger/accounts/${id}`, { method: 'PATCH', body });
     await qc.invalidateQueries({ queryKey: ['ledger-accounts'] });
@@ -389,6 +390,7 @@ export function Accounts({ me }: { me: Me }) {
         </form>
       )}
       {rowError && <div className="alert alert-error" role="alert">{rowError}</div>}
+      {rowSaved && <div className="alert alert-ok" role="status">{rowSaved}</div>}
       <div className="table-wrap">
         <table className="table" aria-label="Kontenplan">
           <thead><tr><th scope="col" className="num">Nr.</th><th scope="col">Name</th><th scope="col" className="hide-sm">Art</th><th scope="col" className="hide-sm">Sphäre</th><th scope="col" className="num">DATEV</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
@@ -399,7 +401,7 @@ export function Accounts({ me }: { me: Me }) {
                 <td>{canWrite ? <InlineEdit label={`Name von ${a.number}`} value={a.name} onSave={(name) => patch(a.id, { name })} /> : a.name}{a.retired && <span className="pill" style={{ marginLeft: 8 }}>stillgelegt</span>}{a.hidden && <span className="pill" style={{ marginLeft: 8 }}>ausgeblendet</span>}</td>
                 <td className="hide-sm">
                   {canWrite && !a.used && a.kind !== 'tax' && a.kind !== 'transit' ? (
-                    <select className="select" aria-label={`Art von ${a.number}`} value={a.kind} onChange={(e) => { setRowError(undefined); patch(a.id, { kind: e.target.value as Account['kind'] }).catch((err) => setRowError(err instanceof ApiError ? [err.problem.title, err.problem.detail].filter(Boolean).join(' ') : 'Das hat nicht geklappt.')); }}>
+                    <select className="select" aria-label={`Art von ${a.number}`} value={a.kind} onChange={(e) => { const kind = e.target.value as Account['kind']; setRowError(undefined); setRowSaved(undefined); patch(a.id, { kind }).then(() => setRowSaved(`Gespeichert: ${a.number} ${a.name} ist jetzt ${ACCOUNT_KIND_LABEL[kind]}.`)).catch((err) => setRowError(err instanceof ApiError ? [err.problem.title, err.problem.detail].filter(Boolean).join(' ') : 'Das hat nicht geklappt.')); }}>
                       {(['income', 'expense', 'money', 'other'] as const).map((k) => <option key={k} value={k}>{ACCOUNT_KIND_LABEL[k]}</option>)}
                     </select>
                   ) : ACCOUNT_KIND_LABEL[a.kind]}
