@@ -50,7 +50,7 @@ export function SendInvoiceMail({ invoiceIds, feeRunId, template = 'invoice', la
       <div role="status">
         <span>{sent > 0 ? <>{sent === 1 ? 'Eine E-Mail ist' : `${sent} E-Mails sind`} unterwegs (<Link to={`/kommunikation/${result.messages[0]!.id}`}>Zustellung</Link>).</> : 'Keine E-Mail verschickt.'}</span>
         {error && <div role="alert" className="meta" style={{ color: 'var(--danger)' }}>{error}</div>}
-        {result.alreadySent > 0 && <div className="meta">{result.alreadySent} schon früher per E-Mail verschickt, diesmal ausgelassen.</div>}
+        {result.alreadySent > 0 && <div className="meta">{result.alreadySent} schon früher per E-Mail verschickt{template === 'dunning' ? ' (diese Mahnstufe)' : ''}, diesmal ausgelassen.</div>}
         {result.toPrint.length > 0 && (
           <div className="meta" style={{ marginTop: 'var(--s-1)' }}>
             Als Brief drucken: {result.toPrint.map((p, i) => <span key={p.invoiceId}>{i > 0 && ', '}<a href={`/api/v1/invoices/${p.invoiceId}/pdf`} target="_blank" rel="noreferrer">{p.number}</a> {p.name} ({p.reason})</span>)}

@@ -106,6 +106,9 @@ export interface AppUserTable {
   last_login_at: Date | null;
   invite_token_hash: string | null;
   invite_expires_at: Date | null;
+  reset_token_hash: string | null;
+  reset_expires_at: Date | null;
+  password_changed_at: Date | null;
   created_at: Timestamp;
   updated_at: Timestamp;
   totp_secret_encrypted: string | null;
@@ -544,6 +547,19 @@ export interface CollectionRunTable {
   release_reason: string | null;
 }
 
+export interface SepaPrenotificationTable {
+  id: Generated<string>;
+  organization_id: string;
+  invoice_id: string;
+  mandate_reference: string;
+  amount_cents: number;
+  collect_from: string;
+  channel: 'email' | 'letter';
+  delivery_id: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
 export interface CollectionFileTable {
   id: Generated<string>;
   organization_id: string;
@@ -622,6 +638,8 @@ export interface BankTransactionTable {
   note: string | null;
   created_at: Timestamp;
   journal_entry_id: string | null;
+  receipt_id: string | null;
+  receipt_posted: Generated<boolean>;
 }
 
 export interface BankRuleTable {
@@ -707,7 +725,7 @@ export interface ParticipationTable {
 export interface MessageTable {
   id: Generated<string>;
   organization_id: string;
-  kind: Generated<'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices'>;
+  kind: Generated<'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications'>;
   category: Generated<'notice' | 'newsletter'>;
   subject: string;
   body: string;
@@ -960,7 +978,7 @@ export interface JournalEntryTable {
   number: number;
   entry_date: string;
   text: string;
-  source: 'manual' | 'allocation' | 'allocation_reversal' | 'reversal' | 'receipt' | 'import' | 'donation';
+  source: 'manual' | 'allocation' | 'allocation_reversal' | 'reversal' | 'receipt' | 'import' | 'donation' | 'opening';
   source_id: string | null;
   reverses_id: string | null;
   created_by: string | null;
@@ -1115,6 +1133,7 @@ export interface Database {
   dunning_event: DunningEventTable;
   bank_account: BankAccountTable;
   sepa_mandate: SepaMandateTable;
+  sepa_prenotification: SepaPrenotificationTable;
   collection_run: CollectionRunTable;
   collection_file: CollectionFileTable;
   collection_item: CollectionItemTable;

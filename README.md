@@ -96,6 +96,7 @@ Dann http://localhost:3300 öffnen.
 
 ## Für den Verein
 
+- **[Anleitung](docs/anleitung/README.md)**: die ausführliche Anleitung, Kapitel für Kapitel, von der Installation bis zu SEPA und Jahresabschluss. [`openverein-komplett.md`](docs/anleitung/openverein-komplett.md) enthält alle Kapitel in einer Datei, zum Weitergeben an eine KI.
 - [Handbuch für die Kasse](docs/handbuch-kasse.md): ein Vereinsjahr von den Beiträgen bis zur Steuerberatung.
 - [Handbuch für Vorstand und Verwaltung](docs/handbuch-verwaltung.md): Mitglieder, Aufnahme, Termine, Mail, Portal und Datenschutz.
 - [Verfahrensdokumentation (Vorlage)](docs/verfahrensdokumentation.md): Vorlage für die GoBD-Verfahrensdokumentation zum Ausfüllen.

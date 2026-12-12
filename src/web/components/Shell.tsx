@@ -126,7 +126,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
         </header>
         {me.mfa.required && !me.mfa.enrolled && (
           <div className="mfa-banner" role="note">
-            <span>Für Finanzdaten brauchst Du die Anmeldung mit zweitem Faktor.</span>
+            <span>Für Finanzdaten, neue Zugänge und andere kritische Aktionen brauchst Du die Anmeldung mit zweitem Faktor.</span>
             <NavLink to="/einstellungen/sicherheit">Jetzt einrichten</NavLink>
           </div>
         )}

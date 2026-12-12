@@ -37,7 +37,7 @@ const messageInput = z.object({
 
 const messageDto = z.object({
   id: z.uuid(),
-  kind: z.enum(['free', 'invoices', 'donation_receipts', 'mandate_forms', 'mandate_notices']),
+  kind: z.enum(['free', 'invoices', 'donation_receipts', 'mandate_forms', 'mandate_notices', 'prenotifications']),
   category: z.enum(['notice', 'newsletter']),
   subject: z.string(),
   body: z.string(),
@@ -113,7 +113,7 @@ export async function resolveRecipients(db: Db, actor: Actor, f: z.infer<typeof 
 }
 
 
-export async function createMessage(tx: Db, actor: Actor, v: { kind: 'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices'; category: 'notice' | 'newsletter'; subject: string; body: string; filter: unknown }, recipients: { personId: string; memberId: string | null; email: string; invoiceId?: string; donationReceiptId?: string }[]) {
+export async function createMessage(tx: Db, actor: Actor, v: { kind: 'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications'; category: 'notice' | 'newsletter'; subject: string; body: string; filter: unknown }, recipients: { personId: string; memberId: string | null; email: string; invoiceId?: string; donationReceiptId?: string }[]) {
   const m = await tx
     .insertInto('message')
     .values({ organization_id: actor.organizationId, kind: v.kind, category: v.category, subject: v.subject, body: v.body, recipient_filter: JSON.stringify(v.filter), created_by: actor.userId, created_by_label: actor.kind === 'token' ? `API: ${actor.name}` : actor.name })
@@ -173,7 +173,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
           template: z.enum(['invoice', 'dunning']).default('invoice'),
           subject: z.string().trim().min(1).max(200).optional(),
           body: z.string().trim().min(1).max(20_000).optional(),
-          /** Without it, invoices that already went out by e-mail with this text are left out. */
+          /** Without it, invoices that already went out by e-mail with this text (for dunning: at their current level) are left out. */
           resend: z.boolean().default(false),
         }),
         response: { 201: z.object({ messages: z.array(messageDto), sent: z.number(), alreadySent: z.number(), toPrint: z.array(z.object({ invoiceId: z.uuid(), number: z.string(), name: z.string(), reason: z.string() })) }) },
@@ -205,7 +205,11 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
         const mailed = new Set(
           req.body.resend || !rows.length
             ? []
-            : (await tx.selectFrom('delivery').innerJoin('message', 'message.id', 'delivery.message_id').select('delivery.invoice_id').where('delivery.invoice_id', 'in', rows.map((r) => r.id)).where('delivery.status', 'in', ['queued', 'sending', 'sent']).where(sql<boolean>`message.recipient_filter->>'template' = ${req.body.template}`).execute()).map((r) => r.invoice_id),
+            : (await tx.selectFrom('delivery').innerJoin('message', 'message.id', 'delivery.message_id').select('delivery.invoice_id').where('delivery.invoice_id', 'in', rows.map((r) => r.id)).where('delivery.status', 'in', ['queued', 'sending', 'sent']).where(sql<boolean>`message.recipient_filter->>'template' = ${req.body.template}`)
+                // A dunning mail renders the latest level when the worker claims it. A sent one counts only for the level it
+                // carried (claimed after that level was applied), so the next level can go out; one still waiting always blocks.
+                .$if(req.body.template === 'dunning', (w) => w.where(sql<boolean>`(delivery.status <> 'sent' or coalesce(delivery.claimed_at, delivery.created_at) > coalesce((select max(e.created_at) from dunning_event e where e.invoice_id = delivery.invoice_id), '-infinity'))`))
+                .execute()).map((r) => r.invoice_id),
         );
         let alreadySent = 0;
         const toPrint: { invoiceId: string; number: string; name: string; reason: string }[] = [];

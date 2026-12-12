@@ -1,4 +1,5 @@
 import { sql } from 'kysely';
+import { audit, type AuditActor } from '../audit.ts';
 import type { Db, JournalEntryTable, Sphere } from '../db.ts';
 import { Problem } from '../http/problem.ts';
 import { orgToday } from '../members/query.ts';
@@ -267,4 +268,48 @@ export async function bookingLines(tx: Db, organizationId: string, b: { kind: 'i
   }
   if (money) lines.unshift({ accountId: money.id, ...(b.kind === 'income' ? { debitCents: total } : { creditCents: total }), sphere: lines[0]!.sphere });
   return { lines, money: money!, total };
+}
+
+/** The neutral counter-account of opening balances (9000 Saldenvorträge, kind other: outside the EÜR); created on first use. */
+export async function saldoAccount(tx: Db, organizationId: string, actor: AuditActor | null, source: string) {
+  const existing = await tx.selectFrom('ledger_account').select('id').where('organization_id', '=', organizationId).where((eb) => eb.or([eb('datev_number', '=', '9000'), eb('number', '=', '9000')])).executeTakeFirst();
+  if (existing) return existing.id;
+  const id = (await tx.insertInto('ledger_account').values({ organization_id: organizationId, number: '9000', name: 'Saldenvorträge', kind: 'other', datev_number: '9000' }).returning('id').executeTakeFirstOrThrow()).id;
+  await audit(tx, organizationId, actor, { action: 'ledger.account_created', entityType: 'ledger_account', entityId: id, diff: { number: [null, '9000'], name: [null, 'Saldenvorträge'], source: [null, source] } });
+  return id;
+}
+
+/** The opening entry of a money account that is not reversed, if any. */
+export async function activeOpening(tx: Db, organizationId: string, accountId: string) {
+  return tx
+    .selectFrom('journal_entry as e')
+    .select(['e.id', 'e.number', 'e.entry_date'])
+    .where('e.organization_id', '=', organizationId)
+    .where('e.source', '=', 'opening')
+    .where('e.source_id', '=', accountId)
+    .where((eb) => eb.not(eb.exists(eb.selectFrom('journal_entry as r').select('r.id').whereRef('r.reverses_id', '=', 'e.id'))))
+    .executeTakeFirst();
+}
+
+/** Posts the opening balance of a money account against 9000 Saldenvorträge; once per account until reversed. */
+export async function postOpening(tx: Db, organizationId: string, actor: AuditActor, o: { accountId: string; date: string; amountCents: number }) {
+  await lockJournal(tx, organizationId);
+  const acc = await tx.selectFrom('ledger_account').select(['id', 'number', 'name', 'kind', 'retired_at']).where('id', '=', o.accountId).where('organization_id', '=', organizationId).executeTakeFirst();
+  if (!acc || acc.kind !== 'money' || acc.retired_at) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'accountId', message: 'Bitte ein Geldkonto (Kasse oder Bank) wählen.' }] });
+  const settings = await tx.selectFrom('ledger_setting').select('cash_account_id').where('organization_id', '=', organizationId).executeTakeFirst();
+  if (o.amountCents < 0 && acc.id === settings?.cash_account_id) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'amountCents', message: 'Eine Kasse kann nicht im Minus beginnen.' }] });
+  const existing = await activeOpening(tx, organizationId, acc.id);
+  if (existing) throw new Problem(409, 'opening-exists', `${acc.number} ${acc.name} hat schon einen Anfangsbestand (Buchung Nr. ${existing.number}).`, 'Storniere diese Buchung im Journal und buche den Anfangsbestand dann neu.');
+  const saldo = await saldoAccount(tx, organizationId, actor, 'opening balance');
+  const debit = o.amountCents > 0;
+  const amount = Math.abs(o.amountCents);
+  const e = await postEntry(tx, organizationId, {
+    date: o.date, text: `Anfangsbestand ${acc.name}`, source: 'opening', sourceId: acc.id, createdBy: actor.userId,
+    lines: [
+      { accountId: acc.id, debitCents: debit ? amount : 0, creditCents: debit ? 0 : amount, sphere: 'ideell' },
+      { accountId: saldo, debitCents: debit ? 0 : amount, creditCents: debit ? amount : 0, sphere: 'ideell' },
+    ],
+  });
+  await audit(tx, organizationId, actor, { action: 'ledger.opening_balance', entityType: 'journal_entry', entityId: e.id, diff: { account: [null, acc.number], date: [null, o.date], amountCents: [null, o.amountCents] } });
+  return e;
 }

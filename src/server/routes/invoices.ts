@@ -6,6 +6,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { addDays } from '../../shared/dates.ts';
+import { parseEuro } from '../../shared/fees.ts';
 import { allocationDto, dunningProposal, invoiceCreate, invoiceDetail, invoiceListItem, invoicePatch, invoiceQuery, paymentInput, type InvoiceListItem } from '../../shared/invoices.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
@@ -138,7 +139,9 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
       if (f.feeRunId) q = q.where('invoice.fee_run_id', '=', f.feeRunId);
       if (f.q) {
         const like = `%${f.q.toLowerCase().replace(/[%_\\]/g, (c) => '\\' + c)}%`;
-        q = q.where((eb) => eb.or([eb(sql`lower(invoice.number)`, 'like', like), eb(sql`lower(unaccent(coalesce(person.last_name, '') || ' ' || coalesce(person.first_name, '') || ' ' || coalesce(person.company_name, '')))`, 'like', sql<string>`lower(unaccent(${like}))`)]));
+        // An amount ("36,00") also finds invoices of that total or with that much still open.
+        const cents = parseEuro(f.q);
+        q = q.where((eb) => eb.or([eb(sql`lower(invoice.number)`, 'like', like), eb(sql`lower(unaccent(coalesce(person.last_name, '') || ' ' || coalesce(person.first_name, '') || ' ' || coalesce(person.company_name, '')))`, 'like', sql<string>`lower(unaccent(${like}))`), ...(cents ? [eb('invoice.total_cents', '=', cents), eb(sql`invoice.total_cents - invoice.paid_cents`, '=', cents)] : [])]));
       }
       return q;
     };

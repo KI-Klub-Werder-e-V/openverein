@@ -10,7 +10,7 @@ import type { Db, LedgerAccountTable, Sphere } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { BU_KEYS, CHART_COLUMNS, DatevFormatError, parseBuchungsstapel, parseChart } from '../ledger/datevImport.ts';
 import { refreshPayment } from '../invoices/service.ts';
-import { lockJournal, paymentContext, paymentLines, postEntry, reverseEntry, splitGross, type Line } from '../ledger/service.ts';
+import { lockJournal, paymentContext, paymentLines, postEntry, reverseEntry, saldoAccount, splitGross, type Line } from '../ledger/service.ts';
 import { requireClubWide, type Actor } from '../policy.ts';
 import { isLive } from '../sepa/live.ts';
 
@@ -341,9 +341,7 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
       const run = await tx.insertInto('import_run').values({ organization_id: org, kind: 'datev', file_name: req.body.fileName ?? null, file_sha256: sha(req.body.content), preset: 'datev-extf', counts: JSON.stringify(p.counts), created_by: actor.userId }).returningAll().executeTakeFirstOrThrow();
       let saldo = '';
       if (p.newAccount) {
-        const existing = await tx.selectFrom('ledger_account').select('id').where('organization_id', '=', org).where((eb) => eb.or([eb('datev_number', '=', '9000'), eb('number', '=', '9000')])).executeTakeFirst();
-        saldo = existing?.id ?? (await tx.insertInto('ledger_account').values({ organization_id: org, number: '9000', name: 'Saldenvorträge', kind: 'other', datev_number: '9000' }).returning('id').executeTakeFirstOrThrow()).id;
-        if (!existing) await audit(tx, org, actor, { action: 'ledger.account_created', entityType: 'ledger_account', entityId: saldo, diff: { number: [null, '9000'], name: [null, 'Saldenvorträge'], source: [null, `import ${run.id}`] } });
+        saldo = await saldoAccount(tx, org, actor, `import ${run.id}`);
       }
       for (const r of p.planned) {
         if (r.action !== 'create') continue;

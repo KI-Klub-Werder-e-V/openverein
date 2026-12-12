@@ -162,4 +162,13 @@ export type FeeRun = z.infer<typeof feeRun>;
 export const feeRunSummary = feeRun.omit({ members: true, households: true });
 export const feeRunPost = z.object({ excludeLineKeys: z.array(z.string()).max(100_000).default([]) });
 
+/** Euro text as typed ("36,00", "1.234,5", "36 €") to cents; null if it is not an amount. */
+export function parseEuro(input: string): number | null {
+  const s = input.trim().replace(/\s|€/g, '');
+  if (!s) return null;
+  const normalized = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s;
+  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return null;
+  return Math.round(Number(normalized) * 100);
+}
+
 export const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });

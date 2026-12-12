@@ -22,7 +22,7 @@ interface Entry { id: string; number: number; date: string; text: string; source
 interface Euer { from: string; to: string; rows: { accountId: string; number: string; name: string; kind: 'income' | 'expense'; sphere: Sphere; netCents: number }[]; spheres: { sphere: Sphere; incomeCents: number; expenseCents: number; resultCents: number }[]; vat: { outputCents: number; inputCents: number }; totals: { incomeCents: number; expenseCents: number; resultCents: number }; warnings: { kind: string; message: string; href: string | null }[] }
 export interface Settings { bankAccountId: string | null; cashAccountId: string | null; feeAccountId: string | null; otherIncomeAccountId: string | null; dunningAccountId: string | null; paypalAccountId: string | null; lockDate: string | null; fiscalYearStartMonth: number; fiscalYearInUse: boolean; bankAccounts: { id: string; name: string; ibanLast4: string; ledgerAccountId: string | null }[] }
 
-const SOURCE_LABEL: Record<string, string> = { manual: 'Buchung', allocation: 'Zahlung', allocation_reversal: 'Zahlung zurückgenommen', reversal: 'Storno', receipt: 'Beleg', import: 'Import', donation: 'Spende' };
+const SOURCE_LABEL: Record<string, string> = { manual: 'Buchung', allocation: 'Zahlung', allocation_reversal: 'Zahlung zurückgenommen', reversal: 'Storno', receipt: 'Beleg', import: 'Import', donation: 'Spende', opening: 'Anfangsbestand' };
 export const useAccounts = () => useQuery({ queryKey: ['ledger-accounts'], queryFn: () => api<Account[]>('/ledger/accounts') });
 const useSettings = () => useQuery({ queryKey: ['ledger-settings'], queryFn: () => api<Settings>('/ledger/settings') });
 /** The month the club's fiscal year starts in; undefined while loading. */
@@ -487,6 +487,61 @@ function TaxRates({ canWrite, accounts }: { canWrite: boolean; accounts: Account
   );
 }
 
+interface Opening { accountId: string; number: string; name: string; entry: { id: string; number: number; date: string; amountCents: number } | null }
+
+/** Opening balance per money account: posted once against 9000 Saldenvorträge, corrected by reversal in the journal. */
+function OpeningBalances({ canWrite }: { canWrite: boolean }) {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ['opening-balances'], queryFn: () => api<Opening[]>('/ledger/opening-balances') });
+  const [open, setOpen] = useState<string>();
+  const [error, setError] = useState<ApiError>();
+  async function post(e: FormEvent<HTMLFormElement>, accountId: string) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const raw = String(f.get('amount') ?? '').trim();
+    const cents = parseEuro(raw.replace(/^-/, ''));
+    setError(undefined);
+    try {
+      qc.setQueryData(['opening-balances'], await api<Opening[]>('/ledger/opening-balances', { method: 'POST', body: { accountId, date: f.get('date'), amountCents: cents === null ? NaN : raw.startsWith('-') ? -cents : cents } }));
+      setOpen(undefined);
+      await qc.invalidateQueries({ queryKey: ['journal'] });
+    } catch (err) {
+      setError(err instanceof ApiError ? err : undefined);
+    }
+  }
+  return (
+    <section className="section" aria-labelledby="opening">
+      <h2 id="opening" style={{ marginBottom: 'var(--s-2)' }}>Anfangsbestände</h2>
+      <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Wie viel Geld zu Beginn in Kasse und auf den Konten war. OpenVerein bucht es gegen 9000 Saldenvorträge: keine Einnahme, die EÜR bleibt unverändert. Jedes Konto bekommt einen Anfangsbestand; stimmt er nicht, storniere die Buchung im Journal und trag ihn neu ein.</p>
+      <dl className="facts">
+        {data?.map((o) => (
+          <div key={o.accountId} style={{ display: 'contents' }}>
+            <dt>{o.number} {o.name}</dt>
+            <dd>
+              {o.entry ? (
+                <>{euro(o.entry.amountCents)} am {formatDate(o.entry.date)} · <Link to={`/buchhaltung/${o.entry.id}?von=${o.entry.date}&bis=${o.entry.date}`}>Buchung Nr. {o.entry.number}</Link></>
+              ) : open === o.accountId ? (
+                <form className="inline-form" noValidate onSubmit={(e) => void post(e, o.accountId)} aria-label={`Anfangsbestand ${o.name}`} style={{ maxWidth: 560 }}>
+                  {error && !error.problem.errors && <div className="alert alert-error" role="alert">{[error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
+                  <div className="form-row">
+                    <Field label="Stand am" name="date" type="date" error={error?.fieldError('date')} />
+                    <Field label="Betrag in €" name="amount" inputMode="decimal" hint="Bei überzogenem Konto mit Minus" error={error?.fieldError('amountCents') ?? error?.fieldError('accountId')} />
+                  </div>
+                  <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Buchen</button><button type="button" className="btn btn-ghost" onClick={() => setOpen(undefined)}>Abbrechen</button></div>
+                </form>
+              ) : canWrite ? (
+                <button className="btn" onClick={() => { setError(undefined); setOpen(o.accountId); }}>Anfangsbestand eintragen</button>
+              ) : (
+                'noch keiner'
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export function LedgerSettings({ me }: { me: Me }) {
   useTitle('Buchhaltung · Einstellungen');
   const qc = useQueryClient();
@@ -561,6 +616,7 @@ export function LedgerSettings({ me }: { me: Me }) {
           ))}
         </dl>
       </section>
+      <OpeningBalances canWrite={canWrite} />
       <section className="section" aria-labelledby="fy">
         <h2 id="fy" style={{ marginBottom: 'var(--s-2)' }}>Wirtschaftsjahr</h2>
         <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Nach ihm richten sich Kassenbericht, Haushaltsplan, die Jahresauswahl der Berichte, der DATEV-Export und das Paket für die Betriebsprüfung. Zuwendungsbestätigungen gelten immer für das Kalenderjahr. Stell es bei der Einrichtung ein und ändere es danach nur, wenn sich das Geschäftsjahr laut Satzung ändert.</p>

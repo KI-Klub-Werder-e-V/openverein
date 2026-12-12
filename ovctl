@@ -29,6 +29,22 @@ dc() {
   if [ "$(proxy_mode)" = external ]; then files+=(-f "$DEPLOY/compose.external.yml"); fi
   docker compose --project-directory "$DEPLOY" "${files[@]}" --env-file "$ENV_FILE" "$@"
 }
+# Percent-encodes everything but unreserved characters (RFC 3986), byte by byte, so @ : / $ % in a password stay literal.
+urlencode() {
+  local LC_ALL=C s="$1" out="" c i
+  for ((i = 0; i < ${#s}; i++)); do
+    c="${s:i:1}"
+    case "$c" in [A-Za-z0-9._~-]) out+="$c" ;; *) printf -v c '%%%02X' "'$c"; out+="$c" ;; esac
+  done
+  printf '%s' "$out"
+}
+# smtp_url host[:port] [user] [password]: SMTP_URL for the mailer; port 465 means TLS from the start (smtps).
+smtp_url() {
+  local scheme=smtp auth=""
+  [[ "$1" == *:465 ]] && scheme=smtps
+  [ -z "${2:-}" ] || auth="$(urlencode "$2"):$(urlencode "${3:-}")@"
+  printf '%s://%s%s\n' "$scheme" "$auth" "$1"
+}
 need_env() { [ -f "$ENV_FILE" ] || die "deploy/.env fehlt. Zuerst: ./ovctl install"; check_proxy_mode; }
 
 usage() {
@@ -61,7 +77,13 @@ cmd_install() {
   fi
   local domain="${DOMAIN:-}" smtp="${SMTP_URL:-}" from="${MAIL_FROM:-}"
   [ -n "$domain" ] || read -rp "Domain (z. B. verein.example.org): " domain
-  [ -n "$smtp" ] || read -rp "Mailserver (smtp://benutzer:passwort@host:587): " smtp
+  if [ -z "$smtp" ]; then
+    local smtp_host smtp_user smtp_pass=""
+    read -rp "Mailserver mit Port (z. B. smtp.example.org:587): " smtp_host
+    read -rp "Benutzername für den Mailserver (leer, wenn keiner nötig ist): " smtp_user
+    if [ -n "$smtp_user" ]; then read -rsp "Passwort für den Mailserver (Sonderzeichen sind erlaubt): " smtp_pass; echo; fi
+    [ -z "$smtp_host" ] || smtp="$(smtp_url "$smtp_host" "$smtp_user" "$smtp_pass")"
+  fi
   [ -n "$from" ] || read -rp "Absender (z. B. TSV Musterstadt <vorstand@example.org>): " from
   [ -n "$domain" ] && [ -n "$smtp" ] && [ -n "$from" ] || die "Domain, Mailserver und Absender werden gebraucht."
   umask 077
@@ -240,6 +262,9 @@ cmd_doctor() {
   else ok "Zertifikat gültig bis $expiry"; fi
   return "$bad"
 }
+
+# Sourced (tests/ovctl.test.ts): define the functions only.
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 
 case "${1:-}" in
   install) cmd_install ;;

@@ -12,15 +12,16 @@ export const PLACEHOLDERS = {
   offen: 'Offener Betrag (nur bei Rechnungsversand)',
   faellig: 'Fälligkeitsdatum (nur bei Rechnungsversand)',
   mahnstufe: 'Bezeichnung der letzten Mahnstufe (nur bei Mahnungen)',
-  link: 'Link (nur bei Einladungen und Anmeldecodes)',
+  link: 'Link (nur bei Einladungen, Anmeldecodes und Passwort zurücksetzen)',
   portal: 'Link zur Anmeldung im Mitgliederportal',
   code: 'Anmeldecode (nur beim Anmeldecode)',
   entscheidung: 'Entscheidung mit Begründung (bei Änderungswünschen, Anträgen und Auslagen)',
   austritt: 'Austrittsdatum (nur bei Kündigungen)',
   bestaetigung: 'Nummer der Zuwendungsbestätigung (nur beim Versand von Bestätigungen)',
   jahre: 'Lebensjahre oder Jahre im Verein (nur bei Glückwünschen)',
-  mandatsreferenz: 'Mandatsreferenz (nur beim Mitteilen des SEPA-Mandats)',
-  glaeubiger_id: 'Gläubiger-ID des Vereins (nur beim Mitteilen des SEPA-Mandats)',
+  mandatsreferenz: 'Mandatsreferenz (beim Mitteilen des SEPA-Mandats und bei der Vorabankündigung)',
+  glaeubiger_id: 'Gläubiger-ID des Vereins (beim Mitteilen des SEPA-Mandats und bei der Vorabankündigung)',
+  einzugsdatum: 'Frühestes Einzugsdatum (nur bei der Vorabankündigung)',
   kontoinhaber: 'Kontoinhaber:in des Mandats (nur beim Mitteilen des SEPA-Mandats)',
   iban: 'IBAN des Mandats, bis auf die letzten vier Ziffern verdeckt (nur beim Mitteilen des SEPA-Mandats)',
   unterschrieben: 'Unterschriftsdatum des Mandats (nur beim Mitteilen des SEPA-Mandats)',
@@ -56,7 +57,7 @@ export function textToHtml(text: string) {
     .join('\n');
 }
 
-export type SystemTemplateKey = 'invoice' | 'dunning' | 'invitation' | 'login_code' | 'change_decided' | 'resignation_received' | 'application_received' | 'application_accepted' | 'application_rejected' | 'expense_decided' | 'donation_receipt' | 'birthday' | 'anniversary' | 'mandate_request' | 'mandate_notice';
+export type SystemTemplateKey = 'invoice' | 'dunning' | 'invitation' | 'login_code' | 'change_decided' | 'resignation_received' | 'application_received' | 'application_accepted' | 'application_rejected' | 'expense_decided' | 'donation_receipt' | 'birthday' | 'anniversary' | 'mandate_request' | 'mandate_notice' | 'password_reset' | 'prenotification';
 export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject: string; body: string }> = {
   invoice: {
     name: 'Rechnung',
@@ -72,6 +73,11 @@ export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject
     name: 'Einladung für einen Zugang',
     subject: 'Dein Zugang zu {{verein}}',
     body: 'Hallo {{name}},\n\nfür Dich ist ein Zugang zur Vereinsverwaltung von {{verein}} eingerichtet. Leg hier Dein Passwort fest (der Link gilt 7 Tage):\n\n{{link}}\n\nViele Grüße\n{{verein}}',
+  },
+  password_reset: {
+    name: 'Passwort zurücksetzen',
+    subject: 'Neues Passwort für {{verein}}',
+    body: 'Hallo {{name}},\n\njemand hat ein neues Passwort für Deinen Zugang zur Vereinsverwaltung von {{verein}} angefordert. Leg es hier fest (der Link gilt 60 Minuten und nur einmal):\n\n{{link}}\n\nWenn Du das nicht warst, ignoriere diese E-Mail; Dein Passwort bleibt dann unverändert.\n\nViele Grüße\n{{verein}}',
   },
   login_code: {
     name: 'Anmeldecode für das Mitgliederportal',
@@ -127,6 +133,11 @@ export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject
     name: 'SEPA-Mandat mitteilen',
     subject: 'Dein SEPA-Lastschriftmandat bei {{verein}}',
     body: 'Hallo {{vorname}},\n\nwir ziehen Deine Beiträge per SEPA-Lastschrift ein. Hier sind die Angaben zu Deinem Mandat; bitte bewahre sie auf:\n\nGläubiger-ID: {{glaeubiger_id}}\nMandatsreferenz: {{mandatsreferenz}}\nKontoinhaber:in: {{kontoinhaber}}\nIBAN: {{iban}}\nUnterschrieben am: {{unterschrieben}}\n\nVor jeder Lastschrift kündigen wir Dir Betrag und Datum an. Stimmt etwas nicht oder hat sich Deine Bankverbindung geändert? Dann antworte einfach auf diese E-Mail.\n\nViele Grüße\n{{verein}}',
+  },
+  prenotification: {
+    name: 'Vorabankündigung',
+    subject: 'Vorabankündigung: SEPA-Lastschrift zu Rechnung {{rechnungsnummer}}',
+    body: 'Hallo {{vorname}},\n\nden Betrag von {{betrag}} zur Rechnung {{rechnungsnummer}} ziehen wir frühestens am {{einzugsdatum}} per SEPA-Lastschrift von Deinem Konto ein.\n\nMandatsreferenz: {{mandatsreferenz}}\nGläubiger-ID: {{glaeubiger_id}}\n\nBitte sorge für Deckung. Die Rechnung hängt an. Stimmt etwas nicht? Dann antworte einfach auf diese E-Mail.\n\nViele Grüße\n{{verein}}',
   },
   resignation_received: {
     name: 'Kündigung bestätigt',

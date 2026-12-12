@@ -9,6 +9,7 @@ import { Login } from './pages/Login.tsx';
 import { Overview } from './pages/Overview.tsx';
 import { Setup } from './pages/Setup.tsx';
 import { AcceptInvite } from './pages/AcceptInvite.tsx';
+import { ResetPassword } from './pages/ResetPassword.tsx';
 import { Unsubscribe } from './pages/Unsubscribe.tsx';
 import { Groups } from './pages/Groups.tsx';
 import { PoliceChecks } from './pages/PoliceChecks.tsx';
@@ -98,6 +99,7 @@ function AdminApp() {
         <Route path="/" element={cfg.isPending ? null : cfg.data?.demo ? <DemoStart resetHours={cfg.data.demoResetHours} stars={cfg.data.githubStars} /> : <Navigate to="/anmelden" replace />} />
         <Route path="/anmelden" element={<Login />} />
         <Route path="/einladung" element={<AcceptInvite />} />
+        <Route path="/passwort-neu" element={<ResetPassword />} />
         <Route path="/abmelden" element={<Unsubscribe />} />
         <Route path="/verbinden" element={<ConnectChooser />} />
         <Route path="*" element={<Navigate to="/anmelden" replace />} />
@@ -170,7 +172,7 @@ function AdminApp() {
           <Route path="aufnahme" element={<ApplicationSettings me={me.data} />} />
           <Route path="import" element={<ImportSettings me={me.data} />} />
           <Route path="datenschutz" element={<PrivacySettings me={me.data} />} />
-          <Route path="export" element={<FullExport />} />
+          <Route path="export" element={<FullExport me={me.data} />} />
           <Route path="webhooks" element={<Webhooks me={me.data} />} />
           <Route path="felder" element={<CustomFieldSettings me={me.data} />} />
           <Route path="sicherheit" element={<SecuritySettings me={me.data} />} />

@@ -22,7 +22,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "openapi": "node src/server/openapi-dump.ts > openapi.json",
-    "validate:xrechnung": "bash scripts/validate-xrechnung.sh"
+    "validate:xrechnung": "bash scripts/validate-xrechnung.sh",
+    "docs:komplett": "(printf \"# OpenVerein-Anleitung (alle Kapitel)\\n\\nErzeugt aus docs/anleitung/0*.md mit npm run docs:komplett. Nicht von Hand ändern.\\n\\n\"; for f in docs/anleitung/0*.md; do cat \"$f\"; printf \"\\n\\n---\\n\\n\"; done) > docs/anleitung/openverein-komplett.md"
   },
   "dependencies": {
     "@capacitor/android": "8.5.3",
