@@ -93,6 +93,8 @@ export const feeLine = z.object({
   kind: z.enum(['fee', 'admission']),
   periodStart: z.string(),
   periodEnd: z.string(),
+  /** start of the whole billing period (a pause or price change splits it into several lines); missing in older previews */
+  billingPeriodStart: z.string().optional(),
   amountCents: z.number(),
   fullCents: z.number(),
   catchUp: z.boolean(),

@@ -109,7 +109,7 @@ export function previewFor(m: MemberInputs, versions: Map<string, PlanVersion[]>
     name: m.name,
     membershipNumber: m.membershipNumber,
     paymentMethod: m.paymentMethod,
-    lines: lines.map(({ key, assignmentId, slot, kind, periodStart, periodEnd, amountCents, fullCents, catchUp, text, explanation }) => ({ key, assignmentId, slot, kind, periodStart, periodEnd, amountCents, fullCents, catchUp, text, explanation })),
+    lines: lines.map(({ key, assignmentId, slot, kind, periodStart, periodEnd, billingPeriodStart, amountCents, fullCents, catchUp, text, explanation }) => ({ key, assignmentId, slot, kind, periodStart, periodEnd, billingPeriodStart, amountCents, fullCents, catchUp, text, explanation })),
     skipped,
     warnings,
     warningCodes,
