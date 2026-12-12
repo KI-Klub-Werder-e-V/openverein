@@ -199,6 +199,28 @@ describe('member portal', () => {
     expect((await get(`/portal/documents/${docs[0].id}`, cookie)).body).toBe('%PDF satzung');
   });
 
+  it('ends groups and fees on a portal resignation exactly like the admin resignation, so withdrawing restores them', async () => {
+    const m = (await admin.post('/members', { firstName: 'Fritz', lastName: 'Fort', email: 'fritz@example.org', joinDate: '2020-01-01' })).body.id;
+    const fb = (await admin.post('/groups', { name: 'Fußball', shortCode: 'FB' })).body.id;
+    await admin.post('/group-memberships', { memberId: m, groupId: fb, validFrom: '2020-01-01' });
+    const plan = await admin.post('/fee-plans', { name: 'Erwachsene', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } });
+    await admin.post(`/members/${m}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2020-01-01' });
+    const cookie = await signIn('fritz@example.org');
+    expect((await post('/portal/resignation', { memberId: m }, cookie)).statusCode).toBe(200);
+    const req = (await admin.get('/change-requests')).body.find((c: { field: string }) => c.field === 'resignation');
+    const exit = '2030-12-31';
+    expect((await admin.post(`/change-requests/${req.id}/accept`, { exitDate: exit })).status).toBe(200);
+    const fee = () => ctx.db.selectFrom('fee_assignment').select('valid_to').where('member_id', '=', m).executeTakeFirstOrThrow();
+    const grp = () => ctx.db.selectFrom('group_membership').select('valid_to').where('member_id', '=', m).executeTakeFirstOrThrow();
+    expect((await fee()).valid_to).toBe(exit);
+    expect((await grp()).valid_to).toBe(exit);
+    expect((await ctx.db.selectFrom('member').select('termination_ended').where('id', '=', m).executeTakeFirstOrThrow()).termination_ended).not.toBeNull();
+
+    expect((await admin.post(`/members/${m}/withdraw-resignation`, {})).status).toBe(200);
+    expect((await fee()).valid_to).toBeNull();
+    expect((await grp()).valid_to).toBeNull();
+  });
+
   it('members submit expense claims with a receipt; the treasurer approves into an open receipt or rejects', async () => {
     const m = (await admin.post('/members', { firstName: 'Ali', lastName: 'Auslage', email: 'ali@example.org', joinDate: '2024-01-01' })).body;
     const cookie = await signIn('ali@example.org');

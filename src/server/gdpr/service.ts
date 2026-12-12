@@ -12,6 +12,37 @@ import { purgeTenant, recordPurgeFile } from '../tenantPurge.ts';
 import { orgToday } from '../members/query.ts';
 
 export const ANONYMOUS = 'Anonymisiert';
+
+/** Every free-text column of a person-linked table and what an erasure does with it (tests/privacy.test.ts checks). */
+export const ERASURE_FREE_TEXT: Record<string, string> = {
+  'person.note': 'geleert',
+  'person.legal_hold_reason': 'immer leer: eine Löschsperre verhindert die Anonymisierung',
+  'member.exit_reason': 'geleert',
+  'application.reason': 'geleert',
+  'change_request.reason': 'geleert',
+  'contact_log.text': 'Eintrag gelöscht',
+  'police_check.note': 'Eintrag gelöscht',
+  'task.note': 'Aufgabe gelöscht',
+  'consent.text_version': 'Einwilligung gelöscht',
+  'donation.note': 'geleert',
+  'sepa_mandate.revoke_reason': 'geleert',
+  'inventory_loan.note': 'geleert',
+  'work_hour_entry.text': 'überschrieben',
+  'fee_assignment.override_reason': 'überschrieben',
+  'offer.cover_text': 'Entwurf gelöscht; abgegebene Angebote bleiben als Geschäftsbrief (§ 147 AO)',
+  'offer.closing_text': 'Entwurf gelöscht; abgegebene Angebote bleiben als Geschäftsbrief (§ 147 AO)',
+  'invoice.cover_text': 'Rechnung bleibt als Beleg (§ 147 AO)',
+  'invoice.closing_text': 'Rechnung bleibt als Beleg (§ 147 AO)',
+  'invoice.dunning_hold_reason': 'Rechnung bleibt als Beleg (§ 147 AO)',
+  'invoice.written_off_reason': 'Rechnung bleibt als Beleg (§ 147 AO)',
+  'donation.in_kind_description': 'Teil der Zuwendungsbestätigung, bleibt als Beleg',
+  'donation.void_reason': 'Beleg der Stornierung',
+  'donation_receipt.cancel_reason': 'Beleg der Stornierung',
+  'expense_claim.reject_reason': 'Auslage bleibt als Beleg',
+  // shortcut: the payment is tax evidence and its guard trigger refuses any change; clearing it needs a migration.
+  'allowance_payment.text': 'Steuerbeleg, Trigger allowance_payment_guard lässt keine Änderung zu',
+  'allowance_payment.void_reason': 'Steuerbeleg, Trigger allowance_payment_guard lässt keine Änderung zu',
+};
 const erasureFile = () => join(config.filesDir, 'erasure-log.jsonl');
 
 /** Reasons that keep a person from being anonymised today; empty when it may go ahead. */
@@ -87,6 +118,10 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
   const taskIds = members.length ? (await tx.deleteFrom('task').where('member_id', 'in', members).returning('id').execute()).map((t) => t.id) : [];
   if (members.length) await tx.deleteFrom('honour').where('member_id', 'in', members).execute();
   if (members.length) {
+    // Free text the board wrote about the person; the rows stay (stock, hour totals, fee history).
+    await tx.updateTable('inventory_loan').set({ note: null }).where('member_id', 'in', members).where('note', 'is not', null).execute();
+    await tx.updateTable('work_hour_entry').set({ text: ANONYMOUS }).where('member_id', 'in', members).execute();
+    await tx.updateTable('fee_assignment').set({ override_reason: ANONYMOUS }).where('member_id', 'in', members).where('override_reason', 'is not', null).execute();
     await tx.updateTable('member').set({ exit_reason: null }).where('id', 'in', members).execute();
     // The profile goes first (it points at the photo, a member file deleted below).
     await tx.deleteFrom('member_profile').where('member_id', 'in', members).execute();

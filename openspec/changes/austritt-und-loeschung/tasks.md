@@ -1,0 +1,13 @@
+## 1. Portal-Kündigung
+
+- [x] 1.1 Test: Portal-Kündigung übernehmen beendet Gruppen und Beiträge zum Austrittsdatum, hält sie in `termination_ended` fest, Zurücknehmen stellt sie wieder her (`tests/portal.test.ts`)
+- [x] 1.2 `routes/changes.ts`: Beitragssperre, `endWithMembership`, `termination_ended`; handgeschriebene Gruppenänderung entfernt
+
+## 2. Anonymisierung
+
+- [x] 2.1 Test: jede Freitextspalte personenbezogener Tabellen steht in `ERASURE_FREE_TEXT`; Ausleihnotiz, Arbeitsstunden-Text und Beitragsbegründung sind nach der Anonymisierung leer (`tests/privacy.test.ts`)
+- [x] 2.2 `gdpr/service.ts`: `ERASURE_FREE_TEXT` und das Leeren von `inventory_loan.note`, `work_hour_entry.text`, `fee_assignment.override_reason`
+
+## 3. Prüfung
+
+- [x] 3.1 `npm run typecheck`, `npm run lint`, betroffene Tests
