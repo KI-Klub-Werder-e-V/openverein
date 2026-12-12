@@ -472,6 +472,8 @@ export interface PaypalPaymentTable {
   allocation_id: string | null;
   created_at: Generated<Date>;
   paid_at: Date | null;
+  env: 'sandbox' | 'live' | null;
+  client_id: string | null;
 }
 
 export interface DunningEventTable {

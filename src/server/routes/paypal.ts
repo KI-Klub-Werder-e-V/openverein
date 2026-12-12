@@ -6,9 +6,9 @@ import { decrypt, encrypt } from '../crypto.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { isClubAdmin, requireStepUp } from '../policy.ts';
 import { baseUrlOf, tenantForRequest } from '../tenant.ts';
-import { accessToken, captureOfEvent, paypalBaseUrl, verifyWebhook, webhookHeaders } from '../payments/paypal.ts';
+import { accessToken, captureOfEvent, paypalBaseUrl, reversalOfEvent, verifyWebhook, webhookHeaders } from '../payments/paypal.ts';
 import { captureMatches } from '../payments/paypalRules.ts';
-import { bookPayment, paypalConfigOf } from '../payments/service.ts';
+import { bookPayment, hasPendingCapture, paypalConfigOf, reversePayment } from '../payments/service.ts';
 
 const tags = ['invoices'];
 const settingsDto = z.object({ enabled: z.boolean(), env: z.enum(['sandbox', 'live']), clientId: z.string().nullable(), hasSecret: z.boolean(), webhookId: z.string().nullable(), webhookUrl: z.string() });
@@ -35,12 +35,14 @@ export const paypalRoutes: FastifyPluginAsyncZod = async (app) => {
     requireStepUp(actor);
     const b = req.body;
     const current = await settingsOf(actor.organizationId);
+    // Without the app a capture whose outcome is unclear could never be settled, and the money would be stranded.
+    if (current.clientId && !b.clientId && (await hasPendingCapture(db, actor.organizationId))) throw new Problem(409, 'paypal-pending', 'Eine PayPal-Zahlung wird gerade noch geklärt.', 'Lass Client-ID und Secret stehen, bis sie abgeschlossen ist (spätestens nach dem stündlichen Nachcheck). Ausschalten kannst Du PayPal trotzdem.');
     if (b.enabled && (!b.clientId || !(b.clientSecret || current.hasSecret) || !b.webhookId)) throw new Problem(400, 'validation', 'Zum Einschalten braucht es Client-ID, Secret und Webhook-ID.');
     // Check the credentials before switching on or changing them: wrong ones would only show when a member tries to pay.
     if (b.enabled && (b.clientSecret || !current.enabled || b.clientId !== current.clientId || b.env !== current.env)) {
       const stored = b.clientSecret ? null : (await db.selectFrom('organization').select('paypal_client_secret_encrypted').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).paypal_client_secret_encrypted;
       try {
-        await accessToken({ clientId: b.clientId!, secret: b.clientSecret ?? decrypt(stored!), webhookId: null, baseUrl: paypalBaseUrl(b.env), brandName: '' });
+        await accessToken({ env: b.env, clientId: b.clientId!, secret: b.clientSecret ?? decrypt(stored!), webhookId: null, baseUrl: paypalBaseUrl(b.env), brandName: '' });
       } catch {
         throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'clientSecret', message: 'PayPal hat Client-ID und Secret nicht angenommen.' }] });
       }
@@ -75,7 +77,11 @@ export const paypalRoutes: FastifyPluginAsyncZod = async (app) => {
         return reply.status(503).send({ ok: false });
       }
       if (!valid) return reply.status(400).send({ ok: false });
-      const capture = captureOfEvent(JSON.parse(raw));
+      const event: unknown = JSON.parse(raw);
+      // Refund or chargeback at PayPal: the payment is taken back and the invoice is open again.
+      const back = reversalOfEvent(event);
+      if (back) await reversePayment(db, t.id, back.captureId, back);
+      const capture = captureOfEvent(event);
       if (capture?.customId && UUID.test(capture.customId)) {
         const p = await db.selectFrom('paypal_payment').select(['id', 'amount_cents', 'status']).where('id', '=', capture.customId).where('organization_id', '=', t.id).executeTakeFirst();
         // The money has moved: booked even if the invoice is settled meanwhile (then without allocation, to refund).
