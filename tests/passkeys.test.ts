@@ -217,6 +217,20 @@ describe('Passkeys', () => {
     expect(await fails()).toBe(5);
   });
 
+  it('answers a locked account at setup and step-up without checking or counting (Codex review)', async () => {
+    const cookie = await invite('Trainer:in', 'trainer@example.org');
+    const state = (email: string) => ctx.db.selectFrom('app_user').select(['failed_logins', 'locked_until']).where('email', '=', email).executeTakeFirstOrThrow();
+    for (let i = 0; i < 5; i++) await post('/auth/login', undefined, { email: 'trainer@example.org', password: 'falsch' });
+    const trainer = await state('trainer@example.org');
+    for (const password of ['falsch', 'ein-sehr-langes-passwort']) expect((await post('/auth/totp/setup', cookie, { password })).statusCode).toBe(401);
+    expect(await state('trainer@example.org')).toEqual(trainer);
+    // The same for a step-up code from a session opened before the lock.
+    for (let i = 0; i < 5; i++) await post('/auth/login', undefined, { email: 'erika@example.org', password: 'falsch' });
+    const erika = await state('erika@example.org');
+    expect((await post('/auth/step-up', adminCookie, { code: '000000' })).statusCode).toBe(401);
+    expect(await state('erika@example.org')).toEqual(erika);
+  });
+
   it('writes a failed passkey step-up to the audit trail (Codex review)', async () => {
     await registerPasskey(adminCookie, new SoftAuthenticator());
     const opt = await post('/auth/step-up/passkey/options', adminCookie, {});

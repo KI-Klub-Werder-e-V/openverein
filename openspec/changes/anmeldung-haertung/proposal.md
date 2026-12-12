@@ -17,4 +17,4 @@ Eine Prüfung der Anmeldung hat vier Lücken gefunden. Jeder Versuch während ei
 
 ## Impact
 
-Geändert: `src/server/routes/auth.ts`, `src/server/routes/oidc.ts`, `src/server/config.ts`, `docs/operations.md`, Tests in `tests/auth.test.ts`, `tests/passkeys.test.ts`, `tests/oidc.test.ts`. Keine Migration, keine neue Abhängigkeit. Betriebe mit `OIDC_TRUST_MFA=true` müssen vor dem Update `OIDC_TRUST_MFA_ISSUER` setzen.
+Geändert: `src/server/routes/auth.ts`, `src/server/routes/oidc.ts`, `src/server/config.ts`, `src/server/auth/session.ts`, `src/server/db.ts`, `src/server/index.ts`, `docs/operations.md`, Tests in `tests/auth.test.ts`, `tests/passkeys.test.ts`, `tests/oidc.test.ts`. Migration `0136_end_oidc_mfa_sessions_issuer.sql` (Spalte `session.mfa_oidc_issuer`, bestehende Provider-MFA-Sitzungen enden). Keine neue Abhängigkeit. Betriebe mit `OIDC_TRUST_MFA=true` müssen vor dem Update `OIDC_TRUST_MFA_ISSUER` setzen.
