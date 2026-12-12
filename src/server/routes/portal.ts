@@ -400,7 +400,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     // The amount is always the open amount, decided here; the browser sends none.
     const b = await payableBlocker(db, inv.id);
     if (b.reason) throw new Problem(409, b.reason, paypalBlocked[b.reason]);
-    const p = await db.insertInto('paypal_payment').values({ organization_id: u.organizationId, invoice_id: inv.id, amount_cents: b.open }).returning('id').executeTakeFirstOrThrow();
+    const p = await db.insertInto('paypal_payment').values({ organization_id: u.organizationId, invoice_id: inv.id, amount_cents: b.open, env: c.env, client_id: c.clientId }).returning('id').executeTakeFirstOrThrow();
     const base = baseUrlOf(await db.selectFrom('organization').select('hostname').where('id', '=', u.organizationId).executeTakeFirst());
     try {
       const o = await createOrder({ paymentId: p.id, amountCents: b.open, description: `Rechnung ${inv.number ?? ''}`.trim(), returnUrl: `${base}/portal/rechnungen?zahlung=${p.id}`, cancelUrl: `${base}/portal/rechnungen?abgebrochen=1` }, c);

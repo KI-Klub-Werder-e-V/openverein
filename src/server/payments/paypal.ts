@@ -7,6 +7,7 @@ import { config } from '../config.ts';
 export type FetchFn = typeof fetch;
 
 export interface PaypalConfig {
+  env: 'sandbox' | 'live';
   clientId: string;
   secret: string;
   webhookId: string | null;
@@ -180,4 +181,16 @@ export function captureOfEvent(event: unknown): PaypalState | null {
   const e = event as { event_type?: string; resource?: { id?: string; status?: string; custom_id?: string; amount?: { value?: string; currency_code?: string } } } | null;
   if (!e || e.event_type !== 'PAYMENT.CAPTURE.COMPLETED' || !e.resource?.id) return null;
   return { status: e.resource.status ?? 'UNKNOWN', captureId: e.resource.id, amountCents: centsFromValue(e.resource.amount?.value), currency: e.resource.amount?.currency_code ?? null, customId: e.resource.custom_id ?? null, issue: null };
+}
+
+/**
+ * The capture a refund or chargeback event takes back (PAYMENT.CAPTURE.REFUNDED / .REVERSED), else null. The resource
+ * is the refund; its capture is the link with rel "up". `amountCents` null = not readable, taken as the full amount.
+ */
+export function reversalOfEvent(event: unknown): { type: string; captureId: string; amountCents: number | null } | null {
+  const e = event as { event_type?: string; resource?: { id?: string; amount?: { value?: string }; links?: { rel?: string; href?: string }[] } } | null;
+  if (!e || (e.event_type !== 'PAYMENT.CAPTURE.REFUNDED' && e.event_type !== 'PAYMENT.CAPTURE.REVERSED')) return null;
+  const up = e.resource?.links?.find((l) => l.rel === 'up')?.href?.match(/\/captures\/([^/?#]+)/)?.[1];
+  const captureId = up ? decodeURIComponent(up) : e.resource?.id;
+  return captureId ? { type: e.event_type, captureId, amountCents: centsFromValue(e.resource?.amount?.value) } : null;
 }
