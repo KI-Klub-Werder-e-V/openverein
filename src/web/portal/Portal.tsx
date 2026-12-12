@@ -136,10 +136,14 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
   );
 }
 
+/** Marks an address whose sign-in code this browser asked for: only then may the mailed link sign in by itself. */
+const codeAsked = (email: string) => `ov-portal-code:${email}`;
+
 function PortalLogin() {
   useTitle('Mitgliederportal');
   const qc = useQueryClient();
-  // The link in the mail fills in the form; signing in needs a click unless the club turned on "Anmeldung per Link" (auto=1).
+  // The link in the mail fills in the form; signing in needs a click unless the club turned on "Anmeldung per Link" and
+  // this browser asked for the code (else anyone could send their own link and sign the reader into their account).
   const [fromLink] = useState(() => new URLSearchParams(location.hash.slice(1)));
   // The public demo fills in one of its members, as the board's sign-in fills in the demo account.
   const demoEmail = useInstanceConfig().data?.demoMemberEmail;
@@ -153,10 +157,14 @@ function PortalLogin() {
   // Club option "Anmeldung per Link": the page sends the POST once on load (the ref survives StrictMode's double effect).
   const autoTried = useRef(false);
   useEffect(() => {
-    if (autoTried.current || fromLink.get('auto') !== '1' || !fromLink.get('email') || !/^\d{6}$/.test(fromLink.get('code') ?? '')) return;
+    const linkEmail = fromLink.get('email')?.trim().toLowerCase();
+    if (autoTried.current || !linkEmail || !/^\d{6}$/.test(fromLink.get('code') ?? '') || !localStorage.getItem(codeAsked(linkEmail))) return;
     autoTried.current = true;
-    history.replaceState(history.state, '', location.pathname + location.search);
-    void submitCode();
+    void api<{ magicLink: boolean }>('/portal/config').then((c) => {
+      if (!c.magicLink) return;
+      history.replaceState(history.state, '', location.pathname + location.search);
+      return submitCode();
+    }).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, with the values from the link
   }, []);
 
@@ -166,6 +174,7 @@ function PortalLogin() {
     setBusy(true);
     try {
       const r = await api<{ demoCode?: string }>('/portal/auth/request-code', { method: 'POST', body: { email } });
+      localStorage.setItem(codeAsked(email.trim().toLowerCase()), '1');
       if (r.demoCode) setCode(r.demoCode);
       setDemo(!!r.demoCode);
       setStep('code');

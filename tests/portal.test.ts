@@ -415,7 +415,7 @@ describe('member directory (portal-verzeichnis)', () => {
     .then((m) => ctx.db.insertInto('member_profile').values({ organization_id: m.organization_id, member_id: memberId, type_key: 'profi', ...v }).returning('id').executeTakeFirstOrThrow());
 
   it('is off by default, lists what members share with members, and keeps out the hidden, the departed and denied groups', async () => {
-    const add = async (firstName: string, email?: string) => (await admin.post('/members', { firstName, lastName: 'Klub', ...(email ? { email } : {}), joinDate: '2020-01-01' })).body as { id: string; personId: string };
+    const add = async (firstName: string, email?: string) => (await admin.post('/members', { firstName, lastName: 'Klub', birthDate: '1990-01-01', ...(email ? { email } : {}), joinDate: '2020-01-01' })).body as { id: string; personId: string };
     const anna = await add('Anna', 'anna@example.org');
     const bert = await add('Bert', 'bert@example.org');
     const cora = await add('Cora', 'cora@example.org');
@@ -465,5 +465,27 @@ describe('member directory (portal-verzeichnis)', () => {
     expect((await get('/portal/me', paula)).json().members.map((m: { name: string }) => m.name)).toEqual(['Kim Klub']);
     expect((await get('/portal/me', paula)).json().directory).toBe(false);
     expect((await get('/portal/directory', paula)).statusCode).toBe(403);
+  });
+
+  it('keeps out natural persons without a birth date (they may be children), but not organisations', async () => {
+    await admin.patch('/organization', { portalFeatures: { directory: true } });
+    await admin.post('/members', { firstName: 'Anna', lastName: 'Klub', birthDate: '1990-01-01', email: 'anna@example.org', joinDate: '2020-01-01' });
+    await admin.post('/members', { firstName: 'Ohne', lastName: 'Datum', joinDate: '2020-01-01' });
+    await admin.post('/members', { kind: 'organisation', companyName: 'Firma GmbH', joinDate: '2020-01-01' });
+    const list = (await get('/portal/directory', await sessionFor('anna@example.org'))).json() as { name: string }[];
+    expect(list.map((d) => d.name)).toEqual(['Anna Klub', 'Firma GmbH']);
+  });
+
+  it('refuses agent tokens: other members\' data does not go to an outside AI', async () => {
+    await admin.patch('/organization', { portalFeatures: { directory: true, agents: true } });
+    await admin.post('/members', { firstName: 'Anna', lastName: 'Klub', birthDate: '1990-01-01', email: 'anna@example.org', joinDate: '2020-01-01' });
+    const cookie = await sessionFor('anna@example.org');
+    expect((await get('/portal/directory', cookie)).statusCode).toBe(200);
+    const token = (await post('/portal/tokens', { name: 'Agent', access: 'read', expiresInDays: 30 }, cookie)).json().token as string;
+    const viaToken = (url: string) => ctx.app.inject({ method: 'GET', url: `/api/v1${url}`, headers: { authorization: `Bearer ${token}` } });
+    const r = await viaToken('/portal/directory');
+    expect(r.statusCode).toBe(403);
+    expect(r.json().type).toMatch(/person-required$/);
+    expect((await viaToken('/portal/me')).json().directory).toBe(false);
   });
 });

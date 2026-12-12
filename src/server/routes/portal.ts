@@ -171,6 +171,10 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---------- Sign-in ----------
 
+  app.get('/portal/config', { schema: { tags, summary: 'Öffentliche Portal-Einstellungen des Vereins für die Anmeldeseite', security: [], response: { 200: z.object({ magicLink: z.boolean() }) } } }, async (req) => ({
+    magicLink: !!(await tenantForRequest(db, req))?.portal_magic_link,
+  }));
+
   app.post(
     '/portal/auth/request-code',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } }, schema: { tags, summary: 'Anmeldecode per E-Mail anfordern (antwortet immer gleich, damit niemand Adressen ausprobieren kann)', security: [], body: z.object({ email: emailSchema }) } },
@@ -671,11 +675,13 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   /** On the list: active, or resigned until the exit date. */
   const inDirectory = (m: { status: string; exit_date: string | null }, today: string) => (m.status === 'active' || m.status === 'resigned') && (!m.exit_date || m.exit_date >= today);
-  /** Only an own membership opens the directory: a household payer without one of their own does not see the club's members. */
-  const directoryViewer = (u: PortalUser, today: string) => u.members.some((m) => !m.viaHousehold && inDirectory(m, today) && m.features.directory);
+  /** Only an own membership opens the directory: a household payer without one of their own does not see the club's members.
+   *  Never through an agent token: other members' data must not go to an outside AI. */
+  const directoryViewer = (u: PortalUser, today: string) => !u.session.viaToken && u.members.some((m) => !m.viaHousehold && inDirectory(m, today) && m.features.directory);
 
   app.get('/portal/directory', { schema: { tags, summary: 'Mitgliederverzeichnis: aktuelle Mitglieder mit dem, was sie für Mitglieder freigeben', security: [], response: { 200: z.array(directoryEntry) } } }, async (req, reply) => {
     const u = await portalUser(req, reply);
+    if (u.session.viaToken) throw new Problem(403, 'person-required', 'Das Mitgliederverzeichnis siehst Du nur angemeldet im Portal, nicht mit einem Agenten-Token.');
     const today = await orgToday(db, u.organizationId);
     if (!directoryViewer(u, today)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
     reply.header('cache-control', 'private, no-store');
@@ -699,8 +705,9 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return rows
       .filter((r) => {
         if (!inDirectory(r, today)) return false;
-        // Children stay out, whatever the groups say: their names are not for every adult member.
-        if (r.birth_date && ageOn(r.birth_date, today) < 18) return false;
+        // Children stay out, whatever the groups say: their names are not for every adult member. A person without a
+        // birth date may be a child, so stays out too.
+        if (r.kind === 'natural' && (!r.birth_date || ageOn(r.birth_date, today) < 18)) return false;
         const f = resolvePortalFeatures(club, (groupsOf.get(r.id) ?? []).map((g) => g.portal_overrides as Record<string, string>));
         // Listed is who could open the directory, and who can hide themselves on the profile page.
         return f.directory && f.profilePage;
