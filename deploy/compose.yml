@@ -26,6 +26,7 @@ services:
       OIDC_TRUST_MFA: ${OIDC_TRUST_MFA:-false}
       OIDC_MFA_AMR: ${OIDC_MFA_AMR:-mfa}
       OIDC_MFA_ACR: ${OIDC_MFA_ACR:-}
+      OIDC_TRUST_MFA_ISSUER: ${OIDC_TRUST_MFA_ISSUER:-}
     volumes: [files:/data]
     depends_on:
       db: { condition: service_healthy }
