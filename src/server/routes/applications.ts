@@ -117,7 +117,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/public/forms/:slug/submit',
-    { config: { rateLimit: { max: 10, timeWindow: '10 minutes', keyGenerator: (req) => ipKey(req.ip) } }, schema: { tags, summary: 'Aufnahmeantrag abschicken (öffentlich; Honeypot, einmaliger Formular-Token mit Mindest-Ausfüllzeit, Rate-Limits)', security: [], params: z.object({ slug: z.string().max(60) }), body: submission, response: { 201: z.object({ ok: z.boolean() }) } } },
+    { config: { rateLimit: { max: 5, timeWindow: '1 hour', keyGenerator: (req) => ipKey(req.ip) } }, schema: { tags, summary: 'Aufnahmeantrag abschicken (öffentlich; Honeypot, einmaliger Formular-Token mit Mindest-Ausfüllzeit, höchstens 5 je Absender und Stunde)', security: [], params: z.object({ slug: z.string().max(60) }), body: submission, response: { 201: z.object({ ok: z.boolean() }) } } },
     async (req, reply) => {
       const f = await loadForm(req.params.slug, req);
       const { data } = req.body;

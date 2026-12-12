@@ -44,6 +44,8 @@ export const config = {
   oidcMfaAcr: (env.OIDC_MFA_ACR ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   /** Managed hosting: the most mails per minute any one club may send through the shared server. */
   mailPerMinuteMax: Number(env.MAIL_PER_MINUTE_MAX ?? 60),
+  /** The full export is built in memory: stored files above this many MB refuse it instead of exhausting the server. */
+  fullExportMaxMb: Number(env.FULL_EXPORT_MAX_MB ?? 500),
 };
 if (config.multiTenant && config.operatorToken.length < 32) throw new Error('MULTI_TENANT=true braucht OPERATOR_TOKEN mit mindestens 32 Zeichen.');
 if (config.multiTenant && config.oidcTrustMfa) throw new Error('OIDC_TRUST_MFA gilt nur für einen Verein: Mit MULTI_TENANT richtet jeder Verein seinen eigenen Anbieter ein.');
