@@ -139,4 +139,29 @@ describe('privacy', () => {
     expect(again.json().type).toMatch(/idempotency-already-done$/);
     expect(await count()).toBe(before);
   });
+
+  it('names every free-text column of person-linked tables in the erasure, and clears loan notes, hours and fee reasons', async () => {
+    const { ERASURE_FREE_TEXT } = await import('../src/server/gdpr/service.ts');
+    // Same net as the Art. 15 check: tables that point at a person or member, plus the person itself.
+    const cols = (await sql<{ c: string }>`
+      select c.table_name || '.' || c.column_name as c from information_schema.columns c
+      join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE'
+      where c.table_schema = 'public' and c.data_type in ('text', 'character varying') and c.column_name ~ '(note|text|reason|comment|description|remark|message|body|subject)'
+        and c.table_name in (select table_name from information_schema.columns where table_schema = 'public' and column_name in ('person_id', 'member_id', 'recipient_person_id', 'payer_person_id') union select 'person')`.execute(ctx.db)).rows.map((r) => r.c);
+    expect(cols.filter((c) => !(c in ERASURE_FREE_TEXT))).toEqual([]);
+
+    const m = (await admin.post('/members', { lastName: 'Leiher', firstName: 'Lea', joinDate: '2015-01-01' })).body;
+    const item = (await admin.post('/inventory', { name: 'Ball', quantity: 1 })).body;
+    expect((await admin.post(`/inventory/${item.id}/loans`, { memberId: m.id, lentOn: '2020-03-01', note: 'Lea hat Knieprobleme' })).status).toBe(201);
+    await admin.post(`/inventory/loans/${(await ctx.db.selectFrom('inventory_loan').select('id').executeTakeFirstOrThrow()).id}/return`, { returnedOn: '2020-04-01' });
+    expect((await admin.post('/work-hours/entries', { memberId: m.id, workedOn: '2020-05-01', hours: 2, text: 'Lea beim Arzt vertreten' })).status).toBe(201);
+    const plan = await admin.post('/fee-plans', { name: 'Erwachsene', version: { validFrom: '2015-01-01', amountCents: 12000, intervalMonths: 12 } });
+    expect((await admin.post(`/members/${m.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2015-01-01', overrideCents: 0, overrideReason: 'arbeitslos' })).status).toBe(201);
+    await admin.post(`/members/${m.id}/resign`, { noticeDate: '2020-09-01', exitDate: '2020-12-31' });
+    const done = await admin.post(`/persons/${m.personId}/anonymise`, {});
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(await ctx.db.selectFrom('inventory_loan').select('note').execute()).toEqual([{ note: null }]);
+    expect((await ctx.db.selectFrom('work_hour_entry').select('text').executeTakeFirstOrThrow()).text).toBe('Anonymisiert');
+    expect((await ctx.db.selectFrom('fee_assignment').select('override_reason').executeTakeFirstOrThrow()).override_reason).toBe('Anonymisiert');
+  });
 });
