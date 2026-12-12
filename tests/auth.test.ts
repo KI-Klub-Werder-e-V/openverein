@@ -58,8 +58,25 @@ describe('login', () => {
     await setupClub(ctx.app);
     await Promise.all(Array.from({ length: 6 }, () => ctx.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'erika@example.org', password: 'falsch' } })));
     const user = await ctx.db.selectFrom('app_user').select(['failed_logins', 'locked_until']).executeTakeFirstOrThrow();
-    expect(user.failed_logins).toBe(6);
+    // The sixth attempt arrives while locked and changes nothing (anmeldung-haertung).
+    expect(user.failed_logins).toBe(5);
     expect(user.locked_until).not.toBeNull();
+  });
+
+  it('does not extend the lock with attempts while locked (anmeldung-haertung)', async () => {
+    const { totp } = await setupClub(ctx.app);
+    const login = (password: string) => ctx.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'erika@example.org', password } });
+    const ticket = (await login('korrekt-pferd-batterie')).json().ticket as string;
+    for (let i = 0; i < 5; i++) await login('falsch');
+    const state = () => ctx.db.selectFrom('app_user').select(['failed_logins', 'locked_until']).executeTakeFirstOrThrow();
+    const before = await state();
+    expect(before.failed_logins).toBe(5);
+    expect(before.locked_until).not.toBeNull();
+    // Wrong passwords, the right one and codes while locked: 401, and the lock end stays where it was.
+    for (const pw of ['falsch', 'falsch', 'falsch', 'korrekt-pferd-batterie']) expect((await login(pw)).statusCode).toBe(401);
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/login/totp', payload: { ticket, code: '000000' } })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/login/totp', payload: { ticket, code: totpNow(totp.secret, 1) } })).statusCode).toBe(401);
+    expect(await state()).toEqual(before);
   });
 
   it('normalises e-mail whitespace and case', async () => {

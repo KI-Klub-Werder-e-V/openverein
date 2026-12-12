@@ -174,6 +174,49 @@ describe('Passkeys', () => {
     expect((await trainer.get('/auth/passkeys')).body).toHaveLength(0);
   });
 
+  it('signs in with a passkey while wrong passwords locked the account (anmeldung-haertung)', async () => {
+    const cookie = await invite('Trainer:in', 'trainer@example.org');
+    const auth = new SoftAuthenticator();
+    await registerPasskey(cookie, auth, 'ein-sehr-langes-passwort');
+    for (let i = 0; i < 5; i++) await post('/auth/login', undefined, { email: 'trainer@example.org', password: 'falsch' });
+    expect((await ctx.db.selectFrom('app_user').select('locked_until').where('email', '=', 'trainer@example.org').executeTakeFirstOrThrow()).locked_until).not.toBeNull();
+    const opt = await post('/auth/passkey/options', undefined, {});
+    const wa = waCookie(opt)!;
+    const verify = await post('/auth/passkey/verify', `${wa.name}=${wa.value}`, { response: auth.assert(opt.json().challenge) });
+    expect(verify.statusCode, verify.body).toBe(200);
+    // The password lock keeps running: the owner's sign-in hands the guesser no fresh tries.
+    expect((await post('/auth/login', undefined, { email: 'trainer@example.org', password: 'ein-sehr-langes-passwort' })).statusCode).toBe(401);
+  });
+
+  it('ends the other sessions when a passkey is removed (anmeldung-haertung)', async () => {
+    const cookie = await invite('Trainer:in', 'trainer@example.org');
+    const auth = new SoftAuthenticator();
+    await registerPasskey(cookie, auth, 'ein-sehr-langes-passwort');
+    // A second session opened with the passkey (say, on a lost phone).
+    const opt = await post('/auth/passkey/options', undefined, {});
+    const wa = waCookie(opt)!;
+    const other = `ov_session=${sessionOf(await post('/auth/passkey/verify', `${wa.name}=${wa.value}`, { response: auth.assert(opt.json().challenge) }))}`;
+    const trainer = client(ctx.app, { cookie });
+    const [key] = (await trainer.get('/auth/passkeys')).body as { id: string }[];
+    expect((await trainer.del(`/auth/passkeys/${key!.id}`)).status).toBe(204);
+    expect((await ctx.app.inject({ url: '/api/v1/auth/me', headers: { cookie: other } })).statusCode).toBe(401);
+    expect((await trainer.get('/auth/me')).status).toBe(200);
+  });
+
+  it('counts wrong passwords at the first second-factor setup toward the lockout (anmeldung-haertung)', async () => {
+    const cookie = await invite('Trainer:in', 'trainer@example.org');
+    const fails = async () => (await ctx.db.selectFrom('app_user').select('failed_logins').where('email', '=', 'trainer@example.org').executeTakeFirstOrThrow()).failed_logins;
+    for (let i = 0; i < 2; i++) expect((await post('/auth/totp/setup', cookie, { password: 'falsch' })).statusCode).toBe(400);
+    for (let i = 0; i < 2; i++) expect((await post('/auth/passkeys/register/options', cookie, { password: 'falsch' })).statusCode).toBe(400);
+    expect(await fails()).toBe(4);
+    // The fifth wrong password locks the account and ends this session, as a wrong step-up code does.
+    const fifth = await post('/auth/totp/setup', cookie, { password: 'falsch' });
+    expect(fifth.statusCode).toBe(401);
+    expect(fifth.json().type).toContain('locked');
+    expect((await ctx.app.inject({ url: '/api/v1/auth/me', headers: { cookie } })).statusCode).toBe(401);
+    expect(await fails()).toBe(5);
+  });
+
   it('writes a failed passkey step-up to the audit trail (Codex review)', async () => {
     await registerPasskey(adminCookie, new SoftAuthenticator());
     const opt = await post('/auth/step-up/passkey/options', adminCookie, {});

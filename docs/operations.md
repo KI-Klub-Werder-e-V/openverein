@@ -78,6 +78,7 @@ Hast Du OpenVerein von Hand mit `docker compose up -d` aus `deploy/` gestartet, 
 Erzwingt der Identitätsanbieter des Vereins (zum Beispiel Rauthy, Keycloak, Authentik) schon Passkey oder MFA, kann eine OIDC-Anmeldung den TOTP-Code ersetzen. Trage dazu in `deploy/.env` ein und starte mit `./ovctl update` neu:
 
 - `OIDC_TRUST_MFA=true` schaltet es ein (Standard: aus).
+- `OIDC_TRUST_MFA_ISSUER` nennt den Issuer Deines Anbieters, genau so, wie er im ID-Token unter `iss` steht (zum Beispiel `https://login.verein.de/auth/v1`). Nur die MFA dieses Anbieters zählt. Ohne den Wert startet der Server mit `OIDC_TRUST_MFA=true` nicht. Grund: Ein Admin des Vereins kann die Anmeldung auf einen eigenen Anbieter umstellen; dessen MFA-Angabe darf den zweiten Faktor anderer Zugänge nicht ersetzen. Meldet sich jemand über einen anderen Issuer an, fragt OpenVerein wie gewohnt TOTP oder Passkey ab.
 - `OIDC_MFA_AMR` nennt die Werte im `amr` des ID-Tokens, die als MFA gelten (Standard `mfa`, mehrere durch Komma getrennt). Nur ein genannter Wert zählt, nie eine Kombination: `amr` nennt Methoden, keine Anzahl von Faktoren (RFC 8176), und eine passwortlose Anmeldung per SMS-Code meldet etwa `otp` und `sms`. Nimm einen Wert wie `hwk` nur auf, wenn Dein Anbieter ihn ausschließlich nach MFA setzt. Mit `MULTI_TENANT` lässt sich `OIDC_TRUST_MFA` nicht einschalten.
 - `OIDC_MFA_ACR` nennt optional `acr`-Werte, die als MFA gelten.
 
