@@ -29,6 +29,15 @@ export const ERASURE_FREE_TEXT: Record<string, string> = {
   'inventory_loan.note': 'geleert',
   'work_hour_entry.text': 'überschrieben',
   'fee_assignment.override_reason': 'überschrieben',
+  'fee_adjustment.reason': 'überschrieben (Pause oder Ermäßigung, Daten und Beträge bleiben)',
+  'allocation.note': 'Zahlungszuordnung bleibt als Buchungsbeleg (§ 147 AO)',
+  'invoice_line.text': 'Rechnung bleibt als Beleg (§ 147 AO)',
+  'offer_line.text': 'Entwurf gelöscht; abgegebene Angebote bleiben als Geschäftsbrief (§ 147 AO)',
+  'receipt.note': 'Buchungsbeleg (§ 147 AO)',
+  'receipt.self_reason': 'Buchungsbeleg (§ 147 AO)',
+  'receipt.void_reason': 'Buchungsbeleg (§ 147 AO)',
+  'return_debit.reason_code': 'Rückgabecode der Bank, kein Freitext',
+  'organization.mail_paused_reason': 'gehört zum Verein, nicht zur Person',
   'offer.cover_text': 'Entwurf gelöscht; abgegebene Angebote bleiben als Geschäftsbrief (§ 147 AO)',
   'offer.closing_text': 'Entwurf gelöscht; abgegebene Angebote bleiben als Geschäftsbrief (§ 147 AO)',
   'invoice.cover_text': 'Rechnung bleibt als Beleg (§ 147 AO)',
@@ -122,6 +131,8 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
     await tx.updateTable('inventory_loan').set({ note: null }).where('member_id', 'in', members).where('note', 'is not', null).execute();
     await tx.updateTable('work_hour_entry').set({ text: ANONYMOUS }).where('member_id', 'in', members).execute();
     await tx.updateTable('fee_assignment').set({ override_reason: ANONYMOUS }).where('member_id', 'in', members).where('override_reason', 'is not', null).execute();
+    // Pause and reduction reasons may name an illness; dates and amounts stay for the fee history.
+    await tx.updateTable('fee_adjustment').set({ reason: ANONYMOUS }).where('assignment_id', 'in', (eb) => eb.selectFrom('fee_assignment').select('id').where('member_id', 'in', members)).execute();
     await tx.updateTable('member').set({ exit_reason: null }).where('id', 'in', members).execute();
     // The profile goes first (it points at the photo, a member file deleted below).
     await tx.deleteFrom('member_profile').where('member_id', 'in', members).execute();
