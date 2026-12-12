@@ -208,6 +208,28 @@ describe('identity provider MFA as the second factor (#140)', () => {
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).json().type).toContain('totp-required');
   });
 
+  it('ignores provider MFA when the club points at a metadata URL instead of the trusted issuer (Codex review)', async () => {
+    // A direct .well-known URL skips the library's issuer check: such metadata may claim the trusted issuer.
+    const s = await admin.put('/settings/oidc', { enabled: true, issuer: `${issuer}/.well-known/openid-configuration`, clientId: 'openverein', clientSecret: 'geheim', label: 'Rauthy' });
+    expect(s.status, JSON.stringify(s.body)).toBe(200);
+    config.oidcTrustMfa = true;
+    extra = { amr: ['mfa'], authTime: now() };
+    expect((await signInVia('erika@example.org', true, false, 'sub-erika')).headers.location).toMatch(/^\/anmelden#ticket=/);
+  });
+
+  it('ends provider-MFA sessions at start that rest on another issuer (Codex review)', async () => {
+    await enable();
+    config.oidcTrustMfa = true;
+    extra = { amr: ['mfa'], authTime: now() };
+    await treasurer();
+    const kai = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect(await endOidcMfaSessions(ctx.db)).toBe(0);
+    config.oidcTrustMfaIssuer = 'https://idp.betrieb.example';
+    expect(await endOidcMfaSessions(ctx.db)).toBe(1);
+    config.oidcTrustMfaIssuer = issuer;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);
+  });
+
   it('refuses to start with OIDC_TRUST_MFA but without OIDC_TRUST_MFA_ISSUER (anmeldung-haertung)', async () => {
     vi.resetModules();
     vi.stubEnv('OIDC_TRUST_MFA', 'true');

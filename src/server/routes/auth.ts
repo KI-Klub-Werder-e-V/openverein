@@ -22,7 +22,8 @@ const webauthnOptions = z.looseObject({ challenge: z.string() });
 const MAX_FAILS = 5;
 // A real hash so unknown e-mails, locked accounts and wrong passwords all cost one Argon2 verification.
 const dummyHash = await hashPassword('openverein-timing-equaliser');
-const invalidCredentials = () => new Problem(401, 'invalid-credentials', 'E-Mail oder Passwort stimmen nicht.');
+const isLocked = (u: AppUser) => u.locked_until !== null && u.locked_until > new Date();
+const invalidCredentials =() => new Problem(401, 'invalid-credentials', 'E-Mail oder Passwort stimmen nicht.');
 const publicRoute = { security: [] };
 
 async function meOf(db: Db, user: AppUser, grants?: Grant[], session?: Actor['mfa']) {
@@ -210,6 +211,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     return 'wrong' as const;
   }
   const lockedOut = () => new Problem(401, 'locked', 'Zu viele Fehlversuche. Du wurdest abgemeldet; melde Dich später wieder an.');
+  const stillLocked = () => new Problem(401, 'locked', 'Dieses Konto ist vorübergehend gesperrt. Bitte versuch es später erneut.');
 
   /** A first second factor is confirmed with the password, so a stolen session alone cannot attach the attacker's device. */
   async function confirmPassword(req: Req, actor: Actor, password: string | undefined) {
@@ -217,12 +219,15 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!password) throw wrong();
     const outcome = await db.transaction().execute(async (tx) => {
       const user = await tx.selectFrom('app_user').selectAll().where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow();
+      // Locked (from any session): neither checked nor counted, as at sign-in, so the lock cannot be extended.
+      if (isLocked(user)) return 'is-locked' as const;
       if (!user.password_hash) return 'wrong' as const;
       if (await verifyPassword(user.password_hash, password)) return 'ok' as const;
       await audit(tx, actor.organizationId, actor, { action: 'auth.step_up_failed', entityType: 'app_user', entityId: user.id, diff: { method: [null, 'password'] } });
       return countFailure(tx, user, req);
     });
     if (outcome === 'locked') throw lockedOut();
+    if (outcome === 'is-locked') throw stillLocked();
     if (outcome === 'wrong') throw wrong();
   }
 
@@ -265,6 +270,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     requirePerson(actor);
     const ok = await db.transaction().execute(async (tx) => {
       const user = await tx.selectFrom('app_user').selectAll().where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow();
+      if (isLocked(user)) return 'is-locked' as const;
       const used = await checkSecondFactor(tx, user, req.body.code);
       await audit(tx, actor.organizationId, actor, { action: used ? `auth.step_up${used === 'recovery' ? '_recovery_code' : ''}` : 'auth.step_up_failed', entityType: 'app_user', entityId: user.id });
       if (used) {
@@ -276,6 +282,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       return countFailure(tx, user, req);
     });
     if (ok === 'locked') throw lockedOut();
+    if (ok === 'is-locked') throw stillLocked();
     if (ok === 'wrong') throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'code', message: 'Der Code stimmt nicht.' }] });
     return { ok: true };
   });

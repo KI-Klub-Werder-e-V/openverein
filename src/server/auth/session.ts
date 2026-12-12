@@ -15,13 +15,13 @@ export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex'
  * Inserts a session row inside the caller's transaction and returns the raw token.
  * Set the cookie only after the transaction committed (setSessionCookie).
  */
-export async function insertSession(tx: Db, userId: string, userAgent?: string, mfa: boolean | { oidcAt: Date | null } = false) {
+export async function insertSession(tx: Db, userId: string, userAgent?: string, mfa: boolean | { oidcAt: Date | null; issuer: string | null } = false) {
   const token = randomBytes(32).toString('base64url');
   // An identity-provider MFA dates from the provider's authentication (auth_time), not from now.
   const mfaAt = typeof mfa === 'object' ? mfa.oidcAt : mfa ? new Date() : null;
   await tx
     .insertInto('session')
-    .values({ token_hash: sha256(token), user_id: userId, expires_at: new Date(Date.now() + IDLE_MS), user_agent: userAgent?.slice(0, 300) ?? null, mfa_at: mfaAt, mfa_oidc: typeof mfa === 'object' })
+    .values({ token_hash: sha256(token), user_id: userId, expires_at: new Date(Date.now() + IDLE_MS), user_agent: userAgent?.slice(0, 300) ?? null, mfa_at: mfaAt, mfa_oidc: typeof mfa === 'object', mfa_oidc_issuer: typeof mfa === 'object' ? mfa.issuer : null })
     .execute();
   return token;
 }
@@ -90,10 +90,14 @@ async function tokenActor(db: Db, token: string): Promise<Actor> {
 /**
  * At start with OIDC_TRUST_MFA off: end every session that skipped our own second factor on the provider's MFA, also
  * those no request presents while trust is off, so switching trust back on cannot revive a stolen cookie.
+ * With trust on, those that rest on another issuer than OIDC_TRUST_MFA_ISSUER end.
  */
 export async function endOidcMfaSessions(db: Db) {
-  if (config.oidcTrustMfa) return 0;
-  const r = await db.deleteFrom('session').where('mfa_oidc', '=', true).executeTakeFirst();
+  const r = await db
+    .deleteFrom('session')
+    .where('mfa_oidc', '=', true)
+    .$if(config.oidcTrustMfa, (qb) => qb.where((eb) => eb.or([eb('mfa_oidc_issuer', 'is', null), eb('mfa_oidc_issuer', '!=', config.oidcTrustMfaIssuer ?? '')])))
+    .executeTakeFirst();
   return Number(r.numDeletedRows);
 }
 

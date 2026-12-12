@@ -48,16 +48,27 @@ const returnPath = z.string().max(300).regex(/^\/(?![/\\])[A-Za-z0-9/_\-.~%?=&+,
 /**
  * Whether the ID token proves MFA the operator trusts (#140), and when the provider authenticated (auth_time, never
  * in the future). Without OIDC_TRUST_MFA nothing counts, and only tokens from the operator's own issuer
- * (OIDC_TRUST_MFA_ISSUER) do: a club admin may point sign-in at a provider of their own.
+ * (OIDC_TRUST_MFA_ISSUER) do: a club admin may point sign-in at a provider of their own. The club's setting must name
+ * that issuer itself, not a metadata URL: openid-client checks metadata against the issuer only when it discovers by
+ * issuer, so a `.well-known` URL could serve metadata that claims the trusted issuer but names the admin's endpoints.
  */
-export function oidcMfa(claims: client.IDToken | undefined) {
-  if (!config.oidcTrustMfa || !claims || claims.iss !== config.oidcTrustMfaIssuer) return { proven: false, at: null };
+export function oidcMfa(claims: client.IDToken | undefined, clubIssuer: string) {
+  const trusted = hrefOf(config.oidcTrustMfaIssuer);
+  if (!config.oidcTrustMfa || !claims || !trusted || clubIssuer.includes('/.well-known/') || hrefOf(clubIssuer) !== trusted || hrefOf(String(claims.iss)) !== trusted) return { proven: false, at: null };
   // amr values name methods, not a factor count (RFC 8176): ["otp","sms"] is one factor, so only a value the operator
   // names as MFA counts, never a combination.
   const amr = Array.isArray(claims.amr) ? claims.amr : [];
   const proven = amr.some((v) => typeof v === 'string' && config.oidcMfaAmr.includes(v)) || (typeof claims.acr === 'string' && config.oidcMfaAcr.includes(claims.acr));
   const at = typeof claims.auth_time === 'number' ? new Date(Math.min(claims.auth_time * 1000, Date.now())) : null;
   return { proven, at };
+}
+/** An issuer normalised the way openid-client compares it (`new URL(…).href`). */
+export function hrefOf(issuer: string | null | undefined) {
+  try {
+    return issuer ? new URL(issuer).href : null;
+  } catch {
+    return null;
+  }
 }
 async function discover(issuer: string, clientId: string, secret: string) {
   const insecure = config.oidcAllowHttp && issuer.startsWith('http://');
@@ -70,7 +81,7 @@ async function clientConfig(db: Db, orgId: string) {
   const o = await db.selectFrom('organization').select(['oidc_enabled', 'oidc_issuer', 'oidc_client_id', 'oidc_client_secret_encrypted', 'hostname']).where('id', '=', orgId).executeTakeFirst();
   if (!o?.oidc_enabled || !o.oidc_issuer || !o.oidc_client_id || !o.oidc_client_secret_encrypted) return null;
   const cfg = await discover(o.oidc_issuer, o.oidc_client_id, decrypt(o.oidc_client_secret_encrypted));
-  return { cfg, redirectUri: `${baseUrlOf(o)}/api/v1/auth/oidc/callback` };
+  return { cfg, issuer: o.oidc_issuer, redirectUri: `${baseUrlOf(o)}/api/v1/auth/oidc/callback` };
 }
 
 /**
@@ -144,7 +155,7 @@ export const oidcRoutes: FastifyPluginAsyncZod = async (app) => {
       await audit(db, flow.org, null, { action: 'auth.oidc_refused', entityType: 'organization', entityId: flow.org });
       return back('unbekannt');
     }
-    const mfa = oidcMfa(claims);
+    const mfa = oidcMfa(claims, c.issuer);
     if (flow.stepup) {
       // Only the same person, with MFA proven and a provider authentication from just now, confirms this session.
       const session = req.cookies[SESSION_COOKIE];
@@ -154,7 +165,7 @@ export const oidcRoutes: FastifyPluginAsyncZod = async (app) => {
         return back('fehlgeschlagen');
       }
       const done = await db.transaction().execute(async (tx) => {
-        const r = await tx.updateTable('session').set({ mfa_at: mfa.at, mfa_oidc: true }).where('token_hash', '=', sha256(session)).where('user_id', '=', user.id).where('expires_at', '>', new Date()).executeTakeFirst();
+        const r = await tx.updateTable('session').set({ mfa_at: mfa.at, mfa_oidc: true, mfa_oidc_issuer: config.oidcTrustMfaIssuer }).where('token_hash', '=', sha256(session)).where('user_id', '=', user.id).where('expires_at', '>', new Date()).executeTakeFirst();
         if (Number(r.numUpdatedRows)) await audit(tx, user.organization_id, userActor(user), { action: 'auth.step_up', entityType: 'app_user', entityId: user.id, diff: { via: 'oidc' } });
         return Number(r.numUpdatedRows) > 0;
       });
@@ -168,7 +179,7 @@ export const oidcRoutes: FastifyPluginAsyncZod = async (app) => {
     const token = await db.transaction().execute(async (tx) => {
       await tx.updateTable('app_user').set({ last_login_at: new Date() }).where('id', '=', user.id).execute();
       await audit(tx, user.organization_id, userActor(user), { action: 'auth.login_oidc', entityType: 'app_user', entityId: user.id, ...(mfa.proven ? { diff: { mfa: 'oidc' } } : {}) });
-      return insertSession(tx, user.id, req.headers['user-agent'], mfa.proven ? { oidcAt: mfa.at } : false);
+      return insertSession(tx, user.id, req.headers['user-agent'], mfa.proven ? { oidcAt: mfa.at, issuer: config.oidcTrustMfaIssuer } : false);
     });
     setSessionCookie(reply, token);
     return reply.redirect(signIn);

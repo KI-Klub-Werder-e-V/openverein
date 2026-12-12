@@ -147,6 +147,8 @@ export interface SessionTable {
   user_agent: string | null;
   mfa_at: Date | null;
   mfa_oidc: Generated<boolean>;
+  /** The trusted issuer (OIDC_TRUST_MFA_ISSUER) a provider-MFA session rests on. */
+  mfa_oidc_issuer: string | null;
 }
 
 export interface AuditEventTable {
