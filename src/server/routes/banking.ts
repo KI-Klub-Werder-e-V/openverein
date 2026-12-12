@@ -17,7 +17,7 @@ import { blindIndex, decrypt, encrypt, maskIban } from '../crypto.ts';
 import { CONSTRAINT_MESSAGES, notFound, Problem } from '../http/problem.ts';
 import { refreshPayment } from '../invoices/service.ts';
 import { payReceipt } from '../receipts/pay.ts';
-import { requireClubWide, requirePermission, scopeOf, type Actor } from '../policy.ts';
+import { can, requireClubWide, requirePermission, scopeOf, type Actor } from '../policy.ts';
 import { assertNotLive } from '../sepa/live.ts';
 import { patchOf } from '../../shared/patch.ts';
 
@@ -132,8 +132,9 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
         .returning('id')
         .executeTakeFirstOrThrow();
       await audit(tx, actor.organizationId, actor, { action: 'bank_account.created', entityType: 'bank_account', entityId: a.id, diff: { name: [null, b.name] } });
-      // The opening balance goes into the books too, on the account its payments post to (skipped, never refused, when that is impossible).
-      if (b.openingBalanceCents) {
+      // The opening balance goes into the books too, on the account its payments post to (skipped, never refused, when that
+      // is impossible). Only for whoever may write the whole club's books; the ledger page can post it later.
+      if (b.openingBalanceCents && can(actor, 'ledger', 'write') && scopeOf(actor, 'ledger', 'write') === null) {
         await sql`select ov_seed_ledger(${actor.organizationId}::uuid)`.execute(tx);
         await lockJournal(tx, actor.organizationId);
         const s = await tx.selectFrom('ledger_setting').select(['bank_account_id', 'lock_date']).where('organization_id', '=', actor.organizationId).executeTakeFirst();

@@ -121,7 +121,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
   });
   await app.register(swaggerUi, { routePrefix: '/api/docs' });
 
-  const DEMO_LOCKED = /^\/api\/v1\/(users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import|settings\/paypal|organization\/logo)(\/|$)/;
+  const DEMO_LOCKED = /^\/api\/v1\/(auth\/password|users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import|settings\/paypal|organization\/logo)(\/|$)/;
   // The one upload the demo takes: a portal receipt, whose bytes the route swaps for a stand-in PDF.
   const DEMO_STAND_IN = '/api/v1/portal/expenses/files';
   const isApi = (url: string) => {

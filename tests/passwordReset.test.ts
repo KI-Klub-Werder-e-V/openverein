@@ -51,6 +51,17 @@ describe('password reset by mail', () => {
     expect(await audits()).toEqual(expect.arrayContaining(['auth.password_reset_requested', 'auth.password_reset']));
   });
 
+  it('voids a sign-in ticket that was issued with the old password', async () => {
+    const { totp } = await setupClub(ctx.app);
+    const old = (await login('korrekt-pferd-batterie')).json().ticket;
+    await post('/auth/password/forgot', { email: 'erika@example.org' });
+    const token = (await waitForMail())[0]!.text.match(/\/passwort-neu#([\w-]+)/)![1]!;
+    expect((await post('/auth/password/reset', { token, password: 'ein-ganz-neues-passwort' })).statusCode).toBe(200);
+    expect((await post('/auth/login/totp', { ticket: old, code: totpNow(totp.secret, 1) })).statusCode).toBe(401);
+    const fresh = (await login('ein-ganz-neues-passwort')).json().ticket;
+    expect((await post('/auth/login/totp', { ticket: fresh, code: totpNow(totp.secret, 1) })).statusCode).toBe(200);
+  });
+
   it('refuses an expired link and sends at most one link per five minutes', async () => {
     await setupClub(ctx.app);
     await post('/auth/password/forgot', { email: 'erika@example.org' });

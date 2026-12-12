@@ -175,9 +175,17 @@ describe('messages', () => {
     expect((await admin.post(`/invoices/${d.body.id}/dunning`, { level: 1 })).status).toBe(200);
     expect((await dun()).body.sent).toBe(1);
     expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
+    const mails: { subject: string }[] = [];
+    setMailer({ sendMail: async (x: { subject: string }) => { mails.push(x); return {}; } } as never);
+    await processQueue(ctx.db);
     expect((await admin.post(`/invoices/${d.body.id}/dunning`, { level: 2 })).status).toBe(200);
     expect((await dun()).body).toMatchObject({ sent: 1, alreadySent: 0 });
     expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
+    // A mail still waiting blocks the next level: it goes out with the latest level, once (Codex review of #196).
+    expect((await admin.post(`/invoices/${d.body.id}/dunning`, { level: 3 })).status).toBe(200);
+    expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
+    await processQueue(ctx.db);
+    expect(mails).toHaveLength(2);
     // Plain invoice mails are not affected by dunning mails.
     expect((await admin.post('/invoices/send-mail', { invoiceIds: [d.body.id] })).body.sent).toBe(1);
   });

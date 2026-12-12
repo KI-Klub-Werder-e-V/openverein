@@ -36,6 +36,8 @@ describe('demo mode', () => {
     try {
       expect((await admin.post('/api-tokens', { name: 'x', roleId: '01a00000-0000-7000-8000-000000000000' })).status).toBe(403);
       expect((await admin.post('/users', { name: 'X', email: 'x@example.org', grants: [] })).status).toBe(403);
+      // The demo password is public: nobody may change it for everyone else.
+      expect((await admin.post('/auth/password', { currentPassword: 'x', newPassword: 'ein-ganz-neues-passwort' })).status).toBe(403);
       expect((await admin.get('/users')).status).toBe(200);
       // Every byte upload and every import is locked, whatever its route (Codex review of #11).
       const raw = (url: string) => ctx.app.inject({ method: 'POST', url: `/api/v1${url}`, headers: { cookie, 'content-type': 'application/octet-stream', 'x-file-name': 'a.pdf' }, payload: 'x' });

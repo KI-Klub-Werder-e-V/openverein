@@ -270,7 +270,7 @@ export function Collections({ me }: { me: Me }) {
   );
 }
 
-interface CatchUpResult { messageId: string | null; sent: number; alreadyQueued: number; toPrint: { invoiceId: string; number: string; name: string; reason: string }[] }
+interface CatchUpResult { messageIds: string[]; sent: number; alreadyQueued: number; toPrint: { invoiceId: string; number: string; name: string; reason: string }[] }
 
 /**
  * Invoices issued before the mandate that is active now carry no pre-notification with it: send one by e-mail or print
@@ -305,7 +305,7 @@ function CatchUpPrenotification({ invoiceIds, canMail }: { invoiceIds: string[];
       </p>
       {result ? (
         <div style={{ marginTop: 'var(--s-2)' }}>
-          {result.sent > 0 ? <>{result.sent === 1 ? 'Eine E-Mail ist' : `${result.sent} E-Mails sind`} unterwegs (<Link to={`/kommunikation/${result.messageId}`}>Zustellung</Link>). Die Rechnungen werden „Bereit“, sobald die E-Mail versendet ist.</> : 'Keine E-Mail verschickt.'}
+          {result.sent > 0 ? <>{result.sent === 1 ? 'Eine E-Mail ist' : `${result.sent} E-Mails sind`} unterwegs (<Link to={result.messageIds.length === 1 ? `/kommunikation/${result.messageIds[0]}` : '/kommunikation'}>Zustellung</Link>). Die Rechnungen werden „Bereit“, sobald die E-Mail versendet ist.</> : 'Keine E-Mail verschickt.'}
           {result.alreadyQueued > 0 && <div>{result.alreadyQueued === 1 ? 'Eine E-Mail wartet' : `${result.alreadyQueued} E-Mails warten`} noch auf den Versand.</div>}
           {result.toPrint.length > 0 && (
             <div style={{ marginTop: 'var(--s-2)' }}>

@@ -106,6 +106,35 @@ describe('pre-notification for invoices issued before the mandate', () => {
     expect((await candidate(invoiceId)).readiness).toBe('no_prenotification');
   });
 
+  it('mails two invoices of one payer as two messages', async () => {
+    const m = (await admin.post('/members', { firstName: 'Eva', lastName: 'Doppel', email: 'doppel@example.org', joinDate: '2024-01-01' })).body;
+    await admin.patch(`/members/${m.id}/payment-method`, { paymentMethod: 'direct_debit' });
+    const ids: string[] = [];
+    for (const cents of [12000, 3000]) {
+      const inv = (await admin.post('/invoices', { memberId: m.id, dueDate: today(), lines: [{ text: 'Beitrag', unitCents: cents }] })).body;
+      await admin.post(`/invoices/${inv.id}/issue`, {});
+      ids.push(inv.id);
+    }
+    await admin.post(`/members/${m.id}/mandates`, { signedOn: '2024-01-15', accountHolder: 'Eva Doppel', iban: 'DE02120300000000202051' });
+    const res = await admin.post('/prenotifications/send', { invoiceIds: ids });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body).toMatchObject({ sent: 2 });
+    expect(res.body.messageIds).toHaveLength(2);
+    await processQueue(ctx.db);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('a mail that waited in the queue moves the announced date so the notice period still holds', async () => {
+    const { invoiceId } = await invoiceBeforeMandate('Spaeter');
+    await admin.post('/prenotifications/send', { invoiceIds: [invoiceId] });
+    // As if it had been queued days ago: the stored date is too close now.
+    await ctx.db.updateTable('sepa_prenotification').set({ collect_from: addDays(today(), 3) }).execute();
+    await processQueue(ctx.db);
+    const from = addDays(today(), 14);
+    expect(sent[0]!.text).toContain(`frühestens am ${from.split('-').reverse().join('.')}`);
+    expect((await candidate(invoiceId)).collectFrom).toBe(from);
+  });
+
   it('announces the due date when it is later than the lead time', async () => {
     const m = (await admin.post('/members', { firstName: 'Eva', lastName: 'Spaet', joinDate: '2024-01-01' })).body;
     await admin.patch(`/members/${m.id}/payment-method`, { paymentMethod: 'direct_debit' });

@@ -108,6 +108,7 @@ export interface AppUserTable {
   invite_expires_at: Date | null;
   reset_token_hash: string | null;
   reset_expires_at: Date | null;
+  password_changed_at: Date | null;
   created_at: Timestamp;
   updated_at: Timestamp;
   totp_secret_encrypted: string | null;

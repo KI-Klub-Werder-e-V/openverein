@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { client, reset, setupClub, testApp } from './helpers.ts';
+import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -7,9 +7,11 @@ afterAll(() => ctx.close());
 let admin: ReturnType<typeof client>;
 let accounts: { id: string; number: string; kind: string }[];
 const acc = (n: string) => accounts.find((a) => a.number === n)!.id;
+let adminCookie: string;
 beforeEach(async () => {
   await reset(ctx.db);
-  admin = client(ctx.app, { cookie: (await setupClub(ctx.app)).cookie });
+  adminCookie = (await setupClub(ctx.app)).cookie;
+  admin = client(ctx.app, { cookie: adminCookie });
   accounts = (await admin.get('/ledger/accounts')).body;
 });
 
@@ -34,6 +36,15 @@ describe('opening balances', () => {
     accounts = (await admin.get('/ledger/accounts')).body;
     expect(accounts.find((a) => a.number === '9000')).toMatchObject({ kind: 'other' });
     expect((await admin.get('/ledger/reports/treasurer.pdf?year=2026')).status).toBe(200);
+  });
+
+  it('a new bank account books its opening balance only for someone who may write the books', async () => {
+    const roles = (await admin.get('/roles')).body as { permissions: Record<string, string> }[];
+    await admin.post('/roles', { name: 'Bankimport', permissions: { ...Object.fromEntries(Object.keys(roles[0]!.permissions).map((k) => [k, 'read'])), banking: 'write' } });
+    const clerk = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Bankimport') });
+    const r = await clerk.post('/bank-accounts', { name: 'Konto', iban: 'DE89370400440532013000', openingDate: '2026-01-01', openingBalanceCents: 50000 });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(await ctx.db.selectFrom('journal_entry').select('id').execute()).toHaveLength(0);
   });
 
   it('posts once per account, is corrected by reversal, and refuses a negative cash box and locked days', async () => {

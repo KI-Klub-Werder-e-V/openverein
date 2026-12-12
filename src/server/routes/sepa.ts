@@ -381,7 +381,7 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
         tags,
         summary: 'Vorabankündigungen für Rechnungen, die vor dem Mandat ausgestellt wurden, per E-Mail (Rechnung im Anhang); einziehbar, sobald die E-Mail versendet ist. Wer Briefe bevorzugt oder keine Adresse hat, wird zum Drucken gelistet.',
         body: invoiceIdsBody,
-        response: { 201: z.object({ messageId: z.uuid().nullable(), sent: z.number(), alreadyQueued: z.number(), toPrint: z.array(z.object({ invoiceId: z.uuid(), number: z.string(), name: z.string(), reason: z.string() })) }) },
+        response: { 201: z.object({ messageIds: z.array(z.uuid()), sent: z.number(), alreadyQueued: z.number(), toPrint: z.array(z.object({ invoiceId: z.uuid(), number: z.string(), name: z.string(), reason: z.string() })) }) },
       },
     },
     async (req, reply) => {
@@ -403,15 +403,25 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
           if (reason) toPrint.push({ invoiceId: it.invoiceId, number: it.invoiceNumber, name: it.name, reason });
           else send.push(it);
         }
-        let messageId: string | null = null;
+        // One delivery per person and message: several invoices for one payer go out as separate messages.
+        const batches: (typeof send)[] = [];
+        for (const s of send) {
+          const batch = batches.find((b) => !b.some((x) => x.personId === s.personId));
+          if (batch) batch.push(s);
+          else batches.push([s]);
+        }
+        const messageIds: string[] = [];
         if (send.length) {
           const own = await tx.selectFrom('mail_template').select(['subject', 'body']).where('organization_id', '=', actor.organizationId).where('key', '=', 'prenotification').executeTakeFirst();
           const text = own ?? SYSTEM_TEMPLATES.prenotification;
-          messageId = await createMessage(tx, actor, { kind: 'prenotifications', category: 'notice', subject: text.subject, body: text.body, filter: { invoiceIds: send.map((x) => x.invoiceId) } }, send.map((x) => ({ personId: x.personId, memberId: x.memberId, email: x.email!, invoiceId: x.invoiceId })));
-          const deliveries = new Map((await tx.selectFrom('delivery').select(['id', 'invoice_id']).where('message_id', '=', messageId).execute()).map((d) => [d.invoice_id!, d.id]));
-          await recordPrenotifications(tx, actor, send, 'email', deliveries);
+          for (const b of batches) {
+            const messageId = await createMessage(tx, actor, { kind: 'prenotifications', category: 'notice', subject: text.subject, body: text.body, filter: { invoiceIds: b.map((x) => x.invoiceId) } }, b.map((x) => ({ personId: x.personId, memberId: x.memberId, email: x.email!, invoiceId: x.invoiceId })));
+            const deliveries = new Map((await tx.selectFrom('delivery').select(['id', 'invoice_id']).where('message_id', '=', messageId).execute()).map((d) => [d.invoice_id!, d.id]));
+            await recordPrenotifications(tx, actor, b, 'email', deliveries);
+            messageIds.push(messageId);
+          }
         }
-        return { messageId, sent: send.length, alreadyQueued, toPrint };
+        return { messageIds, sent: send.length, alreadyQueued, toPrint };
       });
       reply.status(201);
       return result;

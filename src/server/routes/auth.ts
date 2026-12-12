@@ -48,8 +48,9 @@ async function meOf(db: Db, user: AppUser, grants?: Grant[], session?: Actor['mf
 }
 
 // Sign-in ticket between password and code: user id and expiry, signed. Valid five minutes.
+const TICKET_MS = 5 * 60_000;
 export const ticketFor = (userId: string) => {
-  const exp = Date.now() + 5 * 60_000;
+  const exp = Date.now() + TICKET_MS;
   return `${userId}.${exp}.${blindIndex(`login-ticket:${userId}:${exp}`).slice(0, 32)}`;
 };
 function userOfTicket(ticket: string) {
@@ -57,6 +58,8 @@ function userOfTicket(ticket: string) {
   if (!id || !exp || !mac || Number(exp) < Date.now()) return null;
   return blindIndex(`login-ticket:${id}:${exp}`).slice(0, 32) === mac ? id : null;
 }
+// A ticket issued before the last password change or reset proves a password that no longer counts.
+const ticketStale = (user: { password_changed_at: Date | null }, ticket: string) => !!user.password_changed_at && user.password_changed_at.getTime() >= Number(ticket.split('.')[1]) - TICKET_MS;
 
 /** Checks a TOTP code (no replay of the same step) or burns a recovery code. Returns what matched. */
 export async function checkSecondFactor(tx: Db, user: AppUser, code: string): Promise<'totp' | 'recovery' | null> {
@@ -172,7 +175,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!userId) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
       const outcome = await db.transaction().execute(async (tx) => {
         const user = await tx.selectFrom('app_user').selectAll().where('id', '=', userId).where('status', '=', 'active').forUpdate().executeTakeFirst();
-        if (!user) return null;
+        if (!user || ticketStale(user, req.body.ticket)) return null;
         if (user.locked_until && user.locked_until > new Date()) return null;
         const used = await checkSecondFactor(tx, user, req.body.code);
         if (!used) {
@@ -354,7 +357,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     }
     const outcome = await db.transaction().execute(async (tx) => {
       const user = await tx.selectFrom('app_user').selectAll().where('id', '=', verified.userId).where('status', '=', 'active').forUpdate().executeTakeFirst();
-      if (!user) return null;
+      if (!user || (req.body.ticket && ticketStale(user, req.body.ticket))) return null;
       // Under the user lock (which an admin reset also takes): the passkey must still exist.
       if (!(await tx.selectFrom('webauthn_credential').select('id').where('id', '=', verified.credentialId).executeTakeFirst())) return null;
       // As with the password: an access signs in only on its own club's address.
@@ -486,7 +489,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       await db.transaction().execute(async (tx) => {
         const u = await tx
           .updateTable('app_user')
-          .set({ password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, updated_at: new Date() })
+          .set({ password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, password_changed_at: new Date(), updated_at: new Date() })
           .where('reset_token_hash', '=', sha256(req.body.token))
           .where('reset_expires_at', '>', new Date())
           .where('status', '=', 'active')
@@ -510,7 +513,10 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     if (pwProblem) throw invalidPassword('newPassword', pwProblem);
     const passwordHash = await hashPassword(req.body.newPassword);
     await db.transaction().execute(async (tx) => {
-      await tx.updateTable('app_user').set({ password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, updated_at: new Date() }).where('id', '=', actor.id).execute();
+      // Only if this session still exists and the password is still the one just checked: a reset in between wins.
+      const alive = await tx.selectFrom('session').select('token_hash').where('token_hash', '=', currentSession(req)).where('user_id', '=', actor.id).forUpdate().executeTakeFirst();
+      const r = alive && (await tx.updateTable('app_user').set({ password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, password_changed_at: new Date(), updated_at: new Date() }).where('id', '=', actor.id).where('password_hash', '=', row.password_hash).executeTakeFirst());
+      if (!r || !Number(r.numUpdatedRows)) throw new Problem(409, 'password-changed', 'Das Passwort wurde inzwischen geändert.', 'Melde Dich neu an und versuch es noch einmal.');
       await tx.deleteFrom('session').where('user_id', '=', actor.id).where('token_hash', '!=', currentSession(req)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.password_changed', entityType: 'app_user', entityId: actor.id });
     });
