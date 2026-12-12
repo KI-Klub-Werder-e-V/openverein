@@ -9,6 +9,8 @@ BACKUP_DIR="${BACKUP_DIR:-$ROOT/backups}"
 # One canonical spelling (no trailing slash, relative part or symlink), so retention can tell which backup to keep.
 mkdir -p "$BACKUP_DIR" && BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd -P)"
 BACKUP_KEEP="${BACKUP_KEEP:-14}"
+# Finished backups only: one still being written is openverein-<stamp>.partial and never counts.
+BACKUP_GLOB='openverein-????????-??????'
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'Fehler: %s\n' "$*" >&2; exit 1; }
@@ -107,16 +109,18 @@ wait_healthy() {
 cmd_backup() {
   need_env
   # A backup dir to keep whatever the retention says (restore keeps the one it is restoring from).
-  local keep="${1:-}" stamp dir missing
+  local keep="${1:-}" stamp final dir missing
   stamp="$(date +%Y%m%d-%H%M%S)"
-  dir="$BACKUP_DIR/openverein-$stamp"
+  final="$BACKUP_DIR/openverein-$stamp"
+  dir="$final.partial"
   mkdir -p "$dir"
   chmod 700 "$BACKUP_DIR" "$dir"
+  # Until it is complete, any failure removes the unfinished backup (and restarts the app).
+  trap "rm -rf $(printf %q "$dir"); dc start app >/dev/null 2>&1 || true" EXIT
   # Database and files from one quiet moment: the app (and its file sweep) pauses for the seconds this takes,
   # so no file is deleted or added between the two halves.
   say "Halte den Server kurz an …"
   dc stop app
-  trap 'dc start app >/dev/null 2>&1 || true' EXIT
   say "Sichere Datenbank …"
   dc exec -T db pg_dump -U openverein -Fc openverein > "$dir/db.dump"
   say "Sichere Dateien …"
@@ -126,12 +130,15 @@ cmd_backup() {
     <(dc exec -T db psql -U openverein -d openverein -Atc 'select distinct sha256 from file' | sort) \
     <(tar -tzf "$dir/files.tar.gz" | sed -n 's#^\./files/[0-9a-f][0-9a-f]/\([0-9a-f]\{64\}\)$#\1#p' | sort))"
   dc start app
-  trap - EXIT
-  [ -z "$missing" ] || die "Sicherung unvollständig: $(echo "$missing" | wc -l) Dateien fehlen im Archiv ($dir). Bitte ./ovctl doctor ausführen."
+  [ -z "$missing" ] || die "Sicherung unvollständig: $(echo "$missing" | wc -l) Dateien fehlen im Archiv; sie wurde verworfen. Bitte ./ovctl doctor ausführen."
   (cd "$dir" && sha256sum db.dump files.tar.gz > SHA256SUMS)
+  mv -T "$dir" "$final"
+  dir="$final"
+  trap - EXIT
   wait_healthy
   # Old backups go: an erased person must not live on in backups for longer than needed.
-  ls -1d "$BACKUP_DIR"/openverein-* 2>/dev/null | sort | { grep -vxF "${keep:-/nonexistent}" || true; } | head -n -"$BACKUP_KEEP" | xargs -r rm -rf
+  # shellcheck disable=SC2086 # the glob must expand
+  ls -1d "$BACKUP_DIR"/$BACKUP_GLOB 2>/dev/null | sort | { grep -vxF "${keep:-/nonexistent}" || true; } | head -n -"$BACKUP_KEEP" | xargs -r -d '\n' rm -rf
   say "Gesichert: $dir"
 }
 
@@ -186,7 +193,7 @@ cmd_update() {
   cmd_backup
   local before last
   before="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
-  last="$(find "$BACKUP_DIR" -maxdepth 1 -name 'openverein-*' | sort | tail -1)"
+  last="$(find "$BACKUP_DIR" -maxdepth 1 -name "$BACKUP_GLOB" | sort | tail -1)"
   if [ -d "$ROOT/.git" ]; then git -C "$ROOT" pull --ff-only; fi
   dc up -d --build
   # The new version may have migrated the database: old code must never run on it. Roll back code and data together,
@@ -222,7 +229,8 @@ cmd_doctor() {
   free="$(df -Pk "$ROOT" | awk 'NR==2 {print int($4/1024/1024)}')"
   [ "$free" -ge 2 ] && ok "Freier Speicher: ${free} GB" || warn "Nur ${free} GB frei"
   local last
-  last="$(ls -1d "$BACKUP_DIR"/openverein-* 2>/dev/null | sort | tail -1 || true)"
+  # shellcheck disable=SC2086 # the glob must expand
+  last="$(ls -1d "$BACKUP_DIR"/$BACKUP_GLOB 2>/dev/null | sort | tail -1 || true)"
   if [ -z "$last" ]; then warn "Noch keine Sicherung (./ovctl backup, am besten täglich per cron)"
   elif [ -n "$(find "$last" -maxdepth 0 -mmin -1500)" ]; then ok "Letzte Sicherung: $(basename "$last")"
   else warn "Letzte Sicherung ist älter als 25 Stunden: $(basename "$last")"; fi
