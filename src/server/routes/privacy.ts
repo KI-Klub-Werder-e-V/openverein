@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import PDFDocument from 'pdfkit';
 import { sql } from 'kysely';
@@ -15,12 +14,10 @@ import { notFound, Problem } from '../http/problem.ts';
 import { emailHash } from '../mail/worker.ts';
 import { orgToday } from '../members/query.ts';
 import { isClubAdmin, requireClubWide, requireStepUp } from '../policy.ts';
+import { FONT, FONT_BOLD } from '../invoices/pdf.ts';
 
 const tags = ['privacy'];
 const idParam = z.object({ id: z.uuid() });
-const require = createRequire(import.meta.url);
-const FONT = require.resolve('source-sans/TTF/SourceSans3-Regular.ttf');
-const FONT_BOLD = require.resolve('source-sans/TTF/SourceSans3-Semibold.ttf');
 
 type Row = Record<string, unknown>;
 

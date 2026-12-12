@@ -68,6 +68,14 @@ describe('exports', () => {
     expect(log).toHaveLength(1);
   });
 
+  it('guards debtor names against spreadsheet formulas in the tax-audit package', async () => {
+    const m = (await admin.post('/members', { firstName: '=1+1', lastName: 'Formel', joinDate: '2024-01-01' })).body;
+    const inv = (await admin.post('/invoices', { memberId: m.id, lines: [{ text: 'Beitrag', unitCents: 6000 }] })).body;
+    expect((await admin.post(`/invoices/${inv.id}/issue`, { issueDate: '2026-05-01' })).status).toBe(200);
+    const files = unzip((await ctx.app.inject({ url: '/api/v1/ledger/exports/z3?year=2026', headers: { cookie } })).rawPayload);
+    expect(files['debitoren.csv']).toContain(`;"'=1+1 Formel"`);
+  });
+
   it('cuts the tax-audit package and the DATEV batches by a fiscal year from April to March', async () => {
     await admin.patch('/ledger/settings', { fiscalYearStartMonth: 4 });
     await admin.post('/ledger/bookings', { kind: 'expense', date: '2026-03-31', text: 'Letzter Tag', moneyAccountId: acc('1100'), lines: [{ grossCents: 1000, accountId: acc('6200') }] });

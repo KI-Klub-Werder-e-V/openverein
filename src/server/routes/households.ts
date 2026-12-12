@@ -10,10 +10,10 @@ import { orgToday } from '../members/query.ts';
 import { lockFees } from '../fees/lock.ts';
 import { requireClubWide, restrictedFields, type Actor } from '../policy.ts';
 import { patchOf } from '../../shared/patch.ts';
+import { nameOf } from '../../shared/members.ts';
 
 const tags = ['members'];
 const idParam = z.object({ id: z.uuid() });
-const nameOf = (p: { kind: string; first_name: string | null; last_name: string | null; company_name: string | null }) => (p.kind === 'organisation' ? (p.company_name ?? '') : [p.first_name, p.last_name].filter(Boolean).join(' '));
 
 export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;

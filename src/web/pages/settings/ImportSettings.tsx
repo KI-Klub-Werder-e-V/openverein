@@ -6,6 +6,7 @@ import { readXlsx, toCsv } from '../../../shared/xlsx.ts';
 import { useCustomFields } from '../../components/CustomFields.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useTitle } from '../../lib/useTitle.ts';
+import { euro } from '../../../shared/fees.ts';
 
 /** Ziel einer Spalte: ein festes Feld oder ein eigenes Feld des Vereins. */
 type ColumnTarget = Target | MandateTarget | CustomTarget;
@@ -280,7 +281,6 @@ const REPORT_FILES = [
   ['subscriptions', 'Abos'],
   ['openItems', 'Offene Posten'],
 ] as const;
-const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 
 /** M11 acceptance: Campai's control sums next to OpenVerein's, printable with signature lines. Writes nothing. */
 function CampaiReport({ me }: { me: Me }) {

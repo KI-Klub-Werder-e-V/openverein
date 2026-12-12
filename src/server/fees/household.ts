@@ -1,3 +1,7 @@
+import { euro } from '../../shared/fees.ts';
+import { nameOf } from '../../shared/members.ts';
+import { ageOn } from '../../shared/applications.ts';
+
 export interface HouseholdRule {
   kind: 'none' | 'percent' | 'cap' | 'children_free';
   fromNth: number | null;
@@ -13,8 +17,6 @@ export interface HouseholdMember {
   mainCents: number;
 }
 
-const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
-const ageAt = (birth: string, date: string) => Number(date.slice(0, 4)) - Number(birth.slice(0, 4)) - (date.slice(5) < birth.slice(5) ? 1 : 0);
 
 export function ruleLabel(r: HouseholdRule) {
   switch (r.kind) {
@@ -54,7 +56,7 @@ export function householdDiscount(rule: HouseholdRule | null, members: Household
       over -= part;
     }
   } else {
-    const children = paying.filter((m) => m.birthDate && ageAt(m.birthDate, date) < 18).sort((a, b) => a.birthDate!.localeCompare(b.birthDate!));
+    const children = paying.filter((m) => m.birthDate && ageOn(m.birthDate, date) < 18).sort((a, b) => a.birthDate!.localeCompare(b.birthDate!));
     children.forEach((m, i) => {
       if (i + 1 >= rule.fromNth!) perMember[m.memberId] = m.mainCents;
     });
@@ -102,7 +104,6 @@ export async function previewHouseholds(db: import('../db.ts').Db, organizationI
   for (const [householdId, hm] of byHousehold) {
     const rule = rules.get(householdId);
     const r = rule ? { kind: rule.kind, fromNth: rule.from_nth, percentBp: rule.percent_bp, capCents: rule.cap_cents === null ? null : Number(rule.cap_cents) } : null;
-    const nameOf = (p: { kind: string; first_name: string | null; last_name: string | null; company_name: string | null }) => (p.kind === 'organisation' ? (p.company_name ?? '') : [p.first_name, p.last_name].filter(Boolean).join(' '));
     // A cap or percentage holds per billing period: a run over three months gets the discount of each month.
     const periods = [...new Set(hm.flatMap((m) => (linesOf.get(m.id) ?? []).map((l) => l.periodStart)))];
     const d = { discountCents: 0, label: householdDiscount(r, [], date).label, perMember: {} as Record<string, number> };

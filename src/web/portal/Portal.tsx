@@ -18,6 +18,7 @@ import { useTitle } from '../lib/useTitle.ts';
 import { useBranding, useBrandColors } from '../lib/branding.ts';
 import { useInstanceConfig } from '../lib/session.tsx';
 import type { PortalFeature } from '../../shared/organization.ts';
+import { euro } from '../../shared/fees.ts';
 
 interface PortalMember {
   /** managed as the household's payer */
@@ -45,7 +46,6 @@ interface PortalMember {
 interface PortalMe { email: string; documents: boolean; directory: boolean; agentTokens: boolean; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
 interface PortalInvoice { id: string; number: string; kind: string; status: string; issueDate: string; dueDate: string | null; totalCents: number; openCents: number; directDebit: boolean; paypal?: boolean }
 
-const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const STATUS = { active: 'Mitglied', future: 'Mitglied ab', resigned: 'Gekündigt zum' } as const;
 
 export function PortalApp() {

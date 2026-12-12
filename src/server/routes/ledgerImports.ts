@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql, type Selectable } from 'kysely';
 import { z } from 'zod';
+import { csvQuoted } from '../../shared/csv.ts';
 import { ACCOUNT_KIND_LABEL, SPHERE_LABEL } from '../../shared/ledger.ts';
 import { displayName } from '../../shared/members.ts';
 import { audit } from '../audit.ts';
@@ -64,9 +65,7 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'ledger', 'read');
     await seed(db, actor.organizationId);
     const accounts = await db.selectFrom('ledger_account').selectAll().where('organization_id', '=', actor.organizationId).orderBy('number').execute();
-    // Formula guard: a name starting with = + - @ is not run as a formula by spreadsheet programs.
-    const cell = (v: string) => `"${(/^[=+\-@]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
-    const rows = accounts.map((a) => [a.number, cell(a.name), ACCOUNT_KIND_LABEL[a.kind], SPHERE_LABEL[a.default_sphere], a.datev_number ?? '', a.retired_at ? 'nein' : 'ja', a.hidden ? 'ja' : 'nein'].join(';'));
+    const rows = accounts.map((a) => [a.number, csvQuoted(a.name), ACCOUNT_KIND_LABEL[a.kind], SPHERE_LABEL[a.default_sphere], a.datev_number ?? '', a.retired_at ? 'nein' : 'ja', a.hidden ? 'ja' : 'nein'].join(';'));
     return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="Kontenplan.csv"').send(`\uFEFF${[CHART_COLUMNS.join(';'), ...rows].join('\r\n')}\r\n`);
   });
 

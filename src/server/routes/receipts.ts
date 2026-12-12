@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { uploadName } from '../http/upload.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import PDFDocument from 'pdfkit';
@@ -22,12 +21,10 @@ import { readEinvoice } from '../receipts/einvoice.ts';
 import { fill, SYSTEM_TEMPLATES } from '../../shared/mail.ts';
 import { createMessage } from './messages.ts';
 import { decrypt } from '../crypto.ts';
+import { FONT, FONT_BOLD } from '../invoices/pdf.ts';
 
 const tags = ['ledger'];
 const idParam = z.object({ id: z.uuid() });
-const require = createRequire(import.meta.url);
-const FONT = require.resolve('source-sans/TTF/SourceSans3-Regular.ttf');
-const FONT_BOLD = require.resolve('source-sans/TTF/SourceSans3-Semibold.ttf');
 // Vouchers are kept eight years after the end of the year (§ 147 AO).
 const addYears = (date: string, n: number) => `${Number(date.slice(0, 4)) + n}${date.slice(4)}`;
 const money = (c: number) => (c / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';

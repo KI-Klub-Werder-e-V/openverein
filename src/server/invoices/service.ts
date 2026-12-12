@@ -11,6 +11,7 @@ import { assertNotLive } from '../sepa/live.ts';
 import { epcPayload, formatIban, renderInvoicePdf } from './pdf.ts';
 import { decrypt, encryptBytes } from '../crypto.ts';
 import { missingFields, xrechnungCii, type XInvoice } from './xrechnung.ts';
+import { euro } from '../../shared/fees.ts';
 
 /** Everything the PDF needs, frozen at issue time so the document never changes afterwards. */
 export interface IssueSnapshot {
@@ -182,7 +183,7 @@ export async function storedPdf(db: Db, organizationId: string, invoiceId: strin
   const lines = await db.selectFrom('invoice_line').selectAll().where('invoice_id', '=', inv.id).orderBy('position').execute();
   const titles: Record<InvoiceKind, string> = { membership: 'Beitragsrechnung', other: 'Rechnung', credit_note: 'Gutschrift', cancellation: 'Stornorechnung', dunning_fee: 'Mahngebühr' };
   const receivable = RECEIVABLE_KINDS.includes(inv.kind);
-  const amount = euroText(inv.total_cents);
+  const amount = euro(inv.total_cents);
   let paymentText: string;
   if (inv.kind === 'cancellation') paymentText = `Diese Stornorechnung hebt die Rechnung ${snap.cancelsNumber ?? ''} vollständig auf. Ein bereits gezahlter Betrag wird erstattet oder verrechnet.`;
   else if (inv.kind === 'credit_note') paymentText = `Wir erstatten Dir ${amount}.`;
@@ -222,7 +223,6 @@ export async function storedPdf(db: Db, organizationId: string, invoiceId: strin
   return { pdf: stored.pdf!, number: inv.number };
 }
 
-const euroText = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 
 /** A line to store; `articleId` copies the article's revenue account, sphere and cost centre unless the line sets an account. */
 export type InvoiceLineInput = { text: string; quantity: number; unitCents: number; taxRate: number; net?: boolean; assessmentId?: string | null; discount?: boolean; accountId?: string | null; sphere?: Sphere | null; costCenterId?: string | null; articleId?: string | null };

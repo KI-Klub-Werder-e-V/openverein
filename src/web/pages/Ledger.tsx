@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
+import { csvQuoted } from '../../shared/csv.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro } from '../../shared/fees.ts';
 import { ACCOUNT_KIND_LABEL, fiscalYear, fiscalYearOf, SPHERE_LABEL, SPHERES } from '../../shared/ledger.ts';
@@ -293,7 +294,8 @@ export function EuerReport({ me }: { me: Me }) {
   const csv = useMemo(() => {
     if (!data) return '';
     const rows = [['Konto', 'Name', 'Art', 'Sphäre', 'Netto EUR'], ...data.rows.map((r) => [r.number, r.name, r.kind === 'income' ? 'Einnahme' : 'Ausgabe', SPHERE_LABEL[r.sphere], (r.netCents / 100).toFixed(2).replace('.', ',')])];
-    return URL.createObjectURL(new Blob(['﻿' + rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(';')).join('\r\n')], { type: 'text/csv' }));
+    // The amount column (index 4) stays unguarded so negative amounts remain numbers.
+    return URL.createObjectURL(new Blob(['﻿' + rows.map((r) => r.map((c, i) => (i === 4 ? `"${c}"` : csvQuoted(c))).join(';')).join('\r\n')], { type: 'text/csv' }));
   }, [data]);
   return (
     <LedgerLayout me={me}>
