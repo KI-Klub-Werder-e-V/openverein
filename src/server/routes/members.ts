@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql, type Expression } from 'kysely';
 import { z } from 'zod';
+import { csvCell } from '../../shared/csv.ts';
 import { proposeExitDate } from '../../shared/dates.ts';
 import {
   bulkBody,
@@ -286,13 +287,6 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string, iba
   }
   return out;
 }
-
-export const csvCell = (v: unknown) => {
-  let s = v === null || v === undefined ? '' : String(v);
-  // Formula injection: spreadsheet software must show these as text.
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
-  return /[";\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-};
 
 export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;

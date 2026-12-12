@@ -11,13 +11,13 @@ import { api, ApiError } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import { ReportsNav } from './Census.tsx';
+import { euro } from '../../shared/fees.ts';
 
 interface Rule { required: number | null; rateCents: number | null; ageFrom: number | null; ageTo: number | null }
 interface Row { memberId: string; name: string; required: number; done: number; missing: number; feeCents: number; invoiceId: string | null }
 interface Entry { id: string; workedOn: string; hours: number; text: string }
 
 const hours = (h: number) => h.toLocaleString('de-DE', { maximumFractionDigits: 2 });
-const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const problemText = (e: unknown) => (e instanceof ApiError ? (e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
 
 /** Work hours: the club rule, hours per member and year, and the substitute fee for missing hours. */

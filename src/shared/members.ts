@@ -253,6 +253,9 @@ export const bulkResult = z.object({
   changes: z.array(z.object({ id: z.uuid(), name: z.string(), number: z.string(), before: z.string(), after: z.string(), from: z.string().nullable() })),
 });
 
+/** Name in reading order ("Vorname Nachname") from a person row. */
+export const nameOf = (p: { kind: string; first_name: string | null; last_name: string | null; company_name: string | null }) => (p.kind === 'organisation' ? (p.company_name ?? '') : [p.first_name, p.last_name].filter(Boolean).join(' '));
+
 export function displayName(m: { kind: string; firstName?: string | null; lastName?: string | null; companyName?: string | null }) {
   if (m.kind === 'organisation') return m.companyName ?? '';
   return [m.lastName, m.firstName].filter(Boolean).join(', ');

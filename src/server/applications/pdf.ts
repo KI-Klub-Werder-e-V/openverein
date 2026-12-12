@@ -1,12 +1,8 @@
-import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
 import { MANDATE_TEXT, type ApplicationData } from '../../shared/applications.ts';
 import { formatDate } from '../../shared/dates.ts';
-import { formatIban } from '../invoices/pdf.ts';
+import { FONT, FONT_BOLD, formatIban } from '../invoices/pdf.ts';
 
-const require = createRequire(import.meta.url);
-const FONT = require.resolve('source-sans/TTF/SourceSans3-Regular.ttf');
-const FONT_BOLD = require.resolve('source-sans/TTF/SourceSans3-Semibold.ttf');
 const mm = (v: number) => (v * 72) / 25.4;
 
 /** Copy of an application for the applicant; with a mandate it carries the mandate text and a signature line. */

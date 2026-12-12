@@ -1,7 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { addDays } from '../../shared/dates.ts';
-import { ageOn, assess, periodContaining, uncovered, type Assignment, type PlanVersion } from './engine.ts';
+import { ageOn } from '../../shared/applications.ts';
+import { assess, periodContaining, uncovered, type Assignment, type PlanVersion } from './engine.ts';
 
 const plan = (over: Partial<PlanVersion> = {}): PlanVersion => ({ validFrom: '2000-01-01', amountCents: 12000, intervalMonths: 12, anchor: 'calendar', proration: 'month', admissionFeeCents: 0, ...over });
 const assignment = (over: Partial<Assignment> = {}): Assignment => ({

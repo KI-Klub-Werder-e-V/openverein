@@ -16,11 +16,11 @@ import { lockJournal, postEntry, reverseEntry } from '../ledger/service.ts';
 import { nextNumber } from '../members/numbers.ts';
 import { orgToday } from '../members/query.ts';
 import { requireClubWide, type Actor } from '../policy.ts';
+import { nameOf } from '../../shared/members.ts';
 
 const tags = ['donations'];
 const idParam = z.object({ id: z.uuid() });
 const invalid = (field: string, message: string) => new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field, message }] });
-const nameOf = (p: { kind: string; first_name: string | null; last_name: string | null; company_name: string | null }) => (p.kind === 'organisation' ? (p.company_name ?? '') : [p.first_name, p.last_name].filter(Boolean).join(' '));
 const yearsBefore = (d: string, n: number) => `${Number(d.slice(0, 4)) - n}${d.slice(4)}`;
 
 export const donationRoutes: FastifyPluginAsyncZod = async (app) => {

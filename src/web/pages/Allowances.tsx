@@ -13,9 +13,9 @@ import { api, ApiError } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import { LedgerLayout } from './Ledger.tsx';
+import { euro } from '../../shared/fees.ts';
 
 interface Row { personId: string; name: string; kind: AllowanceKind; paidCents: number; otherCents: number; limitCents: number; remainingCents: number; payments: { id: string; paidOn: string; amountCents: number; text: string }[] }
-const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const problemText = (e: unknown) => (e instanceof ApiError ? (e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
 
 /** Übungsleiter- and Ehrenamtspauschale per person and year against the tax-free limits. */

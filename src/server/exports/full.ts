@@ -7,6 +7,7 @@ import { getBlob } from '../files/store.ts';
 import { MIGRATIONS_TABLE } from '../migrate.ts';
 import { Problem } from '../http/problem.ts';
 import { zip } from './zip.ts';
+import { csvCell } from '../../shared/csv.ts';
 
 /** Bumped whenever the shape of the export changes; documented in docs/export-schema.md. */
 export const EXPORT_SCHEMA_VERSION = '2';
@@ -30,13 +31,6 @@ export const CHILDREN: Record<string, { parent: string; key: string }> = {
 };
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
-const csvCell = (v: unknown) => {
-  if (v === null || v === undefined) return '';
-  let s = typeof v === 'object' ? JSON.stringify(v) : String(v);
-  // Formula guard for text only: negative amounts stay numbers.
-  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
-  return /[";\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-};
 
 /**
  * Plain values for JSON: dates as ISO strings, bytes as base64, encrypted columns decrypted under their plain name.

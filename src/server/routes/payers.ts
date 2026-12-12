@@ -9,11 +9,11 @@ import type { Db } from '../db.ts';
 import { FONT, FONT_BOLD } from '../invoices/pdf.ts';
 import { applyScope, loadMemberRow } from '../members/query.ts';
 import { requireClubWide, requirePermission } from '../policy.ts';
+import { nameOf } from '../../shared/members.ts';
+import { RECEIVABLE_KINDS } from '../invoices/service.ts';
 
 const tags = ['members'];
 const idParam = z.object({ id: z.uuid() });
-const nameOf = (p: { kind: string; first_name: string | null; last_name: string | null; company_name: string | null }) => (p.kind === 'organisation' ? (p.company_name ?? '') : [p.first_name, p.last_name].filter(Boolean).join(' '));
-const RECEIVABLE = new Set(['membership', 'other', 'dunning_fee']);
 
 /** The person who pays for a member: the household payer, else the member's own person. */
 async function payerOf(db: Db, memberId: string) {
@@ -32,12 +32,12 @@ async function buildStatement(db: Db, organizationId: string, personId: string):
   const rows = [
     ...invoices.map((i) => {
       const cents = Math.abs(Number(i.total_cents));
-      const owes = RECEIVABLE.has(i.kind);
+      const owes = RECEIVABLE_KINDS.includes(i.kind);
       return { date: i.issue_date!, sort: `${i.issue_date}0${i.number}`, text: `${KIND[i.kind] ?? 'Beleg'} ${i.number}`, debitCents: owes ? cents : 0, creditCents: owes ? 0 : cents };
     }),
     ...payments.map((a) => {
       const cents = Number(a.amount_cents);
-      const owes = RECEIVABLE.has(a.kind);
+      const owes = RECEIVABLE_KINDS.includes(a.kind);
       return { date: a.booked_on, sort: `${a.booked_on}1${a.number}${a.id}`, text: `${a.kind === 'credit_note' ? 'Erstattung' : (METHOD[a.method] ?? 'Zahlung')} zu ${a.number}`, debitCents: owes ? 0 : cents, creditCents: owes ? cents : 0 };
     }),
   ].sort((a, b) => a.sort.localeCompare(b.sort));

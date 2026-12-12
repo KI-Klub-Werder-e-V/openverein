@@ -4,6 +4,8 @@
  * constraint on `assessment` is the second line of defence against billing a day twice.
  */
 import { addDays, addMonths, addMonthsKeepDay, formatDate, maxDate, minDate, monthDiff } from '../../shared/dates.ts';
+import { euro } from '../../shared/fees.ts';
+import { ageOn } from '../../shared/applications.ts';
 
 export interface PlanVersion {
   validFrom: string;
@@ -95,12 +97,6 @@ export interface AssessInput {
 
 export const slotOf = (a: Pick<Assignment, 'isMain' | 'planId'>) => (a.isMain ? 'main' : `plan:${a.planId}`);
 
-/** Completed years of life on `date` (birthday on 29 February counts from 1 March in other years). */
-export function ageOn(birthDate: string, date: string) {
-  const years = Number(date.slice(0, 4)) - Number(birthDate.slice(0, 4));
-  return date.slice(5) >= birthDate.slice(5) ? years : years - 1;
-}
-
 function versionAt(versions: PlanVersion[], date: string) {
   let found: PlanVersion | undefined;
   for (const v of versions) if (v.validFrom <= date && (!found || v.validFrom > found.validFrom)) found = v;
@@ -154,7 +150,6 @@ export function renderLineText(template: string, values: { plan: string; start: 
     .replaceAll('{member_number}', values.memberNumber);
 }
 
-const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 
 export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] } {
   const lines: Line[] = [];

@@ -3,7 +3,7 @@ import { isHonouredAnniversary, isRoundBirthday, sameDay } from '../../shared/ho
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { requireActor } from '../auth/session.ts';
-import { csvCell } from './members.ts';
+import { csvCell } from '../../shared/csv.ts';
 import { displayName } from '../../shared/members.ts';
 import { applyScope, loadMemberRow, orgToday } from '../members/query.ts';
 import { audit } from '../audit.ts';
