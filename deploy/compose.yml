@@ -23,7 +23,7 @@ services:
       SMTP_URL: ${SMTP_URL:?SMTP_URL fehlt in deploy/.env}
       MAIL_FROM: ${MAIL_FROM:?MAIL_FROM fehlt in deploy/.env}
       # Optional settings from deploy/.env (docs/operations.md); every variable src/server/config.ts reads belongs here
-      # unless the image or this file fixes it (PORT, FILES_DIR, WEB_DIST, NODE_ENV). tests/deployCompose.test.ts checks it.
+      # unless the image or this file fixes it (PORT, FILES_DIR, WEB_DIST, NODE_ENV). tests/ovctl.test.ts checks it.
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
       MAIL_PER_MINUTE_MAX: ${MAIL_PER_MINUTE_MAX:-60}
       MULTI_TENANT: ${MULTI_TENANT:-false}
@@ -31,6 +31,8 @@ services:
       DEMO_MODE: ${DEMO_MODE:-false}
       DEMO_RESET_HOURS: ${DEMO_RESET_HOURS:-24}
       WEBHOOKS_ALLOW_PRIVATE: ${WEBHOOKS_ALLOW_PRIVATE:-false}
+      # Leer = PayPal-URL passend zum Modus des Vereins (Sandbox/Live); nur für Tests überschreiben.
+      PAYPAL_API_BASE: ${PAYPAL_API_BASE:-}
       OIDC_ALLOW_HTTP: ${OIDC_ALLOW_HTTP:-false}
       OIDC_ALLOW_PRIVATE: ${OIDC_ALLOW_PRIVATE:-false}
       # MFA des Identitätsanbieters als zweiter Faktor (docs/operations.md); standardmäßig aus.
