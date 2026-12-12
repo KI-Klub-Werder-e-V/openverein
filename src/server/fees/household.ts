@@ -76,8 +76,8 @@ export interface PreviewHousehold {
   hash: string;
 }
 
-/** Groups previewed members by household and computes each family discount on the membership fees of the run. */
-export async function previewHouseholds(db: import('../db.ts').Db, organizationId: string, members: { memberId: string; lines: { slot: string; amountCents: number; key: string }[] }[], date: string, exclude: Set<string> = new Set()): Promise<PreviewHousehold[]> {
+/** Groups previewed members by household and computes each family discount on the membership fees of each period of the run. */
+export async function previewHouseholds(db: import('../db.ts').Db, organizationId: string, members: { memberId: string; lines: { slot: string; amountCents: number; key: string; periodStart: string }[] }[], date: string, exclude: Set<string> = new Set()): Promise<PreviewHousehold[]> {
   const ids = members.map((m) => m.memberId);
   if (!ids.length) return [];
   const rows = await db
@@ -93,18 +93,30 @@ export async function previewHouseholds(db: import('../db.ts').Db, organizationI
   // Looked up apart from the billed members: a payer without a line in this run must not hand the invoice to a child.
   const payers = [...new Set(rows.map((r) => r.payer_person_id))];
   const payerMember = new Map((payers.length ? await db.selectFrom('member').select(['id', 'person_id']).where('organization_id', '=', organizationId).where('person_id', 'in', payers).execute() : []).map((m) => [m.person_id, m.id]));
+  // The rule valid on `date` of every household, in one query (newest first, the first per household wins).
+  const ruleRows = byHousehold.size ? await db.selectFrom('household_rule').selectAll().where('household_id', 'in', [...byHousehold.keys()]).where('valid_from', '<=', date).orderBy('valid_from', 'desc').execute() : [];
+  const rules = new Map<string, (typeof ruleRows)[number]>();
+  for (const rule of ruleRows) if (!rules.has(rule.household_id)) rules.set(rule.household_id, rule);
+  const linesOf = new Map(members.map((m) => [m.memberId, m.lines.filter((l) => l.slot === 'main' && !exclude.has(l.key))]));
   const out: PreviewHousehold[] = [];
   for (const [householdId, hm] of byHousehold) {
-    const rule = await db.selectFrom('household_rule').selectAll().where('household_id', '=', householdId).where('valid_from', '<=', date).orderBy('valid_from', 'desc').executeTakeFirst();
+    const rule = rules.get(householdId);
     const r = rule ? { kind: rule.kind, fromNth: rule.from_nth, percentBp: rule.percent_bp, capCents: rule.cap_cents === null ? null : Number(rule.cap_cents) } : null;
     const nameOf = (p: { kind: string; first_name: string | null; last_name: string | null; company_name: string | null }) => (p.kind === 'organisation' ? (p.company_name ?? '') : [p.first_name, p.last_name].filter(Boolean).join(' '));
-    const inputs = hm.map((m) => ({
-      memberId: m.id,
-      name: nameOf(m),
-      birthDate: m.birth_date,
-      mainCents: (members.find((x) => x.memberId === m.id)?.lines ?? []).filter((l) => l.slot === 'main' && !exclude.has(l.key)).reduce((s, l) => s + l.amountCents, 0),
-    }));
-    const d = householdDiscount(r, inputs, date);
+    // A cap or percentage holds per billing period: a run over three months gets the discount of each month.
+    const periods = [...new Set(hm.flatMap((m) => (linesOf.get(m.id) ?? []).map((l) => l.periodStart)))];
+    const d = { discountCents: 0, label: householdDiscount(r, [], date).label, perMember: {} as Record<string, number> };
+    for (const period of periods) {
+      const inputs = hm.map((m) => ({
+        memberId: m.id,
+        name: nameOf(m),
+        birthDate: m.birth_date,
+        mainCents: (linesOf.get(m.id) ?? []).filter((l) => l.periodStart === period).reduce((s, l) => s + l.amountCents, 0),
+      }));
+      const p = householdDiscount(r, inputs, date);
+      d.discountCents += p.discountCents;
+      for (const [id, c] of Object.entries(p.perMember)) d.perMember[id] = (d.perMember[id] ?? 0) + c;
+    }
     const sorted = [...hm].sort((a, b) => a.membership_number.localeCompare(b.membership_number));
     out.push({
       householdId,

@@ -98,7 +98,9 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
       const m = await tx.selectFrom('sepa_mandate').selectAll().where('id', '=', id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
       if (!m) throw notFound('Mandat');
       const member = await tx.selectFrom('member').select('id').where('person_id', '=', m.person_id).executeTakeFirst();
+      // A payer without a membership sits in no division: only a club-wide grant may change its mandate.
       if (member) await loadMemberRow(tx, actor, member.id, 'write', 'sepa');
+      else requireClubWide(actor, 'write');
       if (opts.notLive) await assertMandateNotLive(m.id, tx);
       const today = await orgToday(tx, actor.organizationId);
       const values = change(m, today);
