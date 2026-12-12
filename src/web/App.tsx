@@ -95,7 +95,7 @@ function AdminApp() {
       <Routes>
         {/* The public demo greets visitors at / with its ways in; anywhere else / goes to the sign-in. Only this
             route waits for /config: sign-in, invitation and the OAuth chooser never depend on it. */}
-        <Route path="/" element={cfg.isPending ? null : cfg.data?.demo ? <DemoStart resetHours={cfg.data.demoResetHours} /> : <Navigate to="/anmelden" replace />} />
+        <Route path="/" element={cfg.isPending ? null : cfg.data?.demo ? <DemoStart resetHours={cfg.data.demoResetHours} stars={cfg.data.githubStars} /> : <Navigate to="/anmelden" replace />} />
         <Route path="/anmelden" element={<Login />} />
         <Route path="/einladung" element={<AcceptInvite />} />
         <Route path="/abmelden" element={<Unsubscribe />} />
