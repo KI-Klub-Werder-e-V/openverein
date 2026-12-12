@@ -35,8 +35,9 @@ export const paypalRoutes: FastifyPluginAsyncZod = async (app) => {
     requireStepUp(actor);
     const b = req.body;
     const current = await settingsOf(actor.organizationId);
-    // Without the app a capture whose outcome is unclear could never be settled, and the money would be stranded.
-    if (current.clientId && !b.clientId && (await hasPendingCapture(db, actor.organizationId))) throw new Problem(409, 'paypal-pending', 'Eine PayPal-Zahlung wird gerade noch geklärt.', 'Lass Client-ID und Secret stehen, bis sie abgeschlossen ist (spätestens nach dem stündlichen Nachcheck). Ausschalten kannst Du PayPal trotzdem.');
+    // A capture whose outcome is unclear is settled only through the app that started it: without it the money would be
+    // stranded, and another app would capture the invoice a second time.
+    if ((b.clientId !== current.clientId || b.env !== current.env) && (await hasPendingCapture(db, actor.organizationId))) throw new Problem(409, 'paypal-pending', 'Eine PayPal-Zahlung wird gerade noch geklärt.', 'Lass PayPal-App und Umgebung unverändert, bis sie abgeschlossen ist (spätestens nach dem stündlichen Nachcheck). Ausschalten kannst Du PayPal trotzdem.');
     if (b.enabled && (!b.clientId || !(b.clientSecret || current.hasSecret) || !b.webhookId)) throw new Problem(400, 'validation', 'Zum Einschalten braucht es Client-ID, Secret und Webhook-ID.');
     // Check the credentials before switching on or changing them: wrong ones would only show when a member tries to pay.
     if (b.enabled && (b.clientSecret || !current.enabled || b.clientId !== current.clientId || b.env !== current.env)) {

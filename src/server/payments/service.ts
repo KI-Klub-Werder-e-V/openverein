@@ -45,7 +45,10 @@ export async function payableBlocker(db: Db, invoiceId: string): Promise<{ reaso
 
 type Payment = { id: string; organization_id: string; invoice_id: string; amount_cents: number; status: 'open' | 'paid'; paypal_order_id: string | null; capture_started_at: Date | null; env: 'sandbox' | 'live' | null; client_id: string | null };
 
-/** Created with another PayPal app than the current one: that app's order can no longer be captured or read from here. */
+/**
+ * Created with another PayPal app than the current one: that app's order can no longer be captured from here. Only an
+ * order whose capture never started can be affected: the settings refuse to switch apps while a capture is unclear.
+ */
 const otherApp = (p: Payment, c: PaypalConfig) => p.env !== null && (p.env !== c.env || p.client_id !== c.clientId);
 
 type Claim =
@@ -65,8 +68,8 @@ type Claim =
 const CLAIM_LEASE_MS = 60_000;
 
 /**
- * Step 1: claim the invoice for this payment, or take over a stale claim of it. A claim of an order from another
- * PayPal app (switched since) is released: retrying it with the new app could never settle it.
+ * Step 1: claim the invoice for this payment, or take over a stale claim of it. A started capture is never released
+ * because the app changed: the old app may have taken the money.
  */
 async function claim(db: Db, paymentId: string, c: PaypalConfig): Promise<Claim> {
   return db.transaction().execute(async (tx) => {
@@ -76,10 +79,10 @@ async function claim(db: Db, paymentId: string, c: PaypalConfig): Promise<Claim>
     const rows = await tx.selectFrom('paypal_payment').selectAll().where('invoice_id', '=', first.invoice_id).execute() as Payment[];
     const p = rows.find((r) => r.id === paymentId)!;
     if (p.status === 'paid') return { result: 'already_paid' as const };
-    const foreign = rows.filter((r) => r.status === 'open' && r.capture_started_at !== null && otherApp(r, c));
-    if (foreign.length) await tx.updateTable('paypal_payment').set({ capture_started_at: null }).where('id', 'in', foreign.map((r) => r.id)).execute();
-    if (!p.paypal_order_id || otherApp(p, c)) return { result: 'unknown' as const };
-    const holder = rows.find((r) => r.status === 'open' && r.capture_started_at !== null && !otherApp(r, c));
+    if (!p.paypal_order_id) return { result: 'unknown' as const };
+    // An order of the old app is never captured with the new one; the member starts a new payment.
+    if (p.capture_started_at === null && otherApp(p, c)) return { result: 'invoice_changed' as const };
+    const holder = rows.find((r) => r.status === 'open' && r.capture_started_at !== null);
     if (holder) {
       if (Date.now() - holder.capture_started_at!.getTime() < CLAIM_LEASE_MS) return { result: 'busy' as const };
       // A capture whose outcome stayed unclear: settled again with the same request id, so it never charges twice.
@@ -127,16 +130,18 @@ export async function bookPayment(db: Db, paymentId: string, captureId: string, 
  * so the invoice is open again and can be dunned; the ledger follows in the next sync. Only a full refund reverses;
  * a partial one is audited for the treasurer. Idempotent: a reversed allocation is left alone.
  */
-export async function reversePayment(db: Db, organizationId: string, captureId: string, event: { type: string; amountCents: number | null }) {
+export async function reversePayment(db: Db, organizationId: string, captureId: string, event: { type: string; refundId: string; amountCents: number | null }) {
   return db.transaction().execute(async (tx) => {
     const p = await tx.selectFrom('paypal_payment').select(['id', 'invoice_id', 'amount_cents', 'allocation_id']).where('paypal_capture_id', '=', captureId).where('organization_id', '=', organizationId).executeTakeFirst();
+    // shortcut: a refund arriving before the payment is booked (or of an unallocated one) is acknowledged and dropped; the handbook says to check by hand. Store it if that happens in practice.
     if (!p?.allocation_id) return null;
     await lockInvoice(tx, p.invoice_id);
     const a = await tx.selectFrom('allocation').select(['id', 'status', 'amount_cents']).where('id', '=', p.allocation_id).forUpdate().executeTakeFirstOrThrow();
     if (a.status === 'reversed') return null;
     if (event.amountCents !== null && event.amountCents < Number(p.amount_cents)) {
-      const seen = await tx.selectFrom('audit_event').select('id').where('organization_id', '=', organizationId).where('action', '=', 'invoice.paypal_refund_partial').where('entity_id', '=', p.invoice_id).where(sql<boolean>`diff->'event'->>1 = ${`${event.type} ${captureId} ${event.amountCents}`}`).executeTakeFirst();
-      if (!seen) await audit(tx, organizationId, null, { action: 'invoice.paypal_refund_partial', entityType: 'invoice', entityId: p.invoice_id, diff: { paypalPayment: [null, p.id], refundCents: [null, event.amountCents], event: [null, `${event.type} ${captureId} ${event.amountCents}`] } });
+      // Keyed on PayPal's refund id: a redelivery is ignored, a second refund of the same amount is not.
+      const seen = await tx.selectFrom('audit_event').select('id').where('organization_id', '=', organizationId).where('action', '=', 'invoice.paypal_refund_partial').where('entity_id', '=', p.invoice_id).where(sql<boolean>`diff->'refundId'->>1 = ${event.refundId}`).executeTakeFirst();
+      if (!seen) await audit(tx, organizationId, null, { action: 'invoice.paypal_refund_partial', entityType: 'invoice', entityId: p.invoice_id, diff: { paypalPayment: [null, p.id], refundCents: [null, event.amountCents], refundId: [null, event.refundId], event: [null, event.type] } });
       return null;
     }
     await tx.updateTable('allocation').set({ status: 'reversed', reversed_at: new Date() }).where('id', '=', a.id).execute();
