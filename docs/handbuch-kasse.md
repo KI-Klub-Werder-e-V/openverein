@@ -61,7 +61,7 @@ Erstattungen aus Gutschriften gehen über „Gutschriften überweisen“ als Üb
 
 ## 5. Kontoauszüge und Abgleich
 
-1. Bank → Kontobewegungen → „Kontoauszug auswählen“: CAMT.053 (empfohlen) oder CSV aus dem Online-Banking.
+1. Bank → Kontobewegungen → „Kontoauszug auswählen“: CAMT.053 (empfohlen) oder CSV aus dem Online-Banking. In der CSV liest OpenVerein `1.234,56`, `1234.56` und `1.234` (Tausenderpunkt) richtig. Hat die Datei eine Spalte „Soll/Haben“ (oder „S/H“), bestimmt sie das Vorzeichen: S ist eine Abbuchung, H ein Eingang. Zeilen mit einem anderen Wert dort überspringt der Import und meldet sie als übersprungen.
 2. „Automatisch abgleichen“ ordnet Zahlungen über Rechnungsnummer, Betrag, IBAN und Mitgliedsnummer zu.
 3. Was offen bleibt, ordnest Du in Bank → Abgleich von Hand zu. Bewegungen ohne Rechnung (Kontoführungsgebühren, Zuschüsse, Porto) wählst Du per Häkchen aus und buchst sie gemeinsam auf ein Konto, mit Sphäre; sie stehen dann unter „Gebucht“. „Stornieren“ nimmt so eine Buchung mit einer Gegenbuchung zurück.
 

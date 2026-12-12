@@ -155,7 +155,7 @@ Als Betreiber verarbeitest Du die Daten der Vereine in deren Auftrag: Schließe 
    curl -o tsv-musterstadt.zip https://<any-host>/api/v1/operator/tenants/<id>/export.zip -H "X-Operator-Token: $OPERATOR_TOKEN"
    ```
 
-   Das Archiv ist der vollständige Export aus `export-schema.md`, mit allen Dateien (nie zwischengespeichert: `Cache-Control: private, no-store`). Es entsteht im Arbeitsspeicher: Bei Vereinen mit vielen Hundert Megabyte an Dateien sorge für genug Speicher auf dem Server, oder lass den Verein seinen Export selbst herunterladen. Es enthält die Bankdaten der Mitglieder: Bewahre es auf und verschicke es wie alle anderen personenbezogenen Daten.
+   Das Archiv ist der vollständige Export aus `export-schema.md`, mit allen Dateien (nie zwischengespeichert: `Cache-Control: private, no-store`). Es entsteht im Arbeitsspeicher. Deshalb bricht jeder Gesamtexport (auch der, den der Verein selbst herunterlädt) mit „Der Export ist für diese Version zu groß“ ab, wenn die Dateien des Vereins zusammen mehr als `FULL_EXPORT_MAX_MB` Megabyte haben (Standard 500). Für einen größeren Verein setze den Wert in `deploy/.env` höher, sorge für entsprechend Speicher auf dem Server und starte neu. Es enthält die Bankdaten der Mitglieder: Bewahre es auf und verschicke es wie alle anderen personenbezogenen Daten.
 2. Lösche den Verein mit allem, was ihm gehört. Zur Bestätigung gibst Du den Hostnamen des Vereins an:
 
    ```sh

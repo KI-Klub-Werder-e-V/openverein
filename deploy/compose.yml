@@ -27,6 +27,8 @@ services:
       OIDC_MFA_AMR: ${OIDC_MFA_AMR:-mfa}
       OIDC_MFA_ACR: ${OIDC_MFA_ACR:-}
       OIDC_TRUST_MFA_ISSUER: ${OIDC_TRUST_MFA_ISSUER:-}
+      # Obergrenze der Dateien im Gesamtexport (docs/operations.md, "Wenn ein Verein geht").
+      FULL_EXPORT_MAX_MB: ${FULL_EXPORT_MAX_MB:-500}
     volumes: [files:/data]
     depends_on:
       db: { condition: service_healthy }
