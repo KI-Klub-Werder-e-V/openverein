@@ -57,7 +57,9 @@ describe('password reset by mail', () => {
     await post('/auth/password/forgot', { email: 'erika@example.org' });
     const token = (await waitForMail())[0]!.text.match(/\/passwort-neu#([\w-]+)/)![1]!;
     expect((await post('/auth/password/reset', { token, password: 'ein-ganz-neues-passwort' })).statusCode).toBe(200);
-    expect((await post('/auth/login/totp', { ticket: old, code: totpNow(totp.secret, 1) })).statusCode).toBe(401);
+    const stale = await post('/auth/login/totp', { ticket: old, code: totpNow(totp.secret, 1) });
+    expect(stale.statusCode).toBe(401);
+    expect(stale.json().type).toMatch(/ticket-expired$/);
     const fresh = (await login('ein-ganz-neues-passwort')).json().ticket;
     expect((await post('/auth/login/totp', { ticket: fresh, code: totpNow(totp.secret, 1) })).statusCode).toBe(200);
   });

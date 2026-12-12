@@ -186,6 +186,8 @@ describe('messages', () => {
     expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
     await processQueue(ctx.db);
     expect(mails).toHaveLength(2);
+    // Sent with level 3, it now counts for level 3.
+    expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
     // Plain invoice mails are not affected by dunning mails.
     expect((await admin.post('/invoices/send-mail', { invoiceIds: [d.body.id] })).body.sent).toBe(1);
   });

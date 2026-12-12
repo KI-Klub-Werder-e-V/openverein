@@ -206,9 +206,9 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
           req.body.resend || !rows.length
             ? []
             : (await tx.selectFrom('delivery').innerJoin('message', 'message.id', 'delivery.message_id').select('delivery.invoice_id').where('delivery.invoice_id', 'in', rows.map((r) => r.id)).where('delivery.status', 'in', ['queued', 'sending', 'sent']).where(sql<boolean>`message.recipient_filter->>'template' = ${req.body.template}`)
-                // A sent dunning mail only counts for the level it carried, so the next level can go out. One still waiting
-                // blocks: it renders the latest level when it is sent, and a second one would repeat that level.
-                .$if(req.body.template === 'dunning', (w) => w.where(sql<boolean>`(delivery.status <> 'sent' or delivery.created_at > coalesce((select max(e.created_at) from dunning_event e where e.invoice_id = delivery.invoice_id), '-infinity'))`))
+                // A dunning mail renders the latest level when the worker claims it. A sent one counts only for the level it
+                // carried (claimed after that level was applied), so the next level can go out; one still waiting always blocks.
+                .$if(req.body.template === 'dunning', (w) => w.where(sql<boolean>`(delivery.status <> 'sent' or coalesce(delivery.claimed_at, delivery.created_at) > coalesce((select max(e.created_at) from dunning_event e where e.invoice_id = delivery.invoice_id), '-infinity'))`))
                 .execute()).map((r) => r.invoice_id),
         );
         let alreadySent = 0;
