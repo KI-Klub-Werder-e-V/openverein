@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Familienrabatt je Zeitraum
-Das System MUSS (SHALL) den Familienrabatt eines Haushalts (Prozent, Höchstbetrag, Kinder frei) für jeden Leistungszeitraum eines Beitragslaufs getrennt auf die Hauptbeiträge dieses Zeitraums berechnen und die Rabatte über den Lauf summieren; ein Lauf über mehrere Zeiträume DARF den Höchstbetrag NICHT (SHALL NOT) nur einmal anwenden.
+Das System MUSS (SHALL) den Familienrabatt eines Haushalts (Prozent, Höchstbetrag, Kinder frei) für jeden Abrechnungszeitraum eines Beitragslaufs getrennt auf die Hauptbeiträge dieses Zeitraums berechnen; Positionen, in die eine Pause oder ein Preiswechsel einen Abrechnungszeitraum teilt, MÜSSEN (SHALL) dabei zu diesem Zeitraum zählen, und die Rabatte über den Lauf summieren; ein Lauf über mehrere Zeiträume DARF den Höchstbetrag NICHT (SHALL NOT) nur einmal anwenden.
 
 #### Scenario: Höchstbetrag über drei Monate
 - **WHEN** ein Haushalt mit drei Mitgliedern zu je 30 € im Monat und einem Familienhöchstbetrag von 60 € für Januar bis März abgerechnet wird
 - **THEN** beträgt der Familienrabatt 90 € und die Haushaltsrechnung 180 €
+
+#### Scenario: Pause teilt den Jahreszeitraum
+- **WHEN** ein Haushalt zwei Jahresbeiträge zu je 120 € hat, einer davon von April bis Juni pausiert (Positionen 30 € und 60 €), und der Familienhöchstbetrag 150 € im Jahr beträgt
+- **THEN** beträgt die Haushaltsrechnung 150 €
 
 ### Requirement: Zeiträume ohne Rechnung bleiben offen
 Das System MUSS (SHALL) beim Ausstellen eines Beitragslaufs Abrechnungen nur für Positionen anlegen, die auf eine Rechnung kommen; ergibt sich für ein Mitglied oder einen Haushalt keine Rechnung (Summe 0 € bzw. nach Familienrabatt nicht über 0 €), DARF das System für dessen Zeiträume KEINE (SHALL NOT) Abrechnung anlegen.
