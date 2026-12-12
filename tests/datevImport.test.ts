@@ -101,6 +101,20 @@ describe('DATEV Buchungsstapel import', () => {
     expect((await admin.post(`/imports/${run.body.id}/rollback`, {})).status).toBe(404);
   });
 
+  it('books net and tax on the non-money side when the bank is the Gegenkonto', async () => {
+    await importChart();
+    const { preview, run } = await importBatch(read('EXTF_Bank_als_Gegenkonto.csv', 'windows-1252'));
+    expect(preview.counts, JSON.stringify(preview.rows)).toEqual({ create: 2, skip: 0, error: 0 });
+    expect(run.status, JSON.stringify(run.body)).toBe(201);
+    const balances = (await admin.get('/ledger/reports/balances?from=2026-01-01&to=2026-12-31')).body as { number: string; closingCents: number }[];
+    const bal = (n: string) => balances.find((b) => b.number === n)!.closingCents;
+    expect(bal('1100')).toBe(11900 - 23800);
+    expect(bal('4300')).toBe(-10000);
+    expect(bal('1770')).toBe(-1900);
+    expect(bal('6200')).toBe(20000);
+    expect(bal('1570')).toBe(3800);
+  });
+
   it('imports the same file only once, and again after a rollback', async () => {
     await importChart();
     const first = await importBatch();

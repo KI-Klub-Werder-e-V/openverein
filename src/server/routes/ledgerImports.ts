@@ -239,15 +239,17 @@ export const ledgerImportRoutes: FastifyPluginAsyncZod = async (app) => {
         const inflow = isDebtor(contra) === (r.side === 'S');
         return planDebtor(out, isDebtor(acc) ? acc : (contra as Debtor), (isDebtor(acc) ? contra : acc) as Account | typeof SALDO, inflow, sphere);
       }
-      const detail = kindOf(contra) === 'money' ? acc : contra;
+      const detailIsAcc = kindOf(contra) === 'money';
+      const [money, detail] = detailIsAcc ? [contra, acc] : [acc, contra];
       sphere ??= detail === SALDO ? 'ideell' : detail.default_sphere;
-      // The BU key belongs to the counter-account: it takes the net amount, the tax goes to the rate's account.
+      // The BU key belongs to the side that is not money: it takes the net amount, the tax goes to the rate's account.
       const { net, tax } = splitGross(r.amountCents, rate && taxAccount ? rate.rate_bp : 0);
       // S: Konto in debit, Gegenkonto in credit; H the other way round.
+      const detailDebit = (r.side === 'S') === detailIsAcc;
       const side = (c: number, debit: boolean) => (debit ? { debitCents: c } : { creditCents: c });
       const common = { sphere, costCenterId: centre, text: r.voucher ? `Beleg ${r.voucher}`.slice(0, 200) : null };
-      out.lines = [{ accountId: id(acc), ...side(r.amountCents, r.side === 'S'), ...common }, { accountId: id(contra), ...side(net, r.side === 'H'), ...common, taxRateId: rate?.id ?? null }];
-      if (tax && taxAccount) out.lines.push({ accountId: taxAccount, ...side(tax, r.side === 'H'), ...common, taxRateId: rate!.id });
+      out.lines = [{ accountId: id(money), ...side(r.amountCents, !detailDebit), ...common }, { accountId: id(detail), ...side(net, detailDebit), ...common, taxRateId: rate?.id ?? null }];
+      if (tax && taxAccount) out.lines.push({ accountId: taxAccount, ...side(tax, detailDebit), ...common, taxRateId: rate!.id });
       out.usesSaldo = acc === SALDO || contra === SALDO;
       if (out.usesSaldo) needsSaldo = true;
       return flagOverlap({ ...out, action: 'create' as const });
