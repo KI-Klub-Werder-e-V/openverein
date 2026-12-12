@@ -69,6 +69,8 @@ Hast Du OpenVerein von Hand mit `docker compose up -d` aus `deploy/` gestartet, 
 3. Hast Du den Stack unter einem eigenen Projektnamen gestartet (`docker compose ls` zeigt ihn), trage ihn als `COMPOSE_PROJECT_NAME` ein. Sonst findet `ovctl` Deine Container und Volumes nicht.
 4. `./ovctl doctor`, dann `./ovctl backup`. Ab jetzt laufen `backup`, `restore` und `update` wie nach `ovctl install`.
 
+OpenVerein läuft danach weiter als Docker-Container. `ovctl` ruft nur `docker compose` mit `deploy/compose.yml` auf. `docker ps` zeigt dieselben Container, und `docker compose` funktioniert weiter.
+
 `ovctl` liest nur `compose.yml` und `compose.external.yml`. Eigene Änderungen an diesen Dateien oder eine `compose.override.yml` nimmt es nicht mit, und `update` bricht ab, wenn `git pull` sie überschreiben würde.
 
 **DATA_KEY** in `deploy/.env` verschlüsselt die Bankdaten. Die Datenbank speichert einen Fingerabdruck davon. Ein Server, der mit einem anderen Schlüssel startet, hält mit „DATA_KEY passt nicht zu dieser Datenbank“ an, statt Bankdaten mit einem zweiten Schlüssel zu schreiben (zum Beispiel, wenn Du ein Backup auf einen neuen Server zurückspielst: Kopiere vorher den alten `DATA_KEY` in `deploy/.env`). Ohne den Schlüssel lassen sich die IBANs in einem Backup nicht lesen. Bewahre eine Kopie getrennt von den Backups auf (Passwortmanager, versiegelter Umschlag beim Vorstand), nicht auf derselben Festplatte.
@@ -95,6 +97,8 @@ Fehlt der Nachweis im Token, verlangt OpenVerein weiter TOTP. Für kritische Akt
 ./ovctl doctor               # Dienste, Health, DATA_KEY, freier Speicher, Alter des letzten Backups, Ablauf des Zertifikats
 ./ovctl logs
 ```
+
+`update` holt den neuesten Stand des Branches, auf dem Dein Klon steht. Bei `main` ist das jeder gemergte Stand, nicht nur getaggte Versionen wie `v0.2.0`. Das Image baut `update` aus diesem Code auf Deinem Server, es lädt kein fertiges Image. Welcher Stand läuft, zeigt `git log -1` im Klon.
 
 Tägliches Backup per Cron, danach vom Server wegkopiert (restic, rsync oder die Storage Box des Hosters):
 
