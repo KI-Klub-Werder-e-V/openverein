@@ -60,12 +60,17 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'ledger', 'write');
     const b = req.body;
     const a = await db.transaction().execute(async (tx) => {
+      // Bookings read account kinds under this lock; taking it first means no booking slips in between check and change.
+      if (b.number !== undefined || b.kind !== undefined) await lockJournal(tx, actor.organizationId);
       const before = await tx.selectFrom('ledger_account').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
       if (!before) throw notFound('Konto');
       const numberChanged = b.number !== undefined && b.number !== before.number;
       const kindChanged = b.kind !== undefined && b.kind !== before.kind;
       if ((numberChanged || kindChanged) && (await tx.selectFrom('journal_line').select('id').where('account_id', '=', before.id).executeTakeFirst()))
         throw new Problem(409, 'account-used', 'Auf dieses Konto ist schon gebucht.', 'Nummer und Art bleiben dann fest. Leg ein neues Konto an und leg dieses still.');
+      // Opening balances find their counter-account by number 9000 (saldoAccount); it stays 'other' under that number.
+      if ((numberChanged || kindChanged) && (before.number === '9000' || b.number === '9000'))
+        throw new Problem(409, 'account-opening-balance', 'Die Nummer 9000 gehört dem Konto für Saldenvorträge.', 'Wähl eine andere Nummer.');
       if (kindChanged) {
         if (before.kind === 'tax' || before.kind === 'transit') throw new Problem(409, 'account-kind-fixed', 'Steuer- und Transitkonten behalten ihre Art.');
         // Wherever an account is referenced, OpenVerein expects a particular kind (money for bank, income for fees, ...).
@@ -83,9 +88,11 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
           )::int as n`.execute(tx);
         if (rows[0]!.n > 0) throw new Problem(409, 'account-referenced', 'Dieses Konto ist schon eingetragen, die Art bleibt deshalb fest.', 'Es steht in den Buchungseinstellungen, bei einem Bankkonto, Steuersatz, Beleg, einer Bankregel, im Haushalt, bei einem Beitragsplan, Artikel oder einer Rechnung. Leg ein neues Konto mit der richtigen Art an.');
       }
+      const set = { ...(numberChanged ? { number: b.number } : {}), ...(kindChanged ? { kind: b.kind } : {}), ...(b.name ? { name: b.name } : {}), ...(b.defaultSphere ? { default_sphere: b.defaultSphere } : {}), ...(b.datevNumber !== undefined ? { datev_number: b.datevNumber } : {}), ...(b.hidden !== undefined ? { hidden: b.hidden } : {}), ...(b.retired !== undefined ? { retired_at: b.retired ? new Date() : null } : {}) };
+      if (!Object.keys(set).length) return before;
       const a = await tx
         .updateTable('ledger_account')
-        .set({ ...(numberChanged ? { number: b.number } : {}), ...(kindChanged ? { kind: b.kind } : {}), ...(b.name ? { name: b.name } : {}), ...(b.defaultSphere ? { default_sphere: b.defaultSphere } : {}), ...(b.datevNumber !== undefined ? { datev_number: b.datevNumber } : {}), ...(b.hidden !== undefined ? { hidden: b.hidden } : {}), ...(b.retired !== undefined ? { retired_at: b.retired ? new Date() : null } : {}) })
+        .set(set)
         .where('id', '=', before.id)
         .returningAll()
         .executeTakeFirstOrThrow();

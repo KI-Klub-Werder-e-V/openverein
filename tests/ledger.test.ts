@@ -178,6 +178,9 @@ describe('ledger', () => {
     expect(fresh.find((a) => a.id === bank)!.used).toBe(false);
     expect((await admin.patch(`/ledger/accounts/${bank}`, { kind: 'other' })).status).toBe(409);
     expect((await admin.patch(`/ledger/accounts/${bank}`, { number: '1090' })).status).toBe(200);
+    expect((await admin.patch(`/ledger/accounts/${bank}`, { kind: 'money', number: '1090' })).status).toBe(200); // unchanged: no-op, no 500
+    const spare = await admin.post('/ledger/accounts', { number: '6991', name: 'Frei', kind: 'expense' });
+    expect((await admin.patch(`/ledger/accounts/${spare.body.id}`, { number: '9000' })).status).toBe(409);
     const tax = fresh.find((a) => a.kind === 'tax')!.id;
     expect((await admin.patch(`/ledger/accounts/${tax}`, { kind: 'other' })).status).toBe(409);
   });
