@@ -5,8 +5,8 @@ Eine Kündigung, die der Vorstand aus dem Portal übernimmt, wirkte anders als e
 ## What Changes
 
 - Die Übernahme einer Portal-Kündigung (`POST /change-requests/:id/accept`) nimmt dieselbe Beitragssperre wie die Kündigung in der Verwaltung, beendet alle laufenden Gruppen und Beitragszuordnungen zum Austrittsdatum (`endWithMembership`) und hält fest, was beendet wurde (`member.termination_ended`). Die handgeschriebene Gruppenänderung entfällt. Das Zurücknehmen der Kündigung stellt danach genau den vorherigen Stand her.
-- Die Anonymisierung leert `inventory_loan.note` und überschreibt `work_hour_entry.text` und `fee_assignment.override_reason` mit „Anonymisiert“.
-- Neu: Liste `ERASURE_FREE_TEXT` in `src/server/gdpr/service.ts` nennt jede Freitextspalte personenbezogener Tabellen und was die Löschung mit ihr macht; ein Test vergleicht sie mit dem Datenbankschema, damit eine neue Freitextspalte nicht unbemerkt bleibt.
+- Die Anonymisierung leert `inventory_loan.note` und überschreibt `work_hour_entry.text`, `fee_assignment.override_reason` und die Gründe von Beitragspausen und -ermäßigungen (`fee_adjustment.reason`) mit „Anonymisiert“; Zeiträume und Beträge bleiben.
+- Neu: Liste `ERASURE_FREE_TEXT` in `src/server/gdpr/service.ts` nennt jede Freitextspalte personenbezogener Tabellen und was die Löschung mit ihr macht; ein Test vergleicht sie mit dem Datenbankschema (Tabellen mit Personen- oder Mitgliedsbezug und Tabellen einen Fremdschlüssel weiter), damit eine neue Freitextspalte nicht unbemerkt bleibt.
 
 Nicht enthalten: `allowance_payment.text` und `void_reason` bleiben vorerst stehen. Die Zahlung ist Steuerbeleg, und der Trigger `allowance_payment_guard` lässt keine Änderung zu; das Leeren braucht eine eigene Migration.
 
