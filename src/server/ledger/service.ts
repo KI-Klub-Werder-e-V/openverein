@@ -139,7 +139,7 @@ export async function syncAllocations(db: Db, organizationId: string) {
     .selectFrom('allocation')
     .innerJoin('journal_entry as e', (j) => j.onRef('e.source_id', '=', 'allocation.id').on('e.source', '=', 'allocation'))
     .innerJoin('organization', 'organization.id', 'allocation.organization_id')
-    .select(['allocation.id', 'e.id as entryId', sql<string>`(allocation.reversed_at at time zone organization.time_zone)::date::text`.as('day')])
+    .select(['allocation.id', 'e.id as entryId', 'e.entry_date', sql<string>`(allocation.reversed_at at time zone organization.time_zone)::date::text`.as('day')])
     .where('allocation.organization_id', '=', organizationId)
     .where('allocation.status', '=', 'reversed')
     .where((eb) => eb.not(eb.exists(eb.selectFrom('journal_entry as r').select('r.id').whereRef('r.reverses_id', '=', 'e.id'))))
@@ -152,7 +152,9 @@ export async function syncAllocations(db: Db, organizationId: string) {
       const lock = (await tx.selectFrom('ledger_setting').select('lock_date').where('organization_id', '=', organizationId).executeTakeFirst())?.lock_date ?? null;
       const open = lock ? dayAfter(lock) : null;
       const date = [r.day ?? today, open].filter((d): d is string => !!d).sort().at(-1)!;
-      await reverseEntry(tx, organizationId, r.entryId, date > today ? today : date, null, 'allocation_reversal', r.id);
+      // Never before the entry it reverses: a payment stored with a future date would otherwise block every sync.
+      const day = [date > today ? today : date, String(r.entry_date)].sort().at(-1)!;
+      await reverseEntry(tx, organizationId, r.entryId, day, null, 'allocation_reversal', r.id);
       return true;
     });
     if (done) posted++;

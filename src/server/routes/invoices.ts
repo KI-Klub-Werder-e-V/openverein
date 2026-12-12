@@ -14,7 +14,7 @@ import { forbidden, notFound, Problem } from '../http/problem.ts';
 import { cancelInvoice, createDraft, DUNNABLE_KINDS, insertAllocation, insertLines, issueInvoice, RECEIVABLE_KINDS, refreshPayment, storedPdf, type IssueSnapshot } from '../invoices/service.ts';
 import { loadMemberRow, orgToday, scopePredicate } from '../members/query.ts';
 import { assertNotLive } from '../sepa/live.ts';
-import { requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
+import { requireClubWide, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
 
 const idParam = z.object({ id: z.uuid() });
 const tags = ['invoices'];
@@ -120,7 +120,9 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
   async function loadForWrite(tx: Db, actor: Actor, id: string) {
     const inv = await tx.selectFrom('invoice').selectAll().where('id', '=', id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
     if (!inv) throw notFound('Rechnung');
+    // Without a member the invoice sits in no group: only a club-wide grant may act on it.
     if (inv.member_id) await loadMemberRow(tx, actor, inv.member_id, 'write', 'invoices');
+    else requireClubWide(actor, 'invoices', 'write');
     return inv;
   }
 
@@ -299,6 +301,8 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/invoices/:id/payments', { schema: { tags, summary: 'Zahlungseingang von Hand erfassen (bar, Überweisung)', params: idParam, body: paymentInput, response: { 201: invoiceDetail } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'invoices', 'write');
+    // A payment dated ahead would post ahead, and its reversal could never be dated before it.
+    if (req.body.bookedOn > (await orgToday(db, actor.organizationId))) throw new Problem(400, 'future-payment', 'Das Zahlungsdatum liegt in der Zukunft.', 'Erfasse die Zahlung, sobald das Geld eingegangen ist.', { errors: [{ field: 'bookedOn', message: 'Liegt in der Zukunft.' }] });
     await db.transaction().execute(async (tx) => {
       const inv = await loadForWrite(tx, actor, req.params.id);
       if (!['open', 'partially_paid'].includes(inv.status)) throw new Problem(409, 'not-open', 'Auf diese Rechnung kann nichts mehr gebucht werden.');
