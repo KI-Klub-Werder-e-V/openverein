@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
 import { correction, generate } from 'lean-qr';
 import { formatDate } from '../../shared/dates.ts';
+import { taxNote } from './tax.ts';
 
 const require = createRequire(import.meta.url);
 // Source Sans 3 (SIL OFL) covers Latin Extended, so names like "Yılmaz" render correctly.
@@ -25,6 +26,8 @@ export interface PdfInvoice {
   /** EPC QR payload (GiroCode) or null */
   epc: string | null;
   org: { name: string; street: string | null; postalCode: string | null; city: string | null; email: string | null; iban: string | null; bic: string | null; bankName: string | null; smallBusiness?: boolean };
+  /** echter Mitgliedsbeitrag: nicht steuerbar, also kein Hinweis auf § 19 UStG */
+  memberFee?: boolean;
   demo: boolean;
 }
 
@@ -118,7 +121,7 @@ export function renderInvoicePdf(d: PdfInvoice): Promise<Buffer> {
   for (const l of d.lines) if (l.taxRate > 0) taxes.set(l.taxRate, (taxes.get(l.taxRate) ?? 0) + Math.round((l.totalCents * l.taxRate) / (100 + l.taxRate)));
   doc.font('text').fontSize(8.5).fillColor(muted);
   if (taxes.size === 0) {
-    doc.text(d.org.smallBusiness ? 'Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG.' : 'Im Gesamtbetrag ist keine Umsatzsteuer enthalten.', left, y, { width });
+    doc.text(taxNote({ memberFee: !!d.memberFee, smallBusiness: !!d.org.smallBusiness }), left, y, { width });
   } else {
     for (const [rate, tax] of taxes) {
       doc.text(`Darin enthalten ${rate} % USt: ${money(tax, d.negative)}`, left, y, { width, align: 'right' });

@@ -19,6 +19,7 @@ import { refreshPayment } from '../invoices/service.ts';
 import { payReceipt } from '../receipts/pay.ts';
 import { requireClubWide, requirePermission, scopeOf, type Actor } from '../policy.ts';
 import { assertNotLive } from '../sepa/live.ts';
+import { patchOf } from '../../shared/patch.ts';
 
 CONSTRAINT_MESSAGES.bank_account_organization_id_iban_key = 'Ein Konto mit dieser IBAN gibt es schon.';
 CONSTRAINT_MESSAGES.bank_statement_import_bank_account_id_file_sha256_key = 'Diese Datei wurde für dieses Konto schon importiert.';
@@ -146,7 +147,7 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     return (await accountDto(actor, id))[0]!;
   });
 
-  app.patch('/bank-accounts/:id', { schema: { tags, summary: 'Bankkonto ändern', params: idParam, body: bankAccountInput.partial(), response: { 200: bankAccount } } }, async (req) => {
+  app.patch('/bank-accounts/:id', { schema: { tags, summary: 'Bankkonto ändern', params: idParam, body: patchOf(bankAccountInput), response: { 200: bankAccount } } }, async (req) => {
     const actor = requireActor(req);
     requireBanking(actor, 'write');
     const b = req.body;

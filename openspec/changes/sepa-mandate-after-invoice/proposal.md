@@ -19,5 +19,5 @@ SEPA rules only ask that the debtor learns amount, debit date, mandate reference
 
 ## Impact
 
-- Migration `0116_sepa_prenotification.sql` (new table, message kind, template key).
+- Migration `0136_sepa_prenotification.sql` (new table, message kind, template key).
 - `src/server/routes/sepa.ts`, `src/server/sepa/mandateForm.ts`, `src/server/mail/worker.ts`, `src/shared/mail.ts`, `src/shared/sepa.ts`, `src/web/pages/Bank.tsx`, `docs/handbuch-kasse.md`.

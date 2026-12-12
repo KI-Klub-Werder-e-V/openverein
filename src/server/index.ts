@@ -1,3 +1,4 @@
+import { checkUnclearPayments } from './payments/service.ts';
 import { buildApp } from './app.ts';
 import { config } from './config.ts';
 import { assertDataKey } from './crypto.ts';
@@ -17,6 +18,7 @@ import { prunePoliceChecks } from './members/policeChecks.ts';
 import { refreshMemberStatuses } from './members/status.ts';
 import { applyAgeMoves } from './members/ageMoves.ts';
 import { migrate } from './migrate.ts';
+import { endOidcMfaSessions } from './auth/session.ts';
 import { replayErasures } from './gdpr/service.ts';
 import { pruneIdempotencyKeys } from './http/idempotency.ts';
 
@@ -30,6 +32,8 @@ try {
   process.exit(1);
 }
 const app = await buildApp(db, { logger: true });
+const ended = await endOidcMfaSessions(db);
+if (ended) app.log.warn(`${ended} sessions ended: OIDC_TRUST_MFA is off`);
 // A restored older backup must not bring erased persons back: replay the erasure log before accepting requests.
 const replayed = await replayErasures(db, app.log).catch((err: Error) => {
   app.log.fatal(err.message);
@@ -78,6 +82,10 @@ const refresh = () =>
   ]).catch((err) => app.log.error(err));
 await refresh();
 setInterval(refresh, 60 * 60 * 1000).unref();
+// PayPal captures with an unclear outcome: settled with PayPal hourly, off the start path (each call has its own timeout).
+const paypalCheck = () => void checkUnclearPayments(db, (msg) => app.log.warn(msg)).then((n) => n && app.log.info(`${n} PayPal payments settled`), (err) => app.log.error(err));
+paypalCheck();
+setInterval(paypalCheck, 60 * 60 * 1000).unref();
 startMailWorker(db, config.publicUrl, (err) => app.log.error(err));
 startJobWorker(db, (err) => app.log.error(err));
 startWebhookWorker(db, (err) => app.log.error(err));

@@ -15,6 +15,7 @@ Für Finanzdaten brauchst Du die Anmeldung mit zweitem Faktor (App wie Aegis, 2F
    **Buchhaltung → Einstellungen → Anfangsbestände**: Trag dort den Bargeldbestand der Kasse zum selben Stichtag ein („Anfangsbestand eintragen“), sonst beginnt die Kasse bei 0 €. Ebenso für Bankkonten, die Du schon vorher angelegt hattest. Jedes Konto bekommt einen Anfangsbestand; stimmt er nicht, storniere die Buchung im Journal und trag ihn neu ein.
 6. **Rechnungstexte** (Einstellungen → Verein → Rechnungen → Standardtexte): ein Text über und einer unter den Positionen, mit Platzhaltern wie {{vorname}} oder {{faellig}}. Sie gelten für jede Rechnung ohne eigenen Text, auch im Beitragslauf.
 7. **Verwendungszweck der Lastschrift** (Einstellungen → Verein): zum Beispiel „Beitrag {{mitgliedsnummer}} {{zeitraum}}“, damit Mitglieder die Abbuchung auf dem Kontoauszug erkennen.
+8. **PayPal** (Einstellungen → Verein → PayPal, nur Admins): Client-ID, Secret und Webhook-ID einer PayPal-App eintragen, zuerst mit der Sandbox testen. Die angezeigte Webhook-Adresse bei PayPal für das Ereignis „Payment capture completed“ hinterlegen. Mitglieder sehen dann bei offenen Rechnungen ohne Lastschrift den Knopf „Mit PayPal bezahlen“. OpenVerein bucht die Zahlung auf das Geldkonto „PayPal“ (Buchhaltung → Einstellungen, sonst auf das Bankkonto). Gebühren und die Auszahlung aufs Bankkonto buchst Du selbst. Kommt Geld für eine schon bezahlte Rechnung, steht im Protokoll „PayPal-Zahlung ohne offene Rechnung (erstatten)“.
 
 ## 2. Beiträge
 
@@ -23,6 +24,8 @@ Für Finanzdaten brauchst Du die Anmeldung mit zweitem Faktor (App wie Aegis, 2F
 **Altersstufen** (in der Beitragsart, optional): zum Beispiel „bis 17 Jahre 60 €“. Es zählt das Alter zu Beginn jedes Zeitraums; wer älter ist, zahlt den normalen Betrag. So braucht Ihr keine eigene Beitragsart für Kinder und Jugendliche, und niemand muss am 18. Geburtstag umgestellt werden.
 
 **Zuordnen**: Im Mitglied (Mitglieder → Name → „Beitrag zuordnen“) wählst Du Beitragsart und Beginn. Dort stellst Du auch die Zahlungsart ein: Überweisung, Lastschrift (braucht ein gültiges Mandat) oder bar.
+
+**Vielen Mitgliedern auf einmal zuordnen**: In der Mitgliederliste die Mitglieder auswählen (oder per Filter „Alle … auswählen“), dann „Beitrag“. Du wählst Beitrag, Beginn und ob es der Hauptbeitrag ist, und siehst vor dem Speichern, wer ihn bekommt. Wer den Beitrag schon hat oder schon einen anderen Hauptbeitrag, wird übersprungen. Direkt danach kannst Du alles mit „Rückgängig“ zurücknehmen.
 
 **Pause und befristete Ermäßigung** (Mitglied → Beiträge → „Pausieren oder ermäßigen“): Eine Pause (Elternzeit, Verletzung) berechnet für ihre Tage nichts; ein angebrochener Monat zählt voll. Eine Ermäßigung um Prozent oder um einen Betrag gilt für Zeiträume, die in ihrer Zeit beginnen. Beides geht nur für Tage, die noch nicht abgerechnet sind.
 

@@ -13,6 +13,7 @@ import { useTitle } from '../../lib/useTitle.ts';
 interface AppForm { id: string; slug: string; title: string; intro: string | null; groupIds: string[]; feePlanIds: string[]; askMandate: boolean; consentText: string; consentVersion: number; privacyUrl: string | null; allowedOrigins: string[]; active: boolean; url: string }
 
 const JOIN_RULE = { next_month_first: 'zum 1. des Folgemonats', month_first: 'zum 1. des Antragsmonats', application_date: 'zum Tag des Antrags', acceptance_date: 'zum Tag der Aufnahme' } as const;
+const SIGNATURE = { off: 'aus (Mandat auf Papier)', optional: 'freiwillig', required: 'Pflicht bei Lastschrift' } as const;
 const DEFAULT_CONSENT = 'Ich erkenne die Satzung des Vereins an. Ich willige ein, dass der Verein meine Angaben zur Mitgliederverwaltung verarbeitet.';
 
 export function ApplicationSettings({ me }: { me: Me }) {
@@ -44,6 +45,15 @@ export function ApplicationSettings({ me }: { me: Me }) {
           <dd>
             <label className="check"><input type="checkbox" disabled={!canWrite} checked={org.electronicMandatesAgreed} onChange={(e) => void save({ electronicMandatesAgreed: e.target.checked })} /> Unsere Bank hat schriftlich zugestimmt, dass Mandate online erteilt werden dürfen</label>
             <div className="meta" style={{ maxWidth: '60ch' }}>Ohne diese Zustimmung wartet ein Mandat aus dem Formular auf die Unterschrift auf Papier. Eine Lastschrift ohne gültiges Mandat kann das Mitglied 13 Monate lang zurückholen.</div>
+          </dd>
+          <dt>Unterschrift im Formular</dt>
+          <dd>
+            {canWrite ? (
+              <select className="select" aria-label="Unterschrift im Online-Antrag" value={org.mandateSignature} onChange={(e) => void save({ mandateSignature: e.target.value as Organization['mandateSignature'] })}>
+                {Object.entries(SIGNATURE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            ) : SIGNATURE[org.mandateSignature]}
+            <div className="meta" style={{ maxWidth: '60ch' }}>Wer Lastschrift wählt, unterschreibt das Mandat mit Finger, Stift oder Maus. Beim Aufnehmen liegt das unterschriebene Mandat als PDF beim Mitglied, und das Mandat ist aktiv. Das ist eine einfache elektronische Signatur: Frag Deine Bank, ob sie das akzeptiert.</div>
           </dd>
         </dl>
       </section>

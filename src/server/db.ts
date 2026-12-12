@@ -42,6 +42,7 @@ export interface OrganizationTable {
   mail_per_minute: Generated<number>;
   mail_paused_reason: string | null;
   electronic_mandates_agreed: Generated<boolean>;
+  mandate_signature: Generated<'off' | 'optional' | 'required'>;
   join_rule: Generated<'application_date' | 'acceptance_date' | 'month_first' | 'next_month_first'>;
   exemption_kind: 'freistellung' | 'feststellung' | null;
   exemption_office: string | null;
@@ -59,6 +60,8 @@ export interface OrganizationTable {
   einvoice_contact_phone: string | null;
   brand_primary: string | null;
   brand_secondary: string | null;
+  portal_name: string | null;
+  logo_file_id: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
   work_hours_required: string | null;
@@ -76,6 +79,7 @@ export interface OrganizationTable {
   offer_number_pattern: Generated<string>;
   birthday_greetings: Generated<'off' | 'round' | 'all'>;
   anniversary_greetings: Generated<boolean>;
+  portal_magic_link: Generated<boolean>;
   police_check_valid_years: Generated<number>;
   hostname: string | null;
   oidc_enabled: Generated<boolean>;
@@ -83,6 +87,11 @@ export interface OrganizationTable {
   oidc_client_id: string | null;
   oidc_client_secret_encrypted: string | null;
   oidc_label: string | null;
+  paypal_enabled: Generated<boolean>;
+  paypal_env: Generated<'sandbox' | 'live'>;
+  paypal_client_id: string | null;
+  paypal_client_secret_encrypted: string | null;
+  paypal_webhook_id: string | null;
 }
 
 export interface AppUserTable {
@@ -105,7 +114,30 @@ export interface AppUserTable {
   totp_pending_secret_encrypted: string | null;
   totp_enabled_at: Date | null;
   totp_last_step: number | null;
+  passkey_count: Generated<number>;
   overview_layout: Generated<unknown>;
+}
+
+export interface WebauthnCredentialTable {
+  id: Generated<string>;
+  user_id: string;
+  credential_id: string;
+  public_key: Buffer;
+  counter: Generated<number>;
+  transports: string[] | null;
+  device_label: string | null;
+  backed_up: Generated<boolean>;
+  created_at: Timestamp;
+  last_used_at: Date | null;
+}
+
+export interface WebauthnChallengeTable {
+  id: Generated<string>;
+  user_id: string | null;
+  purpose: 'register' | 'login' | 'step_up';
+  challenge: string;
+  created_at: Timestamp;
+  expires_at: Date;
 }
 
 export interface SessionTable {
@@ -116,6 +148,7 @@ export interface SessionTable {
   expires_at: Date;
   user_agent: string | null;
   mfa_at: Date | null;
+  mfa_oidc: Generated<boolean>;
 }
 
 export interface AuditEventTable {
@@ -417,7 +450,7 @@ export interface AllocationTable {
   invoice_id: string;
   amount_cents: number;
   booked_on: string;
-  method: 'cash' | 'transfer' | 'direct_debit' | 'other' | 'write_off';
+  method: 'cash' | 'transfer' | 'direct_debit' | 'other' | 'write_off' | 'paypal';
   note: string | null;
   status: Generated<'confirmed' | 'reversed'>;
   created_by: string | null;
@@ -427,6 +460,20 @@ export interface AllocationTable {
   collection_item_id: Generated<string | null>;
   import_run_id: Generated<string | null>;
   journal_entry_id: string | null;
+}
+
+export interface PaypalPaymentTable {
+  id: Generated<string>;
+  organization_id: string;
+  invoice_id: string;
+  amount_cents: number;
+  status: Generated<'open' | 'paid'>;
+  paypal_order_id: string | null;
+  paypal_capture_id: string | null;
+  capture_started_at: Date | null;
+  allocation_id: string | null;
+  created_at: Generated<Date>;
+  paid_at: Date | null;
 }
 
 export interface DunningEventTable {
@@ -481,6 +528,7 @@ export interface SepaMandateTable {
   imported_from: string | null;
   imported_first_collected: Generated<boolean>;
   imported_last_collected_on: string | null;
+  signature_file_id: Generated<string | null>;
 }
 
 export interface CollectionRunTable {
@@ -743,7 +791,7 @@ export interface FileTable {
   legal_hold: Generated<boolean>;
   previous_id: string | null;
   superseded_at: Date | null;
-  purpose: Generated<'document' | 'receipt' | 'export' | 'photo'>;
+  purpose: Generated<'document' | 'receipt' | 'export' | 'photo' | 'signature' | 'logo'>;
   uploaded_by: string | null;
   created_at: Generated<Date>;
   temporary_since: Generated<Date | null>;
@@ -759,6 +807,15 @@ export interface LoginCodeTable {
   consumed_at: Date | null;
   issued_by: string | null;
   created_at: Generated<Date>;
+}
+
+export interface PortalCalendarTokenTable {
+  id: Generated<string>;
+  organization_id: string;
+  email: string;
+  token_hash: string;
+  created_at: Generated<Date>;
+  last_used_at: Date | null;
 }
 
 export interface PortalSessionTable {
@@ -822,6 +879,11 @@ export interface ApplicationTable {
   decided_by: string | null;
   decided_at: Date | null;
   created_at: Generated<Date>;
+  signature_file_id: Generated<string | null>;
+  signed_at: Generated<Date | null>;
+  signature_ip: Generated<string | null>;
+  /** what was signed on screen: { club, creditorId, text } (club data only) */
+  mandate_snapshot: Generated<unknown>;
 }
 
 export interface ImportRunTable {
@@ -888,6 +950,7 @@ export interface LedgerSettingTable {
   datev_client: number | null;
   datev_account_length: Generated<number>;
   fiscal_year_start_month: Generated<number>;
+  paypal_account_id: string | null;
 }
 
 export interface DatevExportTable {
@@ -1065,6 +1128,7 @@ export interface Database {
   invoice_line: InvoiceLineTable;
   assessment: AssessmentTable;
   allocation: AllocationTable;
+  paypal_payment: PaypalPaymentTable;
   dunning_event: DunningEventTable;
   bank_account: BankAccountTable;
   sepa_mandate: SepaMandateTable;
@@ -1088,11 +1152,14 @@ export interface Database {
   file: FileTable;
   login_code: LoginCodeTable;
   portal_session: PortalSessionTable;
+  portal_calendar_token: PortalCalendarTokenTable;
   change_request: ChangeRequestTable;
   application_form: ApplicationFormTable;
   application: ApplicationTable;
   import_run: ImportRunTable;
   totp_recovery_code: TotpRecoveryCodeTable;
+  webauthn_credential: WebauthnCredentialTable;
+  webauthn_challenge: WebauthnChallengeTable;
   ledger_account: LedgerAccountTable;
   tax_rate: TaxRateTable;
   cost_center: CostCenterTable;

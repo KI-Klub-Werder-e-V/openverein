@@ -10,7 +10,7 @@
 
 ## 3. Receipt link
 
-- [x] 3.1 Migration 0114: `receipt_id`, `receipt_posted`, unique link, guard allows paid → open after reversal
+- [x] 3.1 Migration 0135: `receipt_id`, `receipt_posted`, unique link, guard allows paid → open after reversal
 - [x] 3.2 Receipt payment moved to `src/server/receipts/pay.ts`
 - [x] 3.3 `GET /bank-transactions/:id/receipt-candidates`, `POST /bank-transactions/:id/receipt` (zod, audit in transaction)
 - [x] 3.4 "Zuordnung aufheben" reverses a payment the link made and reopens the receipt; voiding a linked receipt is refused

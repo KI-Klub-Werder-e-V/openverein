@@ -15,6 +15,6 @@ Skipped: reset by an admin for another user (the mail link covers it), counting 
 
 ## Impact
 
-- Migration 0120: `app_user.reset_token_hash`, `app_user.reset_expires_at`, mail template key `password_reset`.
+- Migration 0138: `app_user.reset_token_hash`, `app_user.reset_expires_at`, mail template key `password_reset`.
 - API: `POST /auth/password/forgot`, `POST /auth/password/reset`, `POST /auth/password`; `setup.mfa` in `/overview/counts`.
 - UI: Login.tsx, new ResetPassword.tsx (`/passwort-neu`), SecuritySettings.tsx, Users.tsx, Roles.tsx, ApiTokens.tsx, Agents.tsx, FullExport.tsx, SecondFactorHint.tsx, Shell banner, waiting rows.

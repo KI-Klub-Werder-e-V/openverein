@@ -1,12 +1,14 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Cake, ChevronLeft, ChevronRight, Download, Link2, Plus, Upload } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { PARTICIPATION_LABEL, type Calendar, type Occurrence, type OccurrenceDetail } from '../../shared/events.ts';
+import { addDays } from '../../shared/dates.ts';
 import { euro } from '../../shared/fees.ts';
 import { COLOR_LABEL, COURT_COLORS } from '../../shared/groups.ts';
 import { displayName, type MemberListItem } from '../../shared/members.ts';
+import { parseRule } from '../../shared/recurrence.ts';
 import { Field } from '../components/Field.tsx';
 import { MoneyField } from '../components/MoneyField.tsx';
 import { PageHead } from '../components/PageHead.tsx';
@@ -138,7 +140,7 @@ export function Events({ me }: { me: Me }) {
         </div>
       )}
 
-      <OccurrenceSheet id={id ?? null} date={date ?? null} canWrite={canWrite} onClose={() => navigate({ pathname: '/termine', search: params.toString() })} />
+      <OccurrenceSheet id={id ?? null} date={date ?? null} canWrite={canWrite} calendars={calendars.data ?? []} onClose={() => navigate({ pathname: '/termine', search: params.toString() })} />
       {creating && calendars.data && <CreateEvent calendars={calendars.data} date={creating} onClose={() => setCreating(null)} onCreated={(o) => { setCreating(null); open(o); }} />}
       {managing && <CalendarsSheet calendars={calendars.data ?? []} onClose={() => setManaging(false)} />}
     </div>
@@ -149,6 +151,7 @@ function CreateEvent({ calendars, date, onClose, onCreated }: { calendars: Calen
   const qc = useQueryClient();
   const [repeat, setRepeat] = useState<'none' | 'weekly' | 'biweekly' | 'monthly'>('none');
   const [allDay, setAllDay] = useState(false);
+  const [rsvp, setRsvp] = useState(true);
   const [error, setError] = useState<ApiError>();
   const [day, setDay] = useState(date);
   const weekday = DAY_CODES[(new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7]!;
@@ -166,6 +169,7 @@ function CreateEvent({ calendars, date, onClose, onCreated }: { calendars: Calen
       startsAt: `${day}T${allDay ? '00:00' : f.get('start')}`,
       endsAt: `${day}T${allDay ? '23:59' : f.get('end')}`,
       recurrence: repeat === 'none' ? null : { freq: repeat === 'monthly' ? 'MONTHLY' : 'WEEKLY', interval: repeat === 'biweekly' ? 2 : 1, byDay: repeat === 'monthly' ? [] : f.getAll('byDay'), until: f.get('until') || null },
+      rsvp,
       maxParticipants: f.get('max') ? Number(f.get('max')) : null,
       priceCents: f.get('priceCents') && f.get('priceCents') !== '0' ? Number(f.get('priceCents')) : null,
       childPriceCents: f.get('childUpToAge') ? Number(f.get('childPriceCents') || 0) : null,
@@ -219,14 +223,20 @@ function CreateEvent({ calendars, date, onClose, onCreated }: { calendars: Calen
           </fieldset>
         )}
         {repeat !== 'none' && <Field label="Bis (optional)" name="until" type="date" hint="Ohne Enddatum läuft die Serie weiter, bis Du sie beendest." />}
-        <div className="form-row">
-          <Field label="Höchstens Teilnehmende" name="max" type="number" min={1} hint="Leer: unbegrenzt. Weitere Zusagen kommen auf die Warteliste." />
-          <MoneyField label="Teilnahmegebühr (optional)" name="priceCents" hint="Mit Gebühr erhält jede Zusage eine Rechnung." />
-        </div>
-        <div className="form-row">
-          <MoneyField label="Ermäßigt für Kinder (optional)" name="childPriceCents" hint="0,00 heißt: für Kinder kostenlos." />
-          <Field label="bis einschließlich Alter" name="childUpToAge" type="number" min={0} max={25} hint="Es zählt das Alter am Tag des Termins." />
-        </div>
+        <label className="check"><input type="checkbox" checked={rsvp} onChange={(e) => setRsvp(e.target.checked)} /> Rückmeldungen einsammeln (Zu-/Absagen)</label>
+        {!rsvp && <p className="meta">Fester Termin: keine Zu-/Absage, keine Teilnehmerliste.</p>}
+        {rsvp && (
+          <>
+            <div className="form-row">
+              <Field label="Höchstens Teilnehmende" name="max" type="number" min={1} hint="Leer: unbegrenzt. Weitere Zusagen kommen auf die Warteliste." />
+              <MoneyField label="Teilnahmegebühr (optional)" name="priceCents" hint="Mit Gebühr erhält jede Zusage eine Rechnung." />
+            </div>
+            <div className="form-row">
+              <MoneyField label="Ermäßigt für Kinder (optional)" name="childPriceCents" hint="0,00 heißt: für Kinder kostenlos." />
+              <Field label="bis einschließlich Alter" name="childUpToAge" type="number" min={0} max={25} hint="Es zählt das Alter am Tag des Termins." />
+            </div>
+          </>
+        )}
         <div className="field"><label htmlFor="desc">Beschreibung</label><textarea id="desc" name="description" className="textarea" /></div>
         <div className="actions-row"><button className="btn btn-primary">Anlegen</button><button type="button" className="btn btn-ghost" onClick={onClose}>Abbrechen</button></div>
       </form>
@@ -234,14 +244,171 @@ function CreateEvent({ calendars, date, onClose, onCreated }: { calendars: Calen
   );
 }
 
-function OccurrenceSheet({ id, date, canWrite, onClose }: { id: string | null; date: string | null; canWrite: boolean; onClose: () => void }) {
+/**
+ * The simplified repeat choice behind an event's RRULE (what CreateEvent offers), or null for a rule the form cannot
+ * show (daily, other intervals, a count): the form then leaves the repetition alone instead of rewriting it.
+ */
+function repeatOf(rrule: string | null): 'none' | 'weekly' | 'biweekly' | 'monthly' | null {
+  if (!rrule) return 'none';
+  try {
+    const r = parseRule(rrule);
+    if (r.count) return null;
+    if (r.freq === 'MONTHLY' && r.interval === 1 && !r.byDay.length) return 'monthly';
+    if (r.freq === 'WEEKLY' && (r.interval === 1 || r.interval === 2)) return r.interval === 2 ? 'biweekly' : 'weekly';
+  } catch { /* unknown rule */ }
+  return null;
+}
+
+/** Whole days from a to b (YYYY-MM-DD). */
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+
+function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; calendars: Calendar[]; onClose: () => void; onSaved: (o: OccurrenceDetail) => void }) {
+  const qc = useQueryClient();
+  const rule = useMemo(() => { try { return o.rrule ? parseRule(o.rrule) : null; } catch { return null; } }, [o.rrule]);
+  const [scope, setScope] = useState<'this' | 'following' | 'all'>('all');
+  const shown = repeatOf(o.rrule);
+  const [repeat, setRepeat] = useState<'none' | 'weekly' | 'biweekly' | 'monthly'>(shown ?? 'weekly');
+  // The repetition is sent only when someone touched its controls; otherwise the stored rule stays as it is.
+  const [repeatTouched, setRepeatTouched] = useState(false);
+  const [allDay, setAllDay] = useState(o.allDay);
+  const [rsvp, setRsvp] = useState(o.rsvp);
+  const [error, setError] = useState<ApiError>();
+  const [day, setDay] = useState(o.date);
+  const weekday = DAY_CODES[(new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7]!;
+  // Changing only one occurrence turns it into a standalone event, so a repetition can't apply there.
+  const editRecurrence = scope !== 'this' && shown !== null;
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    // A series keeps its date (the field is disabled and not in the form data).
+    const d = o.recurring && scope !== 'this' ? o.date : String(f.get('date') ?? o.date);
+    // Only what changed: the server applies every field it gets to the chosen scope, so an untouched field must not
+    // carry this occurrence's values onto the whole series.
+    const body: Record<string, unknown> = { scope, date: o.date };
+    const set = (key: string, value: unknown, before: unknown) => { if (value !== before) body[key] = value; };
+    set('calendarId', f.get('calendarId'), o.calendarId);
+    set('title', f.get('title'), o.title);
+    set('location', f.get('location') || null, o.location);
+    set('description', f.get('description') || null, o.description);
+    set('rsvp', rsvp, o.rsvp);
+    const start = allDay ? '00:00' : String(f.get('start'));
+    const end = allDay ? '23:59' : String(f.get('end'));
+    if (d !== o.date || allDay !== o.allDay || start !== time(o.startsAt) || end !== time(o.endsAt)) {
+      // The whole series moves from its first date by the same number of days; a multi-day event keeps its length.
+      const first = scope === 'all' && o.recurring ? addDays(o.seriesStart, daysBetween(o.date, d)) : d;
+      const length = daysBetween(o.startsAt.slice(0, 10), o.endsAt.slice(0, 10));
+      body.allDay = allDay;
+      body.startsAt = `${first}T${start}`;
+      body.endsAt = `${addDays(first, length)}T${end}`;
+    }
+    // Without Rückmeldungen these fields are hidden; they keep their values for when it is switched on again.
+    if (rsvp) {
+      // An unreadable amount is marked by its field; nothing is saved until it is fixed.
+      if (f.get('priceCents') === 'NaN' || (f.get('childUpToAge') && f.get('childPriceCents') === 'NaN')) return;
+      set('maxParticipants', f.get('max') ? Number(f.get('max')) : null, o.maxParticipants);
+      const price = Number(f.get('priceCents'));
+      set('priceCents', f.get('priceCents') && price !== 0 ? price : null, o.priceCents);
+      set('childPriceCents', f.get('childUpToAge') ? Number(f.get('childPriceCents') || 0) : null, o.childPriceCents);
+      set('childUpToAge', f.get('childUpToAge') ? Number(f.get('childUpToAge')) : null, o.childUpToAge);
+    }
+    if (editRecurrence && repeatTouched) body.recurrence = repeat === 'none' ? null : { freq: repeat === 'monthly' ? 'MONTHLY' : 'WEEKLY', interval: repeat === 'biweekly' ? 2 : 1, byDay: repeat === 'monthly' ? [] : f.getAll('byDay'), until: f.get('until') || null };
+    setError(undefined);
+    try {
+      const saved = await api<OccurrenceDetail>(`/events/${o.eventId}`, { method: 'PATCH', body });
+      await qc.invalidateQueries({ queryKey: ['events'] });
+      await qc.invalidateQueries({ queryKey: ['occurrence'] });
+      onSaved(saved);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : undefined);
+    }
+  }
+
+  return (
+    <Sheet title="Termin bearbeiten" open onClose={onClose}>
+      <form className="form" noValidate onSubmit={submit}>
+        {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.detail ?? error.problem.title}</div>}
+        {o.recurring && (
+          <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+            <legend className="label">Änderung gilt für</legend>
+            <label className="check"><input type="radio" name="scope" checked={scope === 'this'} onChange={() => setScope('this')} /> Nur diesen Termin</label>
+            <label className="check"><input type="radio" name="scope" checked={scope === 'following'} onChange={() => setScope('following')} /> Diesen und alle folgenden</label>
+            <label className="check"><input type="radio" name="scope" checked={scope === 'all'} onChange={() => setScope('all')} /> Die ganze Serie</label>
+          </fieldset>
+        )}
+        <Field label="Titel" name="title" required autoFocus defaultValue={o.title} placeholder="Training U17" />
+        <div className="field">
+          <label htmlFor="cal">Kalender</label>
+          <select key={calendars.length} id="cal" name="calendarId" className="select" style={{ width: '100%' }} defaultValue={o.calendarId}>{calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        </div>
+        <div className="form-row">
+          {/* A series keeps its days (the repetition decides them); only a single date can move. */}
+          <Field label="Datum" name="date" type="date" value={o.recurring && scope !== 'this' ? o.date : day} disabled={o.recurring && scope !== 'this'} hint={o.recurring && scope !== 'this' ? 'Die Tage der Serie legt die Wiederholung fest. Einen einzelnen Termin verschiebst Du mit „Nur diesen Termin“.' : undefined} onChange={(e) => e.target.value && setDay(e.target.value)} />
+          <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> Ganztägig</label>
+        </div>
+        {!allDay && (
+          <div className="form-row">
+            <Field label="Beginn" name="start" type="time" defaultValue={time(o.startsAt)} />
+            <Field label="Ende" name="end" type="time" defaultValue={time(o.endsAt)} error={error?.fieldError('endsAt')} />
+          </div>
+        )}
+        <Field label="Ort" name="location" defaultValue={o.location ?? ''} placeholder="Sporthalle, Feld 2" />
+        {scope !== 'this' && shown === null && <p className="meta">Diese Serie wiederholt sich auf eine Art, die das Formular nicht abbilden kann. Die Wiederholung bleibt, wie sie ist.</p>}
+        {editRecurrence && (
+          <div onChange={() => setRepeatTouched(true)}>
+            <div className="field">
+              <label htmlFor="rep">Wiederholen</label>
+              <select id="rep" className="select" style={{ width: '100%' }} value={repeat} onChange={(e) => setRepeat(e.target.value as typeof repeat)}>
+                <option value="none">Nicht wiederholen</option>
+                <option value="weekly">Jede Woche</option>
+                <option value="biweekly">Alle zwei Wochen</option>
+                <option value="monthly">Jeden Monat am gleichen Tag</option>
+              </select>
+            </div>
+            {(repeat === 'weekly' || repeat === 'biweekly') && (
+              <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend className="label">An diesen Tagen</legend>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 var(--s-3)' }}>
+                  {DAY_CODES.map((c, i) => <label key={c} className="check"><input type="checkbox" name="byDay" value={c} defaultChecked={rule?.byDay.length ? rule.byDay.includes(c) : c === weekday} /> {WEEKDAYS[i]}</label>)}
+                </div>
+              </fieldset>
+            )}
+            {repeat !== 'none' && <Field label="Bis (optional)" name="until" type="date" defaultValue={rule?.until ?? ''} hint="Ohne Enddatum läuft die Serie weiter, bis Du sie beendest." />}
+          </div>
+        )}
+        <label className="check"><input type="checkbox" checked={rsvp} onChange={(e) => setRsvp(e.target.checked)} /> Rückmeldungen einsammeln (Zu-/Absagen)</label>
+        {!rsvp && <p className="meta">Fester Termin: keine Zu-/Absage, keine Teilnehmerliste. Bereits eingetragene Rückmeldungen bleiben erhalten.</p>}
+        {rsvp && (
+          <>
+            <div className="form-row">
+              <Field label="Höchstens Teilnehmende" name="max" type="number" min={1} defaultValue={o.maxParticipants ?? ''} hint="Leer: unbegrenzt. Weitere Zusagen kommen auf die Warteliste." />
+              <MoneyField label="Teilnahmegebühr (optional)" name="priceCents" defaultCents={o.priceCents ?? undefined} hint="Mit Gebühr erhält jede Zusage eine Rechnung." />
+            </div>
+            <div className="form-row">
+              <MoneyField label="Ermäßigt für Kinder (optional)" name="childPriceCents" defaultCents={o.childPriceCents ?? undefined} hint="0,00 heißt: für Kinder kostenlos." />
+              <Field label="bis einschließlich Alter" name="childUpToAge" type="number" min={0} max={25} defaultValue={o.childUpToAge ?? ''} hint="Es zählt das Alter am Tag des Termins." />
+            </div>
+          </>
+        )}
+        <div className="field"><label htmlFor="desc">Beschreibung</label><textarea id="desc" name="description" className="textarea" defaultValue={o.description ?? ''} /></div>
+        <div className="actions-row"><button className="btn btn-primary">Speichern</button><button type="button" className="btn btn-ghost" onClick={onClose}>Abbrechen</button></div>
+      </form>
+    </Sheet>
+  );
+}
+
+function OccurrenceSheet({ id, date, canWrite, calendars, onClose }: { id: string | null; date: string | null; canWrite: boolean; calendars: Calendar[]; onClose: () => void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const { data: o, error: loadError } = useQuery({ queryKey: ['occurrence', id, date], queryFn: () => api<OccurrenceDetail>(`/events/${id}/occurrences/${date}`), enabled: !!id && !!date });
   const [term, setTerm] = useState('');
   const found = useQuery({ queryKey: ['member-pick', term], queryFn: () => api<{ items: MemberListItem[] }>(`/members?q=${encodeURIComponent(term)}&limit=6`), enabled: term.length >= 2 });
   const [error, setError] = useState<string>();
   const [cancelling, setCancelling] = useState(false);
+  const [editing, setEditing] = useState(false);
+  // The sheet stays mounted across events: an edit started on one never carries over to the next.
+  useEffect(() => setEditing(false), [id, date]);
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   const started = !!o && o.startsAt <= now;
 
@@ -276,6 +443,17 @@ function OccurrenceSheet({ id, date, canWrite, onClose }: { id: string | null; d
     }
   }
 
+  if (o && editing) {
+    return (
+      <EditEvent
+        o={o}
+        calendars={calendars}
+        onClose={() => setEditing(false)}
+        onSaved={(d) => { setEditing(false); navigate({ pathname: `/termine/${d.eventId}/${d.date}`, search: params.toString() }); }}
+      />
+    );
+  }
+
   return (
     <Sheet title={o?.title ?? 'Termin'} open={!!id && !!date} onClose={() => { setCancelling(false); onClose(); }}>
       {loadError && <div className="alert alert-error">{(loadError as Error).message}</div>}
@@ -290,8 +468,8 @@ function OccurrenceSheet({ id, date, canWrite, onClose }: { id: string | null; d
             <dl className="facts">
               <dt>Wann</dt><dd>{longDate(o.date)}{!o.allDay && `, ${time(o.startsAt)}–${time(o.endsAt)} Uhr`}</dd>
               {o.location && (<><dt>Wo</dt><dd>{o.location}</dd></>)}
-              {o.maxParticipants !== null && (<><dt>Plätze</dt><dd className="num">{o.counts.yes + o.counts.attended} von {o.maxParticipants} belegt{o.counts.waitlist > 0 && `, ${o.counts.waitlist} auf der Warteliste`}</dd></>)}
-              {o.priceCents ? (<><dt>Gebühr</dt><dd className="num">{euro(o.priceCents)} je Zusage (Rechnung automatisch){o.childUpToAge !== null && `, Kinder bis ${o.childUpToAge} Jahre ${o.childPriceCents ? euro(o.childPriceCents) : 'kostenlos'}`}</dd></>) : null}
+              {o.rsvp && o.maxParticipants !== null && (<><dt>Plätze</dt><dd className="num">{o.counts.yes + o.counts.attended} von {o.maxParticipants} belegt{o.counts.waitlist > 0 && `, ${o.counts.waitlist} auf der Warteliste`}</dd></>)}
+              {o.rsvp && o.priceCents ? (<><dt>Gebühr</dt><dd className="num">{euro(o.priceCents)} je Zusage (Rechnung automatisch){o.childUpToAge !== null && `, Kinder bis ${o.childUpToAge} Jahre ${o.childPriceCents ? euro(o.childPriceCents) : 'kostenlos'}`}</dd></>) : null}
             </dl>
             {o.description && <p style={{ marginTop: 'var(--s-4)', whiteSpace: 'pre-wrap', maxWidth: '65ch' }}>{o.description}</p>}
           </section>
@@ -336,6 +514,12 @@ function OccurrenceSheet({ id, date, canWrite, onClose }: { id: string | null; d
                   )}
                 </div>
               )}
+            </section>
+          )}
+
+          {canWrite && !started && !cancelling && (
+            <section className="sheet-section">
+              <button className="btn" onClick={() => setEditing(true)}>Bearbeiten …</button>
             </section>
           )}
 

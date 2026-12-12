@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowRight, ChevronDown, Download, Landmark, Mail, Plus, Search, Shapes, Wallet, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, Coins, Download, Landmark, Mail, Plus, Search, Shapes, Wallet, X } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { displayName, type MemberDetail, type MemberListItem } from '../../shared/members.ts';
 import { CustomInputs, readCustom, useCustomFields } from '../components/CustomFields.tsx';
-import { activeFacets, ColumnPicker, facetQuery, FilterChips, MembersNav, sharedText, useCloseMenus, useColumns, useCurrentView, ViewPicker, VIEWS } from '../components/MemberFilters.tsx';
+import { activeFacets, ColumnPicker, type ColumnKey, facetQuery, FilterChips, MembersNav, sharedText, useCloseMenus, useColumns, useCurrentView, ViewPicker, VIEWS } from '../components/MemberFilters.tsx';
 import { euro, PAYMENT_METHOD_LABEL } from '../../shared/fees.ts';
 import { Field } from '../components/Field.tsx';
 import { GroupBadge } from '../components/GroupBadge.tsx';
@@ -22,6 +22,32 @@ import { useTitle } from '../lib/useTitle.ts';
 type List = { items: MemberListItem[]; total: number; nextCursor: string | null; openTotalCents?: number };
 
 /** "Zahlung": the payment method, or the gap that blocks it (direct debit without a mandate). */
+const NUMERIC = new Set<ColumnKey>(['nr', 'open', 'join', 'exit', 'birth', 'postal']);
+
+/** One list cell; null shows a dash (empty, or left out by the server for this user). */
+function cell(r: MemberListItem, k: ColumnKey): ReactNode {
+  if (k.startsWith('custom:')) return r.custom?.[k.slice(7)] || null;
+  switch (k) {
+    case 'nr': return r.membershipNumber;
+    case 'groups': return <span className="groups">{r.groups.map((g) => <GroupBadge key={g.id} name={g.name} color={g.color} />)}</span>;
+    case 'status': return <StatusBadge status={r.status} />;
+    case 'fee': return r.feePlan;
+    case 'payment': return payment(r);
+    case 'iban': return r.ibanMasked;
+    case 'open': return r.openCents ? euro(r.openCents) : null;
+    case 'join': return r.joinDate && formatDate(r.joinDate);
+    case 'exit': return r.exitDate && formatDate(r.exitDate);
+    case 'email': return r.email;
+    case 'phone': return r.phone;
+    case 'birth': return r.birthDate && formatDate(r.birthDate);
+    case 'street': return r.street;
+    case 'postal': return r.postalCode;
+    case 'city': return r.city;
+    case 'country': return r.country;
+    default: return null;
+  }
+}
+
 function payment(r: MemberListItem) {
   if (!r.paymentMethod) return null;
   if (r.paymentMethod === 'direct_debit' && r.mandate === 'none') return <span className="pay-gap">Mandat fehlt</span>;
@@ -32,6 +58,8 @@ export function Members({ me }: { me: Me }) {
   useTitle('Mitglieder');
   const canWrite = me.permissions.members === 'write';
   const canFees = me.permissions.fees === 'write';
+  // The treasurer may read members only, yet assigns fees and payment methods to many at once.
+  const canSelect = canWrite || canFees;
   const navigate = useNavigate();
   const { id: openId } = useParams();
   const [params, setParams] = useSearchParams();
@@ -50,7 +78,6 @@ export function Members({ me }: { me: Me }) {
   const facets = activeFacets(params);
   const searchRef = useRef<HTMLInputElement>(null);
   const columns = useColumns(me);
-  const show = columns.shown;
   const current = useCurrentView(params);
   useCloseMenus();
 
@@ -114,7 +141,7 @@ export function Members({ me }: { me: Me }) {
     if (e.key === 'Enter') open(id);
     if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); (row.nextElementSibling as HTMLElement | null)?.focus(); }
     if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); (row.previousElementSibling as HTMLElement | null)?.focus(); }
-    if (e.key === ' ' && canWrite) { e.preventDefault(); toggle(id); }
+    if (e.key === ' ' && canSelect) { e.preventDefault(); toggle(id); }
   }
 
   async function selectAll() {
@@ -125,7 +152,7 @@ export function Members({ me }: { me: Me }) {
 
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
-  const colCount = 1 + (canWrite ? 1 : 0) + show.size;
+  const colCount = 1 + (canSelect ? 1 : 0) + columns.ordered.length;
 
   return (
     <div className="page">
@@ -137,7 +164,8 @@ export function Members({ me }: { me: Me }) {
             <details className="menu">
               <summary className="btn io-menu"><Download size={16} aria-hidden /><span className="lbl">Importieren, exportieren</span><ChevronDown size={16} aria-hidden /></summary>
               <div className="menu-list menu-right">
-                <a href={`/api/v1/members/export.csv?${query}`} download>Tabelle (CSV)</a>
+                <a href={`/api/v1/members/export.csv?${query}${query ? '&' : ''}columns=${encodeURIComponent(columns.ordered.join(','))}`} download>Tabelle (CSV), diese Spalten</a>
+                <a href={`/api/v1/members/export.csv?${query}`} download>Tabelle (CSV), alle Spalten</a>
                 <a href={`/api/v1/members/export.pdf?${query}`} download>Liste zum Drucken (PDF)</a>
                 <a href={`/api/v1/members/export.vcf?${query}`} download>Kontakte (vCard)</a>
                 {(me.permissions.imports ?? 'none') === 'write' && <Link to="/einstellungen/import">Mitglieder importieren</Link>}
@@ -167,7 +195,8 @@ export function Members({ me }: { me: Me }) {
           <span className="bulk-actions">
             {me.permissions.communication === 'write' && <button className="btn" onClick={() => navigate('/kommunikation', { state: { memberIds: [...selected] } })}><Mail size={16} aria-hidden /><span className="lbl">E-Mail schreiben</span></button>}
             {canFees && <button className="btn" onClick={() => setEditing('set_payment_method')}><Wallet size={16} aria-hidden /><span className="lbl">Zahlweise ändern</span></button>}
-            <button className="btn" onClick={() => setEditing('add_to_group')}><Shapes size={16} aria-hidden /><span className="lbl">Gruppe</span></button>
+            {canFees && <button className="btn" onClick={() => setEditing('assign_fee')}><Coins size={16} aria-hidden /><span className="lbl">Beitrag</span></button>}
+            {canWrite && <button className="btn" onClick={() => setEditing('add_to_group')}><Shapes size={16} aria-hidden /><span className="lbl">Gruppe</span></button>}
             {me.permissions.sepa === 'write' && (
               <MandateMenu end icon={<Landmark size={16} aria-hidden />}>
                 <button type="button" onClick={(e) => { closeMenu(e); setMandate('request'); }}>SEPA-Mandat anfordern …</button>
@@ -193,7 +222,7 @@ export function Members({ me }: { me: Me }) {
       {bulkResult && (
         <div className="alert alert-ok" role="status" style={{ marginBottom: 'var(--s-3)' }}>
           {bulkResult.text}
-          {bulkResult.undo && <> <button type="button" className="linklike" onClick={() => void bulkResult.undo!().then(() => { setBulkResult({ text: 'Zurückgenommen.' }); void list.refetch(); })}>Rückgängig</button></>}
+          {bulkResult.undo && <> <button type="button" className="linklike" onClick={() => void bulkResult.undo!().then(() => setBulkResult({ text: 'Zurückgenommen.' }), (err: unknown) => setBulkResult({ text: err instanceof Error ? err.message : 'Das hat nicht geklappt.', undo: bulkResult.undo })).finally(() => void list.refetch())}>Rückgängig</button></>}
         </div>
       )}
 
@@ -221,23 +250,16 @@ export function Members({ me }: { me: Me }) {
           <table className="table members-table" aria-label="Mitglieder" aria-rowcount={total}>
             <thead>
               <tr>
-                {canWrite && <th className="cb"><input type="checkbox" aria-label="Alle sichtbaren auswählen" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
+                {canSelect && <th className="cb"><input type="checkbox" aria-label="Alle sichtbaren auswählen" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
                 <th scope="col">Name</th>
-                {show.has('nr') && <th scope="col" className="hide-sm num">Nr.</th>}
-                {show.has('groups') && <th scope="col" className="hide-sm">Gruppen</th>}
-                {show.has('status') && <th scope="col" className="hide-sm">Status</th>}
-                {show.has('fee') && <th scope="col" className="hide-sm">Beitrag</th>}
-                {show.has('payment') && <th scope="col" className="hide-sm">Zahlung</th>}
-                {show.has('open') && <th scope="col" className="hide-sm num">Offen</th>}
-                {show.has('join') && <th scope="col" className="hide-sm num">Eintritt</th>}
-                {show.has('city') && <th scope="col" className="hide-sm">Ort</th>}
+                {columns.ordered.map((k) => <th key={k} scope="col" className={NUMERIC.has(k) ? 'hide-sm num' : 'hide-sm'}>{columns.label(k)}</th>)}
               </tr>
             </thead>
             <tbody>
               {!list.data && Array.from({ length: 6 }, (_, i) => <tr key={i}><td colSpan={colCount}><div className="skeleton" style={{ width: `${40 + (i % 3) * 15}%` }} /></td></tr>)}
               {rows.map((r) => (
                 <tr key={r.id} data-href tabIndex={0} aria-selected={selected.has(r.id)} onClick={(e) => !(e.target as HTMLElement).closest('input') && open(r.id)} onKeyDown={(e) => rowKeys(e, r.id)}>
-                  {canWrite && <td className="cb"><input type="checkbox" aria-label={`${displayName(r)} auswählen`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
+                  {canSelect && <td className="cb"><input type="checkbox" aria-label={`${displayName(r)} auswählen`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
                   <td>
                     <span className="name">{displayName(r)}</span>
                     {/* Phones: two lines, name and amount, then groups, payment and status. */}
@@ -246,14 +268,7 @@ export function Members({ me }: { me: Me }) {
                       {r.paymentMethod === 'direct_debit' && r.mandate === 'none' ? payment(r) : <StatusBadge status={r.status} />}
                     </span>
                   </td>
-                  {show.has('nr') && <td className="hide-sm num">{r.membershipNumber}</td>}
-                  {show.has('groups') && <td className="hide-sm"><span className="groups">{r.groups.map((g) => <GroupBadge key={g.id} name={g.name} color={g.color} />)}</span></td>}
-                  {show.has('status') && <td className="hide-sm"><StatusBadge status={r.status} /></td>}
-                  {show.has('fee') && <td className="hide-sm">{r.feePlan ?? <span className="muted">–</span>}</td>}
-                  {show.has('payment') && <td className="hide-sm">{payment(r)}</td>}
-                  {show.has('open') && <td className="num m-amount">{r.openCents ? euro(r.openCents) : <span className="muted">–</span>}</td>}
-                  {show.has('join') && <td className="hide-sm num">{formatDate(r.joinDate)}</td>}
-                  {show.has('city') && <td className="hide-sm">{r.city}</td>}
+                  {columns.ordered.map((k) => <td key={k} className={k === 'open' ? 'num m-amount' : NUMERIC.has(k) ? 'hide-sm num' : 'hide-sm'}>{cell(r, k) ?? <span className="muted">–</span>}</td>)}
                 </tr>
               ))}
             </tbody>
@@ -277,6 +292,7 @@ export function Members({ me }: { me: Me }) {
           sample={allSample ?? rows.filter((r) => selected.has(r.id)).slice(0, 3).map(displayName)}
           initial={editing}
           canFees={canFees}
+          canMembers={canWrite}
           onClose={() => setEditing(undefined)}
           onDone={(result) => { setEditing(undefined); setSelected(new Set()); setAllSample(undefined); setBulkResult(result); void list.refetch(); }}
         />
@@ -286,7 +302,7 @@ export function Members({ me }: { me: Me }) {
   );
 }
 
-type BulkAction = 'set_payment_method' | 'add_to_group' | 'end_group';
+type BulkAction = 'set_payment_method' | 'add_to_group' | 'end_group' | 'assign_fee';
 type Change = { id: string; name: string; number: string; before: string; after: string; from: string | null };
 type BulkOutcome = { succeeded: number; skipped: { id: string; reason: string }[]; changes: Change[] };
 
@@ -294,19 +310,24 @@ type BulkOutcome = { succeeded: number; skipped: { id: string; reason: string }[
  * Mass edit (R13, P4b): what to change and the new value, then "Das ändert sich" per member from a dry run of
  * the same server code, each line deselectable. A payment-method change can be undone right after.
  */
-function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: string[]; sample: string[]; initial: BulkAction; canFees: boolean; onClose: () => void; onDone: (r: { text: string; undo?: () => Promise<void> }) => void }) {
+function MassEdit({ ids, sample, initial, canFees, canMembers, onClose, onDone }: { ids: string[]; sample: string[]; initial: BulkAction; canFees: boolean; canMembers: boolean; onClose: () => void; onDone: (r: { text: string; undo?: () => Promise<void> }) => void }) {
   const { data: groups } = useGroups();
   const qc = useQueryClient();
   const [action, setAction] = useState<BulkAction>(initial);
   const [method, setMethod] = useState<string>('transfer');
   const [groupId, setGroupId] = useState('');
+  const plans = useQuery({ queryKey: ['fee-plans', false], queryFn: () => api<{ id: string; name: string; status: string }[]>('/fee-plans'), enabled: canFees });
+  const activePlans = plans.data?.filter((p) => p.status === 'active') ?? [];
+  const [planId, setPlanId] = useState('');
+  const [isMain, setIsMain] = useState(true);
+  const plan = planId || activePlans[0]?.id || '';
   const [date, setDate] = useState(todayLocal());
   const [off, setOff] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const group = groupId || groups?.[0]?.id || '';
-  const body = action === 'set_payment_method' ? { action, paymentMethod: method } : { action, groupId: group, date };
-  const ready = action === 'set_payment_method' || (!!group && !!date);
+  const body = action === 'set_payment_method' ? { action, paymentMethod: method } : action === 'assign_fee' ? { action, feePlanId: plan, isMain, date } : { action, groupId: group, date };
+  const ready = action === 'set_payment_method' || (action === 'assign_fee' ? !!plan && !!date : !!group && !!date);
   const preview = useQuery({
     queryKey: ['bulk-preview', ids, body],
     queryFn: () => api<BulkOutcome>('/members/bulk', { method: 'POST', body: { ids, ...body, dryRun: true } }),
@@ -330,12 +351,31 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
       }
       const text = `${r.succeeded} ${r.succeeded === 1 ? 'Mitglied' : 'Mitglieder'} geändert${r.skipped.length ? `, ${r.skipped.length} übersprungen (${[...new Set(r.skipped.map((s) => s.reason))].join(' ')})` : ''}.`;
       // Undo: the same action with each member's previous value, one call per previous value.
-      const undo = action === 'set_payment_method' && r.changes.length > 0
-        ? async () => {
-          const byFrom = Map.groupBy(r.changes, (c) => c.from!);
-          for (const [from, cs] of byFrom) await api('/members/bulk', { method: 'POST', body: { ids: cs.map((c) => c.id), action, paymentMethod: from } });
-        }
-        : undefined;
+      // A fee assignment is undone by deleting the new assignments (`from` holds their ids), possible until billed.
+      let pending = r.changes;
+      const undo = r.changes.length === 0
+        ? undefined
+        : action === 'set_payment_method'
+          ? async () => {
+            const byFrom = Map.groupBy(r.changes, (c) => c.from!);
+            for (const [from, cs] of byFrom) await api('/members/bulk', { method: 'POST', body: { ids: cs.map((c) => c.id), action, paymentMethod: from } });
+          }
+          : action === 'assign_fee'
+            ? async () => {
+              // Each assignment on its own, so one billed meanwhile keeps none of the others; a repeated click retries
+              // only the ones not confirmed deleted. A 404 is no confirmation: the member may have left the actor's scope.
+              const failed: Change[] = [];
+              for (const c of pending) {
+                try {
+                  await api(`/fee-assignments/${c.from}`, { method: 'DELETE', body: {} });
+                } catch {
+                  failed.push(c);
+                }
+              }
+              pending = failed;
+              if (failed.length) throw new Error(`Nicht zurückgenommen: ${failed.map((c) => c.name).join(', ')}. Schon abgerechnet oder nicht mehr in Deinem Bereich; prüfe die Beiträge im Mitglied.`);
+            }
+            : undefined;
       onDone({ text, undo });
     } catch (err) {
       setError(err instanceof ApiError ? [err.problem.title, err.problem.detail].filter(Boolean).join(' ') : 'Das hat nicht geklappt.');
@@ -365,8 +405,9 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
           <label htmlFor="me-what">Was ändern?</label>
           <select id="me-what" className="select" style={{ width: '100%' }} value={action} onChange={(e) => { setAction(e.target.value as BulkAction); setOff(new Set()); }}>
             {canFees && <option value="set_payment_method">Zahlweise</option>}
-            <option value="add_to_group">Zu einer Gruppe hinzufügen</option>
-            <option value="end_group">Gruppe beenden</option>
+            {canFees && <option value="assign_fee">Beitrag zuordnen</option>}
+            {canMembers && <option value="add_to_group">Zu einer Gruppe hinzufügen</option>}
+            {canMembers && <option value="end_group">Gruppe beenden</option>}
           </select>
         </div>
         {action === 'set_payment_method' ? (
@@ -377,6 +418,20 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
             </div>
             <p className="meta">Gilt ab der nächsten Rechnung. Bereits ausgestellte Rechnungen bleiben, wie sie sind.</p>
           </div>
+        ) : action === 'assign_fee' ? (
+          <>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="me-plan">Beitrag</label>
+                <select id="me-plan" className="select" style={{ width: '100%' }} value={plan} onChange={(e) => { setPlanId(e.target.value); setOff(new Set()); }}>
+                  {activePlans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+              <div className="field"><label htmlFor="me-date">ab</label><input id="me-date" type="date" className="input" value={date} required onChange={(e) => setDate(e.target.value)} /></div>
+            </div>
+            <label className="check"><input type="checkbox" checked={isMain} onChange={(e) => { setIsMain(e.target.checked); setOff(new Set()); }} /> Hauptbeitrag (sonst zusätzlicher Beitrag)</label>
+            {plans.data && activePlans.length === 0 && <p className="meta">Lege zuerst unter Beiträge einen Beitrag an.</p>}
+          </>
         ) : (
           <div className="form-row">
             <div className="field">
@@ -411,7 +466,7 @@ function MassEdit({ ids, sample, initial, canFees, onClose, onDone }: { ids: str
             {preview.data.skipped.length} bleiben, wie sie sind: {[...new Set(preview.data.skipped.map((s) => s.reason))].join(' ')}
           </p>
         )}
-        <p className="note">Jede Änderung steht im Verlauf des Mitglieds.{action === 'set_payment_method' ? ' Direkt nach dem Speichern kannst Du sie mit „Rückgängig“ zurücknehmen.' : ''}</p>
+        <p className="note">Jede Änderung steht im Verlauf des Mitglieds.{action === 'set_payment_method' || action === 'assign_fee' ? ` Direkt nach dem Speichern kannst Du sie mit „Rückgängig“ zurücknehmen${ids.length > 100 ? ', außer bei über 100 Mitgliedern (Hintergrundaufgabe)' : ''}.` : ''}</p>
       </section>
     </Sheet>
   );

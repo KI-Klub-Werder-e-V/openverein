@@ -21,7 +21,7 @@ import {
 } from '../../shared/members.ts';
 import { audit, diffOf } from '../audit.ts';
 import { emailHash } from '../mail/worker.ts';
-import { assertGroup, BULK_INLINE_MAX, memberBulk } from '../members/bulk.ts';
+import { assertGroup, BULK_INLINE_MAX, bulkModule, memberBulk } from '../members/bulk.ts';
 import { jobDto, jobSchema } from './jobs.ts';
 import { lockFees } from '../fees/lock.ts';
 import { memberListPdf, vcard } from '../members/lists.ts';
@@ -36,7 +36,9 @@ import { endWithMembership, exitDates, restoreAfterRevoke, terminationPreview as
 import { fieldsFor, seesSensitive, writeCustom } from '../members/custom.ts';
 import { assertIfMatch, setETag, versionOf } from '../http/concurrency.ts';
 import { customText } from '../../shared/customFields.ts';
+import { PAYMENT_METHOD_LABEL } from '../../shared/fees.ts';
 import { can, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
+import { decrypt, maskIban } from '../crypto.ts';
 
 const idParam = z.object({ id: z.uuid() });
 const tags = ['members'];
@@ -112,7 +114,7 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
   // Facets reveal what they filter on: each needs the right to see that data (403, never a silently wider list).
   if ((q.ageFrom !== undefined || q.ageTo !== undefined) && restrictedFields(actor).has('birth_date')) throw forbidden('members.field.birth_date');
   // A money facet also narrows the list to that module's scope, so it never answers for members outside it.
-  for (const [on, m] of [[q.mandate, 'sepa'], [q.openBalance, 'invoices'], [q.paymentMethod, 'fees']] as const) {
+  for (const [on, m] of [[q.mandate, 'sepa'], [q.openBalance, 'invoices'], [q.paymentMethod, 'fees'], [q.fee, 'fees']] as const) {
     if (!on) continue;
     requirePermission(actor, m, 'read');
     query = query.where(applyScope(actor, today, 'read', m));
@@ -138,6 +140,51 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
   if (q.email === 'missing') query = query.where(sql<boolean>`not ${hasEmail}`);
   if (q.email === 'undeliverable') query = query.where(blocked);
   if (q.openBalance) query = query.where(sql<boolean>`exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)})`);
+  if (q.fee === 'active' || q.fee === 'none') {
+    // Beitragspflicht = a fee falls due today: some current assignment (main or add-on) of a recurring plan, not
+    // paused today, whose effective amount is > 0 — override, else the age bracket matching the age today, else the
+    // plan's current base amount, less a reduction running today (as src/server/fees/engine.ts `reduce`). The engine
+    // takes age and price at the start of each billing period; this filter takes them today. Household discounts,
+    // which only apply on the invoice, are not considered. A one-off plan, or no price version today → no fee.
+    const owes = sql<boolean>`exists (
+      select 1 from fee_assignment fa
+      cross join lateral (
+        select pv.amount_cents, pv.age_brackets, pv.interval_months from fee_plan_version pv
+        where pv.fee_plan_id = fa.fee_plan_id and pv.valid_from <= ${today}::date
+        order by pv.valid_from desc limit 1
+      ) v
+      cross join lateral (
+        select coalesce(
+          fa.override_cents,
+          (select (b->>'amountCents')::int from jsonb_array_elements(v.age_brackets) b
+            where person.birth_date is not null
+              and ((extract(year from ${today}::date) - extract(year from person.birth_date))
+                   - case when to_char(${today}::date, 'MM-DD') >= to_char(person.birth_date, 'MM-DD') then 0 else 1 end)
+                  <= (b->>'upToAge')::int
+            order by (b->>'upToAge')::int asc limit 1),
+          v.amount_cents
+        ) as cents
+      ) a
+      left join lateral (
+        select r.reduction_cents, r.reduction_percent from fee_adjustment r
+        where r.assignment_id = fa.id and r.kind = 'reduction' and ${today}::date between r.starts_on and r.ends_on
+        order by r.starts_on desc limit 1
+      ) red on true
+      where fa.member_id = member.id and v.interval_months is not null
+        and member.status not in ('applicant', 'rejected') and (member.exit_date is null or member.exit_date >= ${today}::date)
+        and greatest(coalesce(fa.first_period_start, fa.valid_from), fa.valid_from) <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date)
+        and not exists (select 1 from fee_adjustment pa where pa.assignment_id = fa.id and pa.kind = 'pause' and ${today}::date between pa.starts_on and pa.ends_on)
+        and case
+          when red.reduction_percent is not null then round(a.cents * (100 - red.reduction_percent) / 100.0)
+          when red.reduction_cents is not null then greatest(0, a.cents - red.reduction_cents)
+          else a.cents
+        end > 0
+    )`;
+    query = query.where(q.fee === 'active' ? owes : sql<boolean>`not ${owes}`);
+  } else if (q.fee) {
+    // A fee plan id: members with a current assignment (main or add-on) of that plan, regardless of amount.
+    query = query.where(sql<boolean>`exists (select 1 from fee_assignment fa where fa.member_id = member.id and fa.fee_plan_id = ${q.fee}::uuid and fa.valid_from <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date))`);
+  }
   if (q.cf) {
     const [id, value] = [q.cf.slice(0, 36), q.cf.slice(37)];
     const like = `%${value.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
@@ -196,10 +243,19 @@ function invoiceInScope(actor: Actor, today: string) {
 
 /** Read access to a finance module, with the second-factor rule requirePermission applies. */
 const seesMoney = (actor: Actor, m: 'fees' | 'sepa' | 'invoices') => can(actor, m, 'read') && !(actor.mfa?.required && !actor.mfa.enrolled);
+/** IBANs in lists and exports: SEPA read rights, IBAN not restricted, and a second factor set up even where the role does not require one (#164). */
+// Fails closed: an actor without second-factor state (API key) sees no IBAN.
+// Per grant, not per actor: only grants that read SEPA and do not restrict the IBAN open it, each within its own scope.
+const ibanActor = (actor: Actor): Actor => ({ ...actor, grants: actor.grants.filter((g) => g.permissions.sepa && g.permissions.sepa !== 'none' && !g.restricted.includes('iban')) });
+const seesIban = (actor: Actor) => seesMoney(actor, 'sepa') && actor.mfa?.enrolled === true && ibanActor(actor).grants.length > 0;
+/** The active mandate's encrypted IBAN; the household payer's mandate counts for its members. */
+const mandateIban = sql<string | null>`(select s.iban_encrypted from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id) order by s.signed_on desc limit 1)`;
 
-/** Fee, payment and open amount for the list columns, each only with the right to see it. */
-async function listMoney(db: Db, actor: Actor, ids: string[], today: string) {
-  const out = new Map<string, Partial<MemberListItem>>(ids.map((id) => [id, {}]));
+type ExportMoney = Partial<MemberListItem> & { iban?: string | null };
+
+/** Fee, payment, mandate, IBAN and open amount for the list columns, each only with the right to see it; the export gets the full IBAN. */
+async function listMoney(db: Db, actor: Actor, ids: string[], today: string, ibanAs: 'masked' | 'full' | 'none' = 'masked') {
+  const out = new Map<string, ExportMoney>(ids.map((id) => [id, {}]));
   if (ids.length === 0) return out;
   const fees = seesMoney(actor, 'fees');
   const sepa = seesMoney(actor, 'sepa');
@@ -211,18 +267,22 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string) {
     sql<boolean>`${applyScope(actor, today, 'read', 'fees')(eb)}`.as('in_fees'),
     sql<boolean>`${applyScope(actor, today, 'read', 'sepa')(eb)}`.as('in_sepa'),
     sql<boolean>`${applyScope(actor, today, 'read', 'invoices')(eb)}`.as('in_invoices'),
+    sql<boolean>`${applyScope(ibanActor(actor), today, 'read', 'sepa')(eb)}`.as('in_iban'),
     'member.payment_method',
     // The main fee running today; the household payer's mandate counts for its members (as in the warnings).
     eb.selectFrom('fee_assignment as a').innerJoin('fee_plan as p', 'p.id', 'a.fee_plan_id').select('p.name').whereRef('a.member_id', '=', 'member.id').where('a.valid_from', '<=', today).where((w) => w.or([w('a.valid_to', 'is', null), w('a.valid_to', '>=', today)])).orderBy('a.is_main', 'desc').orderBy('a.valid_from').limit(1).as('fee_plan'),
     sql<boolean>`exists (select 1 from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id))`.as('has_mandate'),
     openOfMember(actor, today).as('open_cents'),
+    mandateIban.as('iban_encrypted'),
   ]).where('member.id', 'in', ids).execute();
+  const iban = sepa && ibanAs !== 'none' && seesIban(actor);
   for (const r of rows) {
     out.set(r.id, {
       ...(fees && r.in_fees ? { feePlan: r.fee_plan ?? null, paymentMethod: r.payment_method } : {}),
       ...(sepa && r.in_sepa ? { mandate: r.has_mandate ? 'active' : 'none' } : {}),
+      ...(iban && r.in_iban ? (ibanAs === 'full' ? { iban: r.iban_encrypted ? decrypt(r.iban_encrypted) : null } : { ibanMasked: r.iban_encrypted ? maskIban(decrypt(r.iban_encrypted)) : null }) : {}),
       ...(invoices && r.in_invoices ? { openCents: Number(r.open_cents) } : {}),
-    } as Partial<MemberListItem>);
+    } as ExportMoney);
   }
   return out;
 }
@@ -256,7 +316,9 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const openTotalCents = offset === 0 && seesMoney(actor, 'invoices')
       ? await openTotal(db, actor, today, (await listFilter(db, req.query, actor, today)).where(applyScope(actor, today, 'read', 'invoices')).select(['member.id as mid', 'member.person_id as pid']))
       : undefined;
-    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
+    const fields = await fieldsFor(db, actor);
+    const custom = (r: (typeof rows)[number]) => Object.fromEntries(fields.flatMap((f) => { const v = customText(f.type, (r.custom as Record<string, unknown>)[f.id]); return v ? [[f.id, String(v)]] : []; }));
+    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), custom: custom(r), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
   });
 
   app.get('/members/ids', { schema: { tags, summary: 'Alle Treffer eines Filters auswählen: IDs (höchstens 5.000) und die ersten fünf Namen zur Bestätigung', querystring: memberListQuery.omit({ cursor: true, limit: true }), response: { 200: z.object({ ids: z.array(z.uuid()), total: z.number(), sample: z.array(z.string()) }) } } }, async (req) => {
@@ -268,14 +330,41 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     return { ids: rows.map((r) => r.id), total: rows.length, sample: rows.slice(0, 5).map((r) => displayName({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name })) };
   });
 
-  app.get('/members/export.csv', { schema: { tags, summary: 'Gefilterte Mitgliederliste als CSV (UTF-8, Semikolon)', querystring: memberListQuery.omit({ cursor: true, limit: true }) } }, async (req, reply) => {
+  app.get('/members/export.csv', { schema: { tags, summary: 'Gefilterte Mitgliederliste als CSV (UTF-8, Semikolon). Mit columns nur diese Spalten in dieser Reihenfolge (Name immer); Spalten ohne Recht fehlen', querystring: memberListQuery.omit({ cursor: true, limit: true }).extend({ columns: z.string().max(4000).optional() }) } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
     const today = await orgToday(db, actor.organizationId);
     const hidden = restrictedFields(actor);
     const rows = await (await listFilter(db, { ...req.query, limit: 0 }, actor, today)).select(memberColumns).orderBy('person.last_name').orderBy('person.first_name').execute();
     const groups = await currentGroups(db, rows.map((r) => r.id), today);
-    const columns: [string, string, (r: (typeof rows)[number]) => unknown][] = [
+    const chosen = req.query.columns?.split(',').filter(Boolean);
+    // shortcut: one `in` list of all exported ids; page it if a club exports more than ~30k members at once.
+    // Finance data only for finance columns, and IBANs decrypted only when asked for.
+    const needsMoney = chosen?.some((k) => ['fee', 'payment', 'open', 'iban'].includes(k));
+    const money = needsMoney ? await listMoney(db, actor, rows.map((r) => r.id), today, chosen!.includes('iban') ? 'full' : 'none') : new Map<string, ExportMoney>();
+    const m = (r: (typeof rows)[number]) => money.get(r.id);
+    type Col = [string, string, (r: (typeof rows)[number]) => unknown];
+    // Chosen columns by the list's keys (#164); without a choice, the fixed set as before.
+    const byKey: Record<string, Col> = {
+      nr: ['Mitgliedsnummer', '', (r) => r.membership_number],
+      status: ['Status', '', (r) => STATUS_LABEL[r.status]],
+      email: ['E-Mail', 'email', (r) => r.email],
+      phone: ['Telefon', 'phone', (r) => r.phone],
+      street: ['Straße', '', (r) => r.street],
+      postal: ['PLZ', '', (r) => r.postal_code],
+      city: ['Ort', '', (r) => r.city],
+      country: ['Land', '', (r) => r.country],
+      birth: ['Geburtsdatum', 'birth_date', (r) => r.birth_date],
+      join: ['Eintritt', '', (r) => r.join_date],
+      exit: ['Austritt', '', (r) => r.exit_date],
+      groups: ['Gruppen', '', (r) => (groups.get(r.id) ?? []).map((g) => g.name).join(', ')],
+      ...(seesMoney(actor, 'fees') ? { fee: ['Beitrag', '', (r) => m(r)?.feePlan], payment: ['Zahlung', '', (r) => m(r)?.paymentMethod && PAYMENT_METHOD_LABEL[m(r)!.paymentMethod!]] } satisfies Record<string, Col> : {}),
+      ...(seesMoney(actor, 'invoices') ? { open: ['Offen (Euro)', '', (r) => m(r)?.openCents !== undefined ? (m(r)!.openCents! / 100).toFixed(2).replace('.', ',') : ''] } satisfies Record<string, Col> : {}),
+      ...(seesIban(actor) ? { iban: ['IBAN', 'iban', (r) => m(r)?.iban] } satisfies Record<string, Col> : {}),
+      ...Object.fromEntries((await fieldsFor(db, actor)).map((f): [string, Col] => [`custom:${f.id}`, [f.label, '', (r) => customText(f.type, (r.custom as Record<string, unknown>)[f.id])]])),
+    };
+    const name: Col[] = [['Nachname', '', (r) => r.last_name], ['Vorname', '', (r) => r.first_name], ['Firma', '', (r) => r.company_name]];
+    const columns: Col[] = chosen ? [...name, ...[...new Set(chosen)].flatMap((k) => (Object.hasOwn(byKey, k) ? [byKey[k]!] : []))] : [
       ['Mitgliedsnummer', '', (r) => r.membership_number],
       ['Nachname', '', (r) => r.last_name],
       ['Vorname', '', (r) => r.first_name],
@@ -294,9 +383,9 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       ...(await fieldsFor(db, actor)).map((f): [string, string, (r: (typeof rows)[number]) => unknown] => [f.label, '', (r) => customText(f.type, (r.custom as Record<string, unknown>)[f.id])]),
     ];
     const visible = columns.filter(([, field]) => !field || !hidden.has(field));
-    const lines = [visible.map(([h]) => h).join(';'), ...rows.map((r) => visible.map(([, , get]) => csvCell(get(r))).join(';'))];
+    const lines = [visible.map(([h]) => csvCell(h)).join(';'), ...rows.map((r) => visible.map(([, , get]) => csvCell(get(r))).join(';'))];
     await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { filter: req.query, columns: visible.map(([h]) => h), rows: rows.length } });
-    reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="mitglieder-${today}.csv"`);
+    reply.header('content-type', 'text/csv; charset=utf-8').header('cache-control', 'private, no-store').header('content-disposition', `attachment; filename="mitglieder-${today}.csv"`);
     return '﻿' + lines.join('\r\n') + '\r\n';
   });
 
@@ -508,11 +597,11 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     return memberDetail(db, actor, req.params.id);
   });
 
-  app.post('/members/bulk', { schema: { tags, summary: 'Viele Mitglieder auf einmal ändern: Gruppe hinzufügen oder beenden, Zahlweise setzen (fees:write). dryRun zeigt die Änderungen je Mitglied, ohne zu speichern. Über 100 Mitglieder als Hintergrundaufgabe, Antwort 202', body: bulkBody, response: { 200: bulkResult, 202: jobSchema } } }, async (req, reply) => {
+  app.post('/members/bulk', { schema: { tags, summary: 'Viele Mitglieder auf einmal ändern: Gruppe hinzufügen oder beenden (members:write), Zahlweise setzen oder Beitrag zuordnen (fees:write). dryRun zeigt die Änderungen je Mitglied, ohne zu speichern. Über 100 Mitglieder als Hintergrundaufgabe, Antwort 202', body: bulkBody, response: { 200: bulkResult, 202: jobSchema } } }, async (req, reply) => {
     const actor = requireActor(req);
-    requirePermission(actor, 'members', 'write');
+    // Fee actions need fee write rights (with the second factor), not member write rights: the treasurer uses them.
+    requirePermission(actor, bulkModule(req.body.action), 'write');
     if (req.body.groupId) await assertGroup(db, actor, req.body.groupId);
-    if (req.body.action === 'set_payment_method') requirePermission(actor, 'fees', 'write');
     if (!req.body.dryRun && req.body.ids.length > BULK_INLINE_MAX) {
       // The selection is frozen now; the job re-checks the starting user's rights and scope when it runs.
       const job = await db.insertInto('job').values({ organization_id: actor.organizationId, kind: 'member_bulk', created_by: actor.userId, token_id: actor.tokenId ?? null, params: JSON.stringify(req.body) }).returningAll().executeTakeFirstOrThrow();

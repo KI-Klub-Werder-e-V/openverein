@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { startAuthentication } from '@simplewebauthn/browser';
 import type { Me } from '../../shared/auth.ts';
 import { AuthLayout } from '../components/AuthLayout.tsx';
 import { Field } from '../components/Field.tsx';
@@ -66,6 +67,21 @@ export function Login() {
     }
   }
 
+  async function loginWithPasskey(forTicket?: string) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const optionsJSON = await api('/auth/passkey/options', { method: 'POST', body: forTicket ? { ticket: forTicket } : {} });
+      const response = await startAuthentication({ optionsJSON: optionsJSON as Parameters<typeof startAuthentication>[0]['optionsJSON'] });
+      setMe(await api<Me>('/auth/passkey/verify', { method: 'POST', body: forTicket ? { ticket: forTicket, response } : { response } }));
+    } catch (err) {
+      if (err instanceof ApiError && err.problem.type.endsWith('/ticket-expired')) setTicket(undefined);
+      setError(err instanceof ApiError ? err.problem.title : 'Die Anmeldung mit Passkey wurde abgebrochen.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (forgot) {
     return (
       <AuthLayout>
@@ -91,11 +107,12 @@ export function Login() {
     return (
       <AuthLayout>
         <h1>Bestätigen</h1>
-        <p>Gib den Code aus Deiner Authenticator-App ein. Ohne Handy geht auch einer Deiner Wiederherstellungscodes.</p>
+        <p>Bestätige mit Deinem Passkey oder gib den Code aus Deiner Authenticator-App ein. Ohne Handy geht auch einer Deiner Wiederherstellungscodes.</p>
         <form className="form" onSubmit={submit} noValidate>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           <Field label="Code" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus required />
           <button className="btn btn-primary btn-block" aria-busy={busy} disabled={busy}>Anmelden</button>
+          <button type="button" className="btn btn-block" disabled={busy} onClick={() => void loginWithPasskey(ticket)}>Mit Passkey bestätigen</button>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => { setTicket(undefined); setError(undefined); }}>Zurück</button>
         </form>
       </AuthLayout>
@@ -111,18 +128,17 @@ export function Login() {
           Demo-Zugang: <strong>{cfg.demoLogin.email}</strong> mit Passwort <strong>{cfg.demoLogin.password}</strong>. Alle Daten sind erfunden und werden regelmäßig zurückgesetzt.
         </div>
       )}
-      <form className="form" onSubmit={submit} noValidate>
+      <form key={cfg?.demoLogin ? 'demo' : 'plain'} className="form" onSubmit={submit} noValidate>
         {error && <div className="alert alert-error" role="alert">{error}</div>}
         <Field label="E-Mail" name="email" type="email" autoComplete="username" required defaultValue={cfg?.demoLogin?.email} />
         <Field label="Passwort" name="password" type="password" autoComplete="current-password" required defaultValue={cfg?.demoLogin?.password} />
         <button className="btn btn-primary btn-block" aria-busy={busy} disabled={busy}>Anmelden</button>
         {!cfg?.demoLogin && <button type="button" className="btn btn-ghost btn-block" onClick={() => { setForgot('ask'); setError(undefined); }}>Passwort vergessen?</button>}
       </form>
+      <p className="meta auth-or">oder</p>
+      <button type="button" className="btn btn-block" disabled={busy} onClick={() => void loginWithPasskey()}>Mit Passkey anmelden</button>
       {oidc.data?.enabled && (
-        <>
-          <p className="meta auth-or">oder</p>
-          <a className="btn btn-block" href={`/api/v1/auth/oidc/start${weiter ? `?weiter=${encodeURIComponent(weiter)}` : ''}`}>Mit {oidc.data.label} anmelden</a>
-        </>
+        <a className="btn btn-block" style={{ marginTop: 'var(--s-3)' }} href={`/api/v1/auth/oidc/start${weiter ? `?weiter=${encodeURIComponent(weiter)}` : ''}`}>Mit {oidc.data.label} anmelden</a>
       )}
     </AuthLayout>
   );

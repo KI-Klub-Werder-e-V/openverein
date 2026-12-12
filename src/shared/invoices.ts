@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { cents } from './fees.ts';
+import { patchOf } from './patch.ts';
 
 export const INVOICE_STATUS_LABEL = {
   draft: 'Entwurf',
@@ -37,7 +38,7 @@ export const invoiceCreate = z.object({
   closingText: z.string().trim().max(2000).nullish(),
   lines: z.array(lineInput).min(1, 'Mindestens eine Position.').max(200),
 });
-export const invoicePatch = invoiceCreate.omit({ memberId: true }).partial();
+export const invoicePatch = patchOf(invoiceCreate.omit({ memberId: true }));
 
 export const invoiceLine = z.object({ id: z.uuid(), position: z.number(), text: z.string(), quantity: z.number(), unitCents: z.number(), totalCents: z.number(), taxRate: z.number(), periodStart: z.string().nullable(), periodEnd: z.string().nullable() });
 export const allocationDto = z.object({ id: z.uuid(), amountCents: z.number(), bookedOn: z.string(), method: z.string(), note: z.string().nullable(), status: z.enum(['confirmed', 'reversed']) });
@@ -91,7 +92,7 @@ export const invoiceQuery = z.object({
 export const paymentInput = z.object({
   amountCents: cents.refine((c) => c > 0, 'Betrag muss größer als 0 sein.'),
   bookedOn: z.iso.date(),
-  method: z.enum(['cash', 'transfer', 'direct_debit', 'other']),
+  method: z.enum(['cash', 'transfer', 'direct_debit', 'other', 'paypal']),
   note: z.string().trim().max(200).nullish(),
 });
 

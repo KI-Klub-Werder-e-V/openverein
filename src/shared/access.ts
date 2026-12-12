@@ -97,6 +97,8 @@ export const ACTION_LABEL: Record<string, string> = {
   'person.exported': 'Auskunft erstellt',
   'person.created': 'Person angelegt',
   'organization.update': 'Vereinsdaten geändert',
+  'organization.logo_set': 'Vereinslogo hochgeladen',
+  'organization.logo_deleted': 'Vereinslogo entfernt',
   'auth.login': 'Angemeldet',
   'auth.login_failed': 'Anmeldung fehlgeschlagen',
   'auth.login_locked': 'Anmeldung gesperrt',
@@ -115,6 +117,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'member.export': 'Liste exportiert',
   'member.bulk.add_to_group': 'Sammelaktion: Gruppe hinzugefügt',
   'member.bulk.end_group': 'Sammelaktion: Gruppe beendet',
+  'member.bulk.assign_fee': 'Sammelaktion: Beitrag zugeordnet',
   'group.created': 'Gruppe angelegt',
   'group.updated': 'Gruppe geändert',
   'group.archived': 'Gruppe archiviert',
@@ -158,6 +161,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'invoice.dunning_hold': 'Mahnpause gesetzt',
   'invoice.issued': 'Rechnung ausgestellt',
   'invoice.payment': 'Zahlung erfasst',
+  'invoice.paypal_unallocated': 'PayPal-Zahlung ohne offene Rechnung (erstatten)',
   'invoice.payment_reversed': 'Zahlung zurückgenommen',
   'invoice.written_off': 'Ausgebucht',
   'mandate.created': 'SEPA-Mandat erfasst',
@@ -178,4 +182,33 @@ export const ACTION_LABEL: Record<string, string> = {
   'police_check.deleted': 'Führungszeugnis-Einsicht gelöscht',
   'police_check.expired': 'Führungszeugnis-Einsichten gelöscht (Frist § 72a)',
   'police_check.settings': 'Gültigkeit Führungszeugnis geändert',
+  // Zweiter Faktor und Anmeldewege: ohne Label zeigt das Protokoll die rohe Kennung.
+  'auth.totp_enabled': 'Zweiten Faktor eingerichtet',
+  'auth.totp_failed': 'Code falsch',
+  'auth.totp_reset': 'Zweiten Faktor zurückgesetzt',
+  'auth.passkey_registered': 'Passkey eingerichtet',
+  'auth.passkey_removed': 'Passkey entfernt',
+  'auth.login_recovery_code': 'Angemeldet mit Wiederherstellungscode',
+  'auth.step_up': 'Kritische Aktion bestätigt',
+  'auth.step_up_recovery_code': 'Kritische Aktion mit Wiederherstellungscode bestätigt',
+  'auth.step_up_failed': 'Bestätigung fehlgeschlagen',
+  'auth.sessions_revoked': 'Anmeldungen beendet',
+  'auth.login_oidc': 'Angemeldet über das Vereins-Konto',
+  'auth.login_oidc_mfa': 'Angemeldet über das Vereins-Konto, zweiter Faktor vom Anbieter',
+  'auth.oidc_linked': 'Vereins-Konto verknüpft',
+  'auth.oidc_refused': 'Anmeldung über das Vereins-Konto abgelehnt',
+  'settings.oidc': 'Anmeldung über das Vereins-Konto geändert',
+  'settings.paypal': 'PayPal-Zugang geändert',
 };
+
+/** "Kassenwart" → "Kassenwart (Kopie)", then "(Kopie 2)", …: a copy of a copy does not stack suffixes. */
+export function copyName(name: string, roles: { name: string }[]) {
+  const base = name.replace(/ \(Kopie(?: \d+)?\)$/, '');
+  const taken = new Set(roles.map((r) => r.name));
+  for (let n = 1; ; n++) {
+    const suffix = ` (Kopie${n === 1 ? '' : ` ${n}`})`;
+    // Role names are at most 80 characters.
+    const candidate = base.slice(0, 80 - suffix.length).trimEnd() + suffix;
+    if (!taken.has(candidate)) return candidate;
+  }
+}

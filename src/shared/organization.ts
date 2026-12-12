@@ -1,6 +1,8 @@
 import { isValidBic, isValidCreditorId, isValidIban, normalizeIban } from './iban.ts';
 import { z } from 'zod';
 
+export const MANDATE_SIGNATURE = ['off', 'optional', 'required'] as const;
+
 export const organization = z.object({
   id: z.uuid(),
   /** send back as If-Match when changing (412 when someone changed it meanwhile) */
@@ -29,6 +31,7 @@ export const organization = z.object({
   remittanceTemplate: z.string(),
   birthdayGreetings: z.enum(['off', 'round', 'all']),
   anniversaryGreetings: z.boolean(),
+  portalMagicLink: z.boolean(),
   invoiceCoverTemplate: z.string().nullable(),
   invoiceClosingTemplate: z.string().nullable(),
   portalFeatures: z.record(z.string(), z.boolean()),
@@ -38,6 +41,8 @@ export const organization = z.object({
   mailPerMinute: z.number(),
   mailPausedReason: z.string().nullable(),
   electronicMandatesAgreed: z.boolean(),
+  /** drawn signature for the SEPA mandate in the online application */
+  mandateSignature: z.enum(MANDATE_SIGNATURE),
   joinRule: z.enum(['application_date', 'acceptance_date', 'month_first', 'next_month_first']),
   vatId: z.string().nullable(),
   taxNumber: z.string().nullable(),
@@ -48,6 +53,9 @@ export const organization = z.object({
   /** club colours as #rrggbb; null = OpenVerein default */
   brandPrimary: z.string().nullable(),
   brandSecondary: z.string().nullable(),
+  /** shown instead of "OpenVerein" on sign-in pages, in the portal and in window titles; null = club name */
+  portalName: z.string().nullable(),
+  hasLogo: z.boolean(),
 });
 export type Organization = z.infer<typeof organization>;
 
@@ -91,11 +99,13 @@ export const organizationPatch = z.object({
   invoiceClosingTemplate: z.string().trim().max(2000).nullish().transform((v) => v || null).optional(),
   birthdayGreetings: z.enum(['off', 'round', 'all']).optional(),
   anniversaryGreetings: z.boolean().optional(),
+  portalMagicLink: z.boolean().optional(),
   remittanceTemplate: z.string().trim().min(1).max(140).refine((t) => [...t.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].every((m) => m[1]! in REMITTANCE_PLACEHOLDERS), 'Unbekannter Platzhalter. Erlaubt: {{rechnungsnummer}}, {{mitgliedsnummer}}, {{zeitraum}}, {{verein}}.').optional(),
   mailFromName: optText(100),
   mailFromAddress: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254).nullish().or(z.literal('').transform(() => null)).optional(),
   mailPerMinute: z.number().int().min(1).max(1000).optional(),
   electronicMandatesAgreed: z.boolean().optional(),
+  mandateSignature: z.enum(MANDATE_SIGNATURE).optional(),
   joinRule: z.enum(['application_date', 'acceptance_date', 'month_first', 'next_month_first']).optional(),
   vatId: z.preprocess((v) => (typeof v === 'string' ? v.replace(/\s+/g, '').toUpperCase() : v), z.string().regex(/^[A-Z]{2}[A-Z0-9]{2,13}$/, 'Format: Länderkürzel und Nummer, z. B. DE123456789.').nullish().or(z.literal('').transform(() => null))).optional(),
   taxNumber: optText(30),
@@ -105,6 +115,7 @@ export const organizationPatch = z.object({
   einvoiceContactPhone: optText(40),
   brandPrimary: brandColor(BRAND_INK.primary),
   brandSecondary: brandColor(BRAND_INK.secondary),
+  portalName: optText(60),
   mailReplyTo: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254).nullish().or(z.literal('').transform(() => null)).optional(),
   creditorId: z.preprocess((v) => (typeof v === 'string' ? v.replace(/\s+/g, '').toUpperCase() : v), z.string().max(35).nullish().transform((v) => (v === '' ? null : v)).refine((v) => !v || isValidCreditorId(v), 'Diese Gläubiger-ID ist nicht gültig (Prüfziffer).')).optional(),
   dunningLevels: z
@@ -130,14 +141,16 @@ export const PORTAL_FEATURES = {
   mandate: 'Lastschriftmandat anzeigen',
   documents: 'Dokumente ansehen',
   expenses: 'Auslagen einreichen',
+  events: 'Termine ansehen',
   agents: 'Agenten-Tokens',
   resignation: 'Kündigen',
   contact: 'Kontakt zum Verein anzeigen',
+  directory: 'Mitgliederverzeichnis',
 } as const;
 export type PortalFeature = keyof typeof PORTAL_FEATURES;
 export const PORTAL_FEATURE_KEYS = Object.keys(PORTAL_FEATURES) as [PortalFeature, ...PortalFeature[]];
-/** The club setting when it has never been touched. On by default, except agent tokens: handing portal access to an AI agent is off until the club turns it on. */
-export const PORTAL_FEATURE_DEFAULTS: Record<PortalFeature, boolean> = { profile: true, profilePage: true, bank: true, invoices: true, mandate: true, documents: true, expenses: true, agents: false, resignation: true, contact: true };
+/** The club setting when it has never been touched. On by default, except agent tokens (portal access for an AI agent) and the member directory (shows members to each other): both stay off until the club turns them on. */
+export const PORTAL_FEATURE_DEFAULTS: Record<PortalFeature, boolean> = { profile: true, profilePage: true, bank: true, invoices: true, mandate: true, documents: true, expenses: true, events: true, agents: false, resignation: true, contact: true, directory: false };
 export const portalFeatures = z.object(Object.fromEntries(PORTAL_FEATURE_KEYS.map((k) => [k, z.boolean()])) as Record<PortalFeature, z.ZodBoolean>);
 export const portalOverrides = z.partialRecord(z.enum(PORTAL_FEATURE_KEYS), z.enum(['allow', 'deny']));
 

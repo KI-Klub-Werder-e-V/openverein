@@ -11,10 +11,16 @@ import { destroySession, insertSession, requireActor, setSessionCookie, sha256 }
 import type { AppUser, Db } from '../db.ts';
 import { Problem } from '../http/problem.ts';
 import { blindIndex, decrypt, encrypt } from '../crypto.ts';
-import { level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
+import { type Actor, level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
 import { newSecret, otpauthUri, recoveryCodes, verifyCode } from '../auth/totp.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { baseUrlOf } from '../tenant.ts';
+import { authenticationOptions, registrationOptions, verifyAssertion, verifyRegistration } from '../auth/webauthn.ts';
+
+// WebAuthn responses carry nested fields the client must round-trip verbatim; keep unknown keys (only `id` is read server-side).
+const webauthnResponse = z.looseObject({ id: z.string() });
+// Option objects are passed straight to the browser; validate loosely so no field is stripped.
+const webauthnOptions = z.looseObject({ challenge: z.string() });
 
 const MAX_FAILS = 5;
 const RESET_MINUTES = 60;
@@ -23,7 +29,7 @@ const dummyHash = await hashPassword('openverein-timing-equaliser');
 const invalidCredentials = () => new Problem(401, 'invalid-credentials', 'E-Mail oder Passwort stimmen nicht.');
 const publicRoute = { security: [] };
 
-async function meOf(db: Db, user: AppUser, grants?: Grant[]) {
+async function meOf(db: Db, user: AppUser, grants?: Grant[], session?: Actor['mfa']) {
   const org = await db.selectFrom('organization').selectAll().where('id', '=', user.organization_id).executeTakeFirstOrThrow();
   const g = grants ?? (await loadGrants(db, user.id));
   const actor = { kind: 'user' as const, id: user.id, userId: user.id, name: user.name, organizationId: org.id, grants: g };
@@ -31,11 +37,12 @@ async function meOf(db: Db, user: AppUser, grants?: Grant[]) {
     id: user.id,
     name: user.name,
     email: user.email,
-    organization: { id: org.id, name: org.name, isDemo: org.is_demo, brandPrimary: org.brand_primary, brandSecondary: org.brand_secondary },
+    organization: { id: org.id, name: org.name, isDemo: org.is_demo, brandPrimary: config.demoMode ? null : org.brand_primary, brandSecondary: config.demoMode ? null : org.brand_secondary },
     permissions: Object.fromEntries(MODULES.map((m) => [m, level(actor, m)])),
     roles: g.map((x) => x.roleName),
     restricted: [...restrictedFields(actor)],
-    mfa: { required: !config.demoMode && !org.is_demo && mfaRequired(g), enrolled: config.demoMode || org.is_demo || !!user.totp_enabled_at },
+    // This session's second factor may come from the identity provider (#140) instead of TOTP or a passkey.
+    mfa: { required: !config.demoMode && !org.is_demo && mfaRequired(g), enrolled: config.demoMode || org.is_demo || !!user.totp_enabled_at || user.passkey_count > 0 || !!session?.oidc, oidc: !!session?.oidc, totp: !!user.totp_enabled_at, passkey: user.passkey_count > 0 },
     overviewLayout: user.overview_layout as { order: string[]; hidden: string[] },
   };
 }
@@ -53,18 +60,30 @@ function userOfTicket(ticket: string) {
 
 /** Checks a TOTP code (no replay of the same step) or burns a recovery code. Returns what matched. */
 export async function checkSecondFactor(tx: Db, user: AppUser, code: string): Promise<'totp' | 'recovery' | null> {
-  if (!user.totp_secret_encrypted || !user.totp_enabled_at) return null;
+  // Six digits are a code from the authenticator app, so they need TOTP set up. Recovery codes never look like
+  // that (letters, and always "abcd-efgh-jkmn"), so the shape alone tells the two apart.
   if (/^\d{6}$/.test(code)) {
+    if (!user.totp_secret_encrypted || !user.totp_enabled_at) return null;
     const step = verifyCode(decrypt(user.totp_secret_encrypted), code);
     if (step === null || (user.totp_last_step !== null && step <= user.totp_last_step)) return null;
     await tx.updateTable('app_user').set({ totp_last_step: step }).where('id', '=', user.id).execute();
     return 'totp';
   }
+  // The first second factor of any kind hands out recovery codes, a passkey included: they stay usable
+  // without TOTP, otherwise a passkey-only account that loses its device would be locked out.
   const r = await tx.updateTable('totp_recovery_code').set({ used_at: new Date() }).where('user_id', '=', user.id).where('code_hash', '=', blindIndex(`recovery:${code.toLowerCase()}`)).where('used_at', 'is', null).returning('id').executeTakeFirst();
   return r ? 'recovery' : null;
 }
 
 export const userActor = (u: AppUser) => ({ userId: u.id, name: u.name });
+
+/** A short, human-readable name for a newly registered passkey, from the browser's user agent. */
+function deviceLabel(ua?: string) {
+  if (!ua) return 'Passkey';
+  const browser = /Firefox/.test(ua) ? 'Firefox' : /Edg\//.test(ua) ? 'Edge' : /Chrome/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'Browser';
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return [browser, os].filter(Boolean).join(' · ') || 'Passkey';
+}
 
 export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
@@ -131,8 +150,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           await audit(tx, user.organization_id, null, { action: locked ? 'auth.login_locked' : 'auth.login_failed', entityType: 'app_user', entityId: user.id });
           return null;
         }
-        // With a second factor the password alone opens nothing; the counter resets only after the code.
-        if (user.totp_enabled_at && !config.demoMode) return { user, ticket: ticketFor(user.id), token: null };
+        // With a second factor the password alone opens nothing; the counter resets only after the code or passkey.
+        if ((user.totp_enabled_at || user.passkey_count > 0) && !config.demoMode) return { user, ticket: ticketFor(user.id), token: null };
         await tx.updateTable('app_user').set({ failed_logins: 0, locked_until: null, last_login_at: new Date() }).where('id', '=', user.id).execute();
         await audit(tx, user.organization_id, userActor(user), { action: 'auth.login', entityType: 'app_user', entityId: user.id });
         return { user, ticket: null, token: await insertSession(tx, user.id, req.headers['user-agent']) };
@@ -210,7 +229,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       await tx.deleteFrom('session').where('user_id', '=', user.id).where('token_hash', '!=', currentSession(req)).execute();
       await tx.deleteFrom('totp_recovery_code').where('user_id', '=', user.id).execute();
       await tx.insertInto('totp_recovery_code').values(codes.map((c) => ({ user_id: user.id, code_hash: blindIndex(`recovery:${c}`) }))).execute();
-      await tx.updateTable('session').set({ mfa_at: new Date() }).where('token_hash', '=', currentSession(req)).execute();
+      await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.totp_enabled', entityType: 'app_user', entityId: user.id });
     });
     return { recoveryCodes: codes };
@@ -225,7 +244,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       await audit(tx, actor.organizationId, actor, { action: used ? `auth.step_up${used === 'recovery' ? '_recovery_code' : ''}` : 'auth.step_up_failed', entityType: 'app_user', entityId: user.id });
       if (used) {
         await tx.updateTable('app_user').set({ failed_logins: 0 }).where('id', '=', user.id).execute();
-        await tx.updateTable('session').set({ mfa_at: new Date() }).where('token_hash', '=', currentSession(req)).execute();
+        await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
         return 'ok' as const;
       }
       // Wrong codes count like wrong sign-ins: a stolen session cannot guess its way to critical actions.
@@ -243,10 +262,141 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     return { ok: true };
   });
 
+  // ---------- Passkeys (WebAuthn/FIDO2) ----------
+
+  app.post('/auth/passkeys/register/options', { ...limited, schema: { tags: ['auth'], summary: 'Passkey-Registrierung beginnen (Optionen für die Browser-API). Beim ersten Mal mit Passwort, sonst Step-up.', body: z.object({ password: z.string().max(128).optional() }).optional(), response: { 200: webauthnOptions } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePerson(actor);
+    // A first second factor is confirmed with the password; adding another needs a fresh second factor.
+    if (actor.mfa?.enrolled) requireStepUp(actor);
+    else {
+      const row = await db.selectFrom('app_user').select('password_hash').where('id', '=', actor.id).executeTakeFirstOrThrow();
+      if (!row.password_hash || !req.body?.password || !(await verifyPassword(row.password_hash, req.body.password))) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'password', message: 'Bitte bestätige mit Deinem Passwort.' }] });
+    }
+    const user = await db.selectFrom('app_user').select(['id', 'email', 'name']).where('id', '=', actor.id).executeTakeFirstOrThrow();
+    return registrationOptions(db, req, reply, user);
+  });
+
+  app.post('/auth/passkeys/register/verify', { ...limited, schema: { tags: ['auth'], summary: 'Passkey-Registrierung abschließen; beim ersten zweiten Faktor zehn Wiederherstellungscodes', body: z.object({ response: webauthnResponse, label: z.string().trim().max(60).optional() }), response: { 200: z.object({ recoveryCodes: z.array(z.string()).optional() }) } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePerson(actor);
+    const reg = await verifyRegistration(db, req, reply, actor.id, req.body.response);
+    if (!reg) throw new Problem(400, 'invalid-passkey', 'Der Passkey konnte nicht bestätigt werden. Bitte versuch es noch einmal.');
+    const codes = await db.transaction().execute(async (tx) => {
+      const user = await tx.selectFrom('app_user').selectAll().where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow();
+      const hadSecondFactor = !!user.totp_enabled_at || user.passkey_count > 0;
+      await tx
+        .insertInto('webauthn_credential')
+        .values({ user_id: actor.id, credential_id: reg.credential_id, public_key: reg.public_key, counter: reg.counter, transports: reg.transports, backed_up: reg.backed_up, device_label: req.body.label || deviceLabel(req.headers['user-agent']) })
+        .execute();
+      await tx.updateTable('app_user').set({ passkey_count: user.passkey_count + 1 }).where('id', '=', actor.id).execute();
+      // The first second factor of any kind hands out ten recovery codes, just like TOTP setup.
+      let out: string[] | undefined;
+      if (!hadSecondFactor) {
+        // As with TOTP setup: sessions that only ever passed the password end here.
+        await tx.deleteFrom('session').where('user_id', '=', actor.id).where('token_hash', '!=', currentSession(req)).execute();
+        out = recoveryCodes();
+        await tx.deleteFrom('totp_recovery_code').where('user_id', '=', actor.id).execute();
+        await tx.insertInto('totp_recovery_code').values(out.map((c) => ({ user_id: actor.id, code_hash: blindIndex(`recovery:${c}`) }))).execute();
+      }
+      // They just proved a passkey: this session counts as freshly confirmed.
+      await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'auth.passkey_registered', entityType: 'app_user', entityId: actor.id });
+      return out;
+    });
+    return { recoveryCodes: codes };
+  });
+
+  app.get('/auth/passkeys', { schema: { tags: ['auth'], summary: 'Meine Passkeys', response: { 200: z.array(z.object({ id: z.string(), label: z.string().nullable(), createdAt: z.string(), lastUsedAt: z.string().nullable() })) } } }, async (req) => {
+    const actor = requireActor(req);
+    if (actor.kind !== 'user' || actor.via) return [];
+    const rows = await db.selectFrom('webauthn_credential').select(['id', 'device_label', 'created_at', 'last_used_at']).where('user_id', '=', actor.id).orderBy('created_at', 'desc').execute();
+    return rows.map((r) => ({ id: r.id, label: r.device_label, createdAt: r.created_at.toISOString(), lastUsedAt: r.last_used_at?.toISOString() ?? null }));
+  });
+
+  app.delete('/auth/passkeys/:id', { ...limited, schema: { tags: ['auth'], summary: 'Passkey entfernen (braucht einen frischen zweiten Faktor)', params: z.object({ id: z.uuid() }), response: { 204: z.null() } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePerson(actor);
+    requireStepUp(actor);
+    await db.transaction().execute(async (tx) => {
+      const user = await tx.selectFrom('app_user').select(['passkey_count', 'totp_enabled_at']).where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow();
+      const del = await tx.deleteFrom('webauthn_credential').where('id', '=', req.params.id).where('user_id', '=', actor.id).returning('id').executeTakeFirst();
+      if (!del) throw new Problem(404, 'not-found', 'Diesen Passkey gibt es nicht.');
+      await tx.updateTable('app_user').set({ passkey_count: Math.max(0, user.passkey_count - 1) }).where('id', '=', actor.id).execute();
+      // The last second factor gone: its recovery codes go too (a new factor hands out new ones).
+      if (user.passkey_count <= 1 && !user.totp_enabled_at) await tx.deleteFrom('totp_recovery_code').where('user_id', '=', actor.id).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'auth.passkey_removed', entityType: 'app_user', entityId: actor.id });
+    });
+    reply.status(204);
+    return null;
+  });
+
+  /** A failed passkey attempt on a known account, committed on its own so the error that follows cannot roll it back. */
+  async function auditPasskeyFailure(userId: string, action: 'auth.login_failed' | 'auth.step_up_failed', actor: Actor | null = null) {
+    const user = await db.selectFrom('app_user').select(['id', 'organization_id']).where('id', '=', userId).executeTakeFirst();
+    if (user) await db.transaction().execute((tx) => audit(tx, user.organization_id, actor, { action, entityType: 'app_user', entityId: user.id, diff: { method: [null, 'passkey'] } }));
+  }
+
+  app.post('/auth/passkey/options', { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Anmeldung per Passkey beginnen (passwortlos, oder nach dem Passwort mit Ticket)', body: z.object({ ticket: z.string().max(200).optional() }).optional(), response: { 200: webauthnOptions } } }, async (req, reply) => {
+    const userId = req.body?.ticket ? userOfTicket(req.body.ticket) : null;
+    if (req.body?.ticket && !userId) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
+    return authenticationOptions(db, req, reply, 'login', userId);
+  });
+
+  app.post('/auth/passkey/verify', { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Anmeldung per Passkey abschließen', body: z.object({ ticket: z.string().max(200).optional(), response: webauthnResponse }), response: { 200: me } } }, async (req, reply) => {
+    const expectedUserId = req.body.ticket ? (userOfTicket(req.body.ticket) ?? undefined) : undefined;
+    if (req.body.ticket && !expectedUserId) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
+    const verified = await verifyAssertion(db, req, reply, 'login', req.body.response, expectedUserId);
+    if (!verified) {
+      // A known account (after the password) gets the failure in its audit trail; an unknown credential names no one.
+      if (expectedUserId) await auditPasskeyFailure(expectedUserId, 'auth.login_failed');
+      throw new Problem(401, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
+    }
+    const outcome = await db.transaction().execute(async (tx) => {
+      const user = await tx.selectFrom('app_user').selectAll().where('id', '=', verified.userId).where('status', '=', 'active').forUpdate().executeTakeFirst();
+      if (!user) return null;
+      // Under the user lock (which an admin reset also takes): the passkey must still exist.
+      if (!(await tx.selectFrom('webauthn_credential').select('id').where('id', '=', verified.credentialId).executeTakeFirst())) return null;
+      // As with the password: an access signs in only on its own club's address.
+      if (config.multiTenant && (await tx.selectFrom('organization').select('hostname').where('id', '=', user.organization_id).executeTakeFirst())?.hostname !== req.hostname.toLowerCase().replace(/:\d+$/, '')) return null;
+      if (user.locked_until && user.locked_until > new Date()) throw new Problem(401, 'locked', 'Dieses Konto ist vorübergehend gesperrt. Bitte versuch es später erneut.');
+      await tx.updateTable('app_user').set({ failed_logins: 0, locked_until: null, last_login_at: new Date() }).where('id', '=', user.id).execute();
+      await audit(tx, user.organization_id, userActor(user), { action: 'auth.login', entityType: 'app_user', entityId: user.id });
+      return { user, token: await insertSession(tx, user.id, req.headers['user-agent'], true) };
+    });
+    if (!outcome) throw new Problem(401, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
+    setSessionCookie(reply, outcome.token);
+    return meOf(db, outcome.user);
+  });
+
+  app.post('/auth/step-up/passkey/options', { ...limited, schema: { tags: ['auth'], summary: 'Kritische Aktion per Passkey bestätigen: Optionen', body: z.object({}).optional(), response: { 200: webauthnOptions } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePerson(actor);
+    return authenticationOptions(db, req, reply, 'step_up', actor.id);
+  });
+
+  app.post('/auth/step-up/passkey/verify', { ...limited, schema: { tags: ['auth'], summary: 'Kritische Aktion per Passkey bestätigen (gilt zehn Minuten)', body: z.object({ response: webauthnResponse }), response: { 200: z.object({ ok: z.boolean() }) } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePerson(actor);
+    const verified = await verifyAssertion(db, req, reply, 'step_up', req.body.response, actor.id);
+    if (!verified) {
+      await auditPasskeyFailure(actor.id, 'auth.step_up_failed', actor);
+      throw new Problem(400, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
+    }
+    await db.transaction().execute(async (tx) => {
+      await tx.selectFrom('app_user').select('id').where('id', '=', actor.id).forUpdate().executeTakeFirst();
+      if (!(await tx.selectFrom('webauthn_credential').select('id').where('id', '=', verified.credentialId).executeTakeFirst())) throw new Problem(400, 'invalid-passkey', 'Der Passkey wurde nicht akzeptiert.');
+      await tx.updateTable('app_user').set({ failed_logins: 0 }).where('id', '=', actor.id).execute();
+      await tx.updateTable('session').set({ mfa_at: new Date(), mfa_oidc: false }).where('token_hash', '=', currentSession(req)).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'auth.step_up', entityType: 'app_user', entityId: actor.id });
+    });
+    return { ok: true };
+  });
+
   app.get('/auth/sessions', { schema: { tags: ['auth'], summary: 'Meine aktiven Anmeldungen', response: { 200: z.array(z.object({ id: z.string(), current: z.boolean(), userAgent: z.string().nullable(), createdAt: z.string(), lastSeenAt: z.string() })) } } }, async (req) => {
     const actor = requireActor(req);
     if (actor.kind !== 'user' || actor.via) return [];
-    const rows = await db.selectFrom('session').select(['token_hash', 'user_agent', 'created_at', 'last_seen_at']).where('user_id', '=', actor.id).where('expires_at', '>', new Date()).orderBy('last_seen_at', 'desc').execute();
+    const rows = await db.selectFrom('session').select(['token_hash', 'user_agent', 'created_at', 'last_seen_at']).where('user_id', '=', actor.id).where('expires_at', '>', new Date()).$if(!config.oidcTrustMfa, (qb) => qb.where('mfa_oidc', '=', false)).orderBy('last_seen_at', 'desc').execute();
     return rows.map((r) => ({ id: r.token_hash.slice(0, 12), current: r.token_hash === currentSession(req), userAgent: r.user_agent, createdAt: r.created_at.toISOString(), lastSeenAt: r.last_seen_at.toISOString() }));
   });
 
@@ -274,14 +424,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/auth/me', { schema: { tags: ['auth'], summary: 'Das angemeldete Konto mit seinen effektiven Rechten', response: { 200: me } } }, async (req) => {
     const actor = requireActor(req);
     if (actor.kind !== 'user') throw new Problem(400, 'not-a-user', 'API-Schlüssel haben kein Benutzerkonto.');
-    return meOf(db, await db.selectFrom('app_user').selectAll().where('id', '=', actor.id).executeTakeFirstOrThrow(), actor.grants);
+    return meOf(db, await db.selectFrom('app_user').selectAll().where('id', '=', actor.id).executeTakeFirstOrThrow(), actor.grants, actor.mfa);
   });
 
   app.put('/auth/me/overview', { schema: { tags: ['auth'], summary: 'Eigene Übersicht anordnen: Reihenfolge und ausgeblendete Abschnitte', body: overviewLayout, response: { 200: me } } }, async (req) => {
     const actor = requireActor(req);
     if (actor.kind !== 'user') throw new Problem(400, 'not-a-user', 'API-Schlüssel haben kein Benutzerkonto.');
     const u = await db.updateTable('app_user').set({ overview_layout: JSON.stringify({ order: [...new Set(req.body.order)], hidden: [...new Set(req.body.hidden)] }) }).where('id', '=', actor.id).returningAll().executeTakeFirstOrThrow();
-    return meOf(db, u, actor.grants);
+    return meOf(db, u, actor.grants, actor.mfa);
   });
 
   // ---------- Forgotten and changed passwords ----------

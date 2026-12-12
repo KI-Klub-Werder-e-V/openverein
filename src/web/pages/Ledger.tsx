@@ -20,7 +20,7 @@ export interface Account { id: string; number: string; name: string; kind: keyof
 export interface TaxRate { id: string; label: string; rateBp: number; validFrom: string; validTo: string | null }
 interface Entry { id: string; number: number; date: string; text: string; source: string; reversesNumber: number | null; reversedBy: number | null; createdBy: string | null; lines: { accountId: string; accountNumber: string; accountName: string; debitCents: number; creditCents: number; sphere: Sphere; costCenter: string | null; taxRate: string | null; text: string | null }[] }
 interface Euer { from: string; to: string; rows: { accountId: string; number: string; name: string; kind: 'income' | 'expense'; sphere: Sphere; netCents: number }[]; spheres: { sphere: Sphere; incomeCents: number; expenseCents: number; resultCents: number }[]; vat: { outputCents: number; inputCents: number }; totals: { incomeCents: number; expenseCents: number; resultCents: number }; warnings: { kind: string; message: string; href: string | null }[] }
-export interface Settings { bankAccountId: string | null; cashAccountId: string | null; feeAccountId: string | null; otherIncomeAccountId: string | null; dunningAccountId: string | null; lockDate: string | null; fiscalYearStartMonth: number; fiscalYearInUse: boolean; bankAccounts: { id: string; name: string; ibanLast4: string; ledgerAccountId: string | null }[] }
+export interface Settings { bankAccountId: string | null; cashAccountId: string | null; feeAccountId: string | null; otherIncomeAccountId: string | null; dunningAccountId: string | null; paypalAccountId: string | null; lockDate: string | null; fiscalYearStartMonth: number; fiscalYearInUse: boolean; bankAccounts: { id: string; name: string; ibanLast4: string; ledgerAccountId: string | null }[] }
 
 const SOURCE_LABEL: Record<string, string> = { manual: 'Buchung', allocation: 'Zahlung', allocation_reversal: 'Zahlung zurückgenommen', reversal: 'Storno', receipt: 'Beleg', import: 'Import', donation: 'Spende', opening: 'Anfangsbestand' };
 export const useAccounts = () => useQuery({ queryKey: ['ledger-accounts'], queryFn: () => api<Account[]>('/ledger/accounts') });
@@ -593,6 +593,13 @@ export function LedgerSettings({ me }: { me: Me }) {
         <dl className="facts">
           {pick('Bank (Standard)', 'bankAccountId', 'money')}
           {pick('Kasse (Barzahlungen)', 'cashAccountId', 'money')}
+          <dt>PayPal</dt>
+          <dd>
+            <select className="select" aria-label="PayPal" disabled={!canWrite} value={s.paypalAccountId ?? ''} onChange={(e) => void save({ paypalAccountId: e.target.value || null })}>
+              <option value="">wie Bank (Standard)</option>
+              {accounts.filter((a) => a.kind === 'money' && !a.retired).map((a) => <option key={a.id} value={a.id}>{a.number} {a.name}</option>)}
+            </select>
+          </dd>
           {pick('Mitgliedsbeiträge', 'feeAccountId', 'income')}
           {pick('Sonstige Rechnungen', 'otherIncomeAccountId', 'income')}
           {pick('Mahngebühren', 'dunningAccountId', 'income')}

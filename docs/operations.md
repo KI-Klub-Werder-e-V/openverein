@@ -64,7 +64,30 @@ Worauf Du achten musst:
 
 Eine bestehende Installation stellst Du um, indem Du `REVERSE_PROXY=external`, `APP_BIND_ADDRESS`, `APP_PORT` und `TRUST_PROXY` in `deploy/.env` einträgst, `docker stop` für den laufenden Caddy-Container ausführst und `./ovctl update` startest.
 
+### Ohne `ovctl` installiert? Übernehmen statt neu installieren
+
+Hast Du OpenVerein von Hand mit `docker compose up -d` aus `deploy/` gestartet, gibt es `deploy/.env` schon. `ovctl` übernimmt diese Installation mit ihren Daten. Installiere nicht neu: Eine frische Datenbank merkt sich den neuen `DATA_KEY`, und Deine Sicherung passt dann nicht mehr dazu.
+
+1. Prüfe, dass `deploy/.env` `DOMAIN`, `SMTP_URL`, `MAIL_FROM`, `POSTGRES_PASSWORD` und `DATA_KEY` enthält, und sichere vorher mit Deinen eigenen Mitteln.
+2. Mit vorhandenem Proxy: Trage `REVERSE_PROXY=external`, `APP_PORT`, `APP_BIND_ADDRESS` und `TRUST_PROXY` (siehe Tabelle oben) in `deploy/.env` ein.
+3. Hast Du den Stack unter einem eigenen Projektnamen gestartet (`docker compose ls` zeigt ihn), trage ihn als `COMPOSE_PROJECT_NAME` ein. Sonst findet `ovctl` Deine Container und Volumes nicht.
+4. `./ovctl doctor`, dann `./ovctl backup`. Ab jetzt laufen `backup`, `restore` und `update` wie nach `ovctl install`.
+
+`ovctl` liest nur `compose.yml` und `compose.external.yml`. Eigene Änderungen an diesen Dateien oder eine `compose.override.yml` nimmt es nicht mit, und `update` bricht ab, wenn `git pull` sie überschreiben würde.
+
 **DATA_KEY** in `deploy/.env` verschlüsselt die Bankdaten. Die Datenbank speichert einen Fingerabdruck davon. Ein Server, der mit einem anderen Schlüssel startet, hält mit „DATA_KEY passt nicht zu dieser Datenbank“ an, statt Bankdaten mit einem zweiten Schlüssel zu schreiben (zum Beispiel, wenn Du ein Backup auf einen neuen Server zurückspielst: Kopiere vorher den alten `DATA_KEY` in `deploy/.env`). Ohne den Schlüssel lassen sich die IBANs in einem Backup nicht lesen. Bewahre eine Kopie getrennt von den Backups auf (Passwortmanager, versiegelter Umschlag beim Vorstand), nicht auf derselben Festplatte.
+
+## Zweiter Faktor über den Identitätsanbieter (OIDC)
+
+Erzwingt der Identitätsanbieter des Vereins (zum Beispiel Rauthy, Keycloak, Authentik) schon Passkey oder MFA, kann eine OIDC-Anmeldung den TOTP-Code ersetzen. Trage dazu in `deploy/.env` ein und starte mit `./ovctl update` neu:
+
+- `OIDC_TRUST_MFA=true` schaltet es ein (Standard: aus).
+- `OIDC_MFA_AMR` nennt die Werte im `amr` des ID-Tokens, die als MFA gelten (Standard `mfa`, mehrere durch Komma getrennt). Nur ein genannter Wert zählt, nie eine Kombination: `amr` nennt Methoden, keine Anzahl von Faktoren (RFC 8176), und eine passwortlose Anmeldung per SMS-Code meldet etwa `otp` und `sms`. Nimm einen Wert wie `hwk` nur auf, wenn Dein Anbieter ihn ausschließlich nach MFA setzt. Mit `MULTI_TENANT` lässt sich `OIDC_TRUST_MFA` nicht einschalten.
+- `OIDC_MFA_ACR` nennt optional `acr`-Werte, die als MFA gelten.
+
+**Hast Du `OIDC_MFA_AMR` vor Dezember 2026 selbst gesetzt** (etwa `hwk,swk,otp`), prüfe den Wert: Früher zählte ein solcher Wert nur zusammen mit einer zweiten Methode, jetzt reicht er allein. Steht dort ein Wert wie `otp`, den Dein Anbieter auch ohne MFA setzt, entferne ihn. Das Update beendet einmalig alle Sitzungen, die sich auf die MFA des Anbieters gestützt haben.
+
+Fehlt der Nachweis im Token, verlangt OpenVerein weiter TOTP. Für kritische Aktionen zählt der Zeitpunkt der Anmeldung beim Anbieter (`auth_time`); ist er älter als zehn Minuten, meldet sich die Person dort neu an (`prompt=login`, `max_age=0`). Schalte es nur ein, wenn der Anbieter diese Werte wirklich nur nach MFA setzt: Die Einstellung gilt für alle Vereine der Installation, und schaltest Du sie wieder aus, enden beim Neustart alle Sitzungen, die sich darauf gestützt haben (auch solche, die gerade niemand nutzt); die Personen melden sich neu an und bestätigen mit TOTP.
 
 ## Sichern, zurückspielen, aktualisieren, prüfen
 

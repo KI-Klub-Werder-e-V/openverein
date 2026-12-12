@@ -1,5 +1,5 @@
 ## 1. Data
-- [x] 1.1 Migration 0118: journal source `opening`
+- [x] 1.1 Migration 0137: journal source `opening`
 
 ## 2. API
 - [x] 2.1 Service `postOpening` and shared 9000 account helper (DATEV import reuses it)

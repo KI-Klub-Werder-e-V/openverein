@@ -1,6 +1,6 @@
 ## 1. Server
 
-- [x] 1.1 Migration 0116: table `sepa_prenotification`, message kind `prenotifications`, template key `prenotification`
+- [x] 1.1 Migration 0136: table `sepa_prenotification`, message kind `prenotifications`, template key `prenotification`
 - [x] 1.2 Readiness and run checks accept a sent notice for the active mandate; refuse a date before the announced one
 - [x] 1.3 API `POST /prenotifications/send` and `POST /prenotifications/letters.pdf`; audit `invoice.prenotified`
 - [x] 1.4 Mail worker fills the notice placeholders; system template "Vorabankündigung"; PDF letter

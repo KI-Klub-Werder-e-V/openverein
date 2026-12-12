@@ -23,6 +23,8 @@ export function Setup() {
       const me = await api<Me>('/setup', { method: 'POST', body: Object.fromEntries(f) });
       qc.setQueryData(['me'], me);
       qc.setQueryData(['setup'], { needsSetup: false });
+      // The sign-in pages showed OpenVerein's own look until now.
+      await qc.invalidateQueries({ queryKey: ['branding'] });
       navigate('/');
     } catch (err) {
       if (err instanceof ApiError && err.problem.status === 409) {

@@ -176,8 +176,9 @@ export async function registerOAuth(app: FastifyInstance, db: Db) {
   const hidden = { schema: { hide: true }, onRequest: cors };
 
   const resourceMetadata = async (req: FastifyRequest) => {
-    const { base, resource } = await hostBase(db, req);
-    return { resource, authorization_servers: [base], scopes_supported: ACCESS_SCOPES, bearer_methods_supported: ['header'], resource_name: 'OpenVerein', resource_documentation: `${base}/api/docs` };
+    const { org, base, resource } = await hostBase(db, req);
+    const named = org && (await db.selectFrom('organization').select('portal_name').where('id', '=', org.id).executeTakeFirst());
+    return { resource, authorization_servers: [base], scopes_supported: ACCESS_SCOPES, bearer_methods_supported: ['header'], resource_name: named?.portal_name ?? 'OpenVerein', resource_documentation: `${base}/api/docs` };
   };
   app.get('/.well-known/oauth-protected-resource', hidden, resourceMetadata);
   app.get('/.well-known/oauth-protected-resource/mcp', hidden, resourceMetadata);

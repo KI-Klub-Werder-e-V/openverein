@@ -38,6 +38,14 @@ export async function getBlob(sha: string) {
   return bytes;
 }
 
+/** A replaced or removed photo or logo goes, unless something keeps it (legal hold); says whether it went. */
+export async function dropFile(tx: Db, fileId: string) {
+  const chain = await lockChain(tx, fileId);
+  if (!chain || deletionBlocker(chain, await orgToday(tx, chain[0]!.organization_id))) return false;
+  await deleteChain(tx, chain);
+  return true;
+}
+
 /**
  * Deletes temporary documents after 7 days (whole chains, never under hold or retention), then removes blobs no
  * file row points to. Blobs younger than an hour are kept, so an upload whose transaction has not committed yet is

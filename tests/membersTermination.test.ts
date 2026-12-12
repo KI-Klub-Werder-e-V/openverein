@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { processJobs } from '../src/server/jobs/worker.ts';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
@@ -193,6 +194,118 @@ describe('mass edit (M09)', () => {
     expect(dry.body.changes).toEqual([expect.objectContaining({ id: a, before: 'nicht in Fußball', after: 'in Fußball ab 04.12.2026' })]);
     expect(dry.body.skipped.map((s: { id: string }) => s.id)).toEqual([foreign]);
     expect(await ctx.db.selectFrom('group_membership').select('id').where('member_id', '=', a).execute()).toHaveLength(0);
+  });
+});
+
+describe('bulk fee assignment (#171)', () => {
+  const plan = async (name: string) => (await admin.post('/fee-plans', { name, version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } })).body.id as string;
+
+  it('assigns a main fee to many members, skips conflicts with a reason, audits each and can be undone', async () => {
+    const adults = await plan('Erwachsene');
+    const old = await plan('Alt');
+    const [a, b, c, d] = [await member('Becker'), await member('Braun'), await member('Clausen'), await member('Dorn')];
+    await admin.post(`/members/${d}/fee-assignments`, { feePlanId: old, validFrom: '2024-01-01' });
+
+    const dry = await admin.post('/members/bulk', { ids: [a, b, c, d], action: 'assign_fee', feePlanId: adults, date: '2027-01-01', dryRun: true });
+    expect(dry.status, JSON.stringify(dry.body)).toBe(200);
+    expect(dry.body.changes.map((x: { id: string }) => x.id)).toEqual([a, b, c]);
+    expect(dry.body.changes[0]).toMatchObject({ before: 'ohne diesen Beitrag', after: 'Erwachsene ab 01.01.2027' });
+    expect(dry.body.skipped).toEqual([{ id: d, reason: 'Hat zu diesem Datum schon einen Hauptbeitrag.' }]);
+    expect(await ctx.db.selectFrom('fee_assignment').select('id').where('fee_plan_id', '=', adults).execute()).toHaveLength(0);
+
+    const run = await admin.post('/members/bulk', { ids: [a, b, c, d], action: 'assign_fee', feePlanId: adults, date: '2027-01-01' });
+    expect(run.body.succeeded).toBe(3);
+    const rows = await ctx.db.selectFrom('fee_assignment').select(['member_id', 'is_main', 'valid_from', 'valid_to']).where('fee_plan_id', '=', adults).execute();
+    expect(rows).toHaveLength(3);
+    expect(rows.every((r) => r.is_main && r.valid_from === '2027-01-01' && r.valid_to === null)).toBe(true);
+    expect(await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'member.fee_assigned').where('entity_id', 'in', [a, b, c]).execute()).toHaveLength(3);
+
+    // Running it again changes nothing: everyone has the fee already.
+    const again = await admin.post('/members/bulk', { ids: [a, b, c], action: 'assign_fee', feePlanId: adults, date: '2027-06-01', dryRun: true });
+    expect(again.body.changes).toHaveLength(0);
+    expect(new Set(again.body.skipped.map((s: { reason: string }) => s.reason))).toEqual(new Set(['Hat diesen Beitrag zu diesem Datum schon.']));
+
+    // Undo deletes the new assignments by the ids the result names.
+    for (const x of run.body.changes) expect((await admin.del(`/fee-assignments/${x.from}`)).status).toBe(204);
+    expect(await ctx.db.selectFrom('fee_assignment').select('id').where('fee_plan_id', '=', adults).execute()).toHaveLength(0);
+  });
+
+  it('adds an extra fee next to a main fee, and refuses retired plans, missing fields and members without fee rights', async () => {
+    const fb = await group('Fußball', 'FB');
+    const adults = await plan('Erwachsene');
+    const extra = await plan('Hallennutzung');
+    const a = await member('Becker', [fb]);
+    await admin.post(`/members/${a}/fee-assignments`, { feePlanId: adults, validFrom: '2024-01-01' });
+
+    const run = await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: extra, isMain: false, date: '2027-01-01' });
+    expect(run.body.succeeded).toBe(1);
+    expect(run.body.changes[0].after).toBe('Hallennutzung (zusätzlich) ab 01.01.2027');
+
+    await admin.post(`/fee-plans/${extra}/retire`, {});
+    expect((await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: extra, isMain: false, date: '2028-01-01' })).status).toBe(409);
+    expect((await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', date: '2027-01-01' })).status).toBe(400);
+    expect((await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: adults })).status).toBe(400);
+    const lead = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Abteilungsleitung', [fb]) });
+    expect((await lead.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: adults, date: '2027-01-01', dryRun: true })).status).toBe(403);
+  });
+});
+
+describe('bulk fee assignment rights (#171)', () => {
+  const plan = async (name: string) => (await admin.post('/fee-plans', { name, version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } })).body.id as string;
+
+  it('lets the treasurer (members read, fees write) assign fees, but not change groups', async () => {
+    const fb = await group('Fußball', 'FB');
+    const adults = await plan('Erwachsene');
+    const a = await member('Becker');
+    const kasse = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Kassenwart') });
+    const run = await kasse.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: adults, date: '2027-01-01' });
+    expect(run.status, JSON.stringify(run.body)).toBe(200);
+    expect(run.body.succeeded).toBe(1);
+    expect((await kasse.post('/members/bulk', { ids: [a], action: 'add_to_group', groupId: fb, date: '2027-01-01', dryRun: true })).status).toBe(403);
+  });
+
+  it('refuses a fee writer without a second factor, and a plan of another club', async () => {
+    const adults = await plan('Erwachsene');
+    const a = await member('Becker');
+    const roles = (await admin.get('/roles')).body as { id: string; name: string }[];
+    const created = await admin.post('/users', { name: 'Ohne Faktor', email: 'ohne@example.org', grants: [{ roleId: roles.find((r) => r.name === 'Kassenwart')!.id, scopeGroupIds: null }] });
+    const res = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token: created.body.inviteToken, password: 'ein-sehr-langes-passwort' } });
+    const noTotp = client(ctx.app, { cookie: `ov_session=${res.cookies.find((c) => c.name === 'ov_session')!.value}` });
+    const refused = await noTotp.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: adults, date: '2027-01-01', dryRun: true });
+    expect(refused.status).toBe(403);
+    expect(refused.body.type).toContain('totp-required');
+
+    const org = await ctx.db.insertInto('organization').values({ name: 'Anderer Verein' } as never).returning('id').executeTakeFirstOrThrow();
+    const foreign = await ctx.db.insertInto('fee_plan').values({ organization_id: org.id, name: 'Fremd', line_text: 'Fremd' } as never).returning('id').executeTakeFirstOrThrow();
+    expect((await admin.post('/members/bulk', { ids: [a], action: 'assign_fee', feePlanId: foreign.id, date: '2027-01-01', dryRun: true })).status).toBe(404);
+  });
+
+  it('stops a queued assignment job when the second factor was reset meanwhile', async () => {
+    const adults = await plan('Erwachsene');
+    const person = await ctx.db.selectFrom('organization').select('id as organization_id').executeTakeFirstOrThrow();
+    const ids: string[] = [];
+    for (let i = 0; i < 101; i++) {
+      const p = await ctx.db.insertInto('person').values({ organization_id: person.organization_id, last_name: `Job${i}` } as never).returning('id').executeTakeFirstOrThrow();
+      ids.push((await ctx.db.insertInto('member').values({ organization_id: person.organization_id, person_id: p.id, membership_number: `J${i}`, status: 'active', join_date: '2024-01-01' }).returning('id').executeTakeFirstOrThrow()).id);
+    }
+    const kasse = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Kassenwart') });
+    const queued = await kasse.post('/members/bulk', { ids, action: 'assign_fee', feePlanId: adults, date: '2027-01-01' });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    await ctx.db.updateTable('app_user').set({ totp_enabled_at: null }).where('email', '=', 'kassenwart@example.org').execute();
+    await processJobs(ctx.db);
+    const job = await ctx.db.selectFrom('job').select(['status', 'error']).where('id', '=', queued.body.id).executeTakeFirstOrThrow();
+    expect(job.status).toBe('failed');
+    expect(await ctx.db.selectFrom('fee_assignment').select('id').where('fee_plan_id', '=', adults).execute()).toHaveLength(0);
+  });
+
+  it('treats an assignment ending on the start date as overlapping, one ending the day before as free', async () => {
+    const adults = await plan('Erwachsene');
+    const [a, b] = [await member('Becker'), await member('Braun')];
+    await admin.post(`/members/${a}/fee-assignments`, { feePlanId: adults, validFrom: '2024-01-01', validTo: '2026-12-31' });
+    await admin.post(`/members/${b}/fee-assignments`, { feePlanId: adults, validFrom: '2024-01-01', validTo: '2027-01-01' });
+    const run = await admin.post('/members/bulk', { ids: [a, b], action: 'assign_fee', feePlanId: adults, date: '2027-01-01' });
+    expect(run.body.changes.map((c: { id: string }) => c.id)).toEqual([a]);
+    expect(run.body.skipped.map((c: { id: string }) => c.id)).toEqual([b]);
   });
 });
 

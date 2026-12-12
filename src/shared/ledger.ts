@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { patchOf } from './patch.ts';
 
 export const SPHERES = ['ideell', 'vermoegen', 'zweck', 'wirtschaft'] as const;
 export const SPHERE_LABEL = { ideell: 'Ideeller Bereich', vermoegen: 'Vermögensverwaltung', zweck: 'Zweckbetrieb', wirtschaft: 'Wirtschaftlicher Geschäftsbetrieb' } as const;
@@ -18,7 +19,7 @@ export const accountInput = z.object({
   defaultSphere: sphere.default('ideell'),
   datevNumber: z.string().trim().regex(/^[0-9]{4,9}$/, '4 bis 9 Ziffern.').nullish().or(z.literal('').transform(() => null)),
 });
-export const accountPatch = accountInput.pick({ name: true, defaultSphere: true, datevNumber: true }).partial().extend({ hidden: z.boolean().optional(), retired: z.boolean().optional() });
+export const accountPatch = patchOf(accountInput.pick({ name: true, defaultSphere: true, datevNumber: true })).extend({ hidden: z.boolean().optional(), retired: z.boolean().optional() });
 
 export const taxRate = z.object({ id: z.uuid(), label: z.string(), rateBp: z.number(), validFrom: z.string(), validTo: z.string().nullable(), outputAccountId: z.uuid().nullable(), inputAccountId: z.uuid().nullable() });
 export const taxRateInput = z.object({
@@ -58,6 +59,8 @@ export const ledgerSettings = z.object({
   feeAccountId: z.uuid().nullable(),
   otherIncomeAccountId: z.uuid().nullable(),
   dunningAccountId: z.uuid().nullable(),
+  /** money account for PayPal payments (null = bank account) */
+  paypalAccountId: z.uuid().nullable(),
   lockDate: z.string().nullable(),
   /** month (1–12) the fiscal year starts in, on its first day */
   fiscalYearStartMonth: z.number().int().min(1).max(12),

@@ -2,12 +2,14 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { generate } from 'lean-qr';
 import { toSvgDataURL } from 'lean-qr/extras/svg';
+import { startRegistration } from '@simplewebauthn/browser';
 import type { Me } from '../../../shared/auth.ts';
 import { Field } from '../../components/Field.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
 interface Session { id: string; current: boolean; userAgent: string | null; createdAt: string; lastSeenAt: string }
+interface Passkey { id: string; label: string | null; createdAt: string; lastUsedAt: string | null }
 
 /** Own account: second factor, password and active sessions. */
 export function SecuritySettings({ me }: { me: Me }) {
@@ -45,6 +47,39 @@ export function SecuritySettings({ me }: { me: Me }) {
     const r = await api<{ revoked: number }>('/auth/sessions/revoke-others', { method: 'POST' });
     setNote(r.revoked ? `${r.revoked} andere Anmeldung${r.revoked === 1 ? '' : 'en'} beendet.` : 'Es gab keine anderen Anmeldungen.');
     await qc.invalidateQueries({ queryKey: ['sessions'] });
+  }
+
+  const passkeys = useQuery({ queryKey: ['passkeys'], queryFn: () => api<Passkey[]>('/auth/passkeys') });
+  const [pkBusy, setPkBusy] = useState(false);
+  const [pkAskPassword, setPkAskPassword] = useState(false);
+  async function addPasskey(password?: string) {
+    setError(undefined);
+    setPkBusy(true);
+    try {
+      const optionsJSON = await api('/auth/passkeys/register/options', { method: 'POST', body: password ? { password } : {} });
+      // May throw if the user cancels or the device has no authenticator.
+      const response = await startRegistration({ optionsJSON: optionsJSON as Parameters<typeof startRegistration>[0]['optionsJSON'] });
+      const r = await api<{ recoveryCodes?: string[] }>('/auth/passkeys/register/verify', { method: 'POST', body: { response } });
+      if (r.recoveryCodes) setCodes(r.recoveryCodes);
+      setPkAskPassword(false);
+      await qc.invalidateQueries({ queryKey: ['me'] });
+      await qc.invalidateQueries({ queryKey: ['passkeys'] });
+    } catch (err) {
+      if (err instanceof ApiError) setError(err);
+      else setNote('Die Anmeldung mit Passkey wurde abgebrochen oder von diesem Gerät nicht unterstützt.');
+    } finally {
+      setPkBusy(false);
+    }
+  }
+  async function removePasskey(id: string) {
+    setError(undefined);
+    try {
+      await api(`/auth/passkeys/${id}`, { method: 'DELETE' });
+      await qc.invalidateQueries({ queryKey: ['me'] });
+      await qc.invalidateQueries({ queryKey: ['passkeys'] });
+    } catch (err) {
+      if (err instanceof ApiError) setError(err);
+    }
   }
 
   return (
@@ -95,6 +130,30 @@ export function SecuritySettings({ me }: { me: Me }) {
       </section>
 
       <PasswordChange />
+      <section className="section" aria-labelledby="passkeys">
+        <h2 id="passkeys" style={{ marginBottom: 'var(--s-2)' }}>Passkeys</h2>
+        <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>
+          Ein Passkey meldet Dich mit Face ID, Fingerabdruck, Geräte-PIN oder einem Sicherheitsschlüssel an — ohne Code aus einer App. Er zählt als zweiter Faktor und erfüllt die Pflicht für Finanzrollen. Du kannst mehrere anlegen (z. B. Handy und Laptop).
+        </p>
+        {passkeys.data && passkeys.data.length > 0 && (
+          <ul className="timeline" style={{ maxWidth: 720, marginBottom: 'var(--s-4)' }}>
+            {passkeys.data.map((p) => (
+              <li key={p.id} style={{ gridTemplateColumns: '1fr auto', alignItems: 'center' }}>
+                <span>{p.label ?? 'Passkey'}<div className="meta">seit {new Date(p.createdAt).toLocaleDateString('de-DE')}{p.lastUsedAt ? ` · zuletzt ${new Date(p.lastUsedAt).toLocaleDateString('de-DE')}` : ' · noch nicht benutzt'}</div></span>
+                <button className="btn btn-ghost" onClick={() => void removePasskey(p.id)}>Entfernen</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {pkAskPassword ? (
+          <form className="inline-form" noValidate onSubmit={(e) => { e.preventDefault(); void addPasskey(String(new FormData(e.currentTarget).get('password') ?? '')); }}>
+            <Field label="Dein Passwort zur Bestätigung" name="password" type="password" autoComplete="current-password" autoFocus error={error?.fieldError('password')} />
+            <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary" aria-busy={pkBusy} disabled={pkBusy}>Weiter</button><button type="button" className="btn btn-ghost" onClick={() => setPkAskPassword(false)}>Abbrechen</button></div>
+          </form>
+        ) : (
+          <button className="btn" aria-busy={pkBusy} disabled={pkBusy} onClick={() => (me.mfa.enrolled ? void addPasskey() : setPkAskPassword(true))}>Passkey hinzufügen</button>
+        )}
+      </section>
 
       <section className="section" aria-labelledby="sess">
         <h2 id="sess">Angemeldet</h2>

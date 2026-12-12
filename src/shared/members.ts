@@ -1,4 +1,5 @@
 import { PAYMENT_METHODS } from './fees.ts';
+import { patchOf } from './patch.ts';
 import { z } from 'zod';
 
 export const MEMBER_STATUSES = ['applicant', 'future', 'active', 'resigned', 'former', 'rejected'] as const;
@@ -48,7 +49,7 @@ const personBase = z.object({
   vatId: z.preprocess((v) => (typeof v === 'string' ? v.replace(/\s+/g, '').toUpperCase() : v), z.string().regex(/^[A-Z]{2}[A-Z0-9]{2,13}$/, 'Format: Länderkürzel und Nummer, z. B. DE123456789.').nullish().or(z.literal('').transform(() => null))).optional(),
 });
 
-/** For create: with defaults. For patch, personBase.partial() keeps absent fields absent. */
+/** For create: with defaults. For patch, patchOf(personBase) keeps absent fields absent. */
 export const personFields = personBase.extend({
   kind: personBase.shape.kind.default('natural'),
   country: personBase.shape.country.default('DE'),
@@ -80,8 +81,7 @@ export const memberCreate = personFields
 export type MemberCreate = z.input<typeof memberCreate>;
 
 /** Status is not editable here; it only changes through the transition actions. */
-export const memberPatch = personBase
-  .partial()
+export const memberPatch = patchOf(personBase)
   .extend({
     joinDate: date.optional(),
     applicationDate: date.nullish(),
@@ -130,6 +130,14 @@ export const memberListItem = z.object({
   lastName: z.string().nullable(),
   companyName: z.string().nullable(),
   email: z.string().nullable().optional(),
+  /** optional list columns (#164); restricted fields are left out */
+  phone: z.string().nullable().optional(),
+  birthDate: z.string().nullable().optional(),
+  street: z.string().nullable().optional(),
+  postalCode: z.string().nullable().optional(),
+  country: z.string().nullable().optional(),
+  /** custom field values as display text, keyed by field id; sensitive fields only for club-wide readers */
+  custom: z.record(z.string(), z.string()).optional(),
   city: z.string().nullable(),
   joinDate: z.string().nullable(),
   exitDate: z.string().nullable(),
@@ -138,6 +146,8 @@ export const memberListItem = z.object({
   feePlan: z.string().nullable().optional(),
   paymentMethod: z.enum(PAYMENT_METHODS).optional(),
   mandate: z.enum(['active', 'none']).optional(),
+  /** masked IBAN of the active mandate (sepa:read, IBAN not restricted, second factor set up) */
+  ibanMasked: z.string().nullable().optional(),
   openCents: z.number().int().optional(),
 });
 export type MemberListItem = z.infer<typeof memberListItem>;
@@ -198,6 +208,8 @@ export const memberListQuery = z.object({
   email: z.enum(['present', 'missing', 'undeliverable']).optional(),
   /** open receivables (open or partly paid invoices) */
   openBalance: z.stringbool().optional(),
+  /** fee liability: 'active' (a recurring fee > 0 falls due today, after pauses and reductions), 'none' (beitragsfrei), or a fee plan id (members with a current assignment of that plan) */
+  fee: z.union([z.enum(['active', 'none']), z.uuid()]).optional(),
   /** one custom field filter: `<field id>:<value>` (text matches partly, others exactly) */
   cf: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:.{1,100}$/, 'Format: <Feld-ID>:<Wert>').optional(),
   sort: z.enum(['name', 'number', 'joinDate']).default('name'),
@@ -210,10 +222,14 @@ export const memberList = z.object({ items: z.array(memberListItem), total: z.nu
 export const bulkBody = z
   .object({
     ids: z.array(z.uuid()).min(1).max(5000),
-    action: z.enum(['add_to_group', 'end_group', 'set_payment_method']),
+    action: z.enum(['add_to_group', 'end_group', 'set_payment_method', 'assign_fee']),
     /** group actions */
     groupId: z.uuid().optional(),
+    /** group actions and assign_fee (valid from) */
     date: date.optional(),
+    /** assign_fee (needs fees:write): an active fee plan, as main fee unless isMain is false */
+    feePlanId: z.uuid().optional(),
+    isMain: z.boolean().optional(),
     /** set_payment_method (needs fees:write) */
     paymentMethod: z.enum(PAYMENT_METHODS).optional(),
     /** check everything and report the changes per member without writing (always inline) */
@@ -222,6 +238,9 @@ export const bulkBody = z
   .superRefine((b, ctx) => {
     if (b.action === 'set_payment_method') {
       if (!b.paymentMethod) ctx.addIssue({ code: 'custom', path: ['paymentMethod'], message: 'Pflichtfeld.' });
+    } else if (b.action === 'assign_fee') {
+      if (!b.feePlanId) ctx.addIssue({ code: 'custom', path: ['feePlanId'], message: 'Pflichtfeld.' });
+      if (!b.date) ctx.addIssue({ code: 'custom', path: ['date'], message: 'Pflichtfeld.' });
     } else {
       if (!b.groupId) ctx.addIssue({ code: 'custom', path: ['groupId'], message: 'Pflichtfeld.' });
       if (!b.date) ctx.addIssue({ code: 'custom', path: ['date'], message: 'Pflichtfeld.' });
@@ -230,7 +249,7 @@ export const bulkBody = z
 export const bulkResult = z.object({
   succeeded: z.number(),
   skipped: z.array(z.object({ id: z.string(), reason: z.string() })),
-  /** per changed member: before and after in words; `from` is the previous raw value for an undo */
+  /** per changed member: before and after in words; `from` is the previous raw value for an undo (assign_fee: the new assignment's id) */
   changes: z.array(z.object({ id: z.uuid(), name: z.string(), number: z.string(), before: z.string(), after: z.string(), from: z.string().nullable() })),
 });
 

@@ -1,14 +1,18 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Me } from '../../../shared/auth.ts';
-import { MANDATE_TARGETS, PRESETS, TARGETS, type MandateTarget, type Preset, type Target } from '../../../shared/import.ts';
+import { MANDATE_TARGETS, PRESETS, TARGETS, type CustomTarget, type MandateTarget, type Preset, type Target } from '../../../shared/import.ts';
 import { readXlsx, toCsv } from '../../../shared/xlsx.ts';
+import { useCustomFields } from '../../components/CustomFields.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
+/** Ziel einer Spalte: ein festes Feld oder ein eigenes Feld des Vereins. */
+type ColumnTarget = Target | MandateTarget | CustomTarget;
+
 interface Preview {
   headers: string[];
-  mapping: Record<string, Target | MandateTarget | null>;
+  mapping: Record<string, ColumnTarget | null>;
   unmapped: string[];
   rows: { line: number; action: 'create' | 'update' | 'skip' | 'error'; name: string; messages: string[] }[];
   counts: { create: number; update: number; skip: number; error: number };
@@ -71,10 +75,11 @@ export function ImportSettings({ me }: { me: Me }) {
   const canWrite = me.permissions.imports === 'write' && me.permissions.members === 'write' && (kind === 'members' || me.permissions.sepa === 'write');
   const [source, setSource] = useState('Campai');
   const runs = useQuery({ queryKey: ['imports'], queryFn: () => api<Run[]>('/imports') });
+  const fields = useCustomFields();
   const [file, setFile] = useState<{ name: string; content: string }>();
   const [preset, setPreset] = useState<Preset>('campai');
   const [matchKey, setMatchKey] = useState<keyof typeof MATCH>('number');
-  const [mapping, setMapping] = useState<Record<string, Target | MandateTarget | null>>();
+  const [mapping, setMapping] = useState<Record<string, ColumnTarget | null>>();
   const [headers, setHeaders] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview>();
   const [busy, setBusy] = useState(false);
@@ -84,6 +89,9 @@ export function ImportSettings({ me }: { me: Me }) {
 
   const body = () => (kind === 'mandates' ? { fileName: file!.name, content: file!.content, source, mapping, planHash: preview?.planHash } : { fileName: file!.name, content: file!.content, preset, matchKey, mapping, planHash: preview?.planHash });
   const targets: Record<string, { label: string }> = kind === 'mandates' ? MANDATE_TARGETS : TARGETS;
+  // Eigene Felder sind Importziele (`custom:<id>`). Sie stehen hier, weil kein Spaltenname auf sie passen muss:
+  // „Abteilung“ etwa erkennt der Vorschlag als Abteilungen, nicht als gleichnamiges eigenes Feld.
+  const customTargets = kind === 'members' ? (fields.data ?? []).filter((f) => !f.archived) : [];
   const switchKind = (k: typeof kind) => { setKind(k); setPreview(undefined); setMapping(undefined); setDone(undefined); setReport([]); };
   const [report, setReport] = useState<Preview['rows']>([]);
   // Any change after a dry run invalidates it: the import must run on exactly what was shown.
@@ -194,7 +202,7 @@ export function ImportSettings({ me }: { me: Me }) {
       {mapping && (
         <section className="section" aria-labelledby="map">
           <h2 id="map">Spalten</h2>
-          <p className="muted" style={{ marginBottom: 'var(--s-3)' }}>Erkannte Spalten sind zugeordnet. Prüf sie und wiederhole den Probelauf, wenn Du etwas änderst.</p>
+          <p className="muted" style={{ marginBottom: 'var(--s-3)' }}>Erkannte Spalten sind zugeordnet. Prüf sie und wiederhole den Probelauf, wenn Du etwas änderst.{!!customTargets.length && ' Unter „Eigene Felder“ stehen auch die Felder, die Du selbst angelegt hast.'}</p>
           <div className="table-wrap" style={{ maxWidth: 720 }}>
             <table className="table" aria-label="Spaltenzuordnung">
               <thead><tr><th scope="col">Spalte in der Datei</th><th scope="col">wird zu</th></tr></thead>
@@ -203,9 +211,14 @@ export function ImportSettings({ me }: { me: Me }) {
                   <tr key={h}>
                     <td>{h}</td>
                     <td>
-                      <select className="select" aria-label={`Ziel für ${h}`} value={mapping[h] ?? ''} onChange={(e) => { setMapping({ ...mapping, [h]: (e.target.value || null) as Target | MandateTarget | null }); invalidate(); }}>
+                      <select className="select" aria-label={`Ziel für ${h}`} value={mapping[h] ?? ''} onChange={(e) => { setMapping({ ...mapping, [h]: (e.target.value || null) as ColumnTarget | null }); invalidate(); }}>
                         <option value="">nicht übernehmen</option>
                         {Object.entries(targets).map(([t, v]) => <option key={t} value={t}>{v.label}</option>)}
+                        {!!customTargets.length && (
+                          <optgroup label="Eigene Felder">
+                            {customTargets.map((f) => <option key={f.id} value={`custom:${f.id}`}>{f.label}</option>)}
+                          </optgroup>
+                        )}
                       </select>
                     </td>
                   </tr>

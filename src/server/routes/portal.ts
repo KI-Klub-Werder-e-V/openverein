@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { email as emailSchema } from '../../shared/auth.ts';
 import { expenseClaimInput } from '../../shared/expenses.ts';
 import { formatDate, proposeExitDate } from '../../shared/dates.ts';
+import { ageOn } from '../../shared/applications.ts';
 import { isValidIban, normalizeIban } from '../../shared/iban.ts';
 import { postalCodeProblem } from '../../shared/members.ts';
 import { audit } from '../audit.ts';
@@ -21,20 +22,23 @@ import { blindIndex, encrypt } from '../crypto.ts';
 import { memberTokenCreate, personalToken, tokenCreated } from '../../shared/agents.ts';
 import { assertRoom, newToken, tokenList } from '../agents/tokens.ts';
 import { checkRequest, consentInput, consentView, decide, hostBase } from '../agents/oauth.ts';
-import type { ChangeField, Db } from '../db.ts';
-import { getBlob, putBlob } from '../files/store.ts';
-import { deleteChain, deletionBlocker, lockChain } from '../files/chain.ts';
+import type { ChangeField, Db, ParticipationStatus } from '../db.ts';
+import { dropFile, getBlob, putBlob } from '../files/store.ts';
 import { imageTypeOf, profileOf, saveProfile, setPhoto, stripPhotoMetadata } from '../profiles/service.ts';
 import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, profileDto, profileInput } from '../../shared/profiles.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { epcPayload, FONT, FONT_BOLD } from '../invoices/pdf.ts';
-import { storedPdf, type IssueSnapshot } from '../invoices/service.ts';
+import { RECEIVABLE_KINDS, storedPdf, type IssueSnapshot } from '../invoices/service.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { orgToday } from '../members/query.ts';
 import { resolvePortalFeatures, type PortalFeature } from '../../shared/organization.ts';
 import { membershipCertificate } from '../members/certificate.ts';
 import { eligibleMembers, pollResults } from './polls.ts';
 import { addDays as addDaysIso } from '../../shared/dates.ts';
+import { occurrences } from '../../shared/recurrence.ts';
+import { ics } from './events.ts';
+import { completePayment, payableBlocker, paypalConfigOf } from '../payments/service.ts';
+import { createOrder } from '../payments/paypal.ts';
 
 export const PORTAL_COOKIE = 'ov_portal';
 
@@ -98,6 +102,7 @@ function pendingText(field: ChangeField, value: string) {
 export async function pruneSignIns(db: Db) {
   await db.deleteFrom('login_code').where('created_at', '<', new Date(Date.now() - 7 * 86_400_000)).execute();
   await db.deleteFrom('portal_session').where('expires_at', '<', new Date()).execute();
+  await db.deleteFrom('webauthn_challenge').where('expires_at', '<', new Date()).execute();
   await db.deleteFrom('portal_verify_failure').where('day', '<', sql<string>`current_date - 2`).execute();
 }
 
@@ -141,6 +146,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!members.length) {
       if (s.viaToken) await db.deleteFrom('personal_token').where('organization_id', '=', s.organization_id).where('kind', '=', 'member').where('email', '=', s.email.toLowerCase()).execute();
       else await db.deleteFrom('portal_session').where('token_hash', '=', s.token_hash).execute();
+      await db.deleteFrom('portal_calendar_token').where('organization_id', '=', s.organization_id).where('email', '=', s.email.toLowerCase()).execute();
       throw new Problem(401, 'unauthenticated', 'Unter dieser Adresse gibt es keine aktuelle Mitgliedschaft mehr.');
     }
     // What each membership may do here: the club's switches, overridden by the member's current groups.
@@ -181,8 +187,10 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       if (config.demoMode && member) return { ok: true, demoCode: await issueLoginCode(db, org.id, email, null) };
       if (member && recent.n < 3) {
         // Not awaited: the answer must take as long for members as for unknown addresses.
+        // With the club option on, auto=1 lets the page send the sign-in POST itself; a GET of the link still consumes nothing.
+        const auto = org.portal_magic_link;
         void issueLoginCode(db, org.id, email, null)
-          .then((code) => sendSystemMail(db, org.id, 'login_code', email, { code, link: `${baseUrlOf(org)}/portal/anmelden#${new URLSearchParams({ email, code })}` }))
+          .then((code) => sendSystemMail(db, org.id, 'login_code', email, { code, link: `${baseUrlOf(org)}/portal/anmelden#${new URLSearchParams({ email, code, ...(auto ? { auto: '1' } : {}) })}` }))
           .catch((err: unknown) => req.log.error(err, 'login code mail failed'));
       }
       return { ok: true };
@@ -316,6 +324,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return {
       email: u.email,
       documents: sharedDocs || hasReceipts,
+      directory: directoryViewer(u, today),
       agentTokens,
       // The contact shows if it is on for any of the memberships under this address.
       club: { name: org.name, email: u.members.some((m) => m.features.contact) ? org.email : null, isDemo: org.is_demo },
@@ -366,7 +375,66 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/portal/invoices', { schema: { tags, summary: 'Meine Rechnungen', security: [] } }, async (req, reply) => {
     const u = await portalUser(req, reply);
-    return (await ownInvoices(u)).map((i) => ({ id: i.id, number: i.number, kind: i.kind, status: i.status, issueDate: i.issue_date, dueDate: i.due_date, totalCents: i.total_cents, openCents: ['open', 'partially_paid'].includes(i.status) ? i.total_cents - i.paid_cents : 0, directDebit: (i.recipient as IssueSnapshot | null)?.paymentMethod === 'direct_debit' }));
+    // PayPal is offered in the browser only; an agent never starts a payment.
+    const paypal = !u.session.viaToken && !!(await paypalConfigOf(db, u.organizationId));
+    return (await ownInvoices(u)).map((i) => {
+      const openCents = ['open', 'partially_paid'].includes(i.status) ? i.total_cents - i.paid_cents : 0;
+      const directDebit = (i.recipient as IssueSnapshot | null)?.paymentMethod === 'direct_debit';
+      return { id: i.id, number: i.number, kind: i.kind, status: i.status, issueDate: i.issue_date, dueDate: i.due_date, totalCents: i.total_cents, openCents, directDebit, paypal: paypal && openCents > 0 && !directDebit && RECEIVABLE_KINDS.includes(i.kind) };
+    });
+  });
+
+  // ---------- PayPal (browser only, redirect checkout) ----------
+
+  const paypalBlocked = { 'not-open': 'Diese Rechnung ist nicht mehr offen.', 'direct-debit': 'Diese Rechnung wird per Lastschrift eingezogen. Bitte zahle sie nicht zusätzlich.', 'in-collection': 'Diese Rechnung steckt in einem laufenden Lastschrifteinzug.' } as const;
+
+  app.post('/portal/invoices/:id/paypal', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } }, schema: { tags, summary: 'Offene Rechnung mit PayPal bezahlen: legt eine Zahlung an und gibt die Adresse bei PayPal zurück', security: [], params: z.object({ id: z.uuid() }), body: z.object({}).optional(), response: { 201: z.object({ paymentId: z.uuid(), url: z.string() }) } } }, async (req, reply) => {
+    const { u, inv } = await ownInvoice(req, reply);
+    if (u.session.viaToken) throw new Problem(403, 'person-required', 'Bezahlen geht nur angemeldet im Portal, nicht mit einem Token.');
+    const c = await paypalConfigOf(db, u.organizationId);
+    if (!c) throw notFound('PayPal');
+    // The amount is always the open amount, decided here; the browser sends none.
+    const b = await payableBlocker(db, inv.id);
+    if (b.reason) throw new Problem(409, b.reason, paypalBlocked[b.reason]);
+    const p = await db.insertInto('paypal_payment').values({ organization_id: u.organizationId, invoice_id: inv.id, amount_cents: b.open }).returning('id').executeTakeFirstOrThrow();
+    const base = baseUrlOf(await db.selectFrom('organization').select('hostname').where('id', '=', u.organizationId).executeTakeFirst());
+    try {
+      const o = await createOrder({ paymentId: p.id, amountCents: b.open, description: `Rechnung ${inv.number ?? ''}`.trim(), returnUrl: `${base}/portal/rechnungen?zahlung=${p.id}`, cancelUrl: `${base}/portal/rechnungen?abgebrochen=1` }, c);
+      await db.updateTable('paypal_payment').set({ paypal_order_id: o.orderId }).where('id', '=', p.id).execute();
+      reply.status(201);
+      return { paymentId: p.id, url: o.approveUrl };
+    } catch (err) {
+      req.log.warn({ err }, 'PayPal order failed');
+      await db.deleteFrom('paypal_payment').where('id', '=', p.id).where('paypal_order_id', 'is', null).execute();
+      throw new Problem(502, 'paypal-unavailable', 'PayPal antwortet gerade nicht.', 'Versuch es gleich noch einmal oder überweise den Betrag.');
+    }
+  });
+
+  app.post('/portal/paypal/:paymentId/capture', { config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }, schema: { tags, summary: 'Nach der Rückkehr von PayPal die Zahlung abschließen', security: [], params: z.object({ paymentId: z.uuid() }), body: z.object({}).optional(), response: { 200: z.object({ status: z.enum(['paid', 'unclear']) }) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    if (u.session.viaToken) throw new Problem(403, 'person-required', 'Bezahlen geht nur angemeldet im Portal, nicht mit einem Token.');
+    const p = await db.selectFrom('paypal_payment').select(['id', 'invoice_id']).where('id', '=', req.params.paymentId).where('organization_id', '=', u.organizationId).executeTakeFirst();
+    // Someone else's payment looks like a missing one.
+    if (!p || !(await ownInvoices(u)).some((i) => i.id === p.invoice_id)) throw notFound('Zahlung');
+    // Also when switched off meanwhile: the member may already have paid.
+    const c = await paypalConfigOf(db, u.organizationId, { enabled: false });
+    if (!c) throw notFound('PayPal');
+    const r = await completePayment(db, p.id, c, (msg) => req.log.warn(msg));
+    switch (r) {
+      case 'paid':
+      case 'already_paid':
+        return { status: 'paid' as const };
+      case 'unclear':
+        return { status: 'unclear' as const };
+      case 'not_paid':
+        throw new Problem(402, 'paypal-not-paid', 'PayPal hat die Zahlung nicht abgeschlossen.', 'Es wurde nichts abgebucht. Du kannst es noch einmal versuchen.');
+      case 'other_in_flight':
+        throw new Problem(409, 'paypal-in-flight', 'Gerade wird eine andere Zahlung für diese Rechnung bestätigt.', 'Lade die Seite in einer Minute neu. Doppelt abgebucht wird nichts.');
+      case 'invoice_changed':
+        throw new Problem(409, 'invoice-changed', 'Die Rechnung hat sich inzwischen geändert.', 'Diese Zahlung haben wir nicht abgebucht. Lade die Seite neu.');
+      case 'unknown':
+        throw notFound('Zahlung');
+    }
   });
 
   async function ownInvoice(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
@@ -532,13 +600,6 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return reply.header('content-type', f.mime_type).header('x-content-type-options', 'nosniff').header('cache-control', 'private, no-store').send(await getBlob(f.sha256));
   });
 
-  /** A replaced or removed photo goes, unless something keeps it (legal hold); says whether it went. */
-  async function dropFile(tx: Db, fileId: string) {
-    const chain = await lockChain(tx, fileId);
-    if (!chain || deletionBlocker(chain, await orgToday(tx, chain[0]!.organization_id))) return false;
-    await deleteChain(tx, chain);
-    return true;
-  }
 
   app.post('/portal/expenses', { schema: { tags, summary: 'Auslage zur Erstattung einreichen', security: [], body: expenseClaimInput, response: { 201: z.object({ id: z.uuid() }) } } }, async (req, reply) => {
     const u = await portalUser(req, reply);
@@ -596,6 +657,66 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       // Chrome's PDF viewer refuses sandboxed documents.
       .header('content-security-policy', f.mime_type === 'application/pdf' ? "default-src 'none'" : "default-src 'none'; sandbox")
       .send(await getBlob(f.sha256));
+  });
+
+  // ---------- Member directory (change portal-verzeichnis) ----------
+
+  const directoryEntry = z.object({
+    memberId: z.uuid(),
+    name: z.string(),
+    groups: z.array(z.object({ name: z.string(), color: z.string() })),
+    email: z.string().nullable(),
+    profile: z.object({ bio: z.string().nullable(), place: z.string().nullable(), organisation: z.string().nullable(), links: z.array(z.object({ label: z.string(), url: z.string() })) }).nullable(),
+  });
+
+  /** On the list: active, or resigned until the exit date. */
+  const inDirectory = (m: { status: string; exit_date: string | null }, today: string) => (m.status === 'active' || m.status === 'resigned') && (!m.exit_date || m.exit_date >= today);
+  /** Only an own membership opens the directory: a household payer without one of their own does not see the club's members. */
+  const directoryViewer = (u: PortalUser, today: string) => u.members.some((m) => !m.viaHousehold && inDirectory(m, today) && m.features.directory);
+
+  app.get('/portal/directory', { schema: { tags, summary: 'Mitgliederverzeichnis: aktuelle Mitglieder mit dem, was sie für Mitglieder freigeben', security: [], response: { 200: z.array(directoryEntry) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    const today = await orgToday(db, u.organizationId);
+    if (!directoryViewer(u, today)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
+    reply.header('cache-control', 'private, no-store');
+    const rows = await db
+      .selectFrom('member')
+      .innerJoin('person', 'person.id', 'member.person_id')
+      .leftJoin('member_profile', 'member_profile.member_id', 'member.id')
+      .select(['member.id', 'member.status', 'member.exit_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.email', 'person.birth_date', 'member_profile.display_name', 'member_profile.bio', 'member_profile.place', 'member_profile.organisation', 'member_profile.contact_visibility', 'member_profile.approved_at'])
+      .select(sql<{ label: string; url: string }[]>`coalesce((select jsonb_agg(jsonb_build_object('label', l.label, 'url', l.url) order by l.position) from member_profile_link l where l.profile_id = member_profile.id), '[]'::jsonb)`.as('links'))
+      .where('member.organization_id', '=', u.organizationId)
+      .where('member.status', 'in', ['active', 'resigned'])
+      .where('person.anonymised_at', 'is', null)
+      .where((eb) => eb.or([eb('member_profile.hidden', 'is', null), eb('member_profile.hidden', '=', false)]))
+      .execute();
+    const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', u.organizationId).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
+    const memberships = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id')
+      .select(['group_membership.member_id', 'club_group.name', 'club_group.color', 'club_group.visible_to_members', 'club_group.portal_overrides'])
+      .where('group_membership.organization_id', '=', u.organizationId).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null)
+      .orderBy('club_group.name').execute();
+    const groupsOf = Map.groupBy(memberships, (g) => g.member_id);
+    return rows
+      .filter((r) => {
+        if (!inDirectory(r, today)) return false;
+        // Children stay out, whatever the groups say: their names are not for every adult member.
+        if (r.birth_date && ageOn(r.birth_date, today) < 18) return false;
+        const f = resolvePortalFeatures(club, (groupsOf.get(r.id) ?? []).map((g) => g.portal_overrides as Record<string, string>));
+        // Listed is who could open the directory, and who can hide themselves on the profile page.
+        return f.directory && f.profilePage;
+      })
+      .map((r) => {
+        // Profile text only in the version the board approved; the contact address only where the member shares it with members.
+        const approved = !!r.approved_at;
+        return {
+          memberId: r.id,
+          name: (approved && r.display_name) || (r.kind === 'organisation' ? r.company_name : [r.first_name, r.last_name].filter(Boolean).join(' ')) || '',
+          groups: (groupsOf.get(r.id) ?? []).filter((g) => g.visible_to_members).map((g) => ({ name: g.name, color: g.color })),
+          email: (r.contact_visibility === 'members' || r.contact_visibility === 'public') && r.email ? r.email : null,
+          profile: approved ? { bio: r.bio, place: r.place, organisation: r.organisation, links: r.links } : null,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
   });
 
   // A donation receipt is the donor's own tax document: only for memberships under their own address, never via the household payer.
@@ -694,4 +815,180 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       return { exitDate: exit };
     },
   );
+
+  // ---------- Termine / Kalender ----------
+
+  const datePart = (s: string) => s.slice(0, 10);
+  const shiftTo = (ts: string, date: string) => `${date} ${ts.slice(11)}`;
+  const daySpan = (a: string, b: string) => Math.round((Date.parse(datePart(b)) - Date.parse(datePart(a))) / 86_400_000);
+
+  /** Calendars the member may see: for everyone (no groups) or for one of their current groups. */
+  async function calendarsForMembers(orgId: string, memberIds: string[]) {
+    const today = await orgToday(db, orgId);
+    const groups = memberIds.length
+      ? (await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').where('club_group.archived_at', 'is', null).select('group_membership.group_id').distinct().where('group_membership.member_id', 'in', memberIds).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).execute()).map((r) => r.group_id)
+      : [];
+    const cals = await db.selectFrom('calendar').select(['id', 'name', 'color', 'group_ids']).where('organization_id', '=', orgId).orderBy('name').execute();
+    return cals.filter((c) => !c.group_ids || c.group_ids.some((g) => groups.includes(g)));
+  }
+
+  /** Current memberships under an address with their resolved portal features (used by the login-free ICS feed). Only
+   * people who already existed when the link was made count, so a link cannot pass to the next holder of the address. */
+  async function membershipsForEmail(orgId: string, email: string, linkMadeAt: Date) {
+    const members = await db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id')
+      .select(['member.id as memberId'])
+      .where('member.organization_id', '=', orgId)
+      .where((eb) => eb.or([
+        eb.and([eb(sql`lower(person.email)`, '=', email.toLowerCase()), eb('person.created_at', '<=', linkMadeAt)]),
+        eb('member.household_id', 'in', eb.selectFrom('household').innerJoin('person as payer', 'payer.id', 'household.payer_person_id').select('household.id').where('household.organization_id', '=', orgId).where(sql<boolean>`lower(payer.email) = lower(${email})`).where('payer.created_at', '<=', linkMadeAt)),
+      ]))
+      .where('member.status', 'in', [...CURRENT]).execute();
+    if (!members.length) return { current: false, memberIds: [] as string[] };
+    const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', orgId).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
+    const today = await orgToday(db, orgId);
+    const overrides = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.portal_overrides'])
+      .where('group_membership.member_id', 'in', members.map((m) => m.memberId)).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute();
+    // Only memberships with Termine switched on count: another household member's groups must not open calendars.
+    const on = members.filter((m) => resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>)).events);
+    return { current: true, memberIds: on.map((m) => m.memberId) };
+  }
+
+  app.get('/portal/events', { schema: { tags, summary: 'Termine der für mich sichtbaren Kalender in einem Zeitraum', security: [], querystring: z.object({ from: z.iso.date(), to: z.iso.date() }) } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    const { from, to } = req.query;
+    if (!u.members.some((m) => m.features.events) || to < from) return [];
+    if (addDaysIso(from, 400) < to) throw new Problem(400, 'range', 'Bitte höchstens ein gutes Jahr auf einmal abfragen.');
+    const cals = await calendarsForMembers(u.organizationId, u.members.filter((m) => m.features.events).map((m) => m.memberId));
+    if (!cals.length) return [];
+    const events = await db.selectFrom('event').selectAll().where('calendar_id', 'in', cals.map((c) => c.id))
+      .where(sql<boolean>`starts_at::date <= ${to}::date`).where((eb) => eb.or([eb('rrule', 'is not', null), eb(sql`ends_at::date`, '>=', from)])).execute();
+    if (!events.length) return [];
+    const ids = events.map((e) => e.id);
+    const myIds = u.members.map((m) => m.memberId);
+    const mine = await db.selectFrom('participation').select(['event_id', 'occurrence_date', 'member_id', 'status']).where('event_id', 'in', ids).where('member_id', 'in', myIds).where('occurrence_date', '>=', from).where('occurrence_date', '<=', to).execute();
+    const counts = await db.selectFrom('participation').select(['event_id', 'occurrence_date', 'status', sql<number>`count(*)::int`.as('n')]).where('event_id', 'in', ids).where('occurrence_date', '>=', from).where('occurrence_date', '<=', to).where('status', 'in', ['yes', 'attended', 'waitlist']).groupBy(['event_id', 'occurrence_date', 'status']).execute();
+    const out: Record<string, unknown>[] = [];
+    for (const e of events) {
+      const cal = cals.find((c) => c.id === e.calendar_id)!;
+      const span = daySpan(e.starts_at, e.ends_at);
+      const dates = e.rrule ? occurrences(datePart(e.starts_at), e.rrule, from, to, e.exdates) : [datePart(e.starts_at)];
+      for (const d of dates) {
+        const at = (ts: string, base: string) => (e.all_day ? base : shiftTo(ts, base));
+        const yes = counts.filter((c) => c.event_id === e.id && c.occurrence_date === d && (c.status === 'yes' || c.status === 'attended')).reduce((s, c) => s + c.n, 0);
+        const waitlist = counts.filter((c) => c.event_id === e.id && c.occurrence_date === d && c.status === 'waitlist').reduce((s, c) => s + c.n, 0);
+        out.push({
+          eventId: e.id, date: d, title: e.title, location: e.location, description: e.description,
+          startsAt: at(e.starts_at, d), endsAt: at(e.ends_at, addDaysIso(d, span)), allDay: e.all_day,
+          calendarName: cal.name, color: cal.color, recurring: !!e.rrule,
+          rsvp: e.rsvp, priceCents: e.price_cents, maxParticipants: e.max_participants, yesCount: yes, waitlistCount: waitlist,
+          mine: mine.filter((p) => p.event_id === e.id && p.occurrence_date === d).map((p) => ({ memberId: p.member_id, status: p.status })),
+        });
+      }
+    }
+    out.sort((a, b) => ((a.startsAt as string) < (b.startsAt as string) ? -1 : (a.startsAt as string) > (b.startsAt as string) ? 1 : 0));
+    return out;
+  });
+
+  app.put('/portal/events/:id/occurrences/:date/rsvp', { schema: { tags, summary: 'Zu- oder absagen (nur kostenlose Termine mit Rückmeldung)', security: [], params: z.object({ id: z.uuid(), date: z.iso.date() }), body: z.object({ memberId: z.uuid(), status: z.enum(['yes', 'no', 'maybe']) }), response: { 200: z.object({ status: z.string() }) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    const m = ownMember(u, req.body.memberId);
+    requireFeature(m, 'events');
+    const org = await db.selectFrom('organization').select('time_zone').where('id', '=', u.organizationId).executeTakeFirstOrThrow();
+    const now = new Intl.DateTimeFormat('sv-SE', { timeZone: org.time_zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(',', '');
+    const status = await db.transaction().execute(async (tx) => {
+      const e = await tx.selectFrom('event').selectAll().where('id', '=', req.params.id).where('organization_id', '=', u.organizationId).forShare().executeTakeFirst();
+      if (!e || !(await calendarsForMembers(u.organizationId, [m.memberId])).some((c) => c.id === e.calendar_id)) throw notFound('Termin');
+      if (occurrences(datePart(e.starts_at), e.rrule, req.params.date, req.params.date, e.exdates).length === 0) throw notFound('Termin');
+      if (!e.rsvp) throw new Problem(409, 'no-rsvp', 'Für diesen Termin gibt es keine Rückmeldungen.');
+      if (e.price_cents) throw new Problem(409, 'paid', 'Kostenpflichtige Termine kannst Du nicht im Portal buchen.', 'Wende Dich bitte an den Verein.');
+      const start = shiftTo(e.starts_at, req.params.date).slice(0, 16);
+      if (now >= start) throw new Problem(409, 'closed', 'Der Termin hat schon begonnen.');
+      if (e.registration_closes_hours !== null) {
+        const closes = new Date(Date.parse(`${start.replace(' ', 'T')}:00Z`) - e.registration_closes_hours * 3_600_000).toISOString().slice(0, 16).replace('T', ' ');
+        if (now >= closes) throw new Problem(409, 'registration-closed', 'Die Anmeldefrist ist abgelaufen.');
+      }
+      // Serialise per occurrence so two last places cannot both be taken.
+      await sql`select pg_advisory_xact_lock(hashtext(${`${e.id}|${req.params.date}`}))`.execute(tx);
+      const current = await tx.selectFrom('participation').selectAll().where('event_id', '=', e.id).where('occurrence_date', '=', req.params.date).where('member_id', '=', m.memberId).executeTakeFirst();
+      let next: ParticipationStatus = req.body.status;
+      if (req.body.status === 'yes' && current?.status !== 'yes' && e.max_participants !== null) {
+        const taken = await tx.selectFrom('participation').select(sql<number>`count(*)::int`.as('n')).where('event_id', '=', e.id).where('occurrence_date', '=', req.params.date).where('status', 'in', ['yes', 'attended']).executeTakeFirstOrThrow();
+        if (taken.n >= e.max_participants) next = 'waitlist';
+      }
+      const values = { status: next, waitlisted_at: next === 'waitlist' ? (current?.waitlisted_at ?? new Date()) : null, updated_by: null, updated_at: new Date() };
+      if (current) await tx.updateTable('participation').set(values).where('id', '=', current.id).execute();
+      else await tx.insertInto('participation').values({ organization_id: u.organizationId, event_id: e.id, occurrence_date: req.params.date, member_id: m.memberId, ...values }).execute();
+      await audit(tx, u.organizationId, null, { action: 'event.rsvp', entityType: 'event', entityId: e.id, diff: { member: [null, m.memberId], date: [null, req.params.date], status: [current?.status ?? null, next] } });
+      // A freed confirmed place (free events only) goes to the first on the waitlist.
+      if (current?.status === 'yes' && next !== 'yes') {
+        const promote = await tx.selectFrom('participation').select(['id', 'member_id']).where('event_id', '=', e.id).where('occurrence_date', '=', req.params.date).where('status', '=', 'waitlist').orderBy('waitlisted_at').limit(1).executeTakeFirst();
+        if (promote) {
+          await tx.updateTable('participation').set({ status: 'yes', waitlisted_at: null, updated_at: new Date() }).where('id', '=', promote.id).execute();
+          await audit(tx, u.organizationId, null, { action: 'event.waitlist_promoted', entityType: 'event', entityId: e.id, diff: { member: [null, promote.member_id], date: [null, req.params.date] } });
+        }
+      }
+      return next;
+    });
+    return { status };
+  });
+
+  const feedUrl = async (orgId: string, token: string) => `${baseUrlOf(await db.selectFrom('organization').select('hostname').where('id', '=', orgId).executeTakeFirstOrThrow())}/api/v1/ics/portal.ics?token=${token}`;
+  const eventsOnly = (u: Awaited<ReturnType<typeof portalUser>>) => {
+    if (!u.members.some((m) => m.features.events)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
+  };
+
+  app.get('/portal/calendar-feed', { schema: { tags, summary: 'Ob ein persönlicher Kalender-Abo-Link besteht (der Link selbst wird nur beim Erzeugen gezeigt)', security: [], response: { 200: z.object({ active: z.boolean(), createdAt: z.string().nullable() }) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    eventsOnly(u);
+    const t = await db.selectFrom('portal_calendar_token').select('created_at').where('organization_id', '=', u.organizationId).where('email', '=', u.email.toLowerCase()).executeTakeFirst();
+    return { active: !!t, createdAt: t?.created_at.toISOString() ?? null };
+  });
+
+  // A new link replaces the old one, which stops working. Only signed in at the portal, not with an agent token: a
+  // revocable token must not mint a link that outlives it.
+  app.post('/portal/calendar-feed', { schema: { tags, summary: 'Kalender-Abo-Link erzeugen; ein neuer Link macht den alten ungültig', security: [], body: z.object({}).optional(), response: { 200: z.object({ url: z.string() }) } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    if (u.session.viaToken) throw new Problem(403, 'person-required', 'Den Kalender-Link erzeugst Du angemeldet im Portal, nicht mit einem Agenten-Token.');
+    eventsOnly(u);
+    const token = randomBytes(32).toString('base64url');
+    const email = u.email.toLowerCase();
+    await db.transaction().execute(async (tx) => {
+      await tx.insertInto('portal_calendar_token').values({ organization_id: u.organizationId, email, token_hash: sha256(token) })
+        .onConflict((oc) => oc.columns(['organization_id', 'email']).doUpdateSet({ token_hash: sha256(token), created_at: sql`now()`, last_used_at: null })).execute();
+      await audit(tx, u.organizationId, null, { action: 'portal.calendar_feed_created', entityType: 'organization', entityId: u.organizationId });
+    });
+    return { url: await feedUrl(u.organizationId, token) };
+  });
+
+  app.delete('/portal/calendar-feed', { schema: { tags, summary: 'Kalender-Abo-Link widerrufen', security: [], body: z.object({}).optional(), response: { 204: z.null() } } }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    if (u.session.viaToken) throw new Problem(403, 'person-required', 'Den Kalender-Link sperrst Du angemeldet im Portal, nicht mit einem Agenten-Token.');
+    await db.transaction().execute(async (tx) => {
+      const r = await tx.deleteFrom('portal_calendar_token').where('organization_id', '=', u.organizationId).where('email', '=', u.email.toLowerCase()).executeTakeFirst();
+      if (Number(r.numDeletedRows)) await audit(tx, u.organizationId, null, { action: 'portal.calendar_feed_revoked', entityType: 'organization', entityId: u.organizationId });
+    });
+    reply.status(204);
+    return null;
+  });
+
+  // Login-free ICS subscription for a member: the stored secret (hash only) stands in for the session, so the feed keeps
+  // working past the 30-day portal idle. Without a current membership the link ends for good.
+  app.get('/ics/portal.ics', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags, summary: 'Persönlicher Mitglieder-Kalender als ICS-Abo (geheimer Link)', security: [], querystring: z.object({ token: z.string().max(200) }) } }, async (req, reply) => {
+    const t = await db.selectFrom('portal_calendar_token').select(['id', 'organization_id', 'email', 'created_at']).where('token_hash', '=', sha256(req.query.token)).executeTakeFirst();
+    if (!t) throw notFound('Kalender');
+    const org = await db.selectFrom('organization').select(['name', 'time_zone']).where('id', '=', t.organization_id).executeTakeFirstOrThrow();
+    const { current, memberIds } = await membershipsForEmail(t.organization_id, t.email, t.created_at);
+    if (!current) {
+      // The membership ended: the link goes for good, so it cannot pass to whoever gets the address next.
+      await db.deleteFrom('portal_calendar_token').where('token_hash', '=', sha256(req.query.token)).execute();
+      throw notFound('Kalender');
+    }
+    await db.updateTable('portal_calendar_token').set({ last_used_at: new Date() }).where('token_hash', '=', sha256(req.query.token)).execute();
+    reply.header('content-type', 'text/calendar; charset=utf-8').header('cache-control', 'private, max-age=900');
+    // Termine switched off: an empty calendar, and the link works again once they are back on.
+    if (!memberIds.length) return ics(org.name, org.time_zone, []);
+    const cals = await calendarsForMembers(t.organization_id, memberIds);
+    const events = cals.length ? await db.selectFrom('event').selectAll().where('calendar_id', 'in', cals.map((c) => c.id)).execute() : [];
+    return ics(org.name, org.time_zone, events);
+  });
 };

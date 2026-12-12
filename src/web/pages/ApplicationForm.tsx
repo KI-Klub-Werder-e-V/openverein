@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { ageOn, MANDATE_TEXT } from '../../shared/applications.ts';
 import { Field } from '../components/Field.tsx';
+import { SignaturePad } from '../components/SignaturePad.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { euro } from '../../shared/fees.ts';
 import { todayLocal } from '../lib/hooks.ts';
@@ -16,6 +17,7 @@ interface PublicForm {
   groups: { id: string; name: string }[];
   feePlans: { id: string; name: string; amountCents: number; interval: string }[];
   askMandate: boolean;
+  signature: 'off' | 'optional' | 'required';
   creditorId: string | null;
   consentText: string;
   privacyUrl: string | null;
@@ -25,13 +27,16 @@ interface PublicForm {
 /** Public application form; also embedded by clubs in an iframe, so it carries no app chrome. */
 export function ApplicationForm() {
   const { slug } = useParams();
-  const form = useQuery({ queryKey: ['public-form', slug], queryFn: () => api<PublicForm>(`/public/forms/${slug}`), retry: false });
+  // Loaded once: the token and the mandate text the person signs under must not change while the form is open.
+  const form = useQuery({ queryKey: ['public-form', slug], queryFn: () => api<PublicForm>(`/public/forms/${slug}`), retry: false, staleTime: Infinity, refetchOnReconnect: false });
   useTitle(form.data?.title ?? 'Mitglied werden');
   const [birthDate, setBirthDate] = useState('');
   const [debit, setDebit] = useState(true);
   const [error, setError] = useState<ApiError>();
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string>();
+  const [signature, setSignature] = useState<string | null>(null);
+  const [signatureMissing, setSignatureMissing] = useState(false);
 
   if (form.isError) return <main className="apply"><h1>Dieses Formular gibt es nicht (mehr).</h1></main>;
   const f = form.data;
@@ -43,7 +48,14 @@ export function ApplicationForm() {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     const fd = new FormData(e.currentTarget);
+    const signing = f!.askMandate && debit && f!.signature !== 'off';
     setError(undefined);
+    setSignatureMissing(false);
+    if (signing && f!.signature === 'required' && !signature) {
+      setSignatureMissing(true);
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.sig-pad canvas')?.scrollIntoView({ block: 'center' }));
+      return;
+    }
     setBusy(true);
     try {
       await api(`/public/forms/${slug}/submit`, {
@@ -61,6 +73,8 @@ export function ApplicationForm() {
             mandate: f!.askMandate && debit ? { accountHolder: d.accountHolder, iban: d.iban } : null,
             note: d.note || undefined,
           },
+          signature: signing && signature ? signature : undefined,
+          mandateShown: signing && signature ? { club: f!.clubName, creditorId: f!.creditorId } : undefined,
         },
       });
       setSent(minor ? d.guardianEmail : d.email);
@@ -141,12 +155,13 @@ export function ApplicationForm() {
         {f.askMandate && (
           <fieldset className="apply-block">
             <legend>Bezahlen</legend>
-            <label className="check"><input type="checkbox" checked={debit} onChange={(e) => setDebit(e.target.checked)} /> Beitrag per Lastschrift einziehen</label>
+            <label className="check"><input type="checkbox" checked={debit} onChange={(e) => { setDebit(e.target.checked); setSignature(null); }} /> Beitrag per Lastschrift einziehen</label>
             {debit && (
               <>
                 <Field label="Kontoinhaber:in" name="accountHolder" autoComplete="name" required error={fe('mandate.accountHolder')} hint={minor ? 'Bei Minderjährigen die erziehungsberechtigte Person.' : undefined} />
                 <Field label="IBAN" name="iban" autoComplete="off" required error={fe('mandate.iban')} />
                 <p className="meta apply-mandate">{MANDATE_TEXT(f.clubName, f.creditorId)}</p>
+                {f.signature !== 'off' && <SignaturePad label="Unterschrift" required={f.signature === 'required'} error={signatureMissing ? 'Bitte unterschreib das Lastschriftmandat.' : error?.fieldError('signature')} onChange={(png) => { setSignature(png); if (png) setSignatureMissing(false); }} />}
               </>
             )}
           </fieldset>

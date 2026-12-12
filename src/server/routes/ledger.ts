@@ -148,7 +148,7 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
     const banks = await db.selectFrom('bank_account').select(['id', 'name', 'iban', 'ledger_account_id']).where('organization_id', '=', organizationId).where('archived_at', 'is', null).orderBy('name').execute();
     // Changing the fiscal year later moves the years of reports and budgets; the settings page asks first.
     const inUse = await sql<{ used: boolean }>`select exists (select 1 from journal_entry where organization_id = ${organizationId}) or exists (select 1 from budget_line where organization_id = ${organizationId}) as used`.execute(db);
-    return { bankAccountId: s.bank_account_id, cashAccountId: s.cash_account_id, feeAccountId: s.fee_account_id, otherIncomeAccountId: s.other_income_account_id, dunningAccountId: s.dunning_account_id, lockDate: s.lock_date, fiscalYearStartMonth: s.fiscal_year_start_month, fiscalYearInUse: inUse.rows[0]!.used, bankAccounts: banks.map((b) => ({ id: b.id, name: b.name, ibanLast4: b.iban.slice(-4), ledgerAccountId: b.ledger_account_id })) };
+    return { bankAccountId: s.bank_account_id, cashAccountId: s.cash_account_id, feeAccountId: s.fee_account_id, otherIncomeAccountId: s.other_income_account_id, dunningAccountId: s.dunning_account_id, paypalAccountId: s.paypal_account_id, lockDate: s.lock_date, fiscalYearStartMonth: s.fiscal_year_start_month, fiscalYearInUse: inUse.rows[0]!.used, bankAccounts: banks.map((b) => ({ id: b.id, name: b.name, ibanLast4: b.iban.slice(-4), ledgerAccountId: b.ledger_account_id })) };
   }
 
   app.get('/ledger/settings', { schema: { tags, summary: 'Buchhaltungs-Einstellungen: Zuordnung der Zahlungen, Sperrdatum, Beginn des Wirtschaftsjahres', response: { 200: ledgerSettings } } }, async (req) => {
@@ -160,7 +160,7 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
   const accountRef = z.uuid().nullable().optional();
   app.patch(
     '/ledger/settings',
-    { schema: { tags, summary: 'Einstellungen ändern: auf welche Konten Zahlungen gebucht werden, in welchem Monat das Wirtschaftsjahr beginnt', body: z.object({ bankAccountId: accountRef, cashAccountId: accountRef, feeAccountId: accountRef, otherIncomeAccountId: accountRef, dunningAccountId: accountRef, fiscalYearStartMonth: z.number().int().min(1).max(12).optional(), bankAccounts: z.array(z.object({ id: z.uuid(), ledgerAccountId: z.uuid().nullable() })).optional() }), response: { 200: ledgerSettings } } },
+    { schema: { tags, summary: 'Einstellungen ändern: auf welche Konten Zahlungen gebucht werden, in welchem Monat das Wirtschaftsjahr beginnt', body: z.object({ bankAccountId: accountRef, cashAccountId: accountRef, feeAccountId: accountRef, otherIncomeAccountId: accountRef, dunningAccountId: accountRef, paypalAccountId: accountRef, fiscalYearStartMonth: z.number().int().min(1).max(12).optional(), bankAccounts: z.array(z.object({ id: z.uuid(), ledgerAccountId: z.uuid().nullable() })).optional() }), response: { 200: ledgerSettings } } },
     async (req) => {
       const actor = requireActor(req);
       requireClubWide(actor, 'ledger', 'write');
@@ -174,10 +174,11 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
       };
       check(b.bankAccountId, ['money'], 'bankAccountId');
       check(b.cashAccountId, ['money'], 'cashAccountId');
+      check(b.paypalAccountId, ['money'], 'paypalAccountId');
       for (const f of ['feeAccountId', 'otherIncomeAccountId', 'dunningAccountId'] as const) check(b[f], ['income'], f);
       for (const x of b.bankAccounts ?? []) check(x.ledgerAccountId, ['money'], 'bankAccounts');
       await db.transaction().execute(async (tx) => {
-        const map = { bankAccountId: 'bank_account_id', cashAccountId: 'cash_account_id', feeAccountId: 'fee_account_id', otherIncomeAccountId: 'other_income_account_id', dunningAccountId: 'dunning_account_id', fiscalYearStartMonth: 'fiscal_year_start_month' } as const;
+        const map = { bankAccountId: 'bank_account_id', cashAccountId: 'cash_account_id', feeAccountId: 'fee_account_id', otherIncomeAccountId: 'other_income_account_id', dunningAccountId: 'dunning_account_id', paypalAccountId: 'paypal_account_id', fiscalYearStartMonth: 'fiscal_year_start_month' } as const;
         const set = Object.fromEntries(Object.entries(map).filter(([k]) => b[k as keyof typeof map] !== undefined).map(([k, col]) => [col, b[k as keyof typeof map] ?? null]));
         if (Object.keys(set).length) await tx.updateTable('ledger_setting').set(set).where('organization_id', '=', actor.organizationId).execute();
         for (const x of b.bankAccounts ?? []) await tx.updateTable('bank_account').set({ ledger_account_id: x.ledgerAccountId }).where('id', '=', x.id).where('organization_id', '=', actor.organizationId).execute();

@@ -56,6 +56,7 @@ import { policeCheckRoutes } from './routes/policeChecks.ts';
 import { offerRoutes } from './routes/offers.ts';
 import { taskRoutes } from './routes/tasks.ts';
 import { operatorRoutes } from './routes/operator.ts';
+import { paypalRoutes } from './routes/paypal.ts';
 import { oidcRoutes } from './routes/oidc.ts';
 import { sepaRoutes } from './routes/sepa.ts';
 import { invoiceRoutes } from './routes/invoices.ts';
@@ -74,6 +75,9 @@ declare module 'fastify' {
     actor: Actor | null;
   }
 }
+
+/** Body schemas of all PATCH routes, so a test can check that none fills in fields the client did not send. */
+export const patchBodies = new Map<string, unknown>();
 
 /** `GET /members/:id/fees` → `getMembersIdFees`; `/api/v1` is left out. */
 export function operationIdOf(method: string, url: string) {
@@ -117,7 +121,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
   });
   await app.register(swaggerUi, { routePrefix: '/api/docs' });
 
-  const DEMO_LOCKED = /^\/api\/v1\/(users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import)(\/|$)/;
+  const DEMO_LOCKED = /^\/api\/v1\/(users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import|settings\/paypal|organization\/logo)(\/|$)/;
   // The one upload the demo takes: a portal receipt, whose bytes the route swaps for a stand-in PDF.
   const DEMO_STAND_IN = '/api/v1/portal/expenses/files';
   const isApi = (url: string) => {
@@ -127,10 +131,18 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
 
   // Every operation gets a stable id (method + route pattern) unless it names one: MCP tools and the CLI call it.
   app.addHook('onRoute', (route) => {
+    if (String(route.method) === 'PATCH' && route.schema?.body) patchBodies.set(route.url, route.schema.body);
     if (route.schema && !route.schema.operationId) route.schema.operationId = operationIdOf(String(route.method), route.url);
     if (route.config?.agent && route.schema?.operationId) routeAgentMeta.set(String(route.schema.operationId), route.config.agent);
   });
   registerAgentTokens(app, db);
+  // An empty PATCH changes nothing: answered here, before a handler builds an UPDATE without columns (invalid SQL)
+  // or writes an audit event for nothing.
+  app.addHook('preHandler', async (req) => {
+    if (req.method === 'PATCH' && req.body && typeof req.body === 'object' && !Array.isArray(req.body) && Object.keys(req.body).length === 0) {
+      throw new Problem(400, 'nothing-to-change', 'Nichts zu ändern.', 'Schick mindestens ein Feld mit, das sich ändern soll.');
+    }
+  });
 
   app.addHook('onRequest', async (req, reply) => {
     // The route pattern where there is one: a percent-encoded path (/%61pi/…) is routed like the plain one.
@@ -142,7 +154,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !oneClick) {
       const type = (req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
       // File uploads send raw bytes; octet-stream is not CORS-simple either, so it needs the same preflight.
-      const upload = type === 'application/octet-stream' && /^\/api\/v1\/(files(\/[^/]+\/versions)?|receipts\/files|portal\/expenses\/files|portal\/profiles\/[^/]+\/photo)(\?|$)/.test(req.url);
+      const upload = type === 'application/octet-stream' && /^\/api\/v1\/(files(\/[^/]+\/versions)?|receipts\/files|portal\/expenses\/files|portal\/profiles\/[^/]+\/photo|organization\/logo)(\?|$)/.test(req.url);
       if (type !== 'application/json' && !upload) throw new Problem(415, 'json-required', 'Schreibende Anfragen brauchen einen JSON-Body (Content-Type: application/json).');
       const origin = req.headers.origin;
       // Bearer-token clients carry no ambient credentials, so the origin check only guards cookies.
@@ -211,6 +223,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
       await api.register(taskRoutes);
       await api.register(operatorRoutes);
       await api.register(oidcRoutes);
+      await api.register(paypalRoutes);
     },
     { prefix: '/api/v1' },
   );

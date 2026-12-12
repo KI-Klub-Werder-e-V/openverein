@@ -53,3 +53,43 @@ export function applicationPdf(o: { club: string; creditorId: string | null; sub
   doc.end();
   return done;
 }
+
+/**
+ * The mandate as signed on screen in the online application: the text as shown when signing, reference, creditor ID, date, the drawn
+ * signature and when and from where it was given. Stored once with the member and never changed.
+ */
+export function signedMandatePdf(o: { club: string; creditorId: string | null; text: string; reference: string; signedOn: string; member: string; accountHolder: string; iban: string; signature: Buffer; signedAt: Date; ip: string | null }): Promise<Buffer> {
+  const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(20) }, info: { Title: `SEPA-Lastschriftmandat ${o.reference}`, Author: o.club } });
+  doc.registerFont('text', FONT);
+  doc.registerFont('bold', FONT_BOLD);
+  const chunks: Buffer[] = [];
+  doc.on('data', (c: Buffer) => chunks.push(c));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+  const row = (label: string, value: string) => {
+    const y = doc.y;
+    doc.font('text').fontSize(9).fillColor('#47525f').text(label, mm(25), y, { width: mm(45) });
+    doc.font('text').fontSize(11).fillColor('#14202e').text(value, mm(72), y, { width: mm(110) });
+    doc.moveDown(0.4);
+  };
+  doc.font('bold').fontSize(16).fillColor('#14202e').text('SEPA-Lastschriftmandat').moveDown(0.8);
+  row('Zahlungsempfänger', o.club);
+  if (o.creditorId) row('Gläubiger-ID', o.creditorId);
+  row('Mandatsreferenz', o.reference);
+  row('Mitglied', o.member);
+  row('Kontoinhaber:in', o.accountHolder);
+  row('IBAN', formatIban(o.iban));
+  row('Zahlungsart', 'Wiederkehrende Zahlung');
+  row('Datum', formatDate(o.signedOn));
+  doc.moveDown(0.8).font('text').fontSize(10).text(o.text, mm(25), undefined, { width: mm(160) }).moveDown(1.5);
+  const y = doc.y;
+  doc.image(o.signature, mm(25), y, { fit: [mm(80), mm(30)] });
+  doc.moveTo(mm(25), y + mm(31)).lineTo(mm(105), y + mm(31)).lineWidth(0.5).stroke('#14202e');
+  doc.font('text').fontSize(8).text('Unterschrift Kontoinhaber:in, auf dem Bildschirm gezeichnet', mm(25), y + mm(32));
+  const at = o.signedAt.toLocaleString('de-DE', { timeZone: 'Europe/Berlin' });
+  doc.moveDown(1.5).fontSize(9).fillColor('#47525f').text(`Unterschrieben im Online-Aufnahmeantrag am ${at} (${o.signedAt.toISOString()})${o.ip ? ` von der IP-Adresse ${o.ip}` : ''}. Einfache elektronische Signatur.`, mm(25), undefined, { width: mm(160) });
+  doc.end();
+  return done;
+}

@@ -9,6 +9,7 @@ import { notFound, Problem } from '../http/problem.ts';
 import { orgToday } from '../members/query.ts';
 import { lockFees } from '../fees/lock.ts';
 import { requireClubWide, restrictedFields, type Actor } from '../policy.ts';
+import { patchOf } from '../../shared/patch.ts';
 
 const tags = ['members'];
 const idParam = z.object({ id: z.uuid() });
@@ -75,7 +76,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     return (await dto(actor, [id]))[0]!;
   });
 
-  app.patch('/households/:id', { schema: { tags, summary: 'Haushalt ändern: Name, zahlende Person, Mitglieder (die zahlende Person geht nur mit Nachfolge)', params: idParam, body: householdInput.partial(), response: { 200: household } } }, async (req) => {
+  app.patch('/households/:id', { schema: { tags, summary: 'Haushalt ändern: Name, zahlende Person, Mitglieder (die zahlende Person geht nur mit Nachfolge)', params: idParam, body: patchOf(householdInput), response: { 200: household } } }, async (req) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'members', 'write');
     const b = req.body;

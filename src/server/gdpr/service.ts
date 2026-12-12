@@ -99,8 +99,11 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
         await deleteChain(tx, chain);
       }
     }
-    // The application trigger allows exactly this scrub once a decision was made.
-    await tx.updateTable('application').set({ payload: '{}', iban_encrypted: null, iban_last4: null, reason: null }).where('member_id', 'in', members).where('status', '<>', 'new').execute();
+    // The drawn signature goes too (its file row may have stayed behind, e.g. without a member link).
+    await tx.deleteFrom('file').where('purpose', '=', 'signature').where('id', 'in', (eb) => eb.selectFrom('application').select('signature_file_id').where('member_id', 'in', members).where('signature_file_id', 'is not', null)).execute();
+    // mandate_snapshot stays: it holds only the club's name, creditor ID and mandate text, nothing about the person.
+    // The application triggers allow exactly this scrub once a decision was made.
+    await tx.updateTable('application').set({ payload: '{}', iban_encrypted: null, iban_last4: null, reason: null, signed_at: null, signature_ip: null }).where('member_id', 'in', members).where('status', '<>', 'new').execute();
   }
   await tx.updateTable('change_request').set({ old_value: null, new_value: '', requested_by_email: '', reason: null }).where('person_id', '=', personId).execute();
   await tx.updateTable('donation').set({ note: null }).where('person_id', '=', personId).where('note', 'is not', null).execute();
@@ -114,6 +117,7 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
   await tx.deleteFrom('consent').where('person_id', '=', personId).execute();
   if (p.email) {
     await tx.deleteFrom('portal_session').where('organization_id', '=', organizationId).where(sql`lower(email)`, '=', p.email.toLowerCase()).execute();
+    await tx.deleteFrom('portal_calendar_token').where('organization_id', '=', organizationId).where('email', '=', p.email.toLowerCase()).execute();
     await tx.deleteFrom('login_code').where('organization_id', '=', organizationId).where('email_hash', '=', emailHash(p.email)).execute();
   }
   // Audit entries keep what happened and when, not the values (the trigger allows exactly this inside the scrub).

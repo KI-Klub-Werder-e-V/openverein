@@ -18,5 +18,5 @@ The opening balance entered when creating a bank account lives only in the bank 
 
 ## Impact
 
-- Migration 0118: journal source `opening`.
+- Migration 0137: journal source `opening`.
 - `src/server/ledger/service.ts`, `src/server/routes/ledger.ts`, `src/server/routes/banking.ts`, `src/server/routes/ledgerImports.ts` (shared 9000 account helper), `src/shared/ledger.ts`, `src/web/pages/Ledger.tsx`, docs.

@@ -7,7 +7,7 @@ The first club outside the KI Klub imports a full year of bank statements and re
 - "Andere Rechnung suchen" (and `GET /invoices?q=`) also finds invoices whose total or open amount equals a typed amount ("36,50").
 - `GET /bank-transactions` takes `offset`; the reconciliation list loads 100 at a time with "Weitere laden".
 - New: "Beleg zuordnen" for an outgoing movement. `GET /bank-transactions/:id/receipt-candidates?q=` lists open receipts and receipts already paid from the same bank account that are not linked yet, same amount first, then by supplier name. `POST /bank-transactions/:id/receipt` pays an open receipt on the booking date from the bank's ledger account (the posting "Bezahlt …" makes) or just links a receipt already paid from that account, and marks the movement matched, in one transaction. "Zuordnung aufheben" reverses the payment it made (counter-entry today) and reopens the receipt; a link without its own posting is only removed. A linked receipt cannot be voided until the link is removed.
-- Migration 0114: `bank_transaction.receipt_id`, `receipt_posted`; the receipt guard allows paid → open only after its payment entry was reversed.
+- Migration 0135: `bank_transaction.receipt_id`, `receipt_posted`; the receipt guard allows paid → open only after its payment entry was reversed.
 
 ## Capabilities
 

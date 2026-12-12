@@ -1,5 +1,5 @@
 ## 1. Data
-- [x] 1.1 Migration 0120: reset token columns on app_user, mail template key `password_reset`
+- [x] 1.1 Migration 0138: reset token columns on app_user, mail template key `password_reset`
 - [x] 1.2 System template „Passwort zurücksetzen“
 
 ## 2. API

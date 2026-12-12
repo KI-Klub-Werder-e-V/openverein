@@ -82,7 +82,7 @@ export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject
   login_code: {
     name: 'Anmeldecode für das Mitgliederportal',
     subject: 'Dein Anmeldecode: {{code}}',
-    body: 'Hallo,\n\nDein Code für das Mitgliederportal von {{verein}} lautet:\n\n{{code}}\n\nEr gilt 10 Minuten. Du kannst ihn eingeben oder diesen Link öffnen und dort auf „Anmelden“ klicken:\n{{link}}\n\nWenn Du keinen Code angefordert hast, ignoriere diese E-Mail.\n\n{{verein}}',
+    body: 'Hallo,\n\nDein Code für das Mitgliederportal von {{verein}} lautet:\n\n{{code}}\n\nEr gilt 10 Minuten. Du kannst ihn eingeben oder Dich über diesen Link anmelden:\n{{link}}\n\nWenn Du keinen Code angefordert hast, ignoriere diese E-Mail.\n\n{{verein}}',
   },
   change_decided: {
     name: 'Änderungswunsch entschieden',

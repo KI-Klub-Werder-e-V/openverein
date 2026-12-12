@@ -4,14 +4,16 @@ import { baseUrlFor, tenantForRequest } from '../tenant.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { ageOn, applicationDataOut, formInput, publicForm, submission, type ApplicationData } from '../../shared/applications.ts';
+import { ageOn, applicationDataOut, formInput, MANDATE_TEXT, publicForm, submission, type ApplicationData, type MandateSnapshot } from '../../shared/applications.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import { blindIndex, decrypt, encrypt } from '../crypto.ts';
 import { emailHash } from '../mail/worker.ts';
 import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
-import { applicationPdf } from '../applications/pdf.ts';
+import { applicationPdf, signedMandatePdf } from '../applications/pdf.ts';
+import { parseSignature } from '../applications/signature.ts';
+import { getBlob, putBlob } from '../files/store.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { orgToday } from '../members/query.ts';
 import { requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
@@ -66,6 +68,8 @@ const applicationDto = z.object({
   duplicates: z.array(z.object({ memberId: z.uuid(), name: z.string(), number: z.string(), reason: z.string() })),
   memberId: z.uuid().nullable(),
   reason: z.string().nullable(),
+  /** when the applicant signed the mandate on screen */
+  signedAt: z.string().nullable(),
   createdAt: z.string(),
 });
 
@@ -105,9 +109,10 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/public/forms/:slug', { schema: { tags, summary: 'Aufnahmeformular (öffentlich)', security: [], params: z.object({ slug: z.string().max(60) }), response: { 200: publicForm } } }, async (req) => {
     const f = await loadForm(req.params.slug, req);
-    const org = await db.selectFrom('organization').select(['name', 'creditor_id', 'is_demo']).where('id', '=', f.organization_id).executeTakeFirstOrThrow();
+    const org = await db.selectFrom('organization').select(['name', 'creditor_id', 'is_demo', 'mandate_signature']).where('id', '=', f.organization_id).executeTakeFirstOrThrow();
     const { groups, feePlans } = await formChoices(f.organization_id, f.group_ids, f.fee_plan_ids);
-    return { title: f.title, intro: f.intro, clubName: org.name, isDemo: org.is_demo, groups, feePlans, askMandate: f.ask_mandate && !!org.creditor_id, creditorId: org.creditor_id, consentText: f.consent_text, privacyUrl: f.privacy_url, token: formToken(f.slug) };
+    const askMandate = f.ask_mandate && !!org.creditor_id;
+    return { title: f.title, intro: f.intro, clubName: org.name, isDemo: org.is_demo, groups, feePlans, askMandate, signature: askMandate ? org.mandate_signature : 'off', creditorId: org.creditor_id, consentText: f.consent_text, privacyUrl: f.privacy_url, token: formToken(f.slug) };
   });
 
   app.post(
@@ -123,9 +128,11 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
       if (recent.n >= FORM_HOURLY_CAP) throw new Problem(429, 'busy', 'Gerade gehen sehr viele Anträge ein.', 'Versuch es in einer Stunde noch einmal.');
       const reused = token ? await db.selectFrom('application').select('id').where('token_mac', '=', token.mac).executeTakeFirst() : undefined;
       const today = await orgToday(db, f.organization_id);
-      const org = await db.selectFrom('organization').select(['name', 'creditor_id', 'electronic_mandates_agreed']).where('id', '=', f.organization_id).executeTakeFirstOrThrow();
+      const org = await db.selectFrom('organization').select(['name', 'creditor_id', 'electronic_mandates_agreed', 'mandate_signature']).where('id', '=', f.organization_id).executeTakeFirstOrThrow();
       // Bots get the same answer as people; their submission is kept as spam (without bank data) and never mailed.
       const spam = !!req.body.website || !token || token.age < MIN_FILL_MS || !!reused;
+      let signature: Buffer | null = null;
+      let snapshot: MandateSnapshot | null = null;
       if (!spam) {
         const invalid = (field: string, message: string) => new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field, message }] });
         if (data.birthDate > today) throw invalid('data.birthDate', 'Das Geburtsdatum liegt in der Zukunft.');
@@ -139,13 +146,29 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         if (data.mandate && ageOn(data.birthDate, today) < 18 && squash(data.mandate.accountHolder) === squash(`${data.firstName} ${data.lastName}`)) {
           throw invalid('data.mandate.accountHolder', 'Bei Minderjährigen ist die erziehungsberechtigte Person Kontoinhaber:in.');
         }
+        if (req.body.signature) {
+          if (!data.mandate || org.mandate_signature === 'off') throw invalid('signature', 'Dieses Formular nimmt keine Unterschrift an.');
+          const parsed = parseSignature(req.body.signature);
+          if ('error' in parsed) throw invalid('signature', parsed.error);
+          // The signature belongs under the text the form showed; if the club changed its creditor data since, the
+          // person signs again under the current text.
+          const shown = req.body.mandateShown;
+          if (!shown) throw invalid('mandateShown', 'Es fehlt, unter welchem Mandatstext unterschrieben wurde.');
+          if (shown.club !== org.name || shown.creditorId !== org.creditor_id) throw new Problem(409, 'mandate-changed', 'Die Angaben des Vereins zum Lastschriftmandat haben sich geändert.', 'Lade die Seite neu und unterschreib das Mandat noch einmal.');
+          signature = parsed.png;
+          snapshot = { club: org.name, creditorId: org.creditor_id, text: MANDATE_TEXT(org.name, org.creditor_id) };
+        } else if (data.mandate && org.mandate_signature === 'required') throw invalid('signature', 'Bitte unterschreib das Lastschriftmandat.');
       }
+      const signatureSha = signature ? await putBlob(signature) : null;
       const to = data.guardian?.email ?? data.email;
       const acceptedAt = new Date();
       // The IBAN never sits in the payload; it is stored encrypted, and not at all for spam.
       const { mandate, ...rest } = data;
       const payload = { ...rest, mandate: mandate ? { accountHolder: mandate.accountHolder } : null };
       await db.transaction().execute(async (tx) => {
+        const sigFile = signature
+          ? await tx.insertInto('file').values({ organization_id: f.organization_id, folder_id: null, member_id: null, purpose: 'signature', sha256: signatureSha!, size_bytes: signature.length, mime_type: 'image/png', name: 'Unterschrift.png', retention_class: 'document', retain_until: null, uploaded_by: null }).returning('id').executeTakeFirstOrThrow()
+          : null;
         const a = await tx
           .insertInto('application')
           .values({
@@ -159,10 +182,14 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
             iban_last4: !spam && mandate ? mandate.iban.slice(-4) : null,
             token_mac: reused ? null : (token?.mac ?? null),
             status: spam ? 'spam' : 'new',
+            signature_file_id: sigFile?.id ?? null,
+            signed_at: sigFile ? acceptedAt : null,
+            signature_ip: sigFile ? req.ip : null,
+            mandate_snapshot: sigFile && snapshot ? JSON.stringify(snapshot) : null,
           })
           .returning('id')
           .executeTakeFirstOrThrow();
-        await audit(tx, f.organization_id, null, { action: spam ? 'application.spam' : 'application.received', entityType: 'application', entityId: a.id });
+        await audit(tx, f.organization_id, null, { action: spam ? 'application.spam' : 'application.received', entityType: 'application', entityId: a.id, diff: signatureSha ? { signature: [null, signatureSha] } : undefined });
       });
       if (!spam) {
         // One confirmation per address, club and day, never to blocked addresses: the form cannot be used to flood
@@ -171,7 +198,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         const blocked = await db.selectFrom('suppression').select('id').where('organization_id', '=', f.organization_id).where('email_hash', '=', emailHash(to)).where('reason', 'in', ['bounce', 'manual']).executeTakeFirst();
         if (earlier.n <= 1 && !blocked) {
           const { groups, feePlans } = await formChoices(f.organization_id, data.groupIds, data.feePlanId ? [data.feePlanId] : []);
-          const pdf = await applicationPdf({ club: org.name, creditorId: org.creditor_id, submittedAt: acceptedAt, data, groups: groups.map((g) => g.name), feePlan: feePlans[0]?.name ?? null, consentText: f.consent_text, mandatePending: !!data.mandate && !org.electronic_mandates_agreed });
+          const pdf = await applicationPdf({ club: org.name, creditorId: org.creditor_id, submittedAt: acceptedAt, data, groups: groups.map((g) => g.name), feePlan: feePlans[0]?.name ?? null, consentText: f.consent_text, mandatePending: !!data.mandate && !org.electronic_mandates_agreed && !signature });
           await sendSystemMail(db, f.organization_id, 'application_received', to, { vorname: data.firstName }, [{ filename: 'Aufnahmeantrag.pdf', content: pdf, contentType: 'application/pdf' }]);
         }
       }
@@ -228,7 +255,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
     return toFormDto(f, await baseUrlFor(db, actor.organizationId));
   });
 
-  type AppRow = { id: string; form_id: string; payload: unknown; consent: unknown; status: 'new' | 'accepted' | 'rejected' | 'spam'; member_id: string | null; reason: string | null; created_at: Date; application_date: string; iban_last4: string | null };
+  type AppRow = { id: string; form_id: string; payload: unknown; consent: unknown; status: 'new' | 'accepted' | 'rejected' | 'spam'; member_id: string | null; reason: string | null; created_at: Date; application_date: string; iban_last4: string | null; signed_at: Date | null };
 
   async function duplicatesOf(q: Db, actor: Actor, data: ApplicationData) {
     const like = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -277,6 +304,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         duplicates: dupes.map((d) => ({ memberId: d.id, name: `${d.first_name ?? ''} ${d.last_name ?? ''}`.trim(), number: d.membership_number, reason: d.birth_date === data.birthDate ? 'gleicher Name und Geburtstag' : 'gleiche E-Mail-Adresse' })),
         memberId: r.member_id,
         reason: r.reason,
+        signedAt: r.signed_at?.toISOString() ?? null,
         createdAt: r.created_at.toISOString(),
       });
     }
@@ -316,7 +344,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
       const hidden = [...restrictedFields(actor)].filter((f) => ['birth_date', 'email', 'phone', 'street', 'note'].includes(f));
       if (hidden.length) throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', 'Aufnehmen dürfen Zugänge, die alle Personendaten sehen.', { permission: `members.field.${hidden[0]}` });
       const today = await orgToday(db, actor.organizationId);
-      const org = await db.selectFrom('organization').select(['join_rule', 'electronic_mandates_agreed']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
+      const org = await db.selectFrom('organization').select(['name', 'creditor_id', 'join_rule', 'electronic_mandates_agreed']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
       const result = await db.transaction().execute(async (tx) => {
         const a = await loadNew(tx, actor, req.params.id);
         const data = a.payload as ApplicationData;
@@ -352,9 +380,36 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         }
         let mandateStatus: 'active' | 'pending_evidence' | null = null;
         if (data.mandate && a.iban_encrypted) {
-          // Without the bank's written agreement to online mandates, the mandate waits for a signature.
-          const pending = !org.electronic_mandates_agreed;
-          await insertMandate(tx, actor, { personId: member.person_id, memberId, membershipNumber: member.membership_number, today, signedOn: a.application_date, accountHolder: data.mandate.accountHolder, iban: decrypt(a.iban_encrypted), type: 'recurrent', pendingEvidence: pending });
+          // Without the bank's written agreement to online mandates, the mandate waits for a signature, unless the
+          // applicant signed on screen (the club chose that setting; the handbook tells it to ask its bank).
+          let pending = !org.electronic_mandates_agreed && !a.signature_file_id;
+          const iban = decrypt(a.iban_encrypted);
+          const m = await insertMandate(tx, actor, { personId: member.person_id, memberId, membershipNumber: member.membership_number, today, signedOn: a.application_date, accountHolder: data.mandate.accountHolder, iban, type: 'recurrent', pendingEvidence: pending });
+          if (a.signature_file_id) {
+            const sig = await tx.selectFrom('file').select(['id', 'sha256']).where('id', '=', a.signature_file_id).executeTakeFirstOrThrow();
+            const mandate = data.mandate;
+            // The drawn image goes with the member from now on (erasure takes it along).
+            await tx.updateTable('file').set({ member_id: memberId }).where('id', '=', sig.id).execute();
+            // A signature that cannot be embedded never blocks the acceptance: the mandate then goes the paper way.
+            // Printed under the text the person signed; applications from before the snapshot use today's settings.
+            const signed = (a.mandate_snapshot as MandateSnapshot | null) ?? { club: org.name, creditorId: org.creditor_id, text: MANDATE_TEXT(org.name, org.creditor_id) };
+            const pdf = await (async () => signedMandatePdf({ ...signed, reference: m.reference, signedOn: m.signed_on, member: `${data.firstName} ${data.lastName}`, accountHolder: mandate.accountHolder, iban, signature: await getBlob(sig.sha256), signedAt: a.signed_at!, ip: a.signature_ip }))().catch((err: unknown) => {
+              req.log.warn({ err }, 'signed mandate PDF failed');
+              return null;
+            });
+            if (!pdf) {
+              if (!org.electronic_mandates_agreed) {
+                await tx.updateTable('sepa_mandate').set({ status: 'pending_evidence', updated_at: new Date() }).where('id', '=', m.id).execute();
+                pending = true;
+              }
+              await audit(tx, actor.organizationId, actor, { action: 'mandate.signature_unusable', entityType: 'member', entityId: memberId, diff: { reference: [null, m.reference] } });
+            } else {
+              const sha = await putBlob(pdf);
+              const doc = await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: memberId, purpose: 'document', sha256: sha, size_bytes: pdf.length, mime_type: 'application/pdf', name: `SEPA-Mandat ${m.reference} (online unterschrieben).pdf`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
+              await tx.updateTable('sepa_mandate').set({ signature_file_id: doc.id }).where('id', '=', m.id).execute();
+              await audit(tx, actor.organizationId, actor, { action: 'mandate.signed_online', entityType: 'member', entityId: memberId, diff: { reference: [null, m.reference], file: [null, doc.id], sha256: [null, sha] } });
+            }
+          }
           await tx.updateTable('member').set({ payment_method: 'direct_debit' }).where('id', '=', memberId).execute();
           mandateStatus = pending ? 'pending_evidence' : 'active';
         }
@@ -394,7 +449,13 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
 
 /** Retention: spam goes after 30 days, rejected applications are scrubbed after 6 months (hourly job). */
 export async function pruneApplications(db: Db) {
-  await db.deleteFrom('application').where('status', '=', 'spam').where('created_at', '<', new Date(Date.now() - 30 * 86_400_000)).execute();
-  // Everything that identifies the applicant goes: data, IBAN and its ending, the keyed e-mail hash, the free-text reason.
-  await db.updateTable('application').set({ payload: JSON.stringify({}), iban_encrypted: null, iban_last4: null, reason: null, email_hash: sql<string>`md5(random()::text || id::text)` }).where('status', '=', 'rejected').where('decided_at', '<', new Date(Date.now() - 183 * 86_400_000)).where(sql<boolean>`payload <> '{}'::jsonb`).execute();
+  const spamCutoff = new Date(Date.now() - 30 * 86_400_000);
+  const scrubCutoff = new Date(Date.now() - 183 * 86_400_000);
+  // Signature files first (their bytes go in the next file sweep): the application row is the only thing pointing at them.
+  const signatures = db.selectFrom('application').select('signature_file_id').where('signature_file_id', 'is not', null)
+    .where((eb) => eb.or([eb('status', '=', 'spam').and('created_at', '<', spamCutoff), eb('status', '=', 'rejected').and('decided_at', '<', scrubCutoff)]));
+  await db.deleteFrom('file').where('purpose', '=', 'signature').where('id', 'in', signatures).execute();
+  await db.deleteFrom('application').where('status', '=', 'spam').where('created_at', '<', spamCutoff).execute();
+  // Everything that identifies the applicant goes: data, IBAN and its ending, the signature, the keyed e-mail hash, the free-text reason.
+  await db.updateTable('application').set({ payload: JSON.stringify({}), iban_encrypted: null, iban_last4: null, reason: null, signed_at: null, signature_ip: null, email_hash: sql<string>`md5(random()::text || id::text)` }).where('status', '=', 'rejected').where('decided_at', '<', scrubCutoff).where(sql<boolean>`payload <> '{}'::jsonb`).execute();
 }

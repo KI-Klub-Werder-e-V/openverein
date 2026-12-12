@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
-import { Bot, Camera, FileText, Home, LogOut, Receipt, ReceiptText, Wallet } from 'lucide-react';
+import { Navigate, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Bot, CalendarDays, Camera, FileText, Home, LogOut, Receipt, ReceiptText, Users, Wallet } from 'lucide-react';
 import { EXPENSE_STATUS_LABEL } from '../../shared/expenses.ts';
 import { AgentTokens } from '../components/AgentTokens.tsx';
 import { PortalProfile } from './Profile.tsx';
@@ -15,6 +15,8 @@ import { GroupBadge } from '../components/GroupBadge.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { bytes } from '../lib/format.ts';
 import { useTitle } from '../lib/useTitle.ts';
+import { useBranding, useBrandColors } from '../lib/branding.ts';
+import { useInstanceConfig } from '../lib/session.tsx';
 import type { PortalFeature } from '../../shared/organization.ts';
 
 interface PortalMember {
@@ -40,8 +42,8 @@ interface PortalMember {
   pending: { field: string; value: string; requestedAt: string }[];
   resignationProposal: string | null;
 }
-interface PortalMe { email: string; documents: boolean; agentTokens: boolean; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
-interface PortalInvoice { id: string; number: string; kind: string; status: string; issueDate: string; dueDate: string | null; totalCents: number; openCents: number; directDebit: boolean }
+interface PortalMe { email: string; documents: boolean; directory: boolean; agentTokens: boolean; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
+interface PortalInvoice { id: string; number: string; kind: string; status: string; issueDate: string; dueDate: string | null; totalCents: number; openCents: number; directDebit: boolean; paypal?: boolean }
 
 const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const STATUS = { active: 'Mitglied', future: 'Mitglied ab', resigned: 'Gekündigt zum' } as const;
@@ -70,6 +72,8 @@ export function PortalApp() {
         <Route path="/portal/dokumente" element={me.data.documents ? <PortalDocuments /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/auslagen" element={me.data.members.some((m) => m.features.expenses) ? <PortalExpenses me={me.data} /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/agenten" element={me.data.members.some((m) => m.features.agents) || me.data.agentTokens ? <PortalAgents canCreate={me.data.members.some((m) => m.features.agents)} /> : <Navigate to="/portal" replace />} />
+        <Route path="/portal/termine" element={me.data.members.some((m) => m.features.events) ? <PortalEvents me={me.data} /> : <Navigate to="/portal" replace />} />
+        <Route path="/portal/mitglieder" element={me.data.directory ? <PortalDirectory /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/profil/:id" element={<PortalProfile />} />
         <Route path="*" element={<Navigate to="/portal" replace />} />
       </Routes>
@@ -101,6 +105,8 @@ function useOnline() {
 function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
   const qc = useQueryClient();
   const online = useOnline();
+  const b = useBranding();
+  useBrandColors(b?.brandPrimary, b?.brandSecondary);
   async function logout() {
     await api('/portal/auth/logout', { method: 'POST' });
     qc.setQueryData(['portal-me'], null);
@@ -108,7 +114,10 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
   return (
     <div className="portal">
       <header className="portal-top">
-        <span className="portal-club">{me.club.name}</span>
+        <span className="portal-club">
+          {b?.logoUrl && <img className="brand-logo" src={b.logoUrl} alt="" />}
+          <span>{b?.portalName || me.club.name}</span>
+        </span>
         <button className="portal-logout" onClick={() => void logout()}><LogOut size={16} aria-hidden /> <span>Abmelden</span></button>
       </header>
       {me.club.isDemo && <div className="demo-banner" role="note"><strong>Demo</strong> Alle Personen und Zahlen hier sind erfunden. Gib keine echten Daten ein.</div>}
@@ -116,9 +125,11 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
       <main className="portal-main" id="main">{children}</main>
       <nav className="portal-tabs" aria-label="Mitgliederportal">
         <NavLink to="/portal" end><Home size={20} aria-hidden /><span>Übersicht</span></NavLink>
-        {me.members.some((m) => m.features.invoices) && <NavLink to="/portal/rechnungen"><Receipt size={20} aria-hidden /><span>Rechnungen</span></NavLink>}
-        {me.documents && <NavLink to="/portal/dokumente"><FileText size={20} aria-hidden /><span>Dokumente</span></NavLink>}
+        {me.members.some((m) => m.features.invoices) && <NavLink to="/portal/rechnungen"><Receipt size={20} aria-hidden /><span>Rech&shy;nungen</span></NavLink>}
+        {me.members.some((m) => m.features.events) && <NavLink to="/portal/termine"><CalendarDays size={20} aria-hidden /><span>Termine</span></NavLink>}
+        {me.documents && <NavLink to="/portal/dokumente"><FileText size={20} aria-hidden /><span>Doku&shy;mente</span></NavLink>}
         {me.members.some((m) => m.features.expenses) && <NavLink to="/portal/auslagen"><Wallet size={20} aria-hidden /><span>Auslagen</span></NavLink>}
+        {me.directory && <NavLink to="/portal/mitglieder"><Users size={20} aria-hidden /><span>Mit&shy;glieder</span></NavLink>}
         {(me.members.some((m) => m.features.agents) || me.agentTokens) && <NavLink to="/portal/agenten"><Bot size={20} aria-hidden /><span>Agenten</span></NavLink>}
       </nav>
     </div>
@@ -128,14 +139,26 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
 function PortalLogin() {
   useTitle('Mitgliederportal');
   const qc = useQueryClient();
-  // The link in the mail only fills in the form; signing in always needs a click, so mail scanners cannot use the code.
-  const fromLink = new URLSearchParams(location.hash.slice(1));
-  const [email, setEmail] = useState(fromLink.get('email') ?? '');
+  // The link in the mail fills in the form; signing in needs a click unless the club turned on "Anmeldung per Link" (auto=1).
+  const [fromLink] = useState(() => new URLSearchParams(location.hash.slice(1)));
+  // The public demo fills in one of its members, as the board's sign-in fills in the demo account.
+  const demoEmail = useInstanceConfig().data?.demoMemberEmail;
+  const [typed, setEmail] = useState(fromLink.get('email') ?? undefined);
+  const email = typed ?? demoEmail ?? '';
   const [step, setStep] = useState<'email' | 'code'>(fromLink.get('code') ? 'code' : 'email');
   const [code, setCode] = useState(fromLink.get('code') ?? '');
   const [error, setError] = useState<ApiError>();
   const [busy, setBusy] = useState(false);
   const [demo, setDemo] = useState(false);
+  // Club option "Anmeldung per Link": the page sends the POST once on load (the ref survives StrictMode's double effect).
+  const autoTried = useRef(false);
+  useEffect(() => {
+    if (autoTried.current || fromLink.get('auto') !== '1' || !fromLink.get('email') || !/^\d{6}$/.test(fromLink.get('code') ?? '')) return;
+    autoTried.current = true;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    void submitCode();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, with the values from the link
+  }, []);
 
   async function requestCode(e: FormEvent) {
     e.preventDefault();
@@ -154,6 +177,9 @@ function PortalLogin() {
   }
   async function verify(e: FormEvent) {
     e.preventDefault();
+    await submitCode();
+  }
+  async function submitCode() {
     setError(undefined);
     setBusy(true);
     try {
@@ -172,6 +198,7 @@ function PortalLogin() {
       {step === 'email' ? (
         <>
           <p>Gib die E-Mail-Adresse ein, die der Verein von Dir hat. Wir schicken Dir einen Code.</p>
+          {demoEmail && <div className="alert alert-warn" style={{ marginBottom: 'var(--s-5)' }}>Demo: Die Adresse eines erfundenen Mitglieds steht schon im Feld. Statt einer E-Mail erscheint der Code gleich hier.</div>}
           <form className="form" onSubmit={requestCode} noValidate>
             {error && !error.problem.errors && <div className="alert alert-error" role="alert">{error.problem.title} {error.problem.detail}</div>}
             <Field label="E-Mail" name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={error?.fieldError('email')} required />
@@ -348,9 +375,42 @@ function PortalInvoices() {
   useTitle('Rechnungen');
   const { data } = useQuery({ queryKey: ['portal-invoices'], queryFn: () => api<PortalInvoice[]>('/portal/invoices') });
   const [qr, setQr] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const qc = useQueryClient();
+  const [paying, setPaying] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'warn' | 'error'; text: string } | null>(params.get('abgebrochen') ? { kind: 'warn', text: 'Du hast die Zahlung bei PayPal abgebrochen. Es wurde nichts abgebucht.' } : null);
+  // Back from PayPal: capture once (StrictMode runs effects twice; the capture is idempotent, the ref spares a call).
+  // Only an id: the value goes into a request path.
+  const returned = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.get('zahlung') ?? '') ? params.get('zahlung') : null;
+  useEffect(() => {
+    if (params.get('abgebrochen')) setParams({}, { replace: true });
+  }, [params, setParams]);
+  const captured = useRef<string | null>(null);
+  useEffect(() => {
+    if (!returned || captured.current === returned) return;
+    captured.current = returned;
+    setParams({}, { replace: true });
+    setNotice({ kind: 'ok', text: 'Wir bestätigen Deine Zahlung bei PayPal …' });
+    api<{ status: 'paid' | 'unclear' }>(`/portal/paypal/${returned}/capture`, { method: 'POST', body: {} })
+      .then((r) => setNotice(r.status === 'paid' ? { kind: 'ok', text: 'Danke, Deine Zahlung ist eingegangen.' } : { kind: 'warn', text: 'PayPal hat noch nicht bestätigt. Falls Du bezahlt hast: Wir prüfen den Eingang automatisch. Bitte zahl nicht noch einmal.' }))
+      .catch((e: unknown) => setNotice({ kind: 'error', text: e instanceof ApiError ? `${e.problem.title} ${e.problem.detail ?? ''}`.trim() : 'Die Zahlung ließ sich nicht bestätigen.' }))
+      .finally(() => void qc.invalidateQueries({ queryKey: ['portal-invoices'] }));
+  }, [returned, setParams, qc]);
+  async function payWithPaypal(id: string) {
+    setPaying(id);
+    setNotice(null);
+    try {
+      const r = await api<{ url: string }>(`/portal/invoices/${id}/paypal`, { method: 'POST', body: {} });
+      window.location.assign(r.url);
+    } catch (e) {
+      setPaying(null);
+      setNotice({ kind: 'error', text: e instanceof ApiError ? `${e.problem.title} ${e.problem.detail ?? ''}`.trim() : 'PayPal ist gerade nicht erreichbar.' });
+    }
+  }
   return (
     <>
       <h1 className="portal-h1">Rechnungen</h1>
+      {notice && <div className={`alert alert-${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</div>}
       {data?.length === 0 && <p className="muted">Noch keine Rechnungen.</p>}
       <ul className="portal-list">
         {data?.map((i) => (
@@ -362,6 +422,7 @@ function PortalInvoices() {
             <div className="actions-row" style={{ marginTop: 'var(--s-2)' }}>
               <a className="btn btn-ghost" href={`/api/v1/portal/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer">PDF</a>
               {i.openCents > 0 && !i.directDebit && <button className="btn btn-ghost" aria-expanded={qr === i.id} onClick={() => setQr(qr === i.id ? null : i.id)}>Mit Banking-App bezahlen</button>}
+              {i.paypal && <button className="btn btn-ghost" disabled={paying !== null} onClick={() => void payWithPaypal(i.id)}>{paying === i.id ? 'Weiter zu PayPal …' : 'Mit PayPal bezahlen'}</button>}
             </div>
             {qr === i.id && (
               <figure className="portal-qr">
@@ -412,6 +473,39 @@ function PortalDocuments() {
           </ul>
         </section>
       ))}
+    </>
+  );
+}
+
+interface DirectoryEntry { memberId: string; name: string; groups: { name: string; color: string }[]; email: string | null; profile: { bio: string | null; place: string | null; organisation: string | null; links: { label: string; url: string }[] } | null }
+
+function PortalDirectory() {
+  useTitle('Mitglieder');
+  const { data } = useQuery({ queryKey: ['portal-directory'], queryFn: () => api<DirectoryEntry[]>('/portal/directory') });
+  return (
+    <>
+      <h1 className="portal-h1">Mitglieder</h1>
+      <p className="muted">Hier siehst Du, wer im Verein ist. Kontaktadresse und Profiltext erscheinen nur, wenn das Mitglied sie für Mitglieder freigegeben hat.</p>
+      {data?.length === 0 && <p className="muted">Noch niemand steht im Verzeichnis.</p>}
+      <ul className="portal-list portal-directory">
+        {data?.map((d) => {
+          const facts = [d.profile?.organisation, d.profile?.place].filter(Boolean).join(' · ');
+          return (
+            <li key={d.memberId}>
+              <strong>{d.name}</strong>
+              {facts && <span className="meta">{facts}</span>}
+              {d.groups.length > 0 && <div className="portal-groups">{d.groups.map((g, i) => <GroupBadge key={i} {...g} />)}</div>}
+              {d.profile?.bio && <p>{d.profile.bio}</p>}
+              {(d.email || !!d.profile?.links.length) && (
+                <p className="portal-directory-links">
+                  {d.email && <a href={`mailto:${d.email}`}>{d.email}</a>}
+                  {d.profile?.links.map((l, i) => <a key={i} href={l.url} target="_blank" rel="noreferrer noopener">{l.label}</a>)}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </>
   );
 }
@@ -614,6 +708,125 @@ function PollAnswer({ poll, memberId, current, label }: { poll: PortalPoll; memb
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions-row" style={{ marginTop: 'var(--s-2)' }}><button className="btn">{current ? 'Antwort ändern' : 'Antworten'}</button>{current && <span className="meta">Du hast geantwortet.</span>}</div>
     </form>
+  );
+}
+
+interface PortalEvent { eventId: string; date: string; title: string; location: string | null; description: string | null; startsAt: string; endsAt: string; allDay: boolean; calendarName: string; color: string; recurring: boolean; rsvp: boolean; priceCents: number | null; maxParticipants: number | null; yesCount: number; waitlistCount: number; mine: { memberId: string; status: string }[] }
+
+const iso = (d: Date) => d.toLocaleDateString('sv-SE');
+const hhmm = (ts: string) => ts.slice(11, 16);
+
+/** Read-only calendar of the member's visible events, with RSVP for free events and a personal subscription link. */
+function PortalEvents({ me }: { me: PortalMe }) {
+  useTitle('Termine');
+  const qc = useQueryClient();
+  const from = iso(new Date());
+  const to = iso(new Date(Date.now() + 120 * 86_400_000));
+  const events = useQuery({ queryKey: ['portal-events', from, to], queryFn: () => api<PortalEvent[]>(`/portal/events?from=${from}&to=${to}`) });
+  const feed = useQuery({ queryKey: ['portal-calendar-feed'], queryFn: () => api<{ active: boolean; createdAt: string | null }>('/portal/calendar-feed') });
+  // The link is shown only right after it is made; only its hash is stored.
+  const [url, setUrl] = useState<string>();
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // One request at a time: a second click would make the first link invalid while it is still shown.
+  async function feedAction(method: 'POST' | 'DELETE', confirmText?: string) {
+    if (busy || (confirmText && !window.confirm(confirmText))) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await api<{ url: string } | null>('/portal/calendar-feed', { method, body: {} });
+      setUrl(method === 'POST' ? r?.url : undefined);
+      await qc.invalidateQueries({ queryKey: ['portal-calendar-feed'] });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.problem.title : 'Das hat nicht geklappt.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const stopsOld = 'Kalender, die den bisherigen Link abonniert haben, bekommen danach keine Termine mehr. Fortfahren?';
+  const [error, setError] = useState<string>();
+
+  async function rsvp(e: PortalEvent, memberId: string, status: 'yes' | 'no' | 'maybe') {
+    setError(undefined);
+    try {
+      await api(`/portal/events/${e.eventId}/occurrences/${e.date}/rsvp`, { method: 'PUT', body: { memberId, status } });
+      await qc.invalidateQueries({ queryKey: ['portal-events'] });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.problem.title : 'Das hat nicht geklappt.');
+    }
+  }
+
+  let lastDate = '';
+  return (
+    <>
+      <h1 className="portal-h1">Termine</h1>
+      {feed.data && (
+        <section className="portal-card" aria-labelledby="feed-h" style={{ marginBottom: 'var(--s-5)' }}>
+          <h2 id="feed-h" style={{ marginTop: 0 }}>In Deinen Kalender</h2>
+          <p className="muted">Abonniere diesen Link in Google, Apple oder Outlook (als Kalender-Abo eintragen, nicht herunterladen). Neue und abgesagte Termine erscheinen dann automatisch; Google aktualisiert nur alle paar Stunden.</p>
+          {url ? (
+            <>
+              <div className="actions-row" style={{ marginTop: 0 }}>
+                <input className="input" readOnly value={url} aria-label="Kalender-Abo-Link" onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, minWidth: 0 }} />
+                <button className="btn" onClick={() => { void navigator.clipboard?.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? 'Kopiert' : 'Kopieren'}</button>
+              </div>
+              <p className="meta">Wir zeigen den Link nur jetzt. Wer ihn hat, sieht Deine Termine; gib ihn nicht weiter. <button className="btn btn-ghost" disabled={busy} onClick={() => void feedAction('DELETE', stopsOld)}>Link sperren</button></p>
+            </>
+          ) : feed.data.active ? (
+            <div className="actions-row" style={{ marginTop: 0 }}>
+              <span className="muted">Du hast einen Abo-Link{feed.data.createdAt ? ` vom ${formatDate(feed.data.createdAt.slice(0, 10))}` : ''}.</span>
+              <button className="btn" disabled={busy} onClick={() => void feedAction('POST', stopsOld)}>Neuen Link erzeugen</button>
+              <button className="btn btn-ghost" disabled={busy} onClick={() => void feedAction('DELETE', stopsOld)}>Link sperren</button>
+            </div>
+          ) : (
+            <div className="actions-row" style={{ marginTop: 0 }}><button className="btn" disabled={busy} onClick={() => void feedAction('POST')}>Abo-Link erzeugen</button></div>
+          )}
+          {feed.data.active && !url && <p className="meta">Ein neuer Link macht den alten ungültig.</p>}
+        </section>
+      )}
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {events.data?.length === 0 && <p className="muted">In den nächsten Wochen sind keine Termine eingetragen.</p>}
+      <ul className="portal-list">
+        {events.data?.map((e) => {
+          const head = e.date !== lastDate;
+          lastDate = e.date;
+          const full = e.maxParticipants !== null && e.yesCount >= e.maxParticipants;
+          return (
+            <Fragment key={`${e.eventId}-${e.date}`}>
+              {head && <li className="portal-day"><strong>{formatDate(e.date)}</strong></li>}
+              <li className="portal-event">
+                <div className="portal-row">
+                  <span>
+                    <span className="name"><span aria-hidden style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 8, background: e.color, marginRight: 6 }} />{e.title}</span>
+                    <div className="meta">{e.allDay ? 'ganztägig' : `${hhmm(e.startsAt)}–${hhmm(e.endsAt)}`}{e.location ? ` · ${e.location}` : ''} · {e.calendarName}</div>
+                  </span>
+                </div>
+                {e.priceCents ? (
+                  <p className="meta">Kostenpflichtig ({euro(e.priceCents)}) – Anmeldung über den Verein.</p>
+                ) : e.rsvp ? (
+                  <div className="portal-rsvp">
+                    {e.maxParticipants !== null && <p className="meta">{e.yesCount}/{e.maxParticipants} Plätze{e.waitlistCount > 0 ? `, ${e.waitlistCount} auf der Warteliste` : ''}</p>}
+                    {me.members.filter((m) => m.features.events).map((m) => {
+                      const mine = e.mine.find((x) => x.memberId === m.memberId)?.status;
+                      return (
+                        <div key={m.memberId} className="actions-row" style={{ marginTop: 'var(--s-2)', alignItems: 'center' }}>
+                          {me.members.length > 1 && <span className="meta" style={{ marginRight: 'auto' }}>{m.firstName ?? m.name}</span>}
+                          <button className={`btn ${mine === 'yes' ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={mine === 'yes'} onClick={() => void rsvp(e, m.memberId, 'yes')}>{mine === 'yes' ? 'Zugesagt' : full && mine !== 'waitlist' ? 'Auf Warteliste' : 'Zusagen'}</button>
+                          <button className={`btn ${mine === 'maybe' ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={mine === 'maybe'} onClick={() => void rsvp(e, m.memberId, 'maybe')}>Vielleicht</button>
+                          <button className={`btn ${mine === 'no' ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={mine === 'no'} onClick={() => void rsvp(e, m.memberId, 'no')}>Absagen</button>
+                          {mine === 'waitlist' && <span className="meta">Warteliste</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </li>
+            </Fragment>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 
