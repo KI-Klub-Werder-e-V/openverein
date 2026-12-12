@@ -40,6 +40,8 @@ export const config = {
    * Off by default; only for one provider the operator controls (refused with MULTI_TENANT, where clubs set their own).
    */
   oidcTrustMfa: env.OIDC_TRUST_MFA === 'true',
+  /** The only issuer (exactly the `iss` of its ID tokens) whose MFA counts; a club admin can configure any provider. */
+  oidcTrustMfaIssuer: env.OIDC_TRUST_MFA_ISSUER || null as string | null,
   oidcMfaAmr: (env.OIDC_MFA_AMR || 'mfa').split(',').map((s) => s.trim()).filter(Boolean),
   oidcMfaAcr: (env.OIDC_MFA_ACR ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   /** Managed hosting: the most mails per minute any one club may send through the shared server. */
@@ -47,6 +49,7 @@ export const config = {
 };
 if (config.multiTenant && config.operatorToken.length < 32) throw new Error('MULTI_TENANT=true braucht OPERATOR_TOKEN mit mindestens 32 Zeichen.');
 if (config.multiTenant && config.oidcTrustMfa) throw new Error('OIDC_TRUST_MFA gilt nur für einen Verein: Mit MULTI_TENANT richtet jeder Verein seinen eigenen Anbieter ein.');
+if (config.oidcTrustMfa && !config.oidcTrustMfaIssuer) throw new Error('OIDC_TRUST_MFA=true braucht OIDC_TRUST_MFA_ISSUER: der Issuer Deines Identitätsanbieters, genau wie im ID-Token (iss). Nur seine MFA zählt.');
 if (config.multiTenant && config.demoMode) throw new Error('DEMO_MODE und MULTI_TENANT schließen sich aus.');
 
 /** Whole hours between demo resets, 0 to switch them off; anything else stops the start (a typo must not mean "never"). */

@@ -137,13 +137,17 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         const usable = user && user.status === 'active' && user.password_hash && ownHost;
         const ok = await verifyPassword(usable ? user.password_hash : dummyHash, req.body.password);
         if (!user || !usable) return null;
-        const locked = user.locked_until !== null && user.locked_until > new Date();
-        if (!ok || locked) {
+        // Attempts while locked change nothing: otherwise anyone could keep an account locked for good.
+        if (user.locked_until !== null && user.locked_until > new Date()) {
+          await audit(tx, user.organization_id, null, { action: 'auth.login_locked', entityType: 'app_user', entityId: user.id });
+          return null;
+        }
+        if (!ok) {
           const fails = user.failed_logins + 1;
           // Progressive lockout from the 5th failure: 1, 2, 4 … minutes, capped at one hour.
           const lockedUntil = fails >= MAX_FAILS ? new Date(Date.now() + Math.min(60, 2 ** (fails - MAX_FAILS)) * 60_000) : user.locked_until;
           await tx.updateTable('app_user').set({ failed_logins: fails, locked_until: lockedUntil }).where('id', '=', user.id).execute();
-          await audit(tx, user.organization_id, null, { action: locked ? 'auth.login_locked' : 'auth.login_failed', entityType: 'app_user', entityId: user.id });
+          await audit(tx, user.organization_id, null, { action: 'auth.login_failed', entityType: 'app_user', entityId: user.id });
           return null;
         }
         // With a second factor the password alone opens nothing; the counter resets only after the code or passkey.
@@ -192,17 +196,42 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   // ---------- Second factor of the signed-in user ----------
 
   const currentSession = (req: { cookies: Record<string, string | undefined> }) => sha256(req.cookies.ov_session ?? '');
+  type Req = { cookies: Record<string, string | undefined> };
+
+  /** A wrong code or password from a signed-in session counts like a wrong sign-in; the fifth locks the account and ends this session. */
+  async function countFailure(tx: Db, user: AppUser, req: Req) {
+    const fails = user.failed_logins + 1;
+    if (fails >= MAX_FAILS) {
+      await tx.updateTable('app_user').set({ failed_logins: fails, locked_until: new Date(Date.now() + Math.min(60, 2 ** (fails - MAX_FAILS)) * 60_000) }).where('id', '=', user.id).execute();
+      await tx.deleteFrom('session').where('token_hash', '=', currentSession(req)).execute();
+      return 'locked' as const;
+    }
+    await tx.updateTable('app_user').set({ failed_logins: fails }).where('id', '=', user.id).execute();
+    return 'wrong' as const;
+  }
+  const lockedOut = () => new Problem(401, 'locked', 'Zu viele Fehlversuche. Du wurdest abgemeldet; melde Dich später wieder an.');
+
+  /** A first second factor is confirmed with the password, so a stolen session alone cannot attach the attacker's device. */
+  async function confirmPassword(req: Req, actor: Actor, password: string | undefined) {
+    const wrong = () => new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'password', message: 'Bitte bestätige mit Deinem Passwort.' }] });
+    if (!password) throw wrong();
+    const outcome = await db.transaction().execute(async (tx) => {
+      const user = await tx.selectFrom('app_user').selectAll().where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow();
+      if (!user.password_hash) return 'wrong' as const;
+      if (await verifyPassword(user.password_hash, password)) return 'ok' as const;
+      await audit(tx, actor.organizationId, actor, { action: 'auth.step_up_failed', entityType: 'app_user', entityId: user.id, diff: { method: [null, 'password'] } });
+      return countFailure(tx, user, req);
+    });
+    if (outcome === 'locked') throw lockedOut();
+    if (outcome === 'wrong') throw wrong();
+  }
 
   app.post('/auth/totp/setup', { ...limited, schema: { tags: ['auth'], summary: 'Zweiten Faktor einrichten: neues Geheimnis für die Authenticator-App (noch nicht aktiv). Beim ersten Mal mit Passwort.', body: z.object({ password: z.string().max(128).optional() }).optional(), response: { 200: z.object({ secret: z.string(), uri: z.string() }) } } }, async (req) => {
     const actor = requireActor(req);
     requirePerson(actor);
-    // Replacing an active factor needs a fresh confirmation with the old one; a first setup needs the password,
-    // so a stolen session alone cannot attach the attacker's phone.
+    // Replacing an active factor needs a fresh confirmation with the old one; a first setup needs the password.
     if (actor.mfa?.enrolled) requireStepUp(actor);
-    else {
-      const row = await db.selectFrom('app_user').select('password_hash').where('id', '=', actor.id).executeTakeFirstOrThrow();
-      if (!row.password_hash || !req.body?.password || !(await verifyPassword(row.password_hash, req.body.password))) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'password', message: 'Bitte bestätige mit Deinem Passwort.' }] });
-    }
+    else await confirmPassword(req, actor, req.body?.password);
     const user = await db.selectFrom('app_user').innerJoin('organization', 'organization.id', 'app_user.organization_id').select(['app_user.email', 'organization.name as org']).where('app_user.id', '=', actor.id).executeTakeFirstOrThrow();
     const secret = newSecret();
     // Stored as pending: the active secret keeps working until /auth/totp/enable confirms a code for the new one.
@@ -244,16 +273,9 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         return 'ok' as const;
       }
       // Wrong codes count like wrong sign-ins: a stolen session cannot guess its way to critical actions.
-      const fails = user.failed_logins + 1;
-      if (fails >= MAX_FAILS) {
-        await tx.updateTable('app_user').set({ failed_logins: fails, locked_until: new Date(Date.now() + Math.min(60, 2 ** (fails - MAX_FAILS)) * 60_000) }).where('id', '=', user.id).execute();
-        await tx.deleteFrom('session').where('token_hash', '=', currentSession(req)).execute();
-        return 'locked' as const;
-      }
-      await tx.updateTable('app_user').set({ failed_logins: fails }).where('id', '=', user.id).execute();
-      return 'wrong' as const;
+      return countFailure(tx, user, req);
     });
-    if (ok === 'locked') throw new Problem(401, 'locked', 'Zu viele falsche Codes. Du wurdest abgemeldet; melde Dich später wieder an.');
+    if (ok === 'locked') throw lockedOut();
     if (ok === 'wrong') throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'code', message: 'Der Code stimmt nicht.' }] });
     return { ok: true };
   });
@@ -265,10 +287,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     requirePerson(actor);
     // A first second factor is confirmed with the password; adding another needs a fresh second factor.
     if (actor.mfa?.enrolled) requireStepUp(actor);
-    else {
-      const row = await db.selectFrom('app_user').select('password_hash').where('id', '=', actor.id).executeTakeFirstOrThrow();
-      if (!row.password_hash || !req.body?.password || !(await verifyPassword(row.password_hash, req.body.password))) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'password', message: 'Bitte bestätige mit Deinem Passwort.' }] });
-    }
+    else await confirmPassword(req, actor, req.body?.password);
     const user = await db.selectFrom('app_user').select(['id', 'email', 'name']).where('id', '=', actor.id).executeTakeFirstOrThrow();
     return registrationOptions(db, req, reply, user);
   });
@@ -321,6 +340,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       await tx.updateTable('app_user').set({ passkey_count: Math.max(0, user.passkey_count - 1) }).where('id', '=', actor.id).execute();
       // The last second factor gone: its recovery codes go too (a new factor hands out new ones).
       if (user.passkey_count <= 1 && !user.totp_enabled_at) await tx.deleteFrom('totp_recovery_code').where('user_id', '=', actor.id).execute();
+      // Sessions opened with the removed passkey (a lost device, say) end; this one just confirmed a second factor.
+      await tx.deleteFrom('session').where('user_id', '=', actor.id).where('token_hash', '!=', currentSession(req)).execute();
       await audit(tx, actor.organizationId, actor, { action: 'auth.passkey_removed', entityType: 'app_user', entityId: actor.id });
     });
     reply.status(204);
@@ -355,8 +376,10 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!(await tx.selectFrom('webauthn_credential').select('id').where('id', '=', verified.credentialId).executeTakeFirst())) return null;
       // As with the password: an access signs in only on its own club's address.
       if (config.multiTenant && (await tx.selectFrom('organization').select('hostname').where('id', '=', user.organization_id).executeTakeFirst())?.hostname !== req.hostname.toLowerCase().replace(/:\d+$/, '')) return null;
-      if (user.locked_until && user.locked_until > new Date()) throw new Problem(401, 'locked', 'Dieses Konto ist vorübergehend gesperrt. Bitte versuch es später erneut.');
-      await tx.updateTable('app_user').set({ failed_logins: 0, locked_until: null, last_login_at: new Date() }).where('id', '=', user.id).execute();
+      // The password lock does not apply: a verified passkey cannot be guessed, so the owner gets in during an attack.
+      // A running lock stays, so the guesser does not get a fresh set of tries from the owner's sign-in.
+      const locked = user.locked_until !== null && user.locked_until > new Date();
+      await tx.updateTable('app_user').set({ last_login_at: new Date(), ...(locked ? {} : { failed_logins: 0, locked_until: null }) }).where('id', '=', user.id).execute();
       await audit(tx, user.organization_id, userActor(user), { action: 'auth.login', entityType: 'app_user', entityId: user.id });
       return { user, token: await insertSession(tx, user.id, req.headers['user-agent'], true) };
     });

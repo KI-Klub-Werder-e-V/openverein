@@ -47,10 +47,11 @@ const returnPath = z.string().max(300).regex(/^\/(?![/\\])[A-Za-z0-9/_\-.~%?=&+,
 
 /**
  * Whether the ID token proves MFA the operator trusts (#140), and when the provider authenticated (auth_time, never
- * in the future). Without OIDC_TRUST_MFA nothing counts.
+ * in the future). Without OIDC_TRUST_MFA nothing counts, and only tokens from the operator's own issuer
+ * (OIDC_TRUST_MFA_ISSUER) do: a club admin may point sign-in at a provider of their own.
  */
 export function oidcMfa(claims: client.IDToken | undefined) {
-  if (!config.oidcTrustMfa || !claims) return { proven: false, at: null };
+  if (!config.oidcTrustMfa || !claims || claims.iss !== config.oidcTrustMfaIssuer) return { proven: false, at: null };
   // amr values name methods, not a factor count (RFC 8176): ["otp","sms"] is one factor, so only a value the operator
   // names as MFA counts, never a combination.
   const amr = Array.isArray(claims.amr) ? claims.amr : [];

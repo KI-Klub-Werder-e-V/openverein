@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../src/server/config.ts';
 import { endOidcMfaSessions } from '../src/server/auth/session.ts';
 import { client, enrollTotp, reset, setupClub, testApp } from './helpers.ts';
@@ -48,6 +48,7 @@ beforeEach(async () => {
   admin = client(ctx.app, { cookie: adminCookie });
   extra = {};
   config.oidcTrustMfa = false;
+  config.oidcTrustMfaIssuer = issuer;
   config.oidcMfaAmr = ['mfa'];
   config.oidcMfaAcr = [];
 });
@@ -193,6 +194,32 @@ describe('identity provider MFA as the second factor (#140)', () => {
     expect((await ctx.app.inject({ url: '/api/v1/auth/me', headers: { cookie: plain } })).statusCode).toBe(200);
     config.oidcTrustMfa = true;
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);
+  });
+
+  it('counts provider MFA only from the issuer the operator names (anmeldung-haertung)', async () => {
+    await enable();
+    config.oidcTrustMfa = true;
+    // A club admin points sign-in at a provider of their own: its MFA claim must not skip the person's own factor.
+    config.oidcTrustMfaIssuer = 'https://idp.betrieb.example';
+    extra = { amr: ['mfa'], authTime: now() };
+    expect((await signInVia('erika@example.org', true, false, 'sub-erika')).headers.location).toMatch(/^\/anmelden#ticket=/);
+    await treasurer();
+    const kai = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
+    expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).json().type).toContain('totp-required');
+  });
+
+  it('refuses to start with OIDC_TRUST_MFA but without OIDC_TRUST_MFA_ISSUER (anmeldung-haertung)', async () => {
+    vi.resetModules();
+    vi.stubEnv('OIDC_TRUST_MFA', 'true');
+    vi.stubEnv('OIDC_TRUST_MFA_ISSUER', '');
+    try {
+      await expect(import('../src/server/config.ts')).rejects.toThrow(/OIDC_TRUST_MFA_ISSUER/);
+      vi.stubEnv('OIDC_TRUST_MFA_ISSUER', 'https://idp.betrieb.example');
+      vi.resetModules();
+      expect((await import('../src/server/config.ts')).config.oidcTrustMfaIssuer).toBe('https://idp.betrieb.example');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('ends every provider-MFA session at start while trust is off, also unused ones (#176 review)', async () => {
