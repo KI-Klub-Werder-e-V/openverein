@@ -77,8 +77,9 @@ async function processClub(db: Db, org: { id: string; mail_per_minute: number },
     try {
       await sendOne(db, id, opts.baseUrl);
     } catch (err) {
-      // Anything unexpected before the SMTP call (database, PDF): back off and retry instead of leaving the row hanging.
-      await db.updateTable('delivery').set({ status: 'queued', error: String((err as Error).message).slice(0, 300), next_attempt_at: sql<Date>`now() + interval '5 minutes'` }).where('id', '=', id).where('status', '=', 'sending').execute();
+      // Anything unexpected before the SMTP call (database, PDF): back off and retry, and give up after the last attempt.
+      const row = await db.updateTable('delivery').set((eb) => ({ status: sql<'failed' | 'queued'>`case when ${eb.ref('attempts')} >= ${MAX_ATTEMPTS} then 'failed' else 'queued' end`, error: String((err as Error).message).slice(0, 300), next_attempt_at: sql<Date>`now() + interval '5 minutes'` })).where('id', '=', id).where('status', '=', 'sending').returning(['status', 'message_id']).executeTakeFirst();
+      if (row?.status === 'failed') await finishMessage(db, row.message_id);
     }
   }
   return claimed.length;

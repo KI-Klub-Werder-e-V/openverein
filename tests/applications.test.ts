@@ -27,14 +27,23 @@ const inbox = async (to: string) => (await (await fetch(`${MAILPIT}/api/v1/searc
 const person = { firstName: 'Lena', lastName: 'Lustig', birthDate: '2014-05-02', email: 'lena@example.org', street: 'Am Bad 3', postalCode: '12345', city: 'Musterstadt' };
 const withPlan = () => ({ feePlanId: planId });
 
-async function submit(data: Record<string, unknown>, opts: { wait?: boolean; honeypot?: boolean; token?: string } = {}) {
+let ip = 0;
+async function submit(data: Record<string, unknown>, opts: { wait?: boolean; honeypot?: boolean; token?: string; ip?: string } = {}) {
   const token = opts.token ?? (await ctx.app.inject({ method: 'GET', url: '/api/v1/public/forms/mitmachen' })).json().token;
   // Real people need a few seconds; the token carries the time the form was shown.
   if (opts.wait !== false && !opts.token) await new Promise((r) => setTimeout(r, 3100));
-  return ctx.app.inject({ method: 'POST', url: '/api/v1/public/forms/mitmachen/submit', payload: { token, consent: true, website: opts.honeypot ? 'http://spam' : undefined, data } });
+  return ctx.app.inject({ method: 'POST', url: '/api/v1/public/forms/mitmachen/submit', remoteAddress: opts.ip ?? `198.51.100.${++ip}`, payload: { token, consent: true, website: opts.honeypot ? 'http://spam' : undefined, data } });
 }
 
 describe('applications', () => {
+  it('limits one client to 5 submissions an hour, so it cannot use up the club-wide cap', async () => {
+    for (let i = 0; i < 5; i++) expect((await submit({ ...person, ...withPlan() }, { wait: false, ip: '192.0.2.7' })).statusCode).toBe(201);
+    const r = await submit({ ...person, ...withPlan() }, { wait: false, ip: '192.0.2.7' });
+    expect(r.statusCode).toBe(429);
+    expect(r.json().title).toBe('Zu viele Anfragen.');
+    expect((await submit({ ...person, ...withPlan() }, { wait: false, ip: '192.0.2.8' })).statusCode).toBe(201);
+  });
+
   it('joins on the first of the next month by default', () => {
     expect(joinDateFor('next_month_first', '2026-03-14', '2026-03-20')).toBe('2026-04-01');
     expect(joinDateFor('month_first', '2026-03-14', '2026-03-20')).toBe('2026-03-01');

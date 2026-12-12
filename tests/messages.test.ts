@@ -86,6 +86,18 @@ describe('messages', () => {
     expect((await admin.get('/organization')).body.mailPausedReason).toBeNull();
   });
 
+  it('gives up a delivery that keeps failing before the SMTP call after the last attempt', async () => {
+    const id = await member('Kaputt', 'kaputt@example.org');
+    const draft = (await admin.post('/invoices', { memberId: id, lines: [{ text: 'Beitrag', unitCents: 4200 }] })).body;
+    const m = await admin.post('/messages', { subject: 'X', body: 'Y', filter: { mode: 'members', memberIds: [id] } });
+    // A draft has no PDF: building the attachment throws before anything is sent, on the third and last attempt.
+    await ctx.db.updateTable('delivery').set({ invoice_id: draft.id, attempts: 2 }).execute();
+    await processQueue(ctx.db);
+    const detail = (await admin.get(`/messages/${m.body.id}`)).body;
+    expect(detail.deliveries[0].status).toBe('failed');
+    expect(detail.status).toBe('sent');
+  });
+
   it('sends invoices with their PDF and lists letter recipients for printing', async () => {
     await admin.patch('/organization', { street: 'Weg 1', postalCode: '12345', city: 'Musterstadt' });
     const a = await member('Mail', 'rechnung@example.org');
