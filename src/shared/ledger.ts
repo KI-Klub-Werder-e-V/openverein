@@ -19,7 +19,7 @@ export const accountInput = z.object({
   defaultSphere: sphere.default('ideell'),
   datevNumber: z.string().trim().regex(/^[0-9]{4,9}$/, '4 bis 9 Ziffern.').nullish().or(z.literal('').transform(() => null)),
 });
-export const accountPatch = patchOf(accountInput.pick({ name: true, defaultSphere: true, datevNumber: true })).extend({ hidden: z.boolean().optional(), retired: z.boolean().optional() });
+export const accountPatch = patchOf(accountInput.pick({ number: true, name: true, kind: true, defaultSphere: true, datevNumber: true })).extend({ hidden: z.boolean().optional(), retired: z.boolean().optional() });
 
 export const taxRate = z.object({ id: z.uuid(), label: z.string(), rateBp: z.number(), validFrom: z.string(), validTo: z.string().nullable(), outputAccountId: z.uuid().nullable(), inputAccountId: z.uuid().nullable() });
 export const taxRateInput = z.object({

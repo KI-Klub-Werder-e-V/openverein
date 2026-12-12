@@ -353,7 +353,9 @@ export function Accounts({ me }: { me: Me }) {
   const canWrite = me.permissions.ledger === 'write';
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<ApiError>();
-  const patch = async (id: string, body: Partial<{ datevNumber: string | null; hidden: boolean; retired: boolean; name: string }>) => {
+  const [rowError, setRowError] = useState<string>();
+  const [rowSaved, setRowSaved] = useState<string>();
+  const patch = async (id: string, body: Partial<{ number: string; kind: Account['kind']; datevNumber: string | null; hidden: boolean; retired: boolean; name: string }>) => {
     await api(`/ledger/accounts/${id}`, { method: 'PATCH', body });
     await qc.invalidateQueries({ queryKey: ['ledger-accounts'] });
   };
@@ -371,7 +373,7 @@ export function Accounts({ me }: { me: Me }) {
   }
   return (
     <LedgerLayout me={me} action={<button className="btn" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Konto anlegen</button>}>
-      <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '72ch' }}>Ein schlanker Kontenplan für Vereine. Trag in der Spalte DATEV die Kontonummer aus dem Kontenrahmen Deiner Steuerberatung ein (zum Beispiel SKR 42 oder SKR 49); ohne sie geht kein DATEV-Export. Benutzte Konten werden nie gelöscht, nur stillgelegt.</p>
+      <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '72ch' }}>Ein schlanker Kontenplan für Vereine. Trag in der Spalte DATEV die Kontonummer aus dem Kontenrahmen Deiner Steuerberatung ein (zum Beispiel SKR 42 oder SKR 49); ohne sie geht kein DATEV-Export. Solange auf ein Konto nichts gebucht ist, kannst Du Nummer und Art noch ändern. Benutzte Konten werden nie gelöscht, nur stillgelegt.</p>
       {adding && (
         <form className="inline-form" noValidate onSubmit={add} style={{ maxWidth: 720, marginBottom: 'var(--s-4)' }}>
           {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
@@ -387,15 +389,23 @@ export function Accounts({ me }: { me: Me }) {
           <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Anlegen</button><button type="button" className="btn btn-ghost" onClick={() => setAdding(false)}>Abbrechen</button></div>
         </form>
       )}
+      {rowError && <div className="alert alert-error" role="alert">{rowError}</div>}
+      {rowSaved && <div className="alert alert-ok" role="status">{rowSaved}</div>}
       <div className="table-wrap">
         <table className="table" aria-label="Kontenplan">
           <thead><tr><th scope="col" className="num">Nr.</th><th scope="col">Name</th><th scope="col" className="hide-sm">Art</th><th scope="col" className="hide-sm">Sphäre</th><th scope="col" className="num">DATEV</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
           <tbody>
             {data?.map((a) => (
               <tr key={a.id} style={a.retired ? { opacity: 0.6 } : undefined}>
-                <td className="num">{a.number}</td>
+                <td className="num">{canWrite && !a.used ? <InlineEdit label={`Nummer von ${a.name}`} value={a.number} field="number" onSave={(number) => patch(a.id, { number })} /> : a.number}</td>
                 <td>{canWrite ? <InlineEdit label={`Name von ${a.number}`} value={a.name} onSave={(name) => patch(a.id, { name })} /> : a.name}{a.retired && <span className="pill" style={{ marginLeft: 8 }}>stillgelegt</span>}{a.hidden && <span className="pill" style={{ marginLeft: 8 }}>ausgeblendet</span>}</td>
-                <td className="hide-sm">{ACCOUNT_KIND_LABEL[a.kind]}</td>
+                <td className="hide-sm">
+                  {canWrite && !a.used && a.kind !== 'tax' && a.kind !== 'transit' ? (
+                    <select className="select" aria-label={`Art von ${a.number}`} value={a.kind} onChange={(e) => { const kind = e.target.value as Account['kind']; setRowError(undefined); setRowSaved(undefined); patch(a.id, { kind }).then(() => setRowSaved(`Gespeichert: ${a.number} ${a.name} ist jetzt ${ACCOUNT_KIND_LABEL[kind]}.`)).catch((err) => setRowError(err instanceof ApiError ? [err.problem.title, err.problem.detail].filter(Boolean).join(' ') : 'Das hat nicht geklappt.')); }}>
+                      {(['income', 'expense', 'money', 'other'] as const).map((k) => <option key={k} value={k}>{ACCOUNT_KIND_LABEL[k]}</option>)}
+                    </select>
+                  ) : ACCOUNT_KIND_LABEL[a.kind]}
+                </td>
                 <td className="hide-sm">{SPHERE_LABEL[a.defaultSphere]}</td>
                 <td className="num">{canWrite ? <InlineEdit label={`DATEV-Konto für ${a.number}`} value={a.datevNumber ?? ''} onSave={(v) => patch(a.id, { datevNumber: v || null })} /> : (a.datevNumber ?? '—')}</td>
                 <td className="num">{canWrite && <button className="linklike" onClick={() => void patch(a.id, a.used ? { retired: !a.retired } : { hidden: !a.hidden })}>{a.used ? (a.retired ? 'reaktivieren' : 'stilllegen') : a.hidden ? 'einblenden' : 'ausblenden'}</button>}</td>
