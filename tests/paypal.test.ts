@@ -100,7 +100,7 @@ const send = (event: object, sig = 'good', host?: string) => ctx.app.inject({
 const completedEvent = (customId: string, value: string) => ({ event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: `CAP-WH-${customId}`, status: 'COMPLETED', custom_id: customId, amount: { value, currency_code: 'EUR' } } });
 const webhook = (customId: string, value: string, sig = 'good') => send(completedEvent(customId, value), sig);
 /** Refund and chargeback events carry the refund; the capture is the link with rel "up". */
-const backEvent = (type: 'PAYMENT.CAPTURE.REFUNDED' | 'PAYMENT.CAPTURE.REVERSED', captureId: string, value: string) => ({ event_type: type, resource: { id: `REF-${captureId}`, status: 'COMPLETED', amount: { value, currency_code: 'EUR' }, links: [{ rel: 'up', href: `https://api.paypal.com/v2/payments/captures/${captureId}` }] } });
+const backEvent = (type: 'PAYMENT.CAPTURE.REFUNDED' | 'PAYMENT.CAPTURE.REVERSED', captureId: string, value: string, refundId = `REF-${captureId}`) => ({ event_type: type, resource: { id: refundId, status: 'COMPLETED', amount: { value, currency_code: 'EUR' }, links: [{ rel: 'up', href: `https://api.paypal.com/v2/payments/captures/${captureId}` }] } });
 
 describe('PayPal in the member portal', () => {
   it('pays an open invoice: allocation with method PayPal, posted to the PayPal money account', async () => {
@@ -290,14 +290,14 @@ describe('PayPal in the member portal', () => {
     expect(await invoice(second.invoiceId)).toMatchObject({ status: 'open', paid_cents: 0 });
   });
 
-  it('a partial refund keeps the payment and is logged for the treasurer', async () => {
+  it('partial refunds keep the payment and are logged once each for the treasurer', async () => {
     const { invoiceId, cookie } = await memberWithInvoice();
     const { paymentId } = await start(invoiceId, cookie);
     expect((await post(`/portal/paypal/${paymentId}/capture`, cookie)).json()).toEqual({ status: 'paid' });
-    expect((await send(backEvent('PAYMENT.CAPTURE.REFUNDED', 'CAP-ORDER-1', '10.00'))).statusCode).toBe(200);
-    expect((await send(backEvent('PAYMENT.CAPTURE.REFUNDED', 'CAP-ORDER-1', '10.00'))).statusCode).toBe(200);
+    // Two different refunds of 10 € each; the first is delivered twice.
+    for (const refundId of ['REF-A', 'REF-A', 'REF-B']) expect((await send(backEvent('PAYMENT.CAPTURE.REFUNDED', 'CAP-ORDER-1', '10.00', refundId))).statusCode).toBe(200);
     expect(await allocations(invoiceId)).toHaveLength(1);
-    expect(await ctx.db.selectFrom('audit_event').select('action').where('action', '=', 'invoice.paypal_refund_partial').execute()).toHaveLength(1);
+    expect(await ctx.db.selectFrom('audit_event').select('action').where('action', '=', 'invoice.paypal_refund_partial').execute()).toHaveLength(2);
   });
 
   it('settings: the PayPal app cannot be removed while a capture is unclear', async () => {
@@ -312,16 +312,23 @@ describe('PayPal in the member portal', () => {
     expect((await admin.put('/settings/paypal', { enabled: false, env: 'sandbox', clientId: 'cid', webhookId: 'WH-1' })).status).toBe(200);
   });
 
-  it('switching to another PayPal app releases a claim of the old app instead of blocking the invoice', async () => {
+  it('settings: the PayPal app cannot be switched while a capture is unclear', async () => {
     const { invoiceId, cookie } = await memberWithInvoice();
     mode = 'down';
+    const { paymentId } = await start(invoiceId, cookie);
+    expect((await post(`/portal/paypal/${paymentId}/capture`, cookie)).json()).toEqual({ status: 'unclear' });
+    // The old app may have captured: another app would capture the invoice a second time.
+    expect((await admin.put('/settings/paypal', { enabled: true, env: 'live', clientId: 'cid-live', clientSecret: 'neu', webhookId: 'WH-1' })).status).toBe(409);
+    expect((await admin.put('/settings/paypal', { enabled: true, env: 'live', clientId: 'cid', webhookId: 'WH-1' })).status).toBe(409);
+    expect((await admin.put('/settings/paypal', { enabled: true, env: 'sandbox', clientId: 'cid2', clientSecret: 'neu', webhookId: 'WH-1' })).status).toBe(409);
+  });
+
+  it('switching apps with an order not yet captured: the old order is never captured, a new payment works', async () => {
+    const { invoiceId, cookie } = await memberWithInvoice();
     const first = await start(invoiceId, cookie);
-    expect((await post(`/portal/paypal/${first.paymentId}/capture`, cookie)).json()).toEqual({ status: 'unclear' });
-    mode = 'ok';
-    await ctx.db.updateTable('organization').set({ paypal_env: 'live', paypal_client_id: 'cid-live' }).execute();
-    await ctx.db.updateTable('paypal_payment').set({ capture_started_at: new Date(Date.now() - 10 * 60_000) }).where('id', '=', first.paymentId).execute();
-    expect(await checkUnclearPayments(ctx.db, () => {})).toBe(0);
-    expect((await ctx.db.selectFrom('paypal_payment').select('capture_started_at').where('id', '=', first.paymentId).executeTakeFirstOrThrow()).capture_started_at).toBeNull();
+    expect((await admin.put('/settings/paypal', { enabled: true, env: 'live', clientId: 'cid-live', clientSecret: 'neu', webhookId: 'WH-1' })).status).toBe(200);
+    expect((await post(`/portal/paypal/${first.paymentId}/capture`, cookie)).statusCode).toBe(409);
+    expect(captureCalls).toBe(0);
     const second = await start(invoiceId, cookie);
     expect((await post(`/portal/paypal/${second.paymentId}/capture`, cookie)).json()).toEqual({ status: 'paid' });
     expect(await allocations(invoiceId)).toEqual([{ method: 'paypal', amount_cents: 3000 }]);

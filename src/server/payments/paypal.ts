@@ -187,10 +187,11 @@ export function captureOfEvent(event: unknown): PaypalState | null {
  * The capture a refund or chargeback event takes back (PAYMENT.CAPTURE.REFUNDED / .REVERSED), else null. The resource
  * is the refund; its capture is the link with rel "up". `amountCents` null = not readable, taken as the full amount.
  */
-export function reversalOfEvent(event: unknown): { type: string; captureId: string; amountCents: number | null } | null {
+export function reversalOfEvent(event: unknown): { type: string; captureId: string; refundId: string; amountCents: number | null } | null {
   const e = event as { event_type?: string; resource?: { id?: string; amount?: { value?: string }; links?: { rel?: string; href?: string }[] } } | null;
   if (!e || (e.event_type !== 'PAYMENT.CAPTURE.REFUNDED' && e.event_type !== 'PAYMENT.CAPTURE.REVERSED')) return null;
   const up = e.resource?.links?.find((l) => l.rel === 'up')?.href?.match(/\/captures\/([^/?#]+)/)?.[1];
-  const captureId = up ? decodeURIComponent(up) : e.resource?.id;
-  return captureId ? { type: e.event_type, captureId, amountCents: centsFromValue(e.resource?.amount?.value) } : null;
+  const refundId = e.resource?.id;
+  const captureId = up ? decodeURIComponent(up) : refundId;
+  return captureId && refundId ? { type: e.event_type, captureId, refundId, amountCents: centsFromValue(e.resource?.amount?.value) } : null;
 }
