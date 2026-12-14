@@ -63,6 +63,17 @@ describe('netxpRules', () => {
     expect(rule({}, { paymentMethod: 'Überweisung' }).row.paymentMethod).toBe('Überweisung');
   });
 
+  it('never builds a mandate that could land on the wrong member or carry an invented reference (review #202)', () => {
+    const bank = { iban: 'DE02120300000000202051', mandateReference: '9100010', mandateDate: '11.08.2021' };
+    expect(rule({ 'Zahler ID': '9100010', 'Zahler SEPA erlaubt': 'Ausgewählt' }, bank).row.iban).toBeUndefined();
+    const noRef = rule({ ID: '1', 'Zahler ID': '1', 'Zahler SEPA erlaubt': 'Ausgewählt' }, { iban: bank.iban, mandateDate: bank.mandateDate });
+    expect(noRef.row.iban).toBeUndefined();
+    expect(noRef.notes[0]).toContain('Mandatsreferenz fehlt');
+    const noColumn = netxpRules((n) => ({ ID: '1', 'Zahler ID': '1' } as Record<string, string>)[n], { lastName: 'X', ...bank, mandateReference: '1' }, ctxRules);
+    expect(noColumn.row.iban).toBeUndefined();
+    expect(noColumn.notes[0]).toContain('keine Spalte „Zahler SEPA erlaubt“');
+  });
+
   it('drops „Gesamt Mitglieder“ and gives a reused number to the member still in the club', () => {
     expect(rule({}, { departments: 'Fußball, Gesamt Mitglieder' }).row.departments).toBe('Fußball');
     expect(rule({}, { departments: 'Gesamt Mitglieder' }).row.departments).toBeUndefined();
@@ -216,6 +227,41 @@ describe('Netxp fee import', () => {
     const rb = await admin.post(`/imports/${run.id}/rollback`, {});
     expect(rb.status).toBe(409);
     expect(rb.body.detail).toContain('schon abgerechnet');
+  });
+
+  it('refuses plans and dates that would bill twice, and keeps the admission waiver when dates are edited (review #202)', async () => {
+    await importMembers();
+    const p = await plans();
+    const once = (await admin.post('/fee-plans', { name: 'Einmalig', version: { validFrom: '2020-01-01', amountCents: 500, intervalMonths: null } })).body.id;
+    const entry = (await admin.post('/fee-plans', { name: 'Ab Eintritt', version: { validFrom: '2020-01-01', amountCents: 500, intervalMonths: 12, anchor: 'entry' } })).body.id;
+    const map = (feePlanId: string) => body(p, { plans: { 'Erwachsene passiv': { feePlanId, isMain: true } } });
+    expect((await admin.post('/imports/fees/preview', map(once))).body.title).toContain('einmalige');
+    expect((await admin.post('/imports/fees/preview', map(entry))).body.title).toContain('Eintrittstag');
+    expect((await admin.post('/imports/fees/preview', body(p, { cutover: '2027-07-01' }))).body.title).toContain('mitten in einem Abrechnungszeitraum');
+
+    // A bad exit date or an end before the start is a row error, never a silent import.
+    const broken = csv.replace(/"05\.07\.2026";"verstorben"/, '"35.07.2026";"verstorben"');
+    const rows = (await admin.post('/imports/fees/preview', { ...body(p), content: broken })).body.rows as { action: string; messages: string[] }[];
+    expect(rows.some((r) => r.action === 'error' && r.messages[0] === 'Austrittsdatum „35.07.2026“ ist kein Datum.')).toBe(true);
+
+    // The waiver is stored: clearing the first billed period later does not bring the admission fee back.
+    await importFees(body(p));
+    const a = await ctx.db.selectFrom('fee_assignment').select(['id', 'taken_over']).where('fee_plan_id', '=', p.passiv).execute();
+    expect(a.every((x) => x.taken_over)).toBe(true);
+    expect((await admin.patch(`/fee-assignments/${a[0]!.id}`, { firstPeriodStart: null })).status).toBe(200);
+    const feeRun = await admin.post('/fee-runs', { until: '2027-12-31', issueDate: '2027-01-02' });
+    expect((feeRun.body.members as { lines: { kind: string }[] }[]).flatMap((m) => m.lines).some((l) => l.kind === 'admission')).toBe(false);
+  });
+
+  it('does not let a reused number take another member’s fees (review #202)', async () => {
+    await importMembers();
+    const p = await plans();
+    // Otto (Netxp ID 9000001, Nr. 101 reused) is gone from OpenVerein: his row must not fall back to Max, who holds Nr. 101.
+    const otto = await member('9000001');
+    await ctx.db.updateTable('person').set({ source_id: null, source_system: null }).where('id', '=', (await ctx.db.selectFrom('member').select('person_id').where('id', '=', otto.id).executeTakeFirstOrThrow()).person_id).execute();
+    const stillActive = csv.replace('"03.11.2019";"ausgetreten"', '"";"aktiv"');
+    const rows = (await admin.post('/imports/fees/preview', { ...body(p), content: stillActive, plans: { 'Ausgetretene Mitglieder': { feePlanId: p.frei, isMain: false } } })).body.rows as { name: string; action: string; messages: string[] }[];
+    expect(rows.find((r) => r.name === 'Altmitglied, Otto')).toMatchObject({ action: 'error' });
   });
 
   it('needs the fee rights for the whole club', async () => {

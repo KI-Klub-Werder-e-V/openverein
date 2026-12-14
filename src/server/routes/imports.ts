@@ -163,7 +163,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       const errors: string[] = [];
       const notes: string[] = [];
       if (body.preset === 'netxp') {
-        const r = netxpRules((n) => cells[column.get(norm(n)) ?? -1] ?? '', row, { today, duplicateNumbers });
+        const r = netxpRules((n) => (column.has(norm(n)) ? (cells[column.get(norm(n))!] ?? '') : undefined), row, { today, duplicateNumbers });
         row = r.row;
         errors.push(...r.errors);
         notes.push(...r.notes);
@@ -289,7 +289,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     for (const p of planned) c[p.action]++;
     // The hash binds what will happen (create or update which member, in which state, which new groups),
     // not only the input: a member created or changed since the dry run makes the plan stale (Codex review of #8).
-    const planHash = createHash('sha256').update(JSON.stringify([body.content, mapping, body.matchKey, body.preset, planned.map((p) => [p.line, p.action, p.memberId ?? null, p.personId ?? null, p.version ?? null, p.debtorNumber ?? null]), [...newGroups.keys()].sort()])).digest('hex').slice(0, 32);
+    const planHash = createHash('sha256').update(JSON.stringify([body.content, mapping, body.matchKey, body.preset, today, planned.map((p) => [p.line, p.action, p.memberId ?? null, p.personId ?? null, p.version ?? null, p.debtorNumber ?? null]), [...newGroups.keys()].sort()])).digest('hex').slice(0, 32);
     return { headers, mapping, unmapped: headers.filter((h) => !mapping[h]), planned, counts: c, newGroups: [...newGroups.values()], planHash, today };
   }
 
@@ -407,7 +407,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     if (r.debtorNumber) await takeOverDebtorNumber(tx, actor, personId!, r.debtorNumber, system);
     if (!memberId) return notes;
     const method = row.paymentMethod ? paymentMethodOf(row.paymentMethod) : null;
-    if (method) await tx.updateTable('member').set({ payment_method: method }).where('id', '=', memberId).execute();
+    // Direct debit only with a mandate (checked after the mandate below), else the member runs into the debit run without one.
+    if (method && method !== 'direct_debit') await tx.updateTable('member').set({ payment_method: method }).where('id', '=', memberId).execute();
     if (exitDate) {
       const done = await tx.updateTable('member').set({ status: left ? 'former' : 'resigned', exit_date: exitDate, notice_date: d(row.noticeDate) ?? (left ? exitDate : today), exit_reason: row.exitReason ?? null, updated_at: new Date() }).where('id', '=', memberId!).where('status', 'in', ['active', 'future']).executeTakeFirst();
       if (Number(done.numUpdatedRows)) await tx.updateTable('group_membership').set({ valid_to: exitDate }).where('member_id', '=', memberId!).where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>', exitDate)])).where('valid_from', '<=', exitDate).execute();
@@ -428,6 +429,11 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         await tx.updateTable('sepa_mandate').set({ import_run_id: runId, first_collected: true, imported_first_collected: true, imported_from: system }).where('id', '=', m.id).execute();
         await tx.updateTable('member').set({ payment_method: 'direct_debit' }).where('id', '=', memberId!).execute();
       }
+    }
+    if (method === 'direct_debit') {
+      const live = await tx.selectFrom('sepa_mandate').select('id').where('person_id', '=', personId!).where('status', 'in', ['active', 'pending_evidence']).executeTakeFirst();
+      if (live) await tx.updateTable('member').set({ payment_method: 'direct_debit' }).where('id', '=', memberId).execute();
+      else notes.push('Zahlungsart Lastschrift, aber kein gültiges Mandat: Die Zahlungsart bleibt, wie sie ist.');
     }
     return notes;
   }
@@ -455,6 +461,11 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       const run = await tx.selectFrom('import_run').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).where('kind', 'in', ['members', 'mandates', 'fees']).forUpdate().executeTakeFirst();
       if (!run) throw notFound('Import');
       if (run.rolled_back_at) throw new Problem(409, 'rolled-back', 'Dieser Import ist schon rückgängig gemacht.');
+      // A fee run that committed between the peek and the lock was not seen above: no fee lock, no rights check yet.
+      if (run.kind === 'fees' && peek?.kind !== 'fees') {
+        requireClubWide(actor, 'fees', 'write');
+        throw new Problem(409, 'retry', 'Der Import lief gerade noch.', 'Versuch es noch einmal.');
+      }
       if (run.kind === 'fees') {
         const ofRun = tx.selectFrom('fee_assignment').select('id').where('import_run_id', '=', run.id);
         const used = await tx.selectFrom('fee_assignment').innerJoin('member', 'member.id', 'fee_assignment.member_id').innerJoin('person', 'person.id', 'member.person_id').select(['person.last_name', 'person.first_name', 'person.company_name'])

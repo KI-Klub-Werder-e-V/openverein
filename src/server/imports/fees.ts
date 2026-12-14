@@ -4,6 +4,7 @@ import { feeColumns, norm, parseCents, parseDate } from '../../shared/import.ts'
 import { audit } from '../audit.ts';
 import type { Db } from '../db.ts';
 import { Problem } from '../http/problem.ts';
+import { periodContaining } from '../fees/engine.ts';
 import type { Actor } from '../policy.ts';
 
 /**
@@ -72,35 +73,53 @@ export async function planFees(q: Db, actor: Actor, body: FeeImportInput, table:
     const p = plans.find((x) => x.id === id);
     if (!p) throw new Problem(400, 'validation', 'Die Zuordnung nennt eine unbekannte Beitragsart.', 'Starte den Probelauf neu.');
     if (p.status !== 'active') throw new Problem(409, 'plan-retired', `Die Beitragsart „${p.name}“ ist stillgelegt.`);
+    // Only calendar plans whose period starts on the cutover are safe: the engine starts billing there, so a one-off
+    // charge, an entry anchor or a cutover inside a period would bill part of what the old system already settled.
+    const v = await q.selectFrom('fee_plan_version').select(['interval_months', 'anchor']).where('fee_plan_id', '=', id).where('valid_from', '<=', body.cutover).orderBy('valid_from', 'desc').executeTakeFirst();
+    if (!v) throw new Problem(400, 'validation', `„${p.name}“ hat zum Stichtag noch keinen Preis.`, 'Leg einen Preis ab dem Stichtag an.');
+    if (v.interval_months === null) throw new Problem(400, 'validation', `„${p.name}“ ist eine einmalige Gebühr.`, 'Übernommen werden nur laufende Beiträge.');
+    if (v.anchor !== 'calendar') throw new Problem(400, 'validation', `„${p.name}“ rechnet ab dem Eintrittstag ab.`, 'Übernommen werden nur Beiträge mit Kalenderzeiträumen; sonst würde der Zeitraum ab dem Stichtag neu beginnen.');
+    if (periodContaining(body.cutover, v.interval_months, 'calendar', body.cutover)[0] !== body.cutover) throw new Problem(400, 'validation', `Der Stichtag liegt mitten in einem Abrechnungszeitraum von „${p.name}“.`, 'Wähl als Stichtag den Beginn eines Zeitraums, bei jährlichen Beiträgen den 1. Januar.');
   }
   const planName = new Map(plans.map((p) => [p.id, p.name]));
   const column = new Map(headers.map((h, j) => [norm(h), j]));
+  const exact = new Map(headers.map((h, j) => [h, j]));
+  // New spans per member across rows, so two rows of one member are checked against each other as in the commit.
+  const plannedByMember = new Map<string, Span[]>();
   const summary = new Map(fees.map((f) => [f.name, { name: f.name, running: 0, amounts: new Set<number>() }]));
   const planned: PlannedFees[] = [];
   for (const { cells, line } of rows) {
     const raw = (n: string) => cells[column.get(norm(n)) ?? -1]?.trim() ?? '';
+    // Fee columns by their exact name: two fee names may normalise to the same key („U-18“, „U18“).
+    const cell = (h: string) => cells[exact.get(h) ?? -1]?.trim() ?? '';
     const name = [raw('Nachname'), raw('Vorname')].filter(Boolean).join(', ') || `Zeile ${line}`;
     const errors: string[] = [];
     // Members who left before the cutover pay nothing from it on, whatever their fee columns say.
-    const exit = parseDate(raw('Austrittsdatum'));
+    const exitText = raw('Austrittsdatum');
+    const exit = parseDate(exitText);
+    if (exitText && !exit) {
+      planned.push({ line, name, assignments: [], action: 'error', messages: [`Austrittsdatum „${exitText}“ ist kein Datum.`] });
+      continue;
+    }
     if (exit && exit < body.cutover) {
       planned.push({ line, name, assignments: [], action: 'skip', messages: [] });
       continue;
     }
     const running: { fee: (typeof fees)[number]; from: string; to: string | null }[] = [];
     for (const f of fees) {
-      const startText = raw(f.start);
+      const startText = cell(f.start);
       if (!startText) continue;
       const from = parseDate(startText);
-      const endText = raw(f.end);
+      const endText = cell(f.end);
       const to = endText ? parseDate(endText) : null;
       if (!from) errors.push(`${f.name}: Beginn „${startText}“ ist kein Datum.`);
       if (endText && !to) errors.push(`${f.name}: Ende „${endText}“ ist kein Datum.`);
-      if (!from || (endText && !to) || (to && to < body.cutover)) continue;
+      if (from && to && to < from) errors.push(`${f.name}: Ende liegt vor dem Beginn.`);
+      if (!from || (endText && !to) || (to && to < from) || (to && to < body.cutover)) continue;
       running.push({ fee: f, from, to });
       const s = summary.get(f.name)!;
       s.running++;
-      const cents = parseCents(raw(f.amount));
+      const cents = parseCents(cell(f.amount));
       if (cents !== null) s.amounts.add(cents);
     }
     const mapped = running.filter((r) => body.plans[r.fee.name]);
@@ -116,8 +135,11 @@ export async function planFees(q: Db, actor: Actor, body: FeeImportInput, table:
     // The member from the member import: by Netxp ID, else by number.
     const id = raw('ID');
     const nr = raw('Nr.');
-    const sel = q.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.id', 'member.exit_date']).where('member.organization_id', '=', actor.organizationId);
-    const member = (id ? await sel.where('person.source_system', '=', 'Netxp').where('person.source_id', '=', id).executeTakeFirst() : undefined) ?? (nr ? await sel.where('member.membership_number', '=', nr).executeTakeFirst() : undefined);
+    const sel = q.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.id', 'member.exit_date', 'person.source_system', 'person.source_id']).where('member.organization_id', '=', actor.organizationId);
+    const byId = id ? await sel.where('person.source_system', '=', 'Netxp').where('person.source_id', '=', id).executeTakeFirst() : undefined;
+    // Netxp gives numbers out again: the number only counts for a member that is not another Netxp ID.
+    const byNr = !byId && nr ? await sel.where('member.membership_number', '=', nr).executeTakeFirst() : undefined;
+    const member = byId ?? (byNr && !(id && byNr.source_system === 'Netxp' && byNr.source_id && byNr.source_id !== id) ? byNr : undefined);
     if (!member) {
       planned.push({ ...base, action: 'error', messages: [`Kein Mitglied mit Netxp-ID ${id || '–'} oder Nr. ${nr || '–'}. Importiere zuerst die Mitglieder.`] });
       continue;
@@ -126,21 +148,26 @@ export async function planFees(q: Db, actor: Actor, body: FeeImportInput, table:
       planned.push({ ...base, action: 'skip', messages: ['Ausgetreten vor dem Stichtag.'], memberId: member.id });
       continue;
     }
+    const earlier = plannedByMember.get(member.id) ?? [];
     const existing = (await q.selectFrom('fee_assignment').innerJoin('fee_plan', 'fee_plan.id', 'fee_assignment.fee_plan_id').select(['fee_assignment.fee_plan_id', 'fee_plan.name', 'fee_assignment.is_main', 'fee_assignment.valid_from', 'fee_assignment.valid_to']).where('fee_assignment.member_id', '=', member.id).execute())
       .map((e) => ({ planId: e.fee_plan_id, planName: e.name, isMain: e.is_main, from: e.valid_from, to: e.valid_to }));
     const notes: string[] = [];
     const fresh: PlannedFees['assignments'] = [];
     for (const r of mapped) {
       const p = body.plans[r.fee.name]!;
-      if (existing.some((e) => e.planId === p.feePlanId && e.from === r.from)) {
+      // The same assignment again (second run): skipped. Anything else that overlaps is a conflict below.
+      if (existing.some((e) => e.planId === p.feePlanId && e.from === r.from && e.to === r.to && e.isMain === p.isMain)) {
         notes.push(`„${planName.get(p.feePlanId)}“ ist schon zugeordnet.`);
         continue;
       }
       fresh.push({ planId: p.feePlanId, planName: planName.get(p.feePlanId)!, isMain: p.isMain, from: r.from, to: r.to, firstPeriodStart: r.from <= body.cutover ? body.cutover : null, netxpName: r.fee.name });
     }
-    const conflicts = assignmentConflicts(fresh, existing);
+    const conflicts = assignmentConflicts(fresh, [...existing, ...earlier]);
     if (conflicts.length) planned.push({ ...base, action: 'error', messages: conflicts, memberId: member.id });
-    else planned.push({ ...base, action: fresh.length ? 'create' : 'skip', messages: notes, memberId: member.id, assignments: fresh });
+    else {
+      plannedByMember.set(member.id, [...earlier, ...fresh]);
+      planned.push({ ...base, action: fresh.length ? 'create' : 'skip', messages: notes, memberId: member.id, assignments: fresh });
+    }
   }
   const counts = { create: 0, update: 0, skip: 0, error: 0 };
   for (const p of planned) counts[p.action]++;
@@ -151,7 +178,7 @@ export async function planFees(q: Db, actor: Actor, body: FeeImportInput, table:
 /** Writes the assignments of one planned row (inside the row's savepoint). */
 export async function applyFees(tx: Db, actor: Actor, runId: string, r: PlannedFees) {
   for (const a of r.assignments) {
-    await tx.insertInto('fee_assignment').values({ organization_id: actor.organizationId, member_id: r.memberId!, fee_plan_id: a.planId, is_main: a.isMain, valid_from: a.from, valid_to: a.to, first_period_start: a.firstPeriodStart, import_run_id: runId }).execute();
+    await tx.insertInto('fee_assignment').values({ organization_id: actor.organizationId, member_id: r.memberId!, fee_plan_id: a.planId, is_main: a.isMain, valid_from: a.from, valid_to: a.to, first_period_start: a.firstPeriodStart, import_run_id: runId, taken_over: a.firstPeriodStart !== null }).execute();
     await audit(tx, actor.organizationId, actor, { action: 'member.fee_assigned', entityType: 'member', entityId: r.memberId!, diff: { plan: [null, a.planName], validFrom: [null, a.from], firstPeriodStart: [null, a.firstPeriodStart], source: [null, `Netxp: ${a.netxpName}`] } });
   }
 }

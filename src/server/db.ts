@@ -353,6 +353,7 @@ export interface FeeAssignmentTable {
   override_cents: number | null;
   override_reason: string | null;
   import_run_id: Generated<string | null>;
+  taken_over: Generated<boolean>;
   created_at: Timestamp;
 }
 

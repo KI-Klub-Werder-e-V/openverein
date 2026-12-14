@@ -117,7 +117,8 @@ const unset = (v: string) => !v.trim() || norm(v) === 'nichtgewaehlt';
  * Netxp rules for one row (B-spec netxp-import): `raw` reads a fixed Netxp column by name ('' when the file has none).
  * Returns the row as it is imported, plus errors and notes for the dry run. Pure, so dry run and import see the same.
  */
-export function netxpRules(raw: (name: string) => string, row: ImportRow, ctx: { today: string; duplicateNumbers: Set<string> }) {
+export function netxpRules(read: (name: string) => string | undefined, row: ImportRow, ctx: { today: string; duplicateNumbers: Set<string> }) {
+  const raw = (n: string) => read(n) ?? '';
   const out: ImportRow = { ...row };
   const errors: string[] = [];
   const notes: string[] = [];
@@ -144,13 +145,25 @@ export function netxpRules(raw: (name: string) => string, row: ImportRow, ctx: {
   const dropMandate = () => { delete out.iban; delete out.bic; delete out.accountHolder; delete out.mandateReference; delete out.mandateDate; };
   const id = raw('ID').trim();
   const payer = raw('Zahler ID').trim();
-  if (id && payer && payer !== id) {
+  const hasMandate = !!(row.iban || row.mandateReference || row.mandateDate);
+  if (payer && !id) {
+    // Without the member's own ID a family member's row could take the payer's mandate.
+    dropMandate();
+    if (hasMandate) notes.push('Netxp-ID fehlt: Das Mandat wird nicht übernommen, sonst könnte es beim falschen Mitglied landen.');
+  } else if (payer && payer !== id) {
     dropMandate();
     const nr = raw('Zahler Mitgliedsnummer').trim();
     notes.push(`Zahlt über ${raw('Zahler Name').trim() || 'ein anderes Mitglied'}${nr ? ` (Nr. ${nr})` : ''}: kein eigenes Mandat. Leg dafür einen Haushalt an.`);
-  } else if ((row.iban || row.mandateReference) && norm(raw('Zahler SEPA erlaubt')) !== CHECKED) {
+  } else if (hasMandate && read('Zahler SEPA erlaubt') === undefined) {
+    dropMandate();
+    notes.push('Die Datei hat keine Spalte „Zahler SEPA erlaubt“: Das Mandat wird nicht übernommen. Exportiere die Liste mit allen Spalten.');
+  } else if (hasMandate && norm(raw('Zahler SEPA erlaubt')) !== CHECKED) {
     dropMandate();
     notes.push('„Zahler SEPA erlaubt“ ist nicht gesetzt: Das Mandat wird nicht übernommen.');
+  } else if (out.iban && !out.mandateReference) {
+    // A new reference would be unknown to the bank, yet the mandate would run as recurring.
+    dropMandate();
+    notes.push('Mandatsreferenz fehlt (Spalte „Zahler ID“): Das Mandat wird nicht übernommen.');
   }
   if (out.paymentMethod && paymentMethodOf(out.paymentMethod) === 'direct_debit' && !(out.iban && out.mandateDate)) {
     delete out.paymentMethod;

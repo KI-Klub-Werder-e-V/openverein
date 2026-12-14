@@ -38,7 +38,7 @@ export async function loadInputs(db: Db, organizationId: string, opts: { memberI
   const assignments = await db
     .selectFrom('fee_assignment')
     .innerJoin('fee_plan', 'fee_plan.id', 'fee_assignment.fee_plan_id')
-    .select(['fee_assignment.id', 'fee_assignment.member_id', 'fee_assignment.fee_plan_id', 'fee_plan.name', 'fee_plan.line_text', 'fee_assignment.is_main', 'fee_assignment.valid_from', 'fee_assignment.valid_to', 'fee_assignment.first_period_start', 'fee_assignment.override_cents', 'fee_assignment.import_run_id'])
+    .select(['fee_assignment.id', 'fee_assignment.member_id', 'fee_assignment.fee_plan_id', 'fee_plan.name', 'fee_plan.line_text', 'fee_assignment.is_main', 'fee_assignment.valid_from', 'fee_assignment.valid_to', 'fee_assignment.first_period_start', 'fee_assignment.override_cents', 'fee_assignment.taken_over'])
     .where('fee_assignment.member_id', 'in', ids)
     .orderBy('fee_assignment.valid_from')
     .execute();
@@ -77,9 +77,9 @@ export async function loadInputs(db: Db, organizationId: string, opts: { memberI
       assignments: assignments
         .filter((a) => a.member_id === m.id)
         .map((a) => ({ id: a.id, planId: a.fee_plan_id, planName: a.name, lineText: a.line_text, isMain: a.is_main, validFrom: a.valid_from, validTo: a.valid_to, firstPeriodStart: a.first_period_start, overrideCents: a.override_cents,
-          // Imported with a start on or before the first billed period: the old system dealt with the admission.
-          // Only set when true, so the input hash of every other assignment (open fee run previews) stays the same.
-          ...(a.import_run_id && a.first_period_start && a.valid_from <= a.first_period_start ? { takenOver: true } : {}),
+          // Taken over from another system that dealt with the admission. Only set when true, so the input hash of
+          // every other assignment (open fee run previews) stays the same.
+          ...(a.taken_over ? { takenOver: true } : {}),
           adjustments: adjustments.filter((x) => x.assignment_id === a.id).map((x) => ({ kind: x.kind, start: x.starts_on, end: x.ends_on, reductionCents: x.reduction_cents === null ? null : Number(x.reduction_cents), reductionPercent: x.reduction_percent, reason: x.reason })) })),
       billed: billedRows.filter((b) => b.member_id === m.id).map((b) => ({ slot: b.charge_slot, start: b.period_start, end: b.period_end, assignmentId: b.assignment_id })),
     })),
