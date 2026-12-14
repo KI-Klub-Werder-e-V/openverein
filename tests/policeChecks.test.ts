@@ -288,4 +288,29 @@ describe('confirmation letter for the certificate', () => {
     expect((await admin.get('/audit-events')).body.items.find((e: { action: string }) => e.action === 'police_check.letters_printed').diff).toEqual({ anzahl: [null, 1] });
   });
 
+  it('mails only inside the actor’s scope for communication, which can be narrower than the one for proofs', async () => {
+    const { admin, youth } = await club();
+    const code = Date.now().toString(36).slice(-6);
+    const m = await trainer(admin, youth.id, `Fern${code}`);
+    expect((await admin.patch(`/members/${m.id}`, { email: `fern-${code}@example.org` })).status).toBe(200);
+    const other = (await admin.post('/groups', { name: `Schach ${code}`, shortCode: `S${code}`.slice(0, 8) })).body as { id: string };
+
+    // Two grants: police checks for the whole club, writing to people only in the other group.
+    const keys = Object.keys(((await admin.get('/roles')).body as { permissions: Record<string, string> }[])[0]!.permissions);
+    const role = async (name: string, perms: Record<string, string>) => (await admin.post('/roles', { name, permissions: { ...Object.fromEntries(keys.map((k) => [k, 'none'])), ...perms } })).body.id as string;
+    const invited = await admin.post('/users', { name: 'Jugendwartin', email: `jw-${code}@example.org`, grants: [
+      { roleId: await role(`Zeugnisse ${code}`, { proofs: 'write', members: 'read' }), scopeGroupIds: null },
+      { roleId: await role(`Post ${code}`, { communication: 'write', members: 'read' }), scopeGroupIds: [other.id] },
+    ] });
+    expect(invited.status, JSON.stringify(invited.body)).toBe(201);
+    const accepted = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token: invited.body.inviteToken, password: 'ein-sehr-langes-passwort' } });
+    const narrow = client(ctx.app, { cookie: `ov_session=${accepted.cookies.find((c) => c.name === 'ov_session')!.value}` });
+
+    // The letter she may print — the mail she may not send, and she is told which it is.
+    expect((await narrow.post('/police-checks/letters.pdf', { memberIds: [m.id], taetigkeit: 'Betreuung' })).status).toBe(200);
+    const r = await narrow.post('/police-checks/letters/send', { memberIds: [m.id], taetigkeit: 'Betreuung' });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body).toMatchObject({ sent: 0, toPrint: [expect.objectContaining({ reason: 'außerhalb Deines Bereichs für Kommunikation' })] });
+  });
+
 });

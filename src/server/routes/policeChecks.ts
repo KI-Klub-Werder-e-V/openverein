@@ -10,7 +10,7 @@ import { SYSTEM_TEMPLATES } from '../../shared/mail.ts';
 import { createMessage } from './messages.ts';
 import { requireActor } from '../auth/session.ts';
 import { notFound, Problem } from '../http/problem.ts';
-import { loadMemberRow, orgToday } from '../members/query.ts';
+import { applyScope, loadMemberRow, orgToday } from '../members/query.ts';
 import { letterOrg, letterPeople, renderLetter } from '../members/policeCheckLetter.ts';
 import { checkStatus, policeCheckRows } from '../members/policeChecks.ts';
 import { mergeLetters } from '../letters.ts';
@@ -171,6 +171,11 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
       await sql`select pg_advisory_xact_lock(hashtext(${`police-check-letters:${actor.organizationId}`}))`.execute(tx);
       const people = await letterPeople(tx, actor.organizationId, ids);
       if (!people.length) throw notFound('Mitglied');
+      // Writing to someone is a second thing from handling their certificate: a youth officer may well look
+      // after the whole club's police checks and still only be allowed to mail her own groups.
+      const today = await orgToday(tx, actor.organizationId);
+      const mayMail = new Set((await tx.selectFrom('member').select('id').where('organization_id', '=', actor.organizationId)
+        .where('id', 'in', ids).where(applyScope(actor, today, 'write', 'communication')).execute()).map((r) => r.id));
       const waiting = new Set((await tx.selectFrom('delivery').innerJoin('message', 'message.id', 'delivery.message_id').select('delivery.member_id')
         .where('message.organization_id', '=', actor.organizationId).where('message.kind', '=', 'police_check_letters').where('delivery.member_id', 'in', ids).where('delivery.status', 'in', ['queued', 'sending']).execute()).map((d) => d.member_id));
       const suppressed = new Set((await tx.selectFrom('suppression').select('email_hash').where('organization_id', '=', actor.organizationId).where('reason', 'in', ['bounce', 'manual']).execute()).map((x) => x.email_hash));
@@ -179,7 +184,10 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
       let alreadyQueued = 0;
       for (const p of people) {
         if (waiting.has(p.memberId)) { alreadyQueued++; continue; }
-        const reason = p.preferredChannel === 'letter' ? 'bevorzugt Brief' : !p.email ? 'keine E-Mail-Adresse' : suppressed.has(emailHash(p.email)) ? 'Adresse unzustellbar' : null;
+        const reason = !mayMail.has(p.memberId) ? 'außerhalb Deines Bereichs für Kommunikation'
+          : p.preferredChannel === 'letter' ? 'bevorzugt Brief'
+            : !p.email ? 'keine E-Mail-Adresse'
+              : suppressed.has(emailHash(p.email)) ? 'Adresse unzustellbar' : null;
         if (reason) toPrint.push({ memberId: p.memberId, name: p.name, reason });
         else send.push({ personId: p.personId, memberId: p.memberId, email: p.email! });
       }
