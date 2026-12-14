@@ -1,10 +1,11 @@
 # 4. Bank, Kontoauszüge, Abgleich und SEPA-Lastschriften
 
-Dieses Kapitel erklärt, wie Du Kontoauszüge einliest, Zahlungen den Rechnungen zuordnest und SEPA-Lastschriften erzeugst. Alles steht im Menü **Bank**. Die Seite hat drei Reiter:
+Dieses Kapitel erklärt, wie Du Kontoauszüge einliest, Zahlungen den Rechnungen zuordnest und SEPA-Lastschriften erzeugst. Alles steht im Menü **Bank**. Die Seite hat vier Reiter:
 
 - „Konten“: Bankkonten anlegen und Kontoauszüge einlesen.
 - „Abgleich“: Kontobewegungen Rechnungen zuordnen, buchen oder abhaken.
 - „Lastschriften“: SEPA-Lastschriften und Überweisungsdateien erzeugen.
+- „Regeln“: wiederkehrende Umsätze einem Konto oder einer zahlenden Person zuordnen.
 
 Begriffe in „…“ sind genau die Beschriftungen in der App.
 
@@ -171,43 +172,61 @@ Bewegungen in einem abgeschlossenen Zeitraum (vor dem Sperrdatum der Buchhaltung
 
 ### Vorschläge
 
-In der Spalte „Vorschlag“ und in der Auswahlliste unter „Zuordnen …“ stehen bis zu fünf offene Rechnungen. Jeder Vorschlag nennt seine Regel:
+Unter „Passende Rechnungen“ stehen bis zu fünf offene Rechnungen, die wahrscheinlichste zuerst. Jede Zeile nennt mit Häkchen, **warum** sie vorgeschlagen wird. Eine Prozentzahl zeigt die Oberfläche nicht.
 
-| Regel (so steht sie in der App) | Sicherheit |
+| Begründung (so steht sie in der App) | Was dahintersteckt |
 |---|---|
-| „Rechnungsnummer im Verwendungszweck“ | 90 |
-| „Bekannte IBAN, passender Betrag“ | 75 |
-| „Bekannte IBAN“ | 50 |
-
-„Bekannte IBAN“ heißt: Die IBAN des Zahlers gehört zu einem SEPA-Mandat der Person, an die die Rechnung ging. IBANs, die nur irgendwo anders stehen, kennt der Abgleich nicht.
+| „Rechnungsnummer im Verwendungszweck“ | Eine Rechnungsnummer steht im Text der Bewegung. Der stärkste Grund. |
+| „Bekannte IBAN“ | Die IBAN des Zahlers gehört zu einem SEPA-Mandat der Person, an die die Rechnung ging. IBANs, die nur irgendwo anders stehen, kennt der Abgleich nicht. |
+| „Name der Gegenpartei“ | Der Name auf dem Auszug stimmt **genau** mit „Vorname Nachname“, „Nachname, Vorname“ oder einem Firmennamen überein. „M. Mustermann“ statt „Max Mustermann“ findet er nicht. |
+| „Regel ‚…‘“ | Eine gemerkte Regel ordnet dieses Konto dieser Person zu (siehe „Zahler:in merken“ unten und 4.5). |
+| „Betrag passt genau“ | Die Bewegung deckt den offenen Betrag der Rechnung auf den Cent. |
+| „‚Vorname‘ im Verwendungszweck“ | Der Vorname der Empfängerin steht im Text. |
+| „Gleicher Haushalt“, „… zahlt für den Haushalt …“ | Die Rechnung gehört zu einem Haushalt, den der Zahler bezahlt oder dem er angehört (Abschnitt 3 in [Kapitel 3](03-beitraege-und-rechnungen.md)). |
 
 Nicht vorgeschlagen werden: Rechnungen, die gerade in einem laufenden Lastschrifteinzug stecken, Gutschriften und Stornorechnungen.
 
-Den Abgleich über Mitgliedsnummer, Mandatsreferenz oder Name **kann OpenVerein noch nicht**. Er lernt auch keine Regeln aus früheren Zuordnungen.
+Den Abgleich über **Mitgliedsnummer oder Mandatsreferenz** kann OpenVerein nicht.
+
+### Zahler:in merken
+
+Unter den Vorschlägen steht „Künftig Zahlungen von diesem Konto der gewählten Person und ihrem Haushalt vorschlagen“. Setzt Du den Haken und ordnest dann zu, merkt sich OpenVerein die IBAN zusammen mit der Person. Beim nächsten Eingang von diesem Konto stehen deren offene Rechnungen mit der Begründung „Regel ‚…‘“ im Vorschlag — auch ohne Rechnungsnummer im Verwendungszweck und ohne SEPA-Mandat.
+
+Die gemerkten Einträge stehen unter Bank → „Regeln“ und lassen sich dort löschen (4.5).
 
 ### Mit einem Klick zuordnen
 
-Ist der beste Vorschlag mindestens 75 sicher **und** deckt der Betrag die Rechnung genau, steht ein Knopf mit der Rechnungsnummer da, z. B. „R-2026-00012 zuordnen“. Ein Klick genügt. Fährst Du mit der Maus darüber, siehst Du die Regel.
+Deckt die Bewegung den offenen Betrag einer Rechnung genau, ist der erste Vorschlag hervorgehoben und trägt „Zuordnen“. Ein Klick genügt.
 
-Daneben steht „Andere …“, falls der Vorschlag nicht passt.
+- Bleibt nach der Zahlung noch etwas offen, heißt der Knopf „Teilweise zuordnen“ und die Zeile sagt, wie viel offen bliebe.
+- Ist die Zahlung höher als der offene Betrag, heißt er „Aufteilen …“ und führt in den Aufteilen-Dialog (siehe „Sonderfälle“).
+
+Mit der Tastatur geht es schneller: `J` und `K` springen zur nächsten und vorigen Bewegung, `Enter` ordnet den passenden Vorschlag zu, `Z` macht den letzten Schritt rückgängig. Die Tastenleiste steht unter der Liste.
 
 ### Von Hand zuordnen
 
-1. Bei der Bewegung „Zuordnen …“ (oder „Andere …“) klicken.
-2. Unter „Rechnung“ eine Rechnung aus der Liste wählen. Jede Zeile zeigt Nummer, Empfänger:in, offenen Betrag und Regel.
-3. „Ganzen Betrag zuordnen“.
+Passt kein Vorschlag, stehen unter „Etwas anderes“ diese Wege:
 
-Die Rechnung gilt dann als bezahlt bzw. teilweise bezahlt. Die Zahlung wird mit dem Buchungstag des Kontoauszugs gebucht (auf das Buchungskonto dieses Bankkontos).
+| Weg | Wofür |
+|---|---|
+| „Andere Rechnung suchen“ | Freie Suche nach Name, Nummer oder Betrag über alle offenen Rechnungen |
+| „Auf mehrere Rechnungen oder Konten aufteilen“ | Eine Zahlung auf mehrere Rechnungen und/oder Konten verteilen |
+| „Beleg zuordnen“ (nur bei Abbuchungen) | Die Ausgabe gehört zu einer Eingangsrechnung: Suche nach Lieferant, Nummer oder Betrag (4.6) |
+| „Ohne Rechnung buchen“ | Spende, Zuschuss, Miete, Gebühren, Material (4.5) |
+| „Als Rücklastschrift buchen“ | Abbuchung ist eine Rücklastschrift, deren Referenz nicht erkannt wurde (4.7, Schritt 8) |
+| „Abhaken, gehört nicht in die Buchhaltung“ | Nur eine Markierung mit Notiz, es wird nichts gebucht (4.5) |
+
+Die Rechnung gilt nach dem Zuordnen als bezahlt bzw. teilweise bezahlt. Die Zahlung wird mit dem Buchungstag des Kontoauszugs gebucht (auf das Buchungskonto dieses Bankkontos).
 
 ### Sonderfälle
 
 | Fall | So gehst Du vor |
 |---|---|
-| **Teilzahlung** (weniger als offen) | „Zuordnen …“ → Rechnung wählen → „Ganzen Betrag zuordnen“. Die Rechnung steht danach auf „Teilweise bezahlt“. Automatisch ordnet OpenVerein Teilzahlungen nie zu. |
-| **Eine Zahlung für mehrere Rechnungen** | In der Oberfläche **kann OpenVerein das noch nicht**: „Ganzen Betrag zuordnen“ ordnet immer den ganzen Betrag einer einzigen Rechnung zu. Weg in der Oberfläche: In jeder Rechnung „Zahlung erfassen“ (Art „Überweisung“, „Eingegangen am“ = Buchungstag, Betrag je Rechnung), danach die Bewegung „Ohne Rechnung abhaken“ mit Notiz wie „verteilt auf R-…, R-…“. Über die API geht es direkt (siehe 4.10). |
-| **Überzahlung** (mehr als offen) | Wird abgelehnt: „Ein Betrag ist höher als der offene Betrag der Rechnung.“ Ein Guthaben führen **kann OpenVerein noch nicht**. Weg: In der Rechnung „Zahlung erfassen“ mit dem offenen Betrag. Den Rest unter Buchhaltung → „Buchen“ → „Einnahme“ buchen oder später erstatten. Dann die Bewegung „Ohne Rechnung abhaken“. |
+| **Teilzahlung** (weniger als offen) | Beim Vorschlag „Teilweise zuordnen“. Die Rechnung steht danach auf „Teilweise bezahlt“. Automatisch ordnet OpenVerein Teilzahlungen nie zu. |
+| **Eine Zahlung für mehrere Rechnungen** | „Zuordnen …“ → „Auf mehrere Rechnungen oder Konten aufteilen“. Je Teil „Rechnung“ oder „Konto“, Betrag eintragen, „Teil hinzufügen“ für den nächsten. Rechts steht „Noch … offen“, „… zu viel“ oder „Geht auf“; speichern geht erst, wenn es aufgeht. Dann „Aufteilen und speichern“. |
+| **Überzahlung** (mehr als offen) | Der Knopf heißt dann „Aufteilen …“. Im Aufteilen-Dialog kommt ein Teil auf die Rechnung, der Rest auf ein Konto (z. B. 4400 Sonstige Einnahmen) oder auf eine weitere Rechnung. Ein **Guthaben** auf dem Mitgliedskonto führen kann OpenVerein weiterhin nicht; den Rest musst Du also buchen oder erstatten. |
 | **Zahlung von Dritten** (z. B. Eltern zahlen für ihr Kind) | Wer zahlt, spielt keine Rolle. Steht die Rechnungsnummer im Verwendungszweck, kommt der Vorschlag trotzdem. Fehlt sie und gibt es keinen Vorschlag: Weg wie in der nächsten Zeile. |
-| **Rechnung steht nicht in der Liste** | Die Liste zeigt nur Vorschläge. Eine freie Suche nach Rechnungen **gibt es im Abgleich noch nicht**. Weg: Rechnungen → Rechnung öffnen → „Zahlung erfassen“ → Betrag, „Eingegangen am“ = Buchungstag, „Art“ = „Überweisung“ → „Zahlung buchen“. Dann im Abgleich die Bewegung „Zuordnen …“ → „Ohne Rechnung abhaken“ mit Notiz, z. B. „Zahlung in R-2026-00012 erfasst“. |
+| **Rechnung steht nicht im Vorschlag** | „Zuordnen …“ → „Andere Rechnung suchen“ und nach Name, Nummer oder Betrag suchen. Deckt die gefundene Rechnung den Betrag nicht, führt die Auswahl in den Aufteilen-Dialog. |
 | **Rechnung steckt in einem laufenden Lastschrifteinzug** | Zuordnen wird abgelehnt: „Die Rechnung steckt in einem laufenden Lastschrifteinzug.“ Die Bank zieht sie ja ein. Warte die Gutschrift oder Rücklastschrift ab oder ziehe den Einzug zurück (4.7, Schritt 9). |
 | **Bewegung liegt im gesperrten Zeitraum** | Zahlungen lassen sich dort nicht buchen. Sperrdatum unter Buchhaltung → „Einstellungen“ prüfen. |
 
@@ -249,6 +268,29 @@ Gut zu wissen:
 - Bewegungen mit Datum in der Zukunft werden abgelehnt.
 - Fehlt dem Bankkonto ein Buchungskonto: „Das Bankkonto … hat kein Buchhaltungskonto.“ → siehe 4.1.
 - Einen Beleg (Datei) kannst Du an diese Buchung nicht anhängen. Für Ausgaben mit Lieferantenrechnung nimm deshalb den Weg über „Belege“ (4.6).
+
+### Regeln für wiederkehrende Umsätze
+
+Kontoführung, Hallenmiete, Stadtwerke: Dieselbe Gegenpartei kommt jeden Monat. Dafür gibt es **Bank → „Regeln“**. Eine Regel sagt: *Wenn* eine Bewegung bestimmte Angaben enthält, *dann* gehört sie auf dieses Konto — oder zu dieser zahlenden Person.
+
+**Regel anlegen** („Regel anlegen“):
+
+1. „Name“, z. B. „Kontoführung“.
+2. Abschnitt „Wenn (alle Angaben müssen passen)“: „Gegenpartei enthält“ (z. B. „Sparkasse“), „Verwendungszweck enthält“ (z. B. „Hallenmiete“), „IBAN der Gegenpartei (optional)“. Du musst nicht alles ausfüllen; was Du ausfüllst, muss zutreffen. Groß- und Kleinschreibung spielt keine Rolle.
+3. Abschnitt „Dann buchen auf“: „Konto“ wählen (Einnahmen- oder Ausgabenkonten), „Sphäre“ wählen oder „Sphäre des Kontos“ lassen.
+4. „Vorschau“ zeigt, welche **offenen** Umsätze die Regel trifft. Jeder bekommt ein Häkchen; der Knopf heißt dann „Speichern und … Umsätze über … € buchen“ und erledigt beides auf einmal.
+5. Sonst einfach „Speichern“.
+
+**„Automatisch buchen, wenn ein neuer Auszug eingelesen wird“**: Mit diesem Haken bucht OpenVerein passende Bewegungen beim Import selbst, ohne Rückfrage. Ohne ihn bleibt die Bewegung offen und zeigt im Abgleich den Knopf **„Buchen wie Regel“**. Der Haken erscheint nur mit Schreibrecht für Bank **und** Buchhaltung. Jede so entstandene Buchung lässt sich stornieren wie jede andere.
+
+**Regeln merken statt tippen:** Beim „Ohne Rechnung buchen“ im Abgleich steht „Als Regel merken: Umsätze von ‚…‘ so vorschlagen“. Ein Haken dort legt die Regel mit Gegenpartei, Konto und Sphäre an.
+
+Gut zu wissen:
+
+- Trifft mehr als eine Konto-Regel, gilt die **älteste**.
+- Eine Konto-Regel greift nur in ihre Richtung: Ein Einnahmenkonto trifft nur Eingänge, ein Ausgabenkonto nur Abbuchungen.
+- Regeln auf eine **Person** (aus „Zahler:in merken“, 4.4) greifen nur bei Eingängen und buchen nie selbst. Sie machen nur Vorschläge. In der Liste stehen sie mit „Zahler:in: …“ und lassen sich nur löschen, nicht ändern.
+- Regeln wirken auf **offene** Bewegungen. Schon gebuchte oder abgehakte fasst eine neue Regel nicht mehr an.
 
 ### Buchung zurücknehmen
 
@@ -482,9 +524,8 @@ Kurz zusammengefasst, damit Du nicht suchst:
 
 - Direkte Verbindung zur Bank (FinTS/HBCI, PSD2). Auszüge und SEPA-Dateien gehen nur per Datei.
 - CAMT.052, CAMT.054, MT940, ZIP; CSV mit Soll/Haben-Spalte; eigene CSV-Profile mit Spaltenzuordnung.
-- Eine Kontobewegung einem Beleg (Eingangsrechnung) zuordnen.
-- Eine Zahlung in der Oberfläche auf mehrere Rechnungen verteilen; frei nach Rechnungen suchen; Überzahlungen als Guthaben führen.
-- Abgleich über Mitgliedsnummer, Mandatsreferenz oder Namen; gelernte Regeln.
+- Überzahlungen als Guthaben des Mitglieds führen (aufteilen und auf ein Konto buchen geht).
+- Abgleich über Mitgliedsnummer oder Mandatsreferenz. Über den Namen geht es, aber nur bei genauer Übereinstimmung.
 - „Abgehakt“ in der Oberfläche rückgängig machen.
 - Bankkonto nach dem Anlegen bearbeiten (Name, Anfangssaldo, Vorlauffrist, Auftragslimit) in der Oberfläche.
 - Eigene Mandatsreferenz oder Einmal-Mandat in der Oberfläche; Mandatsformular zum Ausdrucken.
@@ -506,7 +547,9 @@ Alle Aktionen dieses Kapitels laufen über die öffentliche API unter `/api/v1`.
 | Bewegungen auflisten | `GET /bank-transactions?status=unmatched\|matched\|booked\|ignored\|all` (mit `suggestions`) |
 | Automatisch abgleichen | `POST /bank-transactions/match` |
 | Eingang Rechnungen zuordnen | `POST /bank-transactions/{id}/allocate` mit `{"allocations":[{"invoiceId":"…","amountCents":3000},{"invoiceId":"…","amountCents":6000}]}`. Die Summe muss genau dem Betrag der Bewegung entsprechen; so geht auch eine Zahlung für mehrere Rechnungen. |
+| Auf mehrere Rechnungen und/oder Konten aufteilen | `POST /bank-transactions/{id}/split` (`allocations`, `postings`; Summe auf den Cent) |
 | Ohne Rechnung buchen | `POST /bank-transactions/book` (`transactionIds`, `accountId`, optional `sphere`, `costCenterId`, `taxRateId`) |
+| Buchungsregeln | `GET`/`POST /bank-rules`, `PUT`/`DELETE /bank-rules/{id}`, `POST /bank-rules/preview` |
 | Abhaken | `POST /bank-transactions/{id}/ignore` (`note`) |
 | Zuordnung, Buchung oder Abhaken zurücknehmen | `POST /bank-transactions/{id}/unmatch` |
 | Rücklastschrift von Hand | `POST /bank-transactions/{id}/return` (`endToEndId`) |
