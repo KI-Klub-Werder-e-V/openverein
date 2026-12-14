@@ -38,6 +38,9 @@ export interface LetterPerson {
   /** One line: street and place, as the letter writes it inside the sentence. */
   address: string;
   recipientLines: string[];
+  /** For the mailing: where it may go and whether this person wants post instead. */
+  email: string | null;
+  preferredChannel: string;
   postalCode: string | null;
   /** Groups that ask for a certificate; the suggestion for the activity. */
   requiredBy: string[];
@@ -74,7 +77,7 @@ export async function letterOrg(db: Db, organizationId: string, withSignature = 
 export async function letterPeople(db: Db, organizationId: string, memberIds: string[]): Promise<LetterPerson[]> {
   if (!memberIds.length) return [];
   const rows = await db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id')
-    .select(['member.id', 'member.person_id', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.street', 'person.postal_code', 'person.city', 'person.country', 'person.birth_date'])
+    .select(['member.id', 'member.person_id', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.street', 'person.postal_code', 'person.city', 'person.country', 'person.birth_date', 'person.email', 'person.preferred_channel'])
     .where('member.organization_id', '=', organizationId).where('member.id', 'in', memberIds).execute();
   const groups = await sql<{ person_id: string; groups: string[] }>`
     select m.person_id, array_agg(distinct g.name order by g.name) as groups
@@ -90,6 +93,7 @@ export async function letterPeople(db: Db, organizationId: string, memberIds: st
       birthDate: r.birth_date,
       address: [r.street, [r.postal_code, r.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
       recipientLines: lines, postalCode: r.postal_code,
+      email: r.email, preferredChannel: r.preferred_channel,
       requiredBy: groups.rows.find((g) => g.person_id === r.person_id)?.groups ?? [],
     };
   }).sort((a, b) => a.name.localeCompare(b.name, 'de'));

@@ -121,36 +121,70 @@ export function PoliceChecks({ me }: { me: Me }) {
  * Letters for everybody picked, in one PDF sorted by postcode. The wording of the activity is asked here and
  * not taken silently from the groups: for someone no group asks for, there is nothing to take.
  */
+interface SendResult { messageId: string | null; sent: number; alreadyQueued: number; toPrint: { memberId: string; name: string; reason: string }[] }
+
 function LetterBatch({ open, memberIds, needWording, onClose, onDone }: { open: boolean; memberIds: string[]; needWording: boolean; onClose: () => void; onDone: () => void }) {
   const { data } = useQuery(settingsQuery);
   const [taetigkeit, setTaetigkeit] = useState<string | null>(null);
   const [signature, setSignature] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'pdf' | 'mail' | null>(null);
   const [error, setError] = useState<string>();
+  const [result, setResult] = useState<SendResult>();
   const wording = taetigkeit ?? data?.letterActivity ?? '';
   const sign = signature ?? data?.letterSignature ?? true;
-  const close = () => { setTaetigkeit(null); setSignature(null); setError(undefined); onClose(); };
+  const blocked = needWording && !wording.trim();
+  const close = () => { setTaetigkeit(null); setSignature(null); setError(undefined); setResult(undefined); onClose(); };
+  const body = { memberIds, taetigkeit: wording.trim(), signature: sign };
 
   const make = async () => {
     setError(undefined);
-    setBusy(true);
+    setBusy('pdf');
     try {
-      await downloadPdf('/police-checks/letters.pdf', { memberIds, taetigkeit: wording.trim(), signature: sign });
+      await downloadPdf('/police-checks/letters.pdf', body);
       setTaetigkeit(null);
       setSignature(null);
       onDone();
     } catch (e) {
       setError(problemText(e));
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  };
+
+  /** The letter is not stored: the queue carries the wording, and the sheet is built when the mail goes out. */
+  const mail = async () => {
+    setError(undefined);
+    setBusy('mail');
+    try {
+      const r = await api<SendResult>('/police-checks/letters/send', { method: 'POST', body });
+      setResult(r);
+      // Anyone left over still needs printing, so the picks stay until the sheet is closed.
+      if (!r.toPrint.length) { setTaetigkeit(null); setSignature(null); }
+    } catch (e) {
+      setError(problemText(e));
+    } finally {
+      setBusy(null);
     }
   };
 
   return (
     <Sheet title={`Bestätigungsschreiben für ${memberIds.length} ${memberIds.length === 1 ? 'Person' : 'Personen'}`} open={open} onClose={close} footer={
-      <button className="btn btn-primary" disabled={busy || (needWording && !wording.trim())} onClick={() => void make()}>{busy ? 'Einen Moment …' : 'PDF erzeugen'}</button>
+      <>
+        <button className="btn" disabled={!!busy || blocked} onClick={() => void mail()}>{busy === 'mail' ? 'Einen Moment …' : 'Per E-Mail schicken'}</button>
+        <button className="btn btn-primary" disabled={!!busy || blocked} onClick={() => void make()}>{busy === 'pdf' ? 'Einen Moment …' : 'PDF erzeugen'}</button>
+      </>
     }>
       {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {result && (
+        <div className="alert alert-ok" role="status">
+          {result.sent === 0 ? 'Nichts verschickt.' : `${result.sent} ${result.sent === 1 ? 'Schreiben ist' : 'Schreiben sind'} unterwegs.`}
+          {result.alreadyQueued > 0 && ` ${result.alreadyQueued} ${result.alreadyQueued === 1 ? 'wartet' : 'warten'} schon in der Warteschlange.`}
+          {result.toPrint.length > 0 && ` Für ${result.toPrint.length} ${result.toPrint.length === 1 ? 'Person' : 'Personen'} geht keine E-Mail — nimm für sie „PDF erzeugen“.`}
+        </div>
+      )}
+      {result && result.toPrint.length > 0 && (
+        <ul className="meta">{result.toPrint.map((t) => <li key={t.memberId}>{t.name} — {t.reason}</li>)}</ul>
+      )}
       <div className="field">
         <label htmlFor="pc-batch-taetigkeit">Tätigkeit</label>
         <input id="pc-batch-taetigkeit" className="input" value={wording} placeholder="je Person aus ihren Gruppen" onChange={(e) => setTaetigkeit(e.target.value)} />
@@ -160,7 +194,8 @@ function LetterBatch({ open, memberIds, needWording, onClose, onDone }: { open: 
       {data?.signatureStored
         ? <label className="check"><input type="checkbox" checked={sign} onChange={(e) => setSignature(e.target.checked)} /> Hinterlegte Unterschrift einsetzen</label>
         : <p className="meta">Unter <Link to="/einstellungen">Einstellungen → Verein</Link> kannst Du eine Unterschrift hinterlegen, die auf die Schreiben gedruckt wird.</p>}
-      <p className="meta">Die Schreiben kommen in einem PDF, nach Postleitzahl sortiert — so passen sie der Reihe nach in die Umschläge. Gespeichert wird keines; im Protokoll steht nur, dass Schreiben erzeugt wurden und wie viele.</p>
+      <p className="meta">„PDF erzeugen“ legt alle Schreiben in ein PDF, nach Postleitzahl sortiert — so passen sie der Reihe nach in die Umschläge. „Per E-Mail schicken“ schickt jeder Person ihres als Anhang; wer Briefe bevorzugt oder keine Adresse hat, wird Dir danach zum Drucken aufgezählt.</p>
+      <p className="meta">Gespeichert wird kein Schreiben. Beim Versand entsteht es neu und trägt das Datum, an dem es rausgeht; im Kommunikationsprotokoll steht dafür, wer es bekommen hat.</p>
     </Sheet>
   );
 }

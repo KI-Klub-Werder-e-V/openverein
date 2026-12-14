@@ -4,6 +4,10 @@ import { addDays, addMonthsKeepDay, todayIn } from '../src/shared/dates.ts';
 import { anonymise } from '../src/server/gdpr/service.ts';
 import { prunePoliceChecks } from '../src/server/members/policeChecks.ts';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { processQueue } from '../src/server/mail/worker.ts';
+import { setMailer } from '../src/server/mail/transport.ts';
+
+const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
 import { PNG } from './photos.ts';
 
 const ctx = await testApp();
@@ -253,6 +257,35 @@ describe('confirmation letter for the certificate', () => {
     const without = await admin.post('/police-checks/letters.pdf', { memberIds: [a.id], taetigkeit: 'Betreuung von Kindern', signature: false });
     expect(withSig.status).toBe(200);
     expect(String(withSig.body).length).toBeGreaterThan(String(without.body).length);
+  });
+
+
+  it('mails the letters, builds each sheet at send time and lists who still needs printing', async () => {
+    setMailer(null);
+    const { admin, youth } = await club();
+    const code = Date.now().toString(36).slice(-6);
+    const withMail = (await admin.post('/members', { lastName: `Post${code}`, firstName: 'Mira', email: `fz-${code}@example.org`, joinDate: '2020-01-01', birthDate: '1990-04-17', street: 'Seeweg 3', postalCode: '14542', city: 'Werder' })).body as { id: string };
+    await admin.post('/group-memberships', { memberId: withMail.id, groupId: youth.id, validFrom: '2020-01-01' });
+    const onPaper = await trainer(admin, youth.id, 'Papier');
+
+    // Two sends at once (a double click): each person is queued once.
+    const body = { memberIds: [withMail.id, onPaper.id], taetigkeit: 'Betreuung im Zeltlager' };
+    const [a, b] = await Promise.all([admin.post('/police-checks/letters/send', body), admin.post('/police-checks/letters/send', body)]);
+    expect(a.status, JSON.stringify(a.body)).toBe(201);
+    expect(a.body.sent + b.body.sent).toBe(1);
+    const first = a.body.sent ? a.body : b.body;
+    expect(first).toMatchObject({ sent: 1, toPrint: [expect.objectContaining({ reason: 'keine E-Mail-Adresse' })] });
+    expect((a.body.sent ? b.body : a.body).alreadyQueued).toBe(1);
+
+    await processQueue(ctx.db);
+    const found = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:fz-${code}@example.org`)}`)).json()).messages as { Subject: string; Attachments: number }[];
+    expect(found[0]).toMatchObject({ Attachments: 1 });
+    expect(found[0]!.Subject).toBe('Dein Bestätigungsschreiben für das erweiterte Führungszeugnis');
+    // The letter itself is nowhere in the database: only what was typed rides along on the message.
+    expect((await ctx.db.selectFrom('message').select('recipient_filter').where('kind', '=', 'police_check_letters').executeTakeFirstOrThrow()).recipient_filter)
+      .toEqual({ taetigkeit: 'Betreuung im Zeltlager', signature: true });
+    // And the trail still counts without naming anyone.
+    expect((await admin.get('/audit-events')).body.items.find((e: { action: string }) => e.action === 'police_check.letters_printed').diff).toEqual({ anzahl: [null, 1] });
   });
 
 });

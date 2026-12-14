@@ -605,6 +605,10 @@ Den Knopf gibt es nur bei Personen, die in einer Gruppe mit Pflicht sind. Bei al
 
 Briefkopf, Anschriftenfeld, Datum, Überschrift und die Unterschriftenzeilen stehen fest; änderbar ist der Fließtext dazwischen.
 
+**Verschicken statt drucken:** In der Liste hakst Du die Personen an und wählst „Bestätigungsschreiben". Im Dialog stehen die Tätigkeit und die Unterschrift; dann entweder „PDF erzeugen" (alle Schreiben in einem PDF, nach Postleitzahl sortiert) oder „Per E-Mail schicken" (jede Person bekommt ihres als Anhang). Wer Briefe bevorzugt, keine E-Mail-Adresse hat oder dessen Adresse als unzustellbar vermerkt ist, wird Dir danach aufgezählt — die druckst Du.
+
+Gespeichert wird dabei kein Schreiben, auch beim Versand nicht: an der Nachricht hängt nur, was Du getippt hast, und das PDF entsteht beim Verschicken neu. Es trägt deshalb das Datum, an dem es rausgeht. Dass eine Person angeschrieben wurde, steht danach im Kommunikationsprotokoll — anders als beim Drucken, wo nur die Anzahl im Protokoll landet.
+
 **In der Fußzeile** stehen Anschrift, Vereinsregister, Telefon und E-Mail des Vereins — aus Einstellungen → Verein. Vorgeschrieben ist das nicht: § 30a Abs. 2 BZRG verlangt überhaupt keine Form, und die Pflichtangaben für Geschäftsbriefe binden Kapitalgesellschaften, nicht einen Verein. Die Meldebehörde muss aber glauben, dass es Euch gibt, und genau daran prüft sie es. Was Ihr nicht ausgefüllt habt, bleibt weg.
 
 **Unterschrift hinterlegen:** Einstellungen → Verein → „Unterschrift“. Entweder ein Bild hochladen — am besten auf weißes Papier unterschreiben und abfotografieren — oder mit „Zeichnen“ direkt auf dem Bildschirm unterschreiben, mit Maus, Finger oder Stift. OpenVerein druckt sie dann auf die erste Unterschriftenzeile. Beim einzelnen Schreiben kannst Du mit „Hinterlegte Unterschrift einsetzen“ auch darauf verzichten und von Hand unterschreiben; bei der Sammelausgabe wird sie immer eingesetzt — dafür ist sie da.

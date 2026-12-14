@@ -1,8 +1,13 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { sql } from 'kysely';
 import { z } from 'zod';
 import { addMonthsKeepDay } from '../../shared/dates.ts';
 import { activityOf, CHECK_STATUSES, LETTER_TEMPLATE, letterInput, memberPoliceChecks, policeCheck, policeCheckInput, policeCheckRow, policeCheckSettings, policeCheckSettingsInput } from '../../shared/policeChecks.ts';
 import { audit } from '../audit.ts';
+import type { Db } from '../db.ts';
+import { emailHash } from '../mail/worker.ts';
+import { SYSTEM_TEMPLATES } from '../../shared/mail.ts';
+import { createMessage } from './messages.ts';
 import { requireActor } from '../auth/session.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { loadMemberRow, orgToday } from '../members/query.ts';
@@ -116,8 +121,8 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
    * The log says that letters were written and how many, never for whom: everywhere else in this module the
    * audit trail avoids naming a person, so that reading it does not reveal who was asked for a certificate.
    */
-  const logLetters = (actor: Actor, count: number) =>
-    audit(db, actor.organizationId, actor, { action: 'police_check.letters_printed', entityType: 'organization', entityId: actor.organizationId, diff: { anzahl: [null, count] } });
+  const logLetters = (actor: Actor, count: number, conn: Db = db) =>
+    audit(conn, actor.organizationId, actor, { action: 'police_check.letters_printed', entityType: 'organization', entityId: actor.organizationId, diff: { anzahl: [null, count] } });
 
   app.post('/members/:id/police-checks/letter.pdf', { schema: { tags, summary: 'Bestätigungsschreiben für ein Mitglied: Aufforderung nach § 30a Abs. 2 BZRG und Nachweis für die Gebührenbefreiung', params: idParam, body: letterInput } }, async (req, reply) => {
     const actor = requireActor(req);
@@ -145,5 +150,51 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
     const merged = await mergeLetters(letters);
     await logLetters(actor, letters.length);
     return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="Bestaetigungen-Fuehrungszeugnis-${org.today}.pdf"`).header('cache-control', 'private, no-store').send(merged);
+  });
+
+  app.post('/police-checks/letters/send', { schema: { tags, summary: 'Bestätigungsschreiben per E-Mail verschicken; wer Briefe bevorzugt oder keine Adresse hat, wird zum Drucken gelistet', body: z.object({
+    memberIds: z.array(z.uuid()).min(1).max(500),
+    taetigkeit: z.string().trim().max(300).default(''),
+    signature: z.boolean().default(true),
+  }), response: { 201: z.object({
+    messageId: z.uuid().nullable(),
+    sent: z.number(),
+    alreadyQueued: z.number(),
+    toPrint: z.array(z.object({ memberId: z.uuid(), name: z.string(), reason: z.string() })),
+  }) } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    for (const id of new Set(req.body.memberIds)) await memberFor(actor, id, 'write');
+    requirePermission(actor, 'communication', 'write');
+    const ids = [...new Set(req.body.memberIds)];
+    const result = await db.transaction().execute(async (tx) => {
+      // One mailing at a time per club, with the check for letters still waiting: a double click sends once.
+      await sql`select pg_advisory_xact_lock(hashtext(${`police-check-letters:${actor.organizationId}`}))`.execute(tx);
+      const people = await letterPeople(tx, actor.organizationId, ids);
+      if (!people.length) throw notFound('Mitglied');
+      const waiting = new Set((await tx.selectFrom('delivery').innerJoin('message', 'message.id', 'delivery.message_id').select('delivery.member_id')
+        .where('message.organization_id', '=', actor.organizationId).where('message.kind', '=', 'police_check_letters').where('delivery.member_id', 'in', ids).where('delivery.status', 'in', ['queued', 'sending']).execute()).map((d) => d.member_id));
+      const suppressed = new Set((await tx.selectFrom('suppression').select('email_hash').where('organization_id', '=', actor.organizationId).where('reason', 'in', ['bounce', 'manual']).execute()).map((x) => x.email_hash));
+      const send: { personId: string; memberId: string; email: string }[] = [];
+      const toPrint: { memberId: string; name: string; reason: string }[] = [];
+      let alreadyQueued = 0;
+      for (const p of people) {
+        if (waiting.has(p.memberId)) { alreadyQueued++; continue; }
+        const reason = p.preferredChannel === 'letter' ? 'bevorzugt Brief' : !p.email ? 'keine E-Mail-Adresse' : suppressed.has(emailHash(p.email)) ? 'Adresse unzustellbar' : null;
+        if (reason) toPrint.push({ memberId: p.memberId, name: p.name, reason });
+        else send.push({ personId: p.personId, memberId: p.memberId, email: p.email! });
+      }
+      let messageId: string | null = null;
+      if (send.length) {
+        const own = await tx.selectFrom('mail_template').select(['subject', 'body']).where('organization_id', '=', actor.organizationId).where('key', '=', 'police_check_letter').executeTakeFirst();
+        const text = own ?? SYSTEM_TEMPLATES.police_check_letter;
+        // What the sender typed rides along on the message; the worker builds the sheet from it at send time,
+        // so no copy of the letter is kept. See the comment on logLetters for why no name is written down here.
+        messageId = await createMessage(tx, actor, { kind: 'police_check_letters', category: 'notice', subject: text.subject, body: text.body, filter: { taetigkeit: req.body.taetigkeit, signature: req.body.signature } }, send);
+        await logLetters(actor, send.length, tx);
+      }
+      return { messageId, sent: send.length, alreadyQueued, toPrint };
+    });
+    reply.status(201);
+    return result;
   });
 };
