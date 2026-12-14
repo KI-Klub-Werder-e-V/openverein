@@ -81,6 +81,7 @@ export interface OrganizationTable {
   anniversary_greetings: Generated<boolean>;
   portal_magic_link: Generated<boolean>;
   police_check_valid_years: Generated<number>;
+  police_check_letter_template: string | null;
   hostname: string | null;
   oidc_enabled: Generated<boolean>;
   oidc_issuer: string | null;

@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDate } from '../../shared/dates.ts';
-import { CHECK_STATUS_LABEL, type CheckStatus, type MemberPoliceChecks as Data } from '../../shared/policeChecks.ts';
-import { api, ApiError } from '../lib/api.ts';
+import { activityOf, CHECK_STATUS_LABEL, type CheckStatus, type MemberPoliceChecks as Data } from '../../shared/policeChecks.ts';
+import { api, ApiError, downloadPdf } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
 
 /** Colour of the existing `.status` dot per check status; the label always carries the meaning. */
@@ -14,6 +14,7 @@ export function MemberPoliceChecks({ memberId, canWrite }: { memberId: string; c
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['police-checks', memberId], queryFn: () => api<Data>(`/members/${memberId}/police-checks`) });
   const [adding, setAdding] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [error, setError] = useState<ApiError>();
   const reload = () => Promise.all([qc.invalidateQueries({ queryKey: ['police-checks'] }), qc.invalidateQueries({ queryKey: ['member', memberId] }), qc.invalidateQueries({ queryKey: ['overview-counts'] })]);
 
@@ -64,6 +65,25 @@ export function MemberPoliceChecks({ memberId, canWrite }: { memberId: string; c
           ))}
         </ul>
       )}
+      {canWrite && writing && (
+        <form className="inline-form" noValidate aria-label="Bestätigungsschreiben" onSubmit={(e) => {
+          e.preventDefault();
+          const taetigkeit = new FormData(e.currentTarget).get('taetigkeit');
+          setError(undefined);
+          void downloadPdf(`/members/${memberId}/police-checks/letter.pdf`, { taetigkeit })
+            .then(() => setWriting(false), (err: unknown) => setError(err instanceof ApiError ? err : undefined));
+        }}>
+          <p className="meta" style={{ margin: 0 }}>Das Schreiben fordert die Person nach § 30a Abs. 2 BZRG auf, ein erweitertes Führungszeugnis vorzulegen, und weist die ehrenamtliche Tätigkeit nach, damit das Zeugnis nichts kostet. Den Wortlaut änderst Du unter Führungszeugnisse.</p>
+          {error && <div className="alert alert-error" role="alert">{error.problem.detail ?? error.problem.title}</div>}
+          <div className="field">
+            <label htmlFor="pc-activity">Tätigkeit</label>
+            <input id="pc-activity" name="taetigkeit" className="input" maxLength={300} required autoFocus defaultValue={activityOf(data.requiredBy)} />
+            <p className="meta">So, wie es die Behörde lesen soll — nicht unbedingt Euer Gruppenname.</p>
+            {error?.fieldError('taetigkeit') && <p className="error">{error.fieldError('taetigkeit')}</p>}
+          </div>
+          <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Schreiben erstellen</button><button type="button" className="btn btn-ghost" onClick={() => { setWriting(false); setError(undefined); }}>Abbrechen</button></div>
+        </form>
+      )}
       {canWrite && (adding ? (
         <form className="inline-form" noValidate onSubmit={add} aria-label="Einsicht festhalten">
           <p className="meta" style={{ margin: 0 }}>Gespeichert werden nur Datum, Prüfer:in, ob ein Eintrag vorliegt und die Frist. Mach keine Kopie und notiere keinen Inhalt des Zeugnisses (§ 72a Abs. 5 SGB VIII).</p>
@@ -82,7 +102,13 @@ export function MemberPoliceChecks({ memberId, canWrite }: { memberId: string; c
           <div className="field"><label htmlFor="pc-note">Notiz (optional)</label><input id="pc-note" name="note" className="input" maxLength={500} placeholder="z. B. Nachweis per Unbedenklichkeitsbescheinigung" /></div>
           <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Einsicht speichern</button><button type="button" className="btn btn-ghost" onClick={() => setAdding(false)}>Abbrechen</button></div>
         </form>
-      ) : <div className="actions-row"><button className="btn" onClick={() => setAdding(true)}>Einsicht festhalten</button></div>)}
+      ) : (
+        <div className="actions-row">
+          <button className="btn" onClick={() => setAdding(true)}>Einsicht festhalten</button>
+          {/* Only where a group asks for one: otherwise the letter would claim a § 30a Abs. 1 Nr. 2 a activity that is not there. */}
+          {data.requiredBy.length > 0 && !writing && <button className="btn" onClick={() => { setWriting(true); setError(undefined); }}>Bestätigungsschreiben</button>}
+        </div>
+      ))}
     </section>
   );
 }

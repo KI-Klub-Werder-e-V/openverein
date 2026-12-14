@@ -50,4 +50,66 @@ export const policeCheckRow = z.object({
 });
 export type PoliceCheckRow = z.infer<typeof policeCheckRow>;
 
-export const policeCheckSettings = z.object({ validYears: z.number().int().min(1).max(10) });
+/**
+ * Default wording of the confirmation letter, after the official templates of the Länder and umbrella
+ * organisations. Two sentences carry the whole document: the request under § 30a Abs. 2 BZRG, without
+ * which no extended certificate is issued, and the purpose that makes fee 1130 go away under
+ * Vorbemerkung 1.1.3 of the schedule to § 4 (1) JVKostG. The club may rewrite all of it.
+ */
+export const LETTER_TEMPLATE = `Hiermit bestätigen wir, dass
+
+{{name}}, geboren am {{geburtsdatum}},
+{{anschrift}}
+
+für {{verein}} ehrenamtlich tätig ist oder tätig werden soll.
+
+Die Tätigkeit umfasst: {{taetigkeit}}. Sie beinhaltet die Beaufsichtigung, Betreuung, Erziehung oder Ausbildung Minderjähriger im Sinne des § 30a Abs. 1 Nr. 2 Buchstabe a BZRG.
+
+Der Verein nimmt Aufgaben der Kinder- und Jugendhilfe wahr und hat nach § 72a Abs. 4 SGB VIII die persönliche Eignung neben- und ehrenamtlich tätiger Personen anhand eines erweiterten Führungszeugnisses zu prüfen. Wir fordern die oben genannte Person hiermit nach § 30a Abs. 2 BZRG auf, ein erweitertes Führungszeugnis vorzulegen, und bestätigen, dass die Voraussetzungen des § 30a Abs. 1 Nr. 2 Buchstabe a BZRG vorliegen.
+
+Die Tätigkeit wird ehrenamtlich ausgeübt. {{freistellung}}
+
+Das Führungszeugnis wird ausschließlich für diese ehrenamtliche Tätigkeit benötigt. Verwendungszweck: Nachweis der persönlichen Eignung für eine ehrenamtliche Tätigkeit in der Kinder- und Jugendarbeit bei {{verein}}. Wir bitten daher, die Gebühr nach Vorbemerkung 1.1.3 des Kostenverzeichnisses (Anlage zu § 4 Abs. 1 JVKostG) nicht zu erheben.`;
+
+/** What the club may put into the letter; everything else on the sheet comes from the club's address and the date. */
+export const LETTER_PLACEHOLDERS = {
+  name: 'Name der ehrenamtlich tätigen Person',
+  geburtsdatum: 'Geburtsdatum (die Meldebehörde braucht es zum Zuordnen)',
+  anschrift: 'Anschrift der Person, einzeilig',
+  taetigkeit: 'Die Tätigkeit, für die das Zeugnis gebraucht wird',
+  verein: 'Name des Vereins',
+  freistellung: 'Satz zur Gemeinnützigkeit mit Finanzamt und Freistellungsbescheid',
+} as const;
+
+/**
+ * Sentences the certificate depends on. A letter without them still prints — the club decides what it
+ * writes — but the office may refuse it or charge the fee, so the setting says so before it is saved.
+ */
+export function letterWarnings(template: string): string[] {
+  const out: string[] = [];
+  if (!/30a\s*(Abs\.?|Absatz)\s*2/.test(template)) out.push('Die Aufforderung nach § 30a Abs. 2 BZRG fehlt. Ohne sie stellt die Behörde kein erweitertes Führungszeugnis aus.');
+  if (!template.includes('1.1.3')) out.push('Der Hinweis auf Vorbemerkung 1.1.3 des Kostenverzeichnisses fehlt. Ohne ihn kostet das Zeugnis 13 €.');
+  for (const key of ['name', 'taetigkeit'] as const) if (!new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`).test(template)) out.push(`Der Platzhalter {{${key}}} fehlt; die Angabe steht dann nicht auf dem Schreiben.`);
+  return out;
+}
+
+export const policeCheckSettings = z.object({
+  validYears: z.number().int().min(1).max(10),
+  /** The wording in force: the club's own text, otherwise `LETTER_TEMPLATE`. */
+  letterTemplate: z.string(),
+  /** Whether that wording is the club's own; only then is there something to reset (as with mail templates). */
+  letterCustom: z.boolean(),
+});
+
+export const policeCheckSettingsInput = z.object({
+  validYears: z.number().int().min(1).max(10),
+  /** Left out: unchanged. null: back to the default wording. */
+  letterTemplate: z.string().trim().min(1).max(4000).nullish(),
+});
+
+/** Suggestion for the activity, so the board rarely has to type it: the groups that ask for a certificate. */
+export const activityOf = (requiredBy: string[]) =>
+  requiredBy.length ? `Mitarbeit in der Gruppe ${requiredBy.join(', ')}` : 'ehrenamtliche Mitarbeit in der Kinder- und Jugendarbeit';
+
+/** The letter is written from the person, the club and this: nothing about it is stored. */
+export const letterInput = z.object({ taetigkeit: z.string().trim().min(1, 'Pflichtfeld.').max(300) });

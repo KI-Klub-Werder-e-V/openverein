@@ -1,12 +1,14 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { addMonthsKeepDay } from '../../shared/dates.ts';
-import { CHECK_STATUSES, memberPoliceChecks, policeCheck, policeCheckInput, policeCheckRow, policeCheckSettings } from '../../shared/policeChecks.ts';
+import { activityOf, CHECK_STATUSES, LETTER_TEMPLATE, letterInput, memberPoliceChecks, policeCheck, policeCheckInput, policeCheckRow, policeCheckSettings, policeCheckSettingsInput } from '../../shared/policeChecks.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { loadMemberRow, orgToday } from '../members/query.ts';
+import { letterOrg, letterPeople, renderLetter } from '../members/policeCheckLetter.ts';
 import { checkStatus, policeCheckRows } from '../members/policeChecks.ts';
+import { mergeLetters } from '../letters.ts';
 import { requireClubWide, requirePermission, scopeOf, type Actor } from '../policy.ts';
 
 const tags = ['proofs'];
@@ -18,6 +20,12 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
 
   const validYears = async (organizationId: string) => (await db.selectFrom('organization').select('police_check_valid_years').where('id', '=', organizationId).executeTakeFirstOrThrow()).police_check_valid_years;
+
+  /** Validity and the wording of the confirmation letter; `letterCustom` says whether there is anything to reset. */
+  async function settings(organizationId: string) {
+    const o = await db.selectFrom('organization').select(['police_check_valid_years', 'police_check_letter_template']).where('id', '=', organizationId).executeTakeFirstOrThrow();
+    return { validYears: o.police_check_valid_years, letterTemplate: o.police_check_letter_template ?? LETTER_TEMPLATE, letterCustom: o.police_check_letter_template !== null };
+  }
 
   /** The member in the actor's `proofs` scope. */
   async function memberFor(actor: Actor, id: string, mode: 'read' | 'write') {
@@ -43,21 +51,27 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
     return req.query.status ? rows.filter((r) => r.status === req.query.status) : rows;
   });
 
-  app.get('/police-checks/settings', { schema: { tags, summary: 'Gültigkeit eines Führungszeugnisses in Jahren ab Ausstellung', response: { 200: policeCheckSettings } } }, async (req) => {
+  app.get('/police-checks/settings', { schema: { tags, summary: 'Gültigkeit eines Führungszeugnisses und Text des Bestätigungsschreibens', response: { 200: policeCheckSettings } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'proofs', 'read');
-    return { validYears: await validYears(actor.organizationId) };
+    return settings(actor.organizationId);
   });
 
-  app.put('/police-checks/settings', { schema: { tags, summary: 'Gültigkeit eines Führungszeugnisses ändern (gilt für neue Einsichten)', body: policeCheckSettings, response: { 200: policeCheckSettings } } }, async (req) => {
+  app.put('/police-checks/settings', { schema: { tags, summary: 'Gültigkeit (gilt für neue Einsichten) und Text des Bestätigungsschreibens ändern; letterTemplate null setzt ihn auf den Standard zurück', body: policeCheckSettingsInput, response: { 200: policeCheckSettings } } }, async (req) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'proofs', 'write');
     await db.transaction().execute(async (tx) => {
-      const before = await tx.selectFrom('organization').select('police_check_valid_years').where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
-      await tx.updateTable('organization').set({ police_check_valid_years: req.body.validYears }).where('id', '=', actor.organizationId).execute();
-      await audit(tx, actor.organizationId, actor, { action: 'police_check.settings', entityType: 'organization', entityId: actor.organizationId, diff: { validYears: [before.police_check_valid_years, req.body.validYears] } });
+      const before = await tx.selectFrom('organization').select(['police_check_valid_years', 'police_check_letter_template']).where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
+      // Left out: the wording stays as it is. Explicitly null: back to the default, as with mail templates.
+      const template = req.body.letterTemplate === undefined ? before.police_check_letter_template : (req.body.letterTemplate ?? null);
+      await tx.updateTable('organization').set({ police_check_valid_years: req.body.validYears, police_check_letter_template: template }).where('id', '=', actor.organizationId).execute();
+      const diff: Record<string, [unknown, unknown]> = {};
+      if (before.police_check_valid_years !== req.body.validYears) diff.validYears = [before.police_check_valid_years, req.body.validYears];
+      // The wording can be long; the log keeps only that it changed.
+      if (before.police_check_letter_template !== template) diff.letterTemplate = [before.police_check_letter_template === null ? 'Standard' : 'eigener Text', template === null ? 'Standard' : 'eigener Text'];
+      if (Object.keys(diff).length) await audit(tx, actor.organizationId, actor, { action: 'police_check.settings', entityType: 'organization', entityId: actor.organizationId, diff });
     });
-    return req.body;
+    return settings(actor.organizationId);
   });
 
   app.get('/members/:id/police-checks', { schema: { tags, summary: 'Führungszeugnis-Einsichten eines Mitglieds, Status und welche Gruppen es verlangen', params: idParam, response: { 200: memberPoliceChecks } } }, async (req) => {
@@ -93,5 +107,35 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
       await audit(tx, actor.organizationId, actor, { action: 'police_check.deleted', entityType: 'police_check', entityId: req.params.checkId });
     });
     return reply.status(204).send();
+  });
+
+  /**
+   * The log says that letters were written and how many, never for whom: everywhere else in this module the
+   * audit trail avoids naming a person, so that reading it does not reveal who was asked for a certificate.
+   */
+  const logLetters = (actor: Actor, count: number) =>
+    audit(db, actor.organizationId, actor, { action: 'police_check.letters_printed', entityType: 'organization', entityId: actor.organizationId, diff: { anzahl: [null, count] } });
+
+  app.post('/members/:id/police-checks/letter.pdf', { schema: { tags, summary: 'Bestätigungsschreiben für ein Mitglied: Aufforderung nach § 30a Abs. 2 BZRG und Nachweis für die Gebührenbefreiung', params: idParam, body: letterInput } }, async (req, reply) => {
+    const actor = requireActor(req);
+    await memberFor(actor, req.params.id, 'write');
+    const [org, people] = await Promise.all([letterOrg(db, actor.organizationId), letterPeople(db, actor.organizationId, [req.params.id])]);
+    const person = people[0];
+    if (!person) throw notFound('Mitglied');
+    const pdf = await renderLetter(org, person, req.body.taetigkeit);
+    await logLetters(actor, 1);
+    return reply.header('content-type', 'application/pdf').header('content-disposition', `inline; filename="Bestaetigung-Fuehrungszeugnis.pdf"`).header('cache-control', 'private, no-store').send(pdf);
+  });
+
+  app.post('/police-checks/letters.pdf', { schema: { tags, summary: 'Bestätigungsschreiben für mehrere Mitglieder in einem PDF, nach Postleitzahl sortiert; die Tätigkeit kommt aus den Gruppen', body: z.object({ memberIds: z.array(z.uuid()).min(1).max(500) }) } }, async (req, reply) => {
+    const actor = requireActor(req);
+    for (const id of new Set(req.body.memberIds)) await memberFor(actor, id, 'write'); // scope check per member
+    const [org, people] = await Promise.all([letterOrg(db, actor.organizationId), letterPeople(db, actor.organizationId, [...new Set(req.body.memberIds)])]);
+    if (!people.length) throw notFound('Mitglied');
+    const letters = [];
+    for (const p of people) letters.push({ pdf: await renderLetter(org, p, activityOf(p.requiredBy)), postalCode: p.postalCode ?? '', sortKey: p.name });
+    const merged = await mergeLetters(letters);
+    await logLetters(actor, letters.length);
+    return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="Bestaetigungen-Fuehrungszeugnis-${org.today}.pdf"`).header('cache-control', 'private, no-store').send(merged);
   });
 };

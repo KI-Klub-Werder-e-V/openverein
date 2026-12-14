@@ -587,7 +587,27 @@ Dann „Einsicht speichern“. Frühere Einsichten stehen darüber als Verlauf, 
 
 **Gültigkeitsdauer:** Oben auf der Seite „Führungszeugnisse“ steht „Gültig für … ab Ausstellung“, einstellbar von 1 bis 10 Jahren, Vorgabe 5. Die Einstellung gilt für **neue** Einsichten; schon erfasste behalten ihr Fälligkeitsdatum.
 
-### 10.3 Die Liste
+### 10.3 Das Bestätigungsschreiben
+
+Ein erweitertes Führungszeugnis bekommt man nicht einfach so: Die Behörde stellt es nur aus, wenn die anfordernde Stelle **schriftlich bestätigt**, dass die Voraussetzungen vorliegen (§ 30a Abs. 2 BZRG). Und kostenlos ist es nur, wenn das Schreiben die ehrenamtliche Tätigkeit für einen gemeinnützigen Verein belegt — dann wird die Gebühr von 13 € gar nicht erst erhoben (Vorbemerkung 1.1.3 des Kostenverzeichnisses, Anlage zu § 4 Abs. 1 JVKostG). OpenVerein schreibt beides in **ein** Blatt.
+
+**Für eine Person:** Mitglied → Abschnitt „Führungszeugnis“ → „Bestätigungsschreiben“. Trag die **Tätigkeit** ein — vorbelegt aus den Gruppen, die ein Zeugnis verlangen. Schreib sie so, wie die Behörde sie lesen soll („Übungsleitung Kinderturnen“), nicht als Euer Gruppenkürzel. Dann „Schreiben erstellen“; das PDF lädt sofort herunter.
+
+Den Knopf gibt es nur bei Personen, die in einer Gruppe mit Pflicht sind. Bei allen anderen würde das Schreiben eine Tätigkeit behaupten, die es nicht gibt.
+
+**Für viele auf einmal:** Führungszeugnisse → nach „Fehlt“ filtern → „Bestätigungsschreiben (n)“. Du bekommst ein PDF mit allen Briefen, nach Postleitzahl sortiert und auf gerade Seitenzahlen aufgefüllt, damit im Duplexdruck jeder Brief auf einer Vorderseite beginnt. Die Tätigkeit kommt dabei automatisch aus den Gruppen.
+
+**Was drin steht:** Briefkopf des Vereins, die Person im Anschriftenfeld (passt in einen Fensterumschlag), Name, Geburtsdatum und Anschrift, die Tätigkeit, die Aufforderung nach § 30a Abs. 2 BZRG, der Satz zur Gemeinnützigkeit aus Eurem Freistellungs- oder Feststellungsbescheid (Einstellungen → Spenden) und die Bitte um Gebührenfreiheit. Unten zwei Unterschriftenzeilen: manche Behörden verlangen zwei Unterschriften, davon eine aus dem geschäftsführenden Vorstand.
+
+**Ohne Geburtsdatum geht es nicht.** Fehlt es beim Mitglied, lehnt OpenVerein ab und sagt es Dir — die Meldebehörde braucht es, um zwei gleiche Namen auseinanderzuhalten.
+
+**Den Text ändern:** Führungszeugnisse → „Text des Schreibens“. Manche Jugendämter geben in ihrer Vereinbarung eine eigene Formulierung vor; dann schreib sie hier hinein. Platzhalter wie `{{name}}` oder `{{taetigkeit}}` werden beim Erzeugen ersetzt; unbekannte bleiben stehen, damit Du den Tippfehler siehst. Fehlt die Aufforderung nach § 30a Abs. 2 BZRG oder der Hinweis auf die Vorbemerkung 1.1.3, warnt die Seite — sie hindert Dich aber nicht, denn der Verein entscheidet, was er schreibt. „Auf Standard zurücksetzen“ holt den mitgelieferten Text zurück.
+
+Briefkopf, Anschriftenfeld, Datum, Überschrift und die Unterschriftenzeilen stehen fest; änderbar ist der Fließtext dazwischen.
+
+**Gespeichert wird nichts davon.** Im Protokoll steht nur, dass Schreiben erzeugt wurden und wie viele — nicht für wen. Das Schreiben selbst sagt ohnehin nichts über ein Zeugnis aus, sondern nur über die Tätigkeit.
+
+### 10.4 Die Liste
 
 **Menü → Führungszeugnisse.** Die Spalten: Name, Status, „Nötig in“ (die Gruppen, aus denen die Pflicht kommt), „Eingesehen“, „Fällig“. Darüber filterst Du nach Status, jeder mit seiner Anzahl:
 
@@ -601,13 +621,13 @@ Dann „Einsicht speichern“. Frühere Einsichten stehen darüber als Verlauf, 
 
 Die Übersicht zeigt unter „Jetzt dran“ eine Zeile, sobald etwas fehlt, abgelaufen ist oder bald fällig wird, und eine eigene für Einträge nach § 72a. Diese Zeilen sehen nur Zugänge, die „Führungszeugnisse“ für den ganzen Verein lesen dürfen.
 
-### 10.4 Rechte
+### 10.5 Rechte
 
 Dafür gibt es das eigene Recht **„Führungszeugnisse“** (Modul `proofs`). Nur die eingebaute Rolle „Admin“ hat es; alle anderen bekommen es erst über eine eigene Rolle (Abschnitt 10.6 in [Kapitel 1](01-erste-schritte.md)) — zum Beispiel eine Jugendwartin, beschränkt auf die Jugendgruppen. Ohne dieses Recht ist der Menüpunkt nicht da, und im Mitglied erscheint weder der Abschnitt noch ein Hinweis.
 
 Im Änderungsprotokoll erscheinen Führungszeugnis-Ereignisse nur für Zugänge, die „Führungszeugnisse“ für den **ganzen Verein** lesen dürfen.
 
-### 10.5 Löschen
+### 10.6 Löschen
 
 OpenVerein löscht die Einsichten von selbst, wenn die Pflicht wegfällt: drei Monate nach dem Ende der letzten Zugehörigkeit in einer pflichtigen Gruppe (bzw. nach der Einsicht, wenn das später ist). Das läuft mit den stündlichen Aufgaben und steht im Protokoll — ohne Werte und ohne die Person zu nennen.
 
@@ -624,6 +644,7 @@ Beim Anonymisieren einer Person (Abschnitt 9.3) verschwinden sie sofort. Im Date
 | Liste drucken | Mitglieder → „Exportieren“ → „Liste zum Drucken (PDF)“ |
 | LSB-Meldung | Mitglieder → „Auswertungen“ → „Bestandserhebung“ → „CSV“ |
 | Online-Antrag einrichten | Einstellungen → „Aufnahme“ → „Formular anlegen“ |
+| Bestätigung fürs Führungszeugnis | Mitglied → „Führungszeugnis“ → „Bestätigungsschreiben“ |
 | Neue Anträge prüfen | Übersicht → „neue Online-Anträge“ (oder `/antraege`) |
 | Mail an eine Gruppe | Gruppen → Gruppe → „E-Mail an die Gruppe“ |
 | Kalender-Abo | Termine → „Kalender“ → „Abo-Link“ |

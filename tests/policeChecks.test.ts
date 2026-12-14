@@ -147,3 +147,71 @@ describe('police checks (§ 72a SGB VIII)', () => {
     expect(await ctx.db.selectFrom('police_check').select('id').where('person_id', '=', active.personId).execute()).toHaveLength(0);
   });
 });
+
+describe('confirmation letter for the certificate', () => {
+  /** A member in the requiring group, with the birth date the letter needs. */
+  async function trainer(admin: ReturnType<typeof client>, youthId: string, lastName = 'Lehmann') {
+    const m = (await admin.post('/members', { lastName, firstName: 'Mira', joinDate: '2020-01-01', birthDate: '1990-04-17', street: 'Seeweg 3', postalCode: '14542', city: 'Werder' })).body as { id: string };
+    expect((await admin.post('/group-memberships', { memberId: m.id, groupId: youthId, validFrom: '2020-01-01' })).status).toBe(201);
+    return m;
+  }
+
+  it('ships the default wording and takes the club’s own, which it can also drop again', async () => {
+    const { admin } = await club();
+    const first = (await admin.get('/police-checks/settings')).body;
+    expect(first.letterCustom).toBe(false);
+    expect(first.letterTemplate).toContain('§ 30a Abs. 2 BZRG');
+    expect(first.letterTemplate).toContain('Vorbemerkung 1.1.3');
+
+    const own = (await admin.put('/police-checks/settings', { validYears: first.validYears, letterTemplate: 'Eigener Text mit {{name}} und {{taetigkeit}}, § 30a Abs. 2 BZRG, Vorbemerkung 1.1.3.' })).body;
+    expect(own).toMatchObject({ letterCustom: true });
+    expect(own.letterTemplate).toContain('Eigener Text');
+    // Leaving the wording out changes only the validity.
+    expect((await admin.put('/police-checks/settings', { validYears: 3 })).body).toMatchObject({ validYears: 3, letterCustom: true });
+    // null: back to the default, as with mail templates.
+    const reset = (await admin.put('/police-checks/settings', { validYears: 3, letterTemplate: null })).body;
+    expect(reset.letterCustom).toBe(false);
+    expect(reset.letterTemplate).toContain('§ 30a Abs. 2 BZRG');
+    expect((await admin.get('/audit-events')).body.items.filter((e: { action: string }) => e.action === 'police_check.settings')).toHaveLength(3);
+  });
+
+  it('writes a PDF for one member and refuses without a birth date', async () => {
+    const { admin, youth, member } = await club();
+    const m = await trainer(admin, youth.id);
+    const anonymous = await ctx.app.inject({ method: 'POST', url: `/api/v1/members/${m.id}/police-checks/letter.pdf`, payload: { taetigkeit: 'X' } });
+    expect(anonymous.statusCode).toBe(401);
+
+    const ok = (await admin.post(`/members/${m.id}/police-checks/letter.pdf`, { taetigkeit: 'Übungsleitung Kinderturnen' }));
+    expect(ok.status, JSON.stringify(ok.body).slice(0, 300)).toBe(200);
+    expect(ok.headers['content-type']).toBe('application/pdf');
+    expect(String(ok.body).slice(0, 5)).toBe('%PDF-');
+    // Nothing about the letter is kept beyond the count: the log must not say who was asked.
+    const printed = (await admin.get('/audit-events')).body.items.find((e: { action: string }) => e.action === 'police_check.letters_printed');
+    expect(printed.diff).toEqual({ anzahl: [null, 1] });
+    expect(JSON.stringify(printed)).not.toContain('Lehmann');
+
+    const noBirthday = await member('Ohnedatum', youth.id);
+    const refused = await admin.post(`/members/${noBirthday.id}/police-checks/letter.pdf`, { taetigkeit: 'Betreuung' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.title).toContain('Geburtsdatum');
+  });
+
+  it('merges letters for several members into one PDF and keeps them to people a group asks for', async () => {
+    const { admin, youth } = await club();
+    const a = await trainer(admin, youth.id, 'Albrecht');
+    const b = await trainer(admin, youth.id, 'Zacharias');
+    const merged = await admin.post('/police-checks/letters.pdf', { memberIds: [a.id, b.id] });
+    expect(merged.status, JSON.stringify(merged.body).slice(0, 300)).toBe(200);
+    expect(String(merged.body).slice(0, 5)).toBe('%PDF-');
+    expect((await admin.get('/audit-events')).body.items.find((e: { action: string }) => e.action === 'police_check.letters_printed').diff).toEqual({ anzahl: [null, 2] });
+  });
+
+  it('is refused to roles without the proofs module', async () => {
+    const { cookie, admin, youth } = await club();
+    const m = await trainer(admin, youth.id);
+    const trainerCookie = await userWithRole(ctx.app, cookie, 'Trainer:in');
+    const asTrainer = client(ctx.app, { cookie: trainerCookie });
+    expect((await asTrainer.post(`/members/${m.id}/police-checks/letter.pdf`, { taetigkeit: 'X' })).status).toBe(403);
+    expect((await asTrainer.put('/police-checks/settings', { validYears: 5 })).status).toBe(403);
+  });
+});
