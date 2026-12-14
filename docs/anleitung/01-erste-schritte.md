@@ -315,6 +315,8 @@ Der Import legt fehlende Gruppen auch selbst an (Abschnitt [8](#8-mitglieder-aus
 
 **Aus easyVerein:** Mitglieder → Import/Export → „Mitgliederdaten aller Tabelleneinträge exportieren“ als CSV.
 
+**Aus Netxp Verein:** In der Mitgliederliste den Filter zurücksetzen, auch Ausgetretene und Verstorbene einschließen. Über „Spalten hinzufügen“ alle Spalten einblenden, dann „Liste exportieren“ mit „Ja“. Das ergibt eine CSV-Datei. Wähl beim Import die Herkunft „Netxp“. Was dabei anders ist, steht in Abschnitt [8.8](#88-aus-netxp-verein-übernehmen).
+
 **Aus anderen Programmen oder Excel:** Exportiere eine CSV-Datei. In Excel: „Datei → Speichern unter → CSV UTF-8 (durch Trennzeichen getrennt)“.
 
 Was OpenVerein liest:
@@ -368,7 +370,7 @@ Der Probelauf schreibt nichts. Er zeigt für jede Zeile, was passieren würde.
 
 1. Öffne **Einstellungen → Import**.
 2. Bei „CSV-Datei“ wähl die Datei.
-3. Bei „Herkunft“ wähl „easyVerein“ oder „Andere Tabelle“. (Die Auswahl wird beim Import vermerkt. Die Spaltenzuordnung ist in beiden Fällen dieselbe.)
+3. Bei „Herkunft“ wähl „easyVerein“, „Campai“, „Netxp“ oder „Andere Tabelle“. (Die Auswahl wird beim Import vermerkt. Die Spaltenzuordnung ist in beiden Fällen dieselbe.)
 4. Bei „Vorhandene Mitglieder erkennen an“ wähl, woran OpenVerein Mitglieder erkennt, die es schon gibt:
    - „Mitgliedsnummer“: am sichersten, wenn die Datei Nummern hat.
    - „E-Mail-Adresse“: E-Mail **und** Vorname müssen passen (Familien teilen sich oft eine Adresse).
@@ -435,7 +437,7 @@ Das geht nur, solange noch nichts darauf aufbaut. Sonst kommt „Der Import läs
 
 Das kann OpenVerein noch nicht importieren. Trag es von Hand ein oder lass es im alten Programm:
 
-- **Beitragszuordnungen** (wer welchen Beitrag zahlt). Du ordnest sie je Mitglied zu (Abschnitt [9](#9-weitere-anfangsdaten)).
+- **Beitragszuordnungen** (wer welchen Beitrag zahlt), außer aus Netxp (Abschnitt [8.8](#88-aus-netxp-verein-übernehmen)). Sonst ordnest Du sie je Mitglied zu (Abschnitt [9](#9-weitere-anfangsdaten)).
 - **Haushalte und Familien** (wer für wen zahlt). Anlegen unter Mitglieder → Haushalte.
 - **Offene Rechnungen, Guthaben, bezahlte Beiträge.** Achte darauf, dass der erste Beitragslauf in OpenVerein keinen Zeitraum abrechnet, den das alte Programm schon abgerechnet hat.
 - **Buchungen und Kontoumsätze** früherer Zeiträume, **Spenden** und **Zuwendungsbestätigungen**.
@@ -446,6 +448,35 @@ Das kann OpenVerein noch nicht importieren. Trag es von Hand ein oder lass es im
 - Excel-Dateien direkt, mehrere Dateien auf einmal oder ein Abruf direkt aus easyVerein.
 
 Die Daten des alten Programms solltest Du deshalb exportiert aufheben, bis alles übernommen und geprüft ist.
+
+### 8.8 Aus Netxp Verein übernehmen
+
+Netxp hat keinen Vollexport. Alles kommt aus der einen Mitgliederliste mit allen Spalten (Abschnitt [8.2](#82-die-datei-vorbereiten)). Du lädst sie zweimal hoch: erst für die Mitglieder, dann für die Beiträge.
+
+**Vorher:** Netxp führt als Austrittsdatum oft den Tag, an dem die Kündigung einging. Trag in Netxp das wirksame Ende ein, bevor Du exportierst. Der Probelauf weist auf Austrittsdaten hin, die kein 31.12. sind, wenn „Abmeldung erhalten“ gefüllt ist. Er ändert sie aber nicht.
+
+**Mitglieder** (Einstellungen → Import → „Mitglieder“, Herkunft „Netxp“). Die Spalten werden fest zugeordnet:
+
+- „ID“ ist die ID im bisherigen System. Daran erkennt OpenVerein die Mitglieder bei einem zweiten Lauf wieder.
+- „Nr.“ wird die Mitgliedsnummer. Netxp vergibt die Nummern Ausgetretener neu. Steht eine Nummer zweimal in der Datei, behält sie das Mitglied, das noch dabei ist. Das ausgetretene bekommt eine neue Nummer, die alte steht in seiner Notiz.
+- „Eintrittsdatum“ ist der Eintritt (nicht „Mitglied seit“). „Abmeldung erhalten“ ist der Eingang der Kündigung.
+- „Spartennamen“ werden Abteilungen. „Gesamt Mitglieder“ ist keine Abteilung und fällt weg. Ehrenmitglieder kommen in die Gruppe „Ehrenmitglieder“. Die automatischen Netxp-Gruppen nach Alter und Geschlecht werden nicht übernommen.
+- Status „verstorben“ und ein Eintrag in „Ausschluss“ werden Austrittsgrund. „ausgetreten“ oder „verstorben“ ohne Austrittsdatum ist ein Fehler.
+- „Info“ wird die Notiz, mit allen Zeilenumbrüchen.
+- **Mandate kommen aus den Zahler-Spalten.** Mandatsreferenz ist die „Zahler ID“, also die Netxp-ID des Zahlers. IBAN, BIC, Kontoinhaber und Datum kommen aus „Zahler …“, nicht aus den eigenen Bankspalten des Mitglieds. Ein Mandat gibt es nur, wenn „Zahler SEPA erlaubt“ gesetzt ist.
+- **Familien:** Zahlt jemand anderes für das Mitglied, bekommt es kein eigenes Mandat und keine Zahlungsart Lastschrift. Der Probelauf nennt den Zahler. Leg dafür unter Mitglieder → Haushalte einen Haushalt an.
+
+**Beiträge** (Einstellungen → Import → „Beiträge“). Leg vorher unter **Beiträge** die Beitragsarten an, die der Verein künftig nutzt.
+
+1. Wähl dieselbe Datei und den **Stichtag**: den ersten Tag, den OpenVerein abrechnet, meist der 1. Januar. Alles davor ist im alten Weg erledigt.
+2. Klick „Probelauf“. Unter „Beitragsarten“ stehen alle Netxp-Beiträge der Datei, mit der Zahl der Mitglieder, bei denen er am Stichtag noch läuft, und dem Betrag in Netxp.
+3. Wähl bei jedem Netxp-Beitrag die Beitragsart in OpenVerein und ob er Hauptbeitrag ist. Was Du auf „nicht übernehmen“ lässt, kommt nicht mit. Anteilige Beiträge des Eintrittsjahres und beendete Beiträge laufen am Stichtag nicht mehr und kommen ohnehin nicht mit.
+4. Klick „Probelauf mit dieser Zuordnung“. Zwei Hauptbeiträge zur selben Zeit oder ein Mitglied, das es in OpenVerein nicht gibt, sind Fehler der Zeile.
+5. Klick „Beiträge für … Mitglieder übernehmen“.
+
+Jede Zuordnung beginnt am Netxp-Datum. Abgerechnet wird erst ab dem Stichtag, und für übernommene Zuordnungen gibt es keine Aufnahmegebühr. Ein zweiter Lauf legt nichts doppelt an. Den Beitragsimport nimmst Du unter „Bisherige Importe“ zurück, solange noch nichts davon abgerechnet ist. Den Mitgliederimport kannst Du erst danach zurücknehmen.
+
+**Vor dem ersten Einzug:** Trag unter **Einstellungen → Verein** die Gläubiger-ID ein, dieselbe wie bisher. Vergleich dann einige Mandatsreferenzen in OpenVerein mit einer bisherigen Sammellastschrift. Stimmen sie nicht, zieh nicht ein: Die Bank kennt die Mandate unter den alten Referenzen.
 
 ---
 

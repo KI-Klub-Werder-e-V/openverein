@@ -4,13 +4,15 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import { isValidBic, isValidCreditorId, isValidIban, normalizeIban } from '../../shared/iban.ts';
 import { checkCustomValue, CUSTOM_FIELD_TYPE_LABEL } from '../../shared/customFields.ts';
-import { contactTypeOf, countryCode, customCell, genderOf, MANDATE_TARGETS, norm, parseCsvLines, parseDate, paymentMethodOf, PRESETS, suggestMapping, tableHeader, TARGETS, type CustomTarget, type MandateTarget, type Preset, type Target } from '../../shared/import.ts';
+import { contactTypeOf, countryCode, customCell, genderOf, MANDATE_TARGETS, netxpRules, norm, parseCsvLines, parseDate, paymentMethodOf, presetColumns, PRESETS, suggestMapping, tableHeader, TARGETS, type CustomTarget, type MandateTarget, type Preset, type Target } from '../../shared/import.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import { blindIndex, encrypt } from '../crypto.ts';
 import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { campaiReport, campaiReportDto, campaiReportInput } from '../imports/campai.ts';
+import { applyFees, feeImportInput, feeSummaryDto, planFees } from '../imports/fees.ts';
+import { lockFees } from '../fees/lock.ts';
 import { fieldsFor, writeCustom } from '../members/custom.ts';
 import { orgToday } from '../members/query.ts';
 import { requireClubWide, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
@@ -46,7 +48,7 @@ const previewDto = z.object({
   planHash: z.string(),
   alreadyImportedAt: z.string().nullable(),
 });
-const runDto = z.object({ id: z.uuid(), kind: z.enum(['members', 'mandates']), fileName: z.string().nullable(), preset: z.string().nullable(), counts: z.record(z.string(), z.number()), createdAt: z.string(), rolledBackAt: z.string().nullable(), rows: z.array(rowResult).optional() });
+const runDto = z.object({ id: z.uuid(), kind: z.enum(['members', 'mandates', 'fees']), fileName: z.string().nullable(), preset: z.string().nullable(), counts: z.record(z.string(), z.number()), createdAt: z.string(), rolledBackAt: z.string().nullable(), rows: z.array(rowResult).optional() });
 
 type Row = Partial<Record<Target, string>>;
 type GroupKind = 'division' | 'segment' | 'team';
@@ -122,7 +124,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     // The club's custom fields are targets too, suggested by their label.
     const fields = await fieldsFor(q, actor);
     const customTargets = Object.fromEntries(fields.map((f) => [`custom:${f.id}`, { synonyms: [norm(f.label), norm(f.key)] }]));
-    const mapping: Record<string, Target | CustomTarget | null> = body.mapping ?? suggestMapping<Target | CustomTarget>(headers, { ...TARGETS, ...customTargets });
+    const mapping: Record<string, Target | CustomTarget | null> = body.mapping ?? suggestMapping<Target | CustomTarget>(headers, { ...TARGETS, ...customTargets }, presetColumns(body.preset));
     for (const t of Object.values(mapping)) if (t?.startsWith('custom:') && !customTargets[t]) throw new Problem(400, 'validation', 'Die Zuordnung nennt ein unbekanntes oder archiviertes Feld.', 'Starte den Probelauf ohne diese Zuordnung neu.');
     const system = PRESETS[body.preset];
     const kinds = groupColumns(body.preset);
@@ -143,8 +145,14 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     const seenNumbers = new Set<string>();
     const seenDebtors = new Set<number>();
     const planned: Planned[] = [];
+    // Netxp rules read fixed columns by name, whatever they are mapped to, and need the numbers the file has twice.
+    const column = new Map(headers.map((h, j) => [norm(h), j]));
+    const numberCol = headers.findIndex((h) => mapping[h] === 'membershipNumber');
+    const numberCount = new Map<string, number>();
+    for (const { cells } of numberCol < 0 ? [] : table) { const n = cells[numberCol]?.trim(); if (n) numberCount.set(n, (numberCount.get(n) ?? 0) + 1); }
+    const duplicateNumbers = new Set([...numberCount].filter(([, n]) => n > 1).map(([k]) => k));
     for (const { cells, line } of table) {
-      const row: Row = {};
+      let row: Row = {};
       const rawCustom: Record<string, string> = {};
       headers.forEach((h, j) => {
         const t = mapping[h];
@@ -152,9 +160,15 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         if (t.startsWith('custom:')) rawCustom[t.slice(7)] = cells[j]!.trim();
         else row[t as Target] = cells[j]!.trim();
       });
-      const name = [row.lastName ?? row.companyName, row.firstName].filter(Boolean).join(', ') || `Zeile ${line}`;
       const errors: string[] = [];
       const notes: string[] = [];
+      if (body.preset === 'netxp') {
+        const r = netxpRules((n) => cells[column.get(norm(n)) ?? -1] ?? '', row, { today, duplicateNumbers });
+        row = r.row;
+        errors.push(...r.errors);
+        notes.push(...r.notes);
+      }
+      const name = [row.lastName ?? row.companyName, row.firstName].filter(Boolean).join(', ') || `Zeile ${line}`;
       if (cells.length > headers.length && cells.slice(headers.length).some((c) => c.trim())) notes.push('Die Zeile hat mehr Spalten als die Kopfzeile; der Rest wird ignoriert.');
       if (!row.lastName && !row.companyName) errors.push('Nachname oder Firma fehlt.');
       for (const k of ['birthDate', 'joinDate', 'noticeDate', 'exitDate', 'mandateDate'] as const) {
@@ -419,22 +433,40 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
   }
 
   // DATEV runs share import_run but live under /ledger/imports; every caller here filters them out.
-  const toRunDto = (r: { id: string; kind: 'members' | 'datev' | 'mandates'; file_name: string | null; preset: string | null; counts: unknown; created_at: Date; rolled_back_at: Date | null }) => ({ id: r.id, kind: r.kind as 'members' | 'mandates', fileName: r.file_name, preset: r.preset, counts: r.counts as Record<string, number>, createdAt: r.created_at.toISOString(), rolledBackAt: r.rolled_back_at?.toISOString() ?? null });
+  const toRunDto = (r: { id: string; kind: 'members' | 'datev' | 'mandates' | 'fees'; file_name: string | null; preset: string | null; counts: unknown; created_at: Date; rolled_back_at: Date | null }) => ({ id: r.id, kind: r.kind as 'members' | 'mandates' | 'fees', fileName: r.file_name, preset: r.preset, counts: r.counts as Record<string, number>, createdAt: r.created_at.toISOString(), rolledBackAt: r.rolled_back_at?.toISOString() ?? null });
 
   app.get('/imports', { schema: { tags, summary: 'Bisherige Importe', response: { 200: z.array(runDto) } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'imports', 'read');
-    return (await db.selectFrom('import_run').selectAll().where('organization_id', '=', actor.organizationId).where('kind', 'in', ['members', 'mandates']).orderBy('created_at', 'desc').execute()).map(toRunDto);
+    return (await db.selectFrom('import_run').selectAll().where('organization_id', '=', actor.organizationId).where('kind', 'in', ['members', 'mandates', 'fees']).orderBy('created_at', 'desc').execute()).map(toRunDto);
   });
 
   app.post('/imports/:id/rollback', { schema: { tags, summary: 'Import rückgängig machen (nur solange nichts darauf aufbaut; Änderungen an vorhandenen Mitgliedern und übernommene Debitornummern bleiben)', params: z.object({ id: z.uuid() }), body: z.object({}).optional(), response: { 200: runDto } } }, async (req) => {
     const actor = requireActor(req);
     guard(actor);
     const run = await db.transaction().execute(async (tx) => {
+      // A fee run changes fee inputs: the fee lock comes first, as everywhere else.
+      const peek = await tx.selectFrom('import_run').select('kind').where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+      if (peek?.kind === 'fees') {
+        requireClubWide(actor, 'fees', 'write');
+        await lockFees(tx, actor.organizationId);
+      }
       await sql`select pg_advisory_xact_lock(hashtext(${`import:${actor.organizationId}`}))`.execute(tx);
-      const run = await tx.selectFrom('import_run').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).where('kind', 'in', ['members', 'mandates']).forUpdate().executeTakeFirst();
+      const run = await tx.selectFrom('import_run').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).where('kind', 'in', ['members', 'mandates', 'fees']).forUpdate().executeTakeFirst();
       if (!run) throw notFound('Import');
       if (run.rolled_back_at) throw new Problem(409, 'rolled-back', 'Dieser Import ist schon rückgängig gemacht.');
+      if (run.kind === 'fees') {
+        const ofRun = tx.selectFrom('fee_assignment').select('id').where('import_run_id', '=', run.id);
+        const used = await tx.selectFrom('fee_assignment').innerJoin('member', 'member.id', 'fee_assignment.member_id').innerJoin('person', 'person.id', 'member.person_id').select(['person.last_name', 'person.first_name', 'person.company_name'])
+          .where('fee_assignment.import_run_id', '=', run.id)
+          .where((eb) => eb.or([eb.exists(eb.selectFrom('assessment').select('id').whereRef('assessment.assignment_id', '=', 'fee_assignment.id')), eb.exists(eb.selectFrom('fee_adjustment').select('id').whereRef('fee_adjustment.assignment_id', '=', 'fee_assignment.id'))]))
+          .executeTakeFirst();
+        if (used) throw new Problem(409, 'has-dependents', 'Der Import lässt sich nicht mehr zurücknehmen.', `Für ${[used.last_name ?? used.company_name, used.first_name].filter(Boolean).join(', ')} wurde schon abgerechnet, pausiert oder ermäßigt.`);
+        const removed = await tx.deleteFrom('fee_assignment').where('id', 'in', ofRun).executeTakeFirst();
+        const after = await tx.updateTable('import_run').set({ rolled_back_at: new Date() }).where('id', '=', run.id).returningAll().executeTakeFirstOrThrow();
+        await audit(tx, actor.organizationId, actor, { action: 'import.rolled_back', entityType: 'import_run', entityId: run.id, diff: { feeAssignments: [Number(removed.numDeletedRows), 0] } });
+        return after;
+      }
       // Deleting mandates needs the same rights as importing them (mandate runs, and member runs with an IBAN column).
       if (run.kind === 'mandates' || (await tx.selectFrom('sepa_mandate').select('id').where('import_run_id', '=', run.id).executeTakeFirst())) mandateGuard(actor);
       const members = tx.selectFrom('member').select('id').where('import_run_id', '=', run.id);
@@ -469,6 +501,56 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     });
     return toRunDto(run);
   });
+  // ---------- Fee assignments from Netxp (B-spec netxp-import, part 2) ----------
+
+  const feeGuard = (actor: Actor) => {
+    guard(actor);
+    requireClubWide(actor, 'fees', 'write');
+  };
+  const feeRow = (r: { line: number; action: 'create' | 'update' | 'skip' | 'error'; name: string; messages: string[] }) => ({ line: r.line, action: r.action, name: r.name, messages: r.messages });
+  const feePreviewDto = z.object({ fees: z.array(feeSummaryDto), rows: z.array(rowResult), counts: countsDto, planHash: z.string(), alreadyImportedAt: z.string().nullable() });
+
+  app.post('/imports/fees/preview', { bodyLimit: MAX_BYTES * 2, schema: { tags, summary: 'Beitragszuordnungen aus der Netxp-Mitgliederliste probelaufen lassen: listet die Beitragsarten der Datei, schreibt nichts', body: feeImportInput, response: { 200: feePreviewDto } } }, async (req) => {
+    const actor = requireActor(req);
+    feeGuard(actor);
+    const p = await planFees(db, actor, req.body, readTable(req.body.content));
+    const sha = createHash('sha256').update(req.body.content).digest('hex');
+    const earlier = await db.selectFrom('import_run').select('created_at').where('organization_id', '=', actor.organizationId).where('kind', '=', 'fees').where('file_sha256', '=', sha).where('rolled_back_at', 'is', null).orderBy('created_at', 'desc').executeTakeFirst();
+    return { fees: p.fees, counts: p.counts, planHash: p.planHash, alreadyImportedAt: earlier?.created_at.toISOString() ?? null, rows: p.planned.map(feeRow) };
+  });
+
+  app.post('/imports/fees', { bodyLimit: MAX_BYTES * 2, schema: { tags, summary: 'Beitragszuordnungen übernehmen, wie im Probelauf gezeigt: am Stichtag laufende Beiträge, abgerechnet erst ab dem Stichtag, ohne Aufnahmegebühr', body: feeImportInput.extend({ planHash: z.string().max(100) }), response: { 201: runDto } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    feeGuard(actor);
+    const result = await db.transaction().execute(async (tx) => {
+      // Fee lock first (fees/lock.ts), then the import lock; the plan is recomputed under both and must match the dry run.
+      await lockFees(tx, actor.organizationId);
+      await sql`select pg_advisory_xact_lock(hashtext(${`import:${actor.organizationId}`}))`.execute(tx);
+      const p = await planFees(tx, actor, req.body, readTable(req.body.content));
+      if (p.planHash !== req.body.planHash) throw new Problem(409, 'plan-changed', 'Datei oder Einstellungen haben sich seit dem Probelauf geändert.', 'Starte den Probelauf neu.');
+      const run = await tx.insertInto('import_run').values({ organization_id: actor.organizationId, kind: 'fees', file_name: req.body.fileName ?? null, file_sha256: createHash('sha256').update(req.body.content).digest('hex'), preset: 'netxp', created_by: actor.userId }).returningAll().executeTakeFirstOrThrow();
+      for (const r of p.planned) {
+        if (r.action !== 'create') continue;
+        await sql`savepoint import_row`.execute(tx);
+        try {
+          await applyFees(tx, actor, run.id, r);
+          await sql`release savepoint import_row`.execute(tx);
+        } catch (err) {
+          await sql`rollback to savepoint import_row`.execute(tx);
+          r.action = 'error';
+          r.messages = [err instanceof Problem ? `${err.message} ${err.detail ?? ''}`.trim() : 'Die Datenbank hat die Zuordnung abgelehnt.'];
+        }
+      }
+      const c = { create: 0, update: 0, skip: 0, error: 0 };
+      for (const x of p.planned) c[x.action]++;
+      const after = await tx.updateTable('import_run').set({ counts: JSON.stringify({ ...c, assignments: p.planned.filter((x) => x.action === 'create').reduce((n, x) => n + x.assignments.length, 0) }) }).where('id', '=', run.id).returningAll().executeTakeFirstOrThrow();
+      await audit(tx, actor.organizationId, actor, { action: 'import.fees', entityType: 'import_run', entityId: run.id, diff: { counts: [null, c], file: [null, req.body.fileName ?? null], cutover: [null, req.body.cutover] } });
+      return { run: after, rows: p.planned };
+    });
+    reply.status(201);
+    return { ...toRunDto(result.run), rows: result.rows.filter((r) => r.action === 'error' || r.messages.length).map(feeRow) };
+  });
+
   // ---------- Campai acceptance report (M11) ----------
 
   app.post('/imports/campai/report', { bodyLimit: MAX_BYTES * 5, schema: { tags, summary: 'Abnahmebericht: Kontrollsummen aus Campai-Exporten (Mitglieder, Debitoren, Mandate, Abos, offene Posten) neben den Zahlen in OpenVerein (schreibt nichts)', body: campaiReportInput, response: { 200: campaiReportDto } } }, async (req) => {

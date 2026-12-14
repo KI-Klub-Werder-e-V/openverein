@@ -56,7 +56,7 @@ export const MANDATE_TARGETS = {
 export type MandateTarget = keyof typeof MANDATE_TARGETS;
 
 /** Import presets: the source system stored on imported persons and mandates. */
-export const PRESETS = { easyverein: 'easyVerein', campai: 'Campai', generic: 'Import' } as const;
+export const PRESETS = { easyverein: 'easyVerein', campai: 'Campai', netxp: 'Netxp', generic: 'Import' } as const;
 export type Preset = keyof typeof PRESETS;
 
 export const norm = (h: string) => h.toLowerCase().replace(/ß/g, 'ss').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/[^a-z0-9]/g, '');
@@ -67,10 +67,20 @@ const WEAK: Partial<Record<Target, string[]>> = { lastName: ['name'], street: ['
 /** "Person · First name", "Debtor: IBAN" → "First name", "IBAN"; the group prefix of a merged export header. */
 const lastSegment = (h: string) => h.split(/\s+[·:›>|/–-]\s+|:\s*/).pop() ?? h;
 
-/** Suggests a target per header; each target is used at most once, clear names before ambiguous ones, the full header before its last segment. */
-export function suggestMapping<T extends string = Target>(headers: string[], targets: Record<T, { synonyms: readonly string[] }> = TARGETS as unknown as Record<T, { synonyms: readonly string[] }>): Record<string, T | null> {
+/**
+ * Suggests a target per header; each target is used at most once, clear names before ambiguous ones, the full header before its last segment.
+ * `pinned` (normalised header → target) is a preset's fixed columns: they go first and take their targets from the general suggestion.
+ */
+export function suggestMapping<T extends string = Target>(headers: string[], targets: Record<T, { synonyms: readonly string[] }> = TARGETS as unknown as Record<T, { synonyms: readonly string[] }>, pinned: Partial<Record<string, T>> = {}): Record<string, T | null> {
   const used = new Set<T>();
   const out: Record<string, T | null> = Object.fromEntries(headers.map((h) => [h, null]));
+  for (const h of headers) {
+    const t = pinned[norm(h)];
+    if (t && !used.has(t)) {
+      out[h] = t;
+      used.add(t);
+    }
+  }
   for (const pass of ['strong', 'weak'] as const) {
     for (const part of ['full', 'last'] as const) {
       for (const h of headers) {
@@ -85,6 +95,80 @@ export function suggestMapping<T extends string = Target>(headers: string[], tar
     }
   }
   return out;
+}
+
+/**
+ * Netxp's „Liste exportieren“ columns with a fixed target. They go before the general suggestion, so „Eintrittsdatum“ beats
+ * „Mitglied seit“ and the payer's bank columns („Zahler …“, the account Netxp clubs debit) beat the member's own ones.
+ */
+export const NETXP_COLUMNS: Partial<Record<string, Target>> = {
+  id: 'sourceId', nr: 'membershipNumber', eintrittsdatum: 'joinDate', austrittsdatum: 'exitDate', abmeldungerhalten: 'noticeDate',
+  spartennamen: 'departments', lkz: 'country', emailprivat: 'email', telefonprivat: 'phone', info: 'note', zahlart: 'paymentMethod',
+  zahlerid: 'mandateReference', zahleriban: 'iban', zahlerbic: 'bic', zahlerkontoinhaber: 'accountHolder', zahlersepaerteiltam: 'mandateDate',
+};
+export const presetColumns = (preset: Preset) => (preset === 'netxp' ? NETXP_COLUMNS : {});
+
+export type ImportRow = Partial<Record<Target, string>>;
+const CHECKED = 'ausgewaehlt';
+/** A Netxp checkbox or text cell that says nothing: empty or „nicht gewählt“. */
+const unset = (v: string) => !v.trim() || norm(v) === 'nichtgewaehlt';
+
+/**
+ * Netxp rules for one row (B-spec netxp-import): `raw` reads a fixed Netxp column by name ('' when the file has none).
+ * Returns the row as it is imported, plus errors and notes for the dry run. Pure, so dry run and import see the same.
+ */
+export function netxpRules(raw: (name: string) => string, row: ImportRow, ctx: { today: string; duplicateNumbers: Set<string> }) {
+  const out: ImportRow = { ...row };
+  const errors: string[] = [];
+  const notes: string[] = [];
+  const statusText = raw('Status').trim();
+  const status = norm(statusText);
+  const exit = row.exitDate ? parseDate(row.exitDate) : null;
+  if ((status === 'ausgetreten' || status === 'verstorben') && !row.exitDate) errors.push(`Status „${statusText}“, aber kein Austrittsdatum.`);
+  const reasons: string[] = [];
+  const exclusion = raw('Ausschluss');
+  if (!unset(exclusion)) reasons.push(norm(exclusion) === CHECKED ? 'Ausschluss' : parseDate(exclusion) ? `Ausschluss am ${exclusion.trim()}` : `Ausschluss: ${exclusion.trim()}`);
+  if (status === 'verstorben') reasons.push('verstorben');
+  if (reasons.length && !row.exitReason) out.exitReason = reasons.join(', ');
+  if (status === 'ehrenmitglied') out.groups = [row.groups, 'Ehrenmitglieder'].filter(Boolean).join(', ');
+  else if (status && !['aktiv', 'ausgetreten', 'verstorben'].includes(status)) notes.push(`Netxp-Status „${statusText}“ wird nicht übernommen.`);
+  // Netxp mostly keeps the day the notice came in as exit date; a club with notice to the year's end means 31.12.
+  const notice = row.noticeDate ? parseDate(row.noticeDate) : null;
+  if (notice && exit && !exit.endsWith('-12-31') && status !== 'verstorben' && !reasons.length) notes.push(`Austrittsdatum ${row.exitDate} ist kein Jahresende. Ist es der Eingang der Kündigung? Bei Kündigung zum Jahresende wäre es der 31.12.${exit.slice(0, 4)}.`);
+  if (row.departments) {
+    const kept = row.departments.split(/[,;|\n]/).map((x) => x.trim()).filter((x) => x && norm(x) !== 'gesamtmitglieder');
+    if (kept.length) out.departments = kept.join(', ');
+    else delete out.departments;
+  }
+  // The mandate comes from the payer columns: only the payer's own row has one, and only when Netxp allows the debit.
+  const dropMandate = () => { delete out.iban; delete out.bic; delete out.accountHolder; delete out.mandateReference; delete out.mandateDate; };
+  const id = raw('ID').trim();
+  const payer = raw('Zahler ID').trim();
+  if (id && payer && payer !== id) {
+    dropMandate();
+    const nr = raw('Zahler Mitgliedsnummer').trim();
+    notes.push(`Zahlt über ${raw('Zahler Name').trim() || 'ein anderes Mitglied'}${nr ? ` (Nr. ${nr})` : ''}: kein eigenes Mandat. Leg dafür einen Haushalt an.`);
+  } else if ((row.iban || row.mandateReference) && norm(raw('Zahler SEPA erlaubt')) !== CHECKED) {
+    dropMandate();
+    notes.push('„Zahler SEPA erlaubt“ ist nicht gesetzt: Das Mandat wird nicht übernommen.');
+  }
+  if (out.paymentMethod && paymentMethodOf(out.paymentMethod) === 'direct_debit' && !(out.iban && out.mandateDate)) {
+    delete out.paymentMethod;
+    notes.push('Zahlart Lastschrift, aber kein Mandat übernommen: Die Zahlungsart bleibt offen.');
+  }
+  // Netxp gives the numbers of members who left to new ones: the member still in the club keeps it.
+  if (out.membershipNumber && ctx.duplicateNumbers.has(out.membershipNumber) && exit && exit < ctx.today) {
+    out.note = [row.note, `Netxp-Nr. ${out.membershipNumber}`].filter(Boolean).join('\n\n');
+    notes.push(`Nr. ${out.membershipNumber} ist in Netxp neu vergeben: Das ausgetretene Mitglied bekommt eine neue Nummer, die alte steht in der Notiz.`);
+    delete out.membershipNumber;
+  }
+  return { row: out, errors, notes };
+}
+
+/** Netxp fee types in a member list: a column „X“ (start) with „X_Austrittsdatum“ (end) and „Betrag: X“ (amount). */
+export function feeColumns(headers: string[]) {
+  const set = new Set(headers);
+  return headers.filter((h) => set.has(`${h}_Austrittsdatum`) && set.has(`Betrag: ${h}`)).map((name) => ({ name, start: name, end: `${name}_Austrittsdatum`, amount: `Betrag: ${name}` }));
 }
 
 // Group names Campai writes in a row above the column names of its XLSX export (merged cells), English and German UI.
