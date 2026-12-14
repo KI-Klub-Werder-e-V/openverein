@@ -19,7 +19,7 @@ export interface LetterheadOrg {
  * rows without a value are left out.
  */
 export function letterhead(org: LetterheadOrg, recipientLines: string[], title: string, meta: [string, string | null][], docTitle?: string) {
-  const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(15) }, info: { Title: docTitle ?? title, Author: org.name } });
+  const doc = new PDFDocument({ bufferPages: true, size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(15) }, info: { Title: docTitle ?? title, Author: org.name } });
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const chunks: Buffer[] = [];

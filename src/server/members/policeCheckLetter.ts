@@ -19,6 +19,14 @@ export interface LetterOrg extends LetterheadOrg {
   template: string;
   /** The board's stored signature, printed above the line; null = the line stays blank to sign by hand. */
   signature: Buffer | null;
+  /**
+   * Foot of the sheet: who wrote this and where to ask back. No law demands it — § 30a Abs. 2 BZRG prescribes
+   * no form at all, and the rules for business letters bind companies, not an association. The registry office
+   * has to believe the club exists, though, and a register entry and a telephone number are how it checks.
+   */
+  registerNumber: string | null;
+  email: string | null;
+  phone: string | null;
   today: string;
 }
 
@@ -38,7 +46,7 @@ export interface LetterPerson {
 /** The club as the letter needs it: letterhead, charitable status and the wording in force. */
 export async function letterOrg(db: Db, organizationId: string, withSignature = true): Promise<LetterOrg> {
   const o = await db.selectFrom('organization')
-    .select(['name', 'street', 'postal_code', 'city', 'is_demo', 'exemption_kind', 'exemption_office', 'exemption_tax_number', 'exemption_date', 'police_check_letter_template', 'signature_file_id'])
+    .select(['name', 'street', 'postal_code', 'city', 'is_demo', 'exemption_kind', 'exemption_office', 'exemption_tax_number', 'exemption_date', 'police_check_letter_template', 'signature_file_id', 'register_number', 'email', 'einvoice_contact_phone'])
     .where('id', '=', organizationId).executeTakeFirstOrThrow();
   const sig = withSignature && o.signature_file_id
     ? await db.selectFrom('file').select('sha256').where('id', '=', o.signature_file_id).where('organization_id', '=', organizationId).executeTakeFirst()
@@ -52,6 +60,9 @@ export async function letterOrg(db: Db, organizationId: string, withSignature = 
       : 'Der Verein verfolgt ausschließlich und unmittelbar gemeinnützige Zwecke.',
     template: o.police_check_letter_template ?? LETTER_TEMPLATE,
     signature: sig ? await getBlob(sig.sha256) : null,
+    registerNumber: o.register_number,
+    email: o.email,
+    phone: o.einvoice_contact_phone,
     today: await orgToday(db, organizationId),
   };
 }
@@ -107,7 +118,7 @@ export function renderLetter(org: LetterOrg, p: LetterPerson, taetigkeit: string
 
   // The signature block never slides up into the text: it moves to a second sheet when the room runs out.
   const needed = mm(32);
-  if (doc.y + needed > doc.page.height - mm(15)) doc.addPage();
+  if (doc.y + needed > doc.page.height - mm(22)) doc.addPage();
   const y = doc.y + mm(11);
   // Place and date are known, as on the donation receipt; only the signature is left to the board.
   fieldLine(doc, left, y, width * 0.46, 'Ort, Datum', [org.city, formatDate(org.today)].filter(Boolean).join(', '));
@@ -116,6 +127,17 @@ export function renderLetter(org: LetterOrg, p: LetterPerson, taetigkeit: string
   fieldLine(doc, left + width * 0.54, y, width * 0.46, 'Unterschrift des Vorstands, ggf. mit Vereinsstempel');
   // The second line explains itself: many offices want two signatures, one from the managing board.
   fieldLine(doc, left + width * 0.54, y + mm(14), width * 0.46, 'Zweite Unterschrift, wo die Behörde eine aus dem geschäftsführenden Vorstand verlangt');
+
+  // Foot on every sheet: the registry office checks who wrote this and needs somewhere to ask back.
+  const foot = [
+    [org.name, org.street, [org.postalCode, org.city].filter(Boolean).join(' ')].filter(Boolean).join(' · '),
+    [org.registerNumber && `Vereinsregister: ${org.registerNumber}`, org.phone && `Telefon ${org.phone}`, org.email].filter(Boolean).join(' · '),
+  ].filter(Boolean);
+  const range = doc.bufferedPageRange();
+  for (let i = range.start; i < range.start + range.count; i++) {
+    doc.switchToPage(i);
+    doc.font('text').fontSize(7.5).fillColor(MUTED).text(foot.join('\n'), left, doc.page.height - mm(18), { width, align: 'center', lineBreak: true, height: mm(12) });
+  }
   doc.end();
   return done;
 }

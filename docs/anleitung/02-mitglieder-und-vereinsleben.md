@@ -605,6 +605,8 @@ Den Knopf gibt es nur bei Personen, die in einer Gruppe mit Pflicht sind. Bei al
 
 Briefkopf, Anschriftenfeld, Datum, Überschrift und die Unterschriftenzeilen stehen fest; änderbar ist der Fließtext dazwischen.
 
+**In der Fußzeile** stehen Anschrift, Vereinsregister, Telefon und E-Mail des Vereins — aus Einstellungen → Verein. Vorgeschrieben ist das nicht: § 30a Abs. 2 BZRG verlangt überhaupt keine Form, und die Pflichtangaben für Geschäftsbriefe binden Kapitalgesellschaften, nicht einen Verein. Die Meldebehörde muss aber glauben, dass es Euch gibt, und genau daran prüft sie es. Was Ihr nicht ausgefüllt habt, bleibt weg.
+
 **Unterschrift hinterlegen:** Einstellungen → Verein → „Unterschrift“. Entweder ein Bild hochladen — am besten auf weißes Papier unterschreiben und abfotografieren — oder mit „Zeichnen“ direkt auf dem Bildschirm unterschreiben, mit Maus, Finger oder Stift. OpenVerein druckt sie dann auf die erste Unterschriftenzeile. Beim einzelnen Schreiben kannst Du mit „Hinterlegte Unterschrift einsetzen“ auch darauf verzichten und von Hand unterschreiben; bei der Sammelausgabe wird sie immer eingesetzt — dafür ist sie da.
 
 Die hinterlegte Unterschrift ist nicht öffentlich abrufbar: nur wer im Verein die Einstellungen sehen darf, bekommt das Bild zu Gesicht. Zum Ändern einfach ein neues Bild hochladen, zum Löschen „Entfernen“.
