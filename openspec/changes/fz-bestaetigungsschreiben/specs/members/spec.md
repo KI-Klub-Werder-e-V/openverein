@@ -2,7 +2,7 @@
 
 ### Requirement: Confirmation letter for the extended police certificate
 
-The system SHALL write a confirmation letter for a person required to show an extended police certificate, as a PDF on a DIN 5008 sheet with the club's letterhead and the person in the address window. It SHALL carry two signature lines, and SHALL require `proofs: write` for that member.
+The system SHALL write a confirmation letter for a person required to show an extended police certificate, as a PDF on a DIN 5008 sheet with the club's letterhead and the person in the address window. It SHALL carry one wide signature line and a foot naming the club, its register entry and how to reach it, and SHALL require `proofs: write` for that member.
 
 #### Scenario: Letter for one member
 
@@ -22,12 +22,17 @@ The system SHALL write a confirmation letter for a person required to show an ex
 #### Scenario: Several members at once
 
 - **WHEN** a user posts member ids to `POST /police-checks/letters.pdf`
-- **THEN** the answer is one PDF holding every letter, sorted by postal code and padded to an even page count per letter, each with the activity derived from the groups that require a certificate
+- **THEN** the answer is one PDF holding every letter, sorted by postal code and padded to an even page count per letter
+
+#### Scenario: The activity for a batch
+
+- **WHEN** no activity is posted with the batch
+- **THEN** every letter names the groups that require a certificate for *that* member; posting one applies the same wording to all of them
 
 #### Scenario: Only where a group requires one
 
 - **WHEN** a person is in no group requiring a certificate
-- **THEN** the member detail offers no letter button, so the letter never claims an activity that is not there
+- **THEN** the member detail offers no letter button, so the letter never claims an activity that is not there, and a batch holding that person requires an activity to be given
 
 ### Requirement: Wording of the confirmation letter
 
@@ -54,12 +59,26 @@ The settings SHALL warn, without blocking, when the wording no longer carries th
 
 ### Requirement: The log does not say who was asked
 
-The system SHALL audit writing letters as `police_check.letters_printed` with the number of letters only, never naming a person, as everywhere else in this module.
+The system SHALL audit writing letters as `police_check.letters_printed` with the number of letters only, never naming a person, as everywhere else in this module. Sending by e-mail is the one exception the user asks for knowingly: it goes through the message queue and therefore records a delivery per recipient, like every other mailing.
 
 #### Scenario: Letters for two members
 
 - **WHEN** letters for two members are written
 - **THEN** the audit event holds the count 2 and no name
+
+### Requirement: Sending the letter by e-mail
+
+The system SHALL send confirmation letters to members by e-mail with the letter attached, and SHALL store no copy of the letter: only the activity and whether to print the signature ride along on the message, and the sheet is built when the mail goes out. It SHALL require `proofs: write` and `communication: write` for that member, each in its own scope.
+
+#### Scenario: Sent and left to print
+
+- **WHEN** a user posts member ids to `POST /police-checks/letters/send`
+- **THEN** everyone reachable is queued with their own letter attached, and everyone who prefers post, has no address, is suppressed or lies outside the sender's scope for communication is returned with a name and a reason
+
+#### Scenario: Twice in a row
+
+- **WHEN** the same members are posted again while their letters still wait in the queue
+- **THEN** they are counted as already queued instead of being sent a second time
 
 ### Requirement: The club's stored signature
 
