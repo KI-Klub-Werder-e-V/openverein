@@ -352,6 +352,8 @@ export interface FeeAssignmentTable {
   first_period_start: string | null;
   override_cents: number | null;
   override_reason: string | null;
+  import_run_id: Generated<string | null>;
+  taken_over: Generated<boolean>;
   created_at: Timestamp;
 }
 
@@ -890,7 +892,7 @@ export interface ApplicationTable {
 export interface ImportRunTable {
   id: Generated<string>;
   organization_id: string;
-  kind: Generated<'members' | 'datev' | 'mandates'>;
+  kind: Generated<'members' | 'datev' | 'mandates' | 'fees'>;
   file_name: string | null;
   file_sha256: string;
   preset: string | null;

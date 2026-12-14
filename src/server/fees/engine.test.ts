@@ -219,6 +219,13 @@ describe('review regressions', () => {
     expect(lines.filter((l) => l.kind === 'admission')).toHaveLength(1);
   });
 
+  it('charges no admission fee for an assignment taken over from another system (netxp-import)', () => {
+    const v = [plan({ admissionFeeCents: 2500 })];
+    const taken = assignment({ validFrom: '2015-01-01', firstPeriodStart: '2026-01-01', takenOver: true });
+    expect(run([taken], v).lines.map((l) => l.kind)).toEqual(['fee']);
+    expect(run([{ ...taken, takenOver: false }], v).lines.map((l) => l.kind)).toEqual(['admission', 'fee']);
+  });
+
   it('does not charge the switch month twice at a mid-month plan change', () => {
     const versions = new Map([['p1', [plan({ intervalMonths: 1, amountCents: 1000 })]], ['p2', [plan({ intervalMonths: 12, amountCents: 12000 })]]]);
     const yearly = assignment({ id: 'a2', planId: 'p2', validFrom: '2026-03-16' });
