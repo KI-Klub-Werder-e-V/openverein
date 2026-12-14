@@ -40,7 +40,10 @@ test('accessibility: sign-in page, portal sign-in and an open member sheet', asy
   found.push(...(await audit(page, '/portal')));
   await signIn(page);
   await page.goto('/mitglieder?neu=1');
-  await expect(page.getByRole('dialog')).toBeVisible();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  // Visible is not yet still: the sheet fades in, and axe would measure the contrast through it at part opacity.
+  await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   found.push(...(await audit(page, 'member sheet')));
   expect(found).toEqual([]);
 });
