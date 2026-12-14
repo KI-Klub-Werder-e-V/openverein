@@ -144,7 +144,10 @@ kbd {
   .topbar {
     display: flex; align-items: center; gap: var(--s-2);
     position: sticky; top: 0; z-index: 20;
-    height: 56px; padding: 0 var(--s-2) 0 var(--s-4);
+    /* In the mobile apps the page reaches under the status bar (Android 15 draws edge to edge, and so does
+       a home-screen web app). Without the inset the club name sits under the clock. In a browser it is 0. */
+    height: calc(56px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) var(--s-2) 0 var(--s-4);
     background: var(--rail); color: var(--rail-ink);
   }
   .topbar strong { font-family: var(--font-display); font-weight: 600; font-size: var(--text-lg); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -314,6 +317,8 @@ dialog::backdrop { background: rgb(20 32 46 / 0.35); }
   box-shadow: var(--shadow-sheet);
   display: flex; flex-direction: column;
 }
+/* Full screen on a phone, so its head needs the same room under the status bar as the top bar. */
+@media (max-width: 860px) { .sheet { padding-top: env(safe-area-inset-top); } }
 .sheet:not([open]) { display: none; }
 .sheet[open] { animation: sheet-in var(--t-med) var(--ease); }
 @keyframes sheet-in { from { transform: translateX(24px); opacity: 0; } }
