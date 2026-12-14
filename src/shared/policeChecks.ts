@@ -101,12 +101,21 @@ export const policeCheckSettings = z.object({
   letterTemplate: z.string(),
   /** Whether that wording is the club's own; only then is there something to reset (as with mail templates). */
   letterCustom: z.boolean(),
+  /** Empty: every letter names what that member's groups ask for. Filled: the same wording for everyone. */
+  letterActivity: z.string(),
+  /** Whether the stored signature goes on the letters by default. */
+  letterSignature: z.boolean(),
+  /** Whether the club has a signature at all; without one there is nothing to put on. */
+  signatureStored: z.boolean(),
 });
 
 export const policeCheckSettingsInput = z.object({
   validYears: z.number().int().min(1).max(10),
   /** Left out: unchanged. null: back to the default wording. */
   letterTemplate: z.string().trim().min(1).max(4000).nullish(),
+  /** Left out: unchanged, as with the wording. */
+  letterActivity: z.string().trim().max(300).optional(),
+  letterSignature: z.boolean().optional(),
 });
 
 /** Suggestion for the activity, so the board rarely has to type it: the groups that ask for a certificate. */

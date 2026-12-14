@@ -23,8 +23,8 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
 
   /** Validity and the wording of the confirmation letter; `letterCustom` says whether there is anything to reset. */
   async function settings(organizationId: string) {
-    const o = await db.selectFrom('organization').select(['police_check_valid_years', 'police_check_letter_template']).where('id', '=', organizationId).executeTakeFirstOrThrow();
-    return { validYears: o.police_check_valid_years, letterTemplate: o.police_check_letter_template ?? LETTER_TEMPLATE, letterCustom: o.police_check_letter_template !== null };
+    const o = await db.selectFrom('organization').select(['police_check_valid_years', 'police_check_letter_template', 'police_check_letter_activity', 'police_check_letter_signature', 'signature_file_id']).where('id', '=', organizationId).executeTakeFirstOrThrow();
+    return { validYears: o.police_check_valid_years, letterTemplate: o.police_check_letter_template ?? LETTER_TEMPLATE, letterCustom: o.police_check_letter_template !== null, letterActivity: o.police_check_letter_activity, letterSignature: o.police_check_letter_signature, signatureStored: o.signature_file_id !== null };
   }
 
   /** The member in the actor's `proofs` scope. */
@@ -62,14 +62,16 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'proofs', 'write');
     await db.transaction().execute(async (tx) => {
-      const before = await tx.selectFrom('organization').select(['police_check_valid_years', 'police_check_letter_template']).where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
+      const before = await tx.selectFrom('organization').select(['police_check_valid_years', 'police_check_letter_template', 'police_check_letter_activity', 'police_check_letter_signature']).where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
       // Left out: the wording stays as it is. Explicitly null: back to the default, as with mail templates.
       const template = req.body.letterTemplate === undefined ? before.police_check_letter_template : (req.body.letterTemplate ?? null);
-      await tx.updateTable('organization').set({ police_check_valid_years: req.body.validYears, police_check_letter_template: template }).where('id', '=', actor.organizationId).execute();
+      await tx.updateTable('organization').set({ police_check_valid_years: req.body.validYears, police_check_letter_template: template, police_check_letter_activity: req.body.letterActivity ?? before.police_check_letter_activity, police_check_letter_signature: req.body.letterSignature ?? before.police_check_letter_signature }).where('id', '=', actor.organizationId).execute();
       const diff: Record<string, [unknown, unknown]> = {};
       if (before.police_check_valid_years !== req.body.validYears) diff.validYears = [before.police_check_valid_years, req.body.validYears];
       // The wording can be long; the log keeps only that it changed.
       if (before.police_check_letter_template !== template) diff.letterTemplate = [before.police_check_letter_template === null ? 'Standard' : 'eigener Text', template === null ? 'Standard' : 'eigener Text'];
+      if (req.body.letterActivity !== undefined && before.police_check_letter_activity !== req.body.letterActivity) diff.letterActivity = [before.police_check_letter_activity, req.body.letterActivity];
+      if (req.body.letterSignature !== undefined && before.police_check_letter_signature !== req.body.letterSignature) diff.letterSignature = [before.police_check_letter_signature, req.body.letterSignature];
       if (Object.keys(diff).length) await audit(tx, actor.organizationId, actor, { action: 'police_check.settings', entityType: 'organization', entityId: actor.organizationId, diff });
     });
     return settings(actor.organizationId);
@@ -128,13 +130,18 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
     return reply.header('content-type', 'application/pdf').header('content-disposition', `inline; filename="Bestaetigung-Fuehrungszeugnis.pdf"`).header('cache-control', 'private, no-store').send(pdf);
   });
 
-  app.post('/police-checks/letters.pdf', { schema: { tags, summary: 'Bestätigungsschreiben für mehrere Mitglieder in einem PDF, nach Postleitzahl sortiert; die Tätigkeit kommt aus den Gruppen', body: z.object({ memberIds: z.array(z.uuid()).min(1).max(500) }) } }, async (req, reply) => {
+  app.post('/police-checks/letters.pdf', { schema: { tags, summary: 'Bestätigungsschreiben für mehrere Mitglieder in einem PDF, nach Postleitzahl sortiert', body: z.object({
+    memberIds: z.array(z.uuid()).min(1).max(500),
+    /** Empty: each letter names what that member's groups ask for. Filled: the same wording for all of them. */
+    taetigkeit: z.string().trim().max(300).default(''),
+    signature: z.boolean().default(true),
+  }) } }, async (req, reply) => {
     const actor = requireActor(req);
     for (const id of new Set(req.body.memberIds)) await memberFor(actor, id, 'write'); // scope check per member
-    const [org, people] = await Promise.all([letterOrg(db, actor.organizationId), letterPeople(db, actor.organizationId, [...new Set(req.body.memberIds)])]);
+    const [org, people] = await Promise.all([letterOrg(db, actor.organizationId, req.body.signature), letterPeople(db, actor.organizationId, [...new Set(req.body.memberIds)])]);
     if (!people.length) throw notFound('Mitglied');
     const letters = [];
-    for (const p of people) letters.push({ pdf: await renderLetter(org, p, activityOf(p.requiredBy)), postalCode: p.postalCode ?? '', sortKey: p.name });
+    for (const p of people) letters.push({ pdf: await renderLetter(org, p, req.body.taetigkeit || activityOf(p.requiredBy)), postalCode: p.postalCode ?? '', sortKey: p.name });
     const merged = await mergeLetters(letters);
     await logLetters(actor, letters.length);
     return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="Bestaetigungen-Fuehrungszeugnis-${org.today}.pdf"`).header('cache-control', 'private, no-store').send(merged);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router';
+import { Link, NavLink, useSearchParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { CHECK_STATUS_LABEL, CHECK_STATUSES, letterWarnings, LETTER_PLACEHOLDERS, type CheckStatus, type PoliceCheckRow } from '../../shared/policeChecks.ts';
@@ -21,6 +21,27 @@ const EMPTY: Record<CheckStatus | 'all', string> = {
   valid: 'Noch keine gültige Einsicht.',
 };
 
+const INTRO = 'Wer im Verein mit Kindern und Jugendlichen arbeitet, legt ein erweitertes Führungszeugnis vor (§ 72a SGB VIII). Gespeichert wird nur, dass und wann Du es eingesehen hast und ob ein Eintrag vorlag, nie eine Kopie.';
+
+interface Settings { validYears: number; letterTemplate: string; letterCustom: boolean; letterActivity: string; letterSignature: boolean; signatureStored: boolean }
+const settingsQuery = { queryKey: ['police-checks', 'settings'], queryFn: () => api<Settings>('/police-checks/settings') };
+
+/** List and settings share the heading, so the tabs sit under one title instead of two pages looking unrelated. */
+function Layout({ canWrite, children }: { canWrite: boolean; children: React.ReactNode }) {
+  return (
+    <div className="page">
+      <PageHead title="Führungszeugnisse" intro={INTRO} />
+      {canWrite && (
+        <nav className="subnav" aria-label="Führungszeugnisse">
+          <NavLink to="/fuehrungszeugnisse" end>Liste</NavLink>
+          <NavLink to="/fuehrungszeugnisse/einstellungen">Einstellungen</NavLink>
+        </nav>
+      )}
+      {children}
+    </div>
+  );
+}
+
 /** Extended police certificates (§ 72a SGB VIII): who needs one, who is missing, what falls due. */
 export function PoliceChecks({ me }: { me: Me }) {
   useTitle('Führungszeugnisse');
@@ -28,46 +49,55 @@ export function PoliceChecks({ me }: { me: Me }) {
   const [params, setParams] = useSearchParams();
   const status = (CHECK_STATUSES as readonly string[]).includes(params.get('status') ?? '') ? (params.get('status') as CheckStatus) : null;
   const [openId, setOpenId] = useState<string | null>(null);
-  const [textOpen, setTextOpen] = useState(false);
-  const [letterError, setLetterError] = useState<string>();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batch, setBatch] = useState(false);
   const { data: rows, isPending } = useQuery({ queryKey: ['police-checks', 'list'], queryFn: () => api<PoliceCheckRow[]>('/police-checks') });
   const shown = rows?.filter((r) => !status || r.status === status);
   const count = (s: CheckStatus) => rows?.filter((r) => r.status === s).length ?? 0;
-  const setStatus = (s: CheckStatus | null) => setParams(s ? { status: s } : {}, { replace: true });
-  // Only people a group actually asks for: for anyone else the letter would claim an activity that is not there.
-  const forLetters = shown?.filter((r) => r.memberId && r.requiredBy.length > 0) ?? [];
+  const setStatus = (s: CheckStatus | null) => { setParams(s ? { status: s } : {}, { replace: true }); setSelected(new Set()); };
+  // Only members can be written to: someone who only ever appears through a group has no file to write from.
+  const pickable = shown?.filter((r) => r.memberId) ?? [];
+  const allPicked = pickable.length > 0 && pickable.every((r) => selected.has(r.memberId!));
+  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const picked = (rows ?? []).filter((r) => r.memberId && selected.has(r.memberId));
+  // Without a group that asks for one, the letter cannot name an activity by itself: then the batch needs a wording.
+  const needWording = picked.some((r) => r.requiredBy.length === 0);
 
   return (
-    <div className="page">
-      <PageHead
-        title="Führungszeugnisse"
-        intro="Wer im Verein mit Kindern und Jugendlichen arbeitet, legt ein erweitertes Führungszeugnis vor (§ 72a SGB VIII). Gespeichert wird nur, dass und wann Du es eingesehen hast und ob ein Eintrag vorlag, nie eine Kopie."
-      />
+    <Layout canWrite={canWrite}>
       <div className="toolbar">
         <div className="segmented checks-filter" role="group" aria-label="Status">
           <button aria-pressed={!status} onClick={() => setStatus(null)}>Alle</button>
           {CHECK_STATUSES.map((s) => <button key={s} aria-pressed={status === s} onClick={() => setStatus(s)}>{CHECK_STATUS_LABEL[s]} <span className="num">{count(s)}</span></button>)}
         </div>
-        {canWrite && <ValidYears />}
-        {canWrite && <button className="btn btn-ghost" onClick={() => setTextOpen(true)}>Text des Schreibens</button>}
-        {canWrite && forLetters.length > 0 && (
-          <button className="btn" onClick={() => {
-            setLetterError(undefined);
-            void downloadPdf('/police-checks/letters.pdf', { memberIds: forLetters.map((r) => r.memberId) }).catch((e: unknown) => setLetterError(problemText(e)));
-          }}>Bestätigungsschreiben ({forLetters.length})</button>
-        )}
       </div>
-      {letterError && <div className="alert alert-error" role="alert">{letterError}</div>}
+      {canWrite && selected.size > 0 && (
+        <div className="bulkbar" role="toolbar" aria-label="Auswahl">
+          <strong>{selected.size} ausgewählt</strong>
+          <button type="button" className="linklike" onClick={() => setSelected(new Set())}>Auswahl aufheben</button>
+          <span className="bulk-actions">
+            <button className="btn btn-primary" onClick={() => setBatch(true)}>Bestätigungsschreiben</button>
+          </span>
+        </div>
+      )}
       <div className="table-wrap">
         {shown && shown.length === 0 ? (
           <div className="empty-state"><p>{EMPTY[status ?? 'all']}</p>{!status && me.permissions.groups !== 'none' && <Link className="btn" to="/gruppen">Zu den Gruppen</Link>}</div>
         ) : (
           <table className="table" aria-label="Führungszeugnisse">
-            <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col" className="hide-sm">Nötig in</th><th scope="col" className="num hide-sm">Eingesehen</th><th scope="col" className="num">Fällig</th></tr></thead>
+            <thead><tr>
+              {canWrite && <th className="cb"><input type="checkbox" aria-label="Alle sichtbaren auswählen" checked={allPicked} disabled={!pickable.length} onChange={() => setSelected(allPicked ? new Set() : new Set(pickable.map((r) => r.memberId!)))} /></th>}
+              <th scope="col">Name</th><th scope="col">Status</th><th scope="col" className="hide-sm">Nötig in</th><th scope="col" className="num hide-sm">Eingesehen</th><th scope="col" className="num">Fällig</th>
+            </tr></thead>
             <tbody>
-              {isPending && <tr><td colSpan={5}><div className="skeleton" style={{ width: '40%' }} /></td></tr>}
+              {isPending && <tr><td colSpan={canWrite ? 6 : 5}><div className="skeleton" style={{ width: '40%' }} /></td></tr>}
               {shown?.map((r) => (
                 <tr key={r.personId} data-href={r.memberId ? '' : undefined} tabIndex={r.memberId ? 0 : undefined} onClick={() => r.memberId && setOpenId(r.memberId)} onKeyDown={(e) => e.key === 'Enter' && r.memberId && setOpenId(r.memberId)}>
+                  {canWrite && (
+                    <td className="cb" onClick={(e) => e.stopPropagation()}>
+                      {r.memberId && <input type="checkbox" aria-label={`${r.name} auswählen`} checked={selected.has(r.memberId)} onChange={() => toggle(r.memberId!)} />}
+                    </td>
+                  )}
                   <td className="name">{r.name}</td>
                   <td><CheckStatusBadge status={r.status} /></td>
                   <td className="hide-sm muted">{r.requiredBy.join(', ') || 'keine Pflicht'}</td>
@@ -80,67 +110,147 @@ export function PoliceChecks({ me }: { me: Me }) {
         )}
       </div>
       <MemberSheet id={openId} onClose={() => setOpenId(null)} canWrite={me.permissions.members === 'write'} permissions={me.permissions} />
-      <LetterText open={textOpen} onClose={() => setTextOpen(false)} />
-    </div>
-  );
-}
-
-interface Settings { validYears: number; letterTemplate: string; letterCustom: boolean }
-const settingsQuery = { queryKey: ['police-checks', 'settings'], queryFn: () => api<Settings>('/police-checks/settings') };
-
-/** How long an inspection counts, in years from the issue date; applies to new inspections. */
-function ValidYears() {
-  const qc = useQueryClient();
-  const { data } = useQuery(settingsQuery);
-  if (!data) return null;
-  return (
-    <label className="check">
-      Gültig für
-      <select className="select" style={{ width: 'auto' }} value={data.validYears} onChange={async (e) => qc.setQueryData(settingsQuery.queryKey, await api('/police-checks/settings', { method: 'PUT', body: { validYears: Number(e.target.value) } }))}>
-        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} {n === 1 ? 'Jahr' : 'Jahre'}</option>)}
-      </select>
-      ab Ausstellung
-    </label>
+      <LetterBatch open={batch} memberIds={[...selected]} needWording={needWording} onClose={() => setBatch(false)} onDone={() => { setBatch(false); setSelected(new Set()); }} />
+    </Layout>
   );
 }
 
 /**
- * The wording of the confirmation letter. Two sentences carry the document: without the request under
- * § 30a Abs. 2 BZRG no certificate is issued, and without the purpose it costs 13 €. The club may still
- * write what it likes — some youth welfare offices prescribe their own wording — so this warns, never blocks.
+ * Letters for everybody picked, in one PDF sorted by postcode. The wording of the activity is asked here and
+ * not taken silently from the groups: for someone no group asks for, there is nothing to take.
  */
-function LetterText({ open, onClose }: { open: boolean; onClose: () => void }) {
+function LetterBatch({ open, memberIds, needWording, onClose, onDone }: { open: boolean; memberIds: string[]; needWording: boolean; onClose: () => void; onDone: () => void }) {
+  const { data } = useQuery(settingsQuery);
+  const [taetigkeit, setTaetigkeit] = useState<string | null>(null);
+  const [signature, setSignature] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const wording = taetigkeit ?? data?.letterActivity ?? '';
+  const sign = signature ?? data?.letterSignature ?? true;
+  const close = () => { setTaetigkeit(null); setSignature(null); setError(undefined); onClose(); };
+
+  const make = async () => {
+    setError(undefined);
+    setBusy(true);
+    try {
+      await downloadPdf('/police-checks/letters.pdf', { memberIds, taetigkeit: wording.trim(), signature: sign });
+      setTaetigkeit(null);
+      setSignature(null);
+      onDone();
+    } catch (e) {
+      setError(problemText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet title={`Bestätigungsschreiben für ${memberIds.length} ${memberIds.length === 1 ? 'Person' : 'Personen'}`} open={open} onClose={close} footer={
+      <button className="btn btn-primary" disabled={busy || (needWording && !wording.trim())} onClick={() => void make()}>{busy ? 'Einen Moment …' : 'PDF erzeugen'}</button>
+    }>
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      <div className="field">
+        <label htmlFor="pc-batch-taetigkeit">Tätigkeit</label>
+        <input id="pc-batch-taetigkeit" className="input" value={wording} placeholder="je Person aus ihren Gruppen" onChange={(e) => setTaetigkeit(e.target.value)} />
+        <p className="meta">Leer: jedes Schreiben nennt die Gruppen, die bei dieser Person ein Führungszeugnis verlangen. Ausgefüllt: derselbe Wortlaut für alle.</p>
+      </div>
+      {needWording && !wording.trim() && <div className="alert alert-warn" role="status">Mindestens eine ausgewählte Person ist in keiner Gruppe, die ein Führungszeugnis verlangt. Für sie lässt sich die Tätigkeit nicht ableiten — schreib sie hier hinein.</div>}
+      {data?.signatureStored
+        ? <label className="check"><input type="checkbox" checked={sign} onChange={(e) => setSignature(e.target.checked)} /> Hinterlegte Unterschrift einsetzen</label>
+        : <p className="meta">Unter <Link to="/einstellungen">Einstellungen → Verein</Link> kannst Du eine Unterschrift hinterlegen, die auf die Schreiben gedruckt wird.</p>}
+      <p className="meta">Die Schreiben kommen in einem PDF, nach Postleitzahl sortiert — so passen sie der Reihe nach in die Umschläge. Gespeichert wird keines; im Protokoll steht nur, dass Schreiben erzeugt wurden und wie viele.</p>
+    </Sheet>
+  );
+}
+
+/**
+ * Everything that holds for every letter and every inspection. It sits here and not under Einstellungen because
+ * that is where the fees and the ledger keep theirs: next to the work, not in a central drawer. The signature
+ * itself is the exception — the donation receipts use the same one, so it stays with the club.
+ */
+export function PoliceCheckSettings({ me }: { me: Me }) {
+  useTitle('Führungszeugnisse — Einstellungen');
   const qc = useQueryClient();
+  const canWrite = me.permissions.proofs === 'write';
   const { data } = useQuery(settingsQuery);
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
   const shown = text ?? data?.letterTemplate ?? '';
   const warnings = letterWarnings(shown);
-  const save = async (template: string | null) => {
+
+  const put = async (body: Record<string, unknown>) => {
     setError(undefined);
     try {
-      qc.setQueryData(settingsQuery.queryKey, await api<Settings>('/police-checks/settings', { method: 'PUT', body: { validYears: data!.validYears, letterTemplate: template } }));
-      setText(null);
-      onClose();
+      qc.setQueryData(settingsQuery.queryKey, await api<Settings>('/police-checks/settings', { method: 'PUT', body: { validYears: data!.validYears, ...body } }));
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+      return true;
     } catch (e) {
       setError(e instanceof ApiError ? problemText(e) : 'Das hat nicht geklappt.');
+      return false;
     }
   };
+
+  if (!data) return <Layout canWrite={canWrite}><div className="skeleton" style={{ width: '40%' }} /></Layout>;
+
   return (
-    <Sheet title="Text des Bestätigungsschreibens" open={open} onClose={() => { setText(null); setError(undefined); onClose(); }} footer={
-      <>
-        {data?.letterCustom && <button className="btn btn-ghost" onClick={() => void save(null)}>Auf Standard zurücksetzen</button>}
-        <button className="btn btn-primary" disabled={!data || !shown.trim()} onClick={() => void save(shown)}>Speichern</button>
-      </>
-    }>
+    <Layout canWrite={canWrite}>
       {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {saved && <div className="alert alert-ok" role="status">Gespeichert.</div>}
+
+      <section aria-labelledby="pc-general">
+        <h2 id="pc-general">Allgemein</h2>
+        <dl className="facts">
+          <dt>Gültigkeit</dt>
+        <dd>
+          <label className="check">
+            <select className="select" style={{ width: 'auto' }} disabled={!canWrite} value={data.validYears} onChange={(e) => void put({ validYears: Number(e.target.value) })}>
+              {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} {n === 1 ? 'Jahr' : 'Jahre'}</option>)}
+            </select>
+            ab Ausstellung
+          </label>
+          <p className="meta">Gilt für neue Einsichten; schon erfasste behalten ihr Datum.</p>
+        </dd>
+
+        <dt>Tätigkeit im Schreiben</dt>
+        <dd>
+          <input className="input" style={{ maxWidth: '32rem' }} disabled={!canWrite} defaultValue={data.letterActivity} placeholder="je Person aus ihren Gruppen"
+            onBlur={(e) => e.target.value.trim() !== data.letterActivity && void put({ letterActivity: e.target.value.trim() })} />
+          <p className="meta">Leer: jedes Schreiben nennt die Gruppen, die bei dieser Person ein Führungszeugnis verlangen. Ausgefüllt: derselbe Wortlaut für alle. Beim Erzeugen kannst Du es jedes Mal übergehen.</p>
+        </dd>
+
+        <dt>Unterschrift</dt>
+        <dd>
+          {data.signatureStored ? (
+            <>
+              <label className="check"><input type="checkbox" disabled={!canWrite} checked={data.letterSignature} onChange={(e) => void put({ letterSignature: e.target.checked })} /> Hinterlegte Unterschrift aufdrucken</label>
+              <p className="meta">Die Unterschrift selbst liegt unter <Link to="/einstellungen">Einstellungen → Verein</Link>, weil auch die Zuwendungsbestätigungen sie benutzen.</p>
+            </>
+          ) : (
+            <p className="meta">Noch keine hinterlegt. Unter <Link to="/einstellungen">Einstellungen → Verein</Link> kannst Du eine aufnehmen oder auf dem Schirm zeichnen.</p>
+          )}
+        </dd>
+        </dl>
+      </section>
+
+      <section aria-labelledby="pc-text">
+      <h2 id="pc-text">Text des Schreibens</h2>
+      <p className="meta">Zwei Sätze tragen das Schreiben: ohne die Aufforderung nach § 30a Abs. 2 BZRG wird kein erweitertes Führungszeugnis ausgestellt, ohne den Verwendungszweck kostet es 13 €. Schreiben darfst Du trotzdem, was Du willst — manche Jugendämter geben einen eigenen Wortlaut vor.</p>
       {warnings.map((w) => <div key={w} className="alert alert-warn" role="status">{w}</div>)}
       <div className="field">
         <label htmlFor="pc-letter">Text</label>
-        <textarea id="pc-letter" className="textarea" style={{ minHeight: 420 }} value={shown} onChange={(e) => setText(e.target.value)} />
+        <textarea id="pc-letter" className="textarea" style={{ minHeight: 360 }} disabled={!canWrite} value={shown} onChange={(e) => setText(e.target.value)} />
         <p className="meta">Platzhalter: {Object.entries(LETTER_PLACEHOLDERS).map(([k, v]) => `{{${k}}} — ${v}`).join(' · ')}.</p>
       </div>
-      <p className="meta">Briefkopf, Anschrift, Datum, Überschrift und die Unterschriftenzeilen stehen fest; hier steht nur der Fließtext dazwischen.</p>
-    </Sheet>
+      <p className="meta">Briefkopf, Anschrift, Datum, Überschrift, Unterschriftenzeile und Fußzeile stehen fest; hier steht nur der Fließtext dazwischen.</p>
+      {canWrite && (
+        <div className="actions-row">
+          <button className="btn btn-primary" disabled={!shown.trim() || shown === data.letterTemplate} onClick={async () => { if (await put({ letterTemplate: shown })) setText(null); }}>Text speichern</button>
+          {data.letterCustom && <button className="btn btn-ghost" onClick={async () => { if (await put({ letterTemplate: null })) setText(null); }}>Auf Standard zurücksetzen</button>}
+        </div>
+      )}
+      </section>
+    </Layout>
   );
 }

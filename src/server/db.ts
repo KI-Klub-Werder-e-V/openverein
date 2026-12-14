@@ -82,6 +82,8 @@ export interface OrganizationTable {
   portal_magic_link: Generated<boolean>;
   police_check_valid_years: Generated<number>;
   police_check_letter_template: string | null;
+  police_check_letter_activity: Generated<string>;
+  police_check_letter_signature: Generated<boolean>;
   signature_file_id: string | null;
   hostname: string | null;
   oidc_enabled: Generated<boolean>;

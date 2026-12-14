@@ -21,31 +21,35 @@ test('Führungszeugnis-Brief: Schreiben für eine Person und für viele, Wortlau
   await form.getByRole('button', { name: 'Schreiben erstellen' }).click();
   expect((await single).suggestedFilename()).toBe('Bestaetigung-Fuehrungszeugnis.pdf');
 
-  // From the list: one PDF for everyone who is missing one.
+  // From the list: tick the people, then one PDF for all of them.
   await page.goto('/fuehrungszeugnisse?status=missing');
-  const bulk = page.getByRole('button', { name: /^Bestätigungsschreiben \(\d+\)$/ });
-  await expect(bulk).toBeVisible();
+  await page.getByRole('checkbox', { name: `Betreuerin${code}, Bea auswählen` }).check();
+  await expect(page.getByRole('toolbar', { name: 'Auswahl' })).toContainText('1 ausgewählt');
+  await page.getByRole('button', { name: 'Bestätigungsschreiben' }).click();
+  const batch = page.getByRole('dialog', { name: /Bestätigungsschreiben für 1 Person/ });
+  await batch.getByLabel('Tätigkeit').fill('Betreuung im Sommerzeltlager');
   const many = page.waitForEvent('download');
-  await bulk.click();
+  await batch.getByRole('button', { name: 'PDF erzeugen' }).click();
   expect((await many).suggestedFilename()).toMatch(/^Bestaetigungen-Fuehrungszeugnis-\d{4}-\d{2}-\d{2}\.pdf$/);
+  // The selection is cleared afterwards, so a second click cannot send the same letters again by accident.
+  await expect(page.getByRole('toolbar', { name: 'Auswahl' })).toHaveCount(0);
 
-  // The wording: the club may rewrite it, and is told what it is throwing away.
-  await page.getByRole('button', { name: 'Text des Schreibens' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Text des Bestätigungsschreibens' });
-  const text = sheet.getByLabel('Text');
+  // The wording lives on its own tab now, with the rest of what holds for every letter.
+  await page.goto('/fuehrungszeugnisse/einstellungen');
+  const text = page.getByLabel('Text');
   await expect(text).toHaveValue(/§ 30a Abs. 2 BZRG/);
   await text.fill('Wir bestätigen die Tätigkeit von {{name}}.');
-  await expect(sheet).toContainText('Aufforderung nach § 30a Abs. 2 BZRG fehlt');
-  await expect(sheet).toContainText('Vorbemerkung 1.1.3 des Kostenverzeichnisses fehlt');
-  await expect(sheet).toContainText('{{taetigkeit}} fehlt');
-  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('main')).toContainText('Aufforderung nach § 30a Abs. 2 BZRG fehlt');
+  await expect(page.locator('main')).toContainText('Vorbemerkung 1.1.3 des Kostenverzeichnisses fehlt');
+  await expect(page.locator('main')).toContainText('{{taetigkeit}} fehlt');
+  await page.getByRole('button', { name: 'Text speichern' }).click();
 
-  await page.getByRole('button', { name: 'Text des Schreibens' }).click();
-  await expect(sheet.getByLabel('Text')).toHaveValue('Wir bestätigen die Tätigkeit von {{name}}.');
-  await sheet.getByRole('button', { name: 'Auf Standard zurücksetzen' }).click();
-  await page.getByRole('button', { name: 'Text des Schreibens' }).click();
-  await expect(sheet.getByLabel('Text')).toHaveValue(/Vorbemerkung 1.1.3/);
-  await expect(sheet.getByRole('button', { name: 'Auf Standard zurücksetzen' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel('Text')).toHaveValue('Wir bestätigen die Tätigkeit von {{name}}.');
+  await page.getByRole('button', { name: 'Auf Standard zurücksetzen' }).click();
+  await page.reload();
+  await expect(page.getByLabel('Text')).toHaveValue(/Vorbemerkung 1.1.3/);
+  await expect(page.getByRole('button', { name: 'Auf Standard zurücksetzen' })).toHaveCount(0);
 });
 
 test('Führungszeugnis-Brief: Unterschrift auf dem Schirm zeichnen und wieder entfernen', async ({ page }) => {

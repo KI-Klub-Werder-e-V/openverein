@@ -238,4 +238,21 @@ describe('confirmation letter for the certificate', () => {
     expect((await asTrainer.post(`/members/${m.id}/police-checks/letter.pdf`, { taetigkeit: 'X' })).status).toBe(403);
     expect((await asTrainer.put('/police-checks/settings', { validYears: 5 })).status).toBe(403);
   });
+
+  it('takes a wording and the signature for the whole batch, and leaves settings it was not sent alone', async () => {
+    const { cookie, admin, youth } = await club();
+    const a = await trainer(admin, youth.id, 'Croft');
+    await ctx.app.inject({ method: 'POST', url: '/api/v1/organization/signature', headers: { cookie, 'content-type': 'application/octet-stream' }, payload: PNG });
+
+    await admin.put('/police-checks/settings', { validYears: 5, letterActivity: 'Betreuung von Kindern', letterSignature: true });
+    // Changing only the validity must leave the other two standing: left out means unchanged, not back to default.
+    expect((await admin.put('/police-checks/settings', { validYears: 3 })).status).toBe(200);
+    expect((await admin.get('/police-checks/settings')).body).toMatchObject({ validYears: 3, letterActivity: 'Betreuung von Kindern', letterSignature: true, signatureStored: true });
+
+    const withSig = await admin.post('/police-checks/letters.pdf', { memberIds: [a.id], taetigkeit: 'Betreuung von Kindern' });
+    const without = await admin.post('/police-checks/letters.pdf', { memberIds: [a.id], taetigkeit: 'Betreuung von Kindern', signature: false });
+    expect(withSig.status).toBe(200);
+    expect(String(withSig.body).length).toBeGreaterThan(String(without.body).length);
+  });
+
 });
