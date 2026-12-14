@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FileText } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useSearchParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
@@ -76,7 +77,8 @@ export function PoliceChecks({ me }: { me: Me }) {
           <strong>{selected.size} ausgewählt</strong>
           <button type="button" className="linklike" onClick={() => setSelected(new Set())}>Auswahl aufheben</button>
           <span className="bulk-actions">
-            <button className="btn btn-primary" onClick={() => setBatch(true)}>Bestätigungsschreiben</button>
+            {/* Icon and a label the bar may hide: on a phone it shrinks its buttons to a square, and bare text would be cut off. */}
+            <button className="btn" onClick={() => setBatch(true)}><FileText size={16} aria-hidden /><span className="lbl">Bestätigungsschreiben</span></button>
           </span>
         </div>
       )}
