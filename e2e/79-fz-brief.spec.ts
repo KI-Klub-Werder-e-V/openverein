@@ -66,6 +66,13 @@ test('Führungszeugnis-Brief: Unterschrift auf dem Schirm zeichnen und wieder en
   await page.mouse.down();
   for (let i = 1; i <= 8; i++) await page.mouse.move(box.x + 20 + i * ((box.width - 40) / 8), box.y + box.height / 2 + (i % 2 ? -14 : 14));
   await page.mouse.up();
+  // A second stroke, because a signature is rarely one: the pad must still be open and keep what is there.
+  await page.mouse.move(box.x + 40, box.y + box.height - 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 60, box.y + box.height - 24);
+  await page.mouse.up();
+  await expect(page.getByRole('img', { name: 'Hinterlegte Unterschrift' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Übernehmen' }).click();
   await expect(page.getByRole('img', { name: 'Hinterlegte Unterschrift' })).toBeVisible();
 
   // The letter now offers to use it, and still comes down when it is not wanted.

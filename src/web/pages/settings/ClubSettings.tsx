@@ -44,12 +44,13 @@ export function ClubSettings({ me }: { me: Me }) {
     }
   }
   const [sigError, setSigError] = useState<string>();
-  const [drawing, setDrawing] = useState(false);
+  // null = pad closed. A string inside it is what has been drawn so far; '' means the pad is open and still empty.
+  const [drawn, setDrawn] = useState<string | null>(null);
   async function signature(change: () => Promise<Organization>) {
     setSigError(undefined);
     try {
       qc.setQueryData(['organization'], await change());
-      setDrawing(false);
+      setDrawn(null);
     } catch (err) {
       setSigError(err instanceof ApiError ? (err.problem.detail ?? err.problem.title) : 'Das hat nicht geklappt.');
     }
@@ -62,7 +63,7 @@ export function ClubSettings({ me }: { me: Me }) {
     void signature(() => uploadFile<Organization>('/organization/signature', file, {}));
   }
   /** The pad gives a PNG data URL; it goes up as bytes, the same way an uploaded file does. */
-  async function drawnSignature(png: string) {
+  async function saveDrawn(png: string) {
     const blob = await (await fetch(png)).blob();
     await signature(() => uploadFile<Organization>('/organization/signature', new File([blob], 'Unterschrift.png', { type: 'image/png' }), {}));
   }
@@ -114,22 +115,32 @@ export function ClubSettings({ me }: { me: Me }) {
             <div className="logo-row">
               {/* The address carries the club's version, so a new signature replaces the old one in the browser. */}
               {org.hasSignature && <img className="signature-preview" src={`/api/v1/organization/signature?v=${org.version}`} alt="Hinterlegte Unterschrift" />}
-              {canWrite && !drawing && (
+              {canWrite && drawn === null && (
                 <>
                   <label className="btn">
                     {org.hasSignature ? 'Andere hochladen' : 'Hochladen'}
                     <input type="file" accept={PROFILE_PHOTO_TYPES.join(',')} className="sr-only" onChange={pickSignature} />
                   </label>
-                  <button type="button" className="btn" onClick={() => { setDrawing(true); setSigError(undefined); }}>Zeichnen</button>
+                  <button type="button" className="btn" onClick={() => { setDrawn(''); setSigError(undefined); }}>Zeichnen</button>
                   {org.hasSignature && <button type="button" className="btn btn-ghost" onClick={() => void signature(() => api<Organization>('/organization/signature', { method: 'DELETE' }))}>Entfernen</button>}
                 </>
               )}
               {!org.hasSignature && !canWrite && '—'}
             </div>
-            {drawing && (
+            {drawn !== null && (
               <div style={{ maxWidth: '36rem' }}>
-                <SignaturePad label="Unterschrift" onChange={(png) => png && void drawnSignature(png)} />
-                <div className="actions-row"><button type="button" className="btn btn-ghost" onClick={() => setDrawing(false)}>Abbrechen</button></div>
+                {/* The row's own term names the field, and a signature takes more than one stroke: it is kept
+                    here until „Übernehmen", instead of going up after the first one and closing the pad. */}
+                <SignaturePad
+                  label="Unterschrift des Vorstands"
+                  labelHidden
+                  hint="Unterschreib mit Finger, Stift oder Maus über der Linie. Mehrere Striche sind möglich; erst „Übernehmen“ hinterlegt sie."
+                  onChange={(png) => setDrawn(png ?? '')}
+                />
+                <div className="actions-row">
+                  <button type="button" className="btn btn-primary" disabled={!drawn} onClick={() => void saveDrawn(drawn)}>Übernehmen</button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setDrawn(null)}>Abbrechen</button>
+                </div>
               </div>
             )}
             {sigError && <p className="field-error" role="alert">{sigError}</p>}
