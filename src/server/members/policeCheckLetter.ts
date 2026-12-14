@@ -117,16 +117,15 @@ export function renderLetter(org: LetterOrg, p: LetterPerson, taetigkeit: string
   doc.font('text').fontSize(10).fillColor(INK).text(body, left, doc.y + 14, { width, lineGap: 2 });
 
   // The signature block never slides up into the text: it moves to a second sheet when the room runs out.
-  const needed = mm(32);
+  const needed = mm(20);
   if (doc.y + needed > doc.page.height - mm(22)) doc.addPage();
   const y = doc.y + mm(11);
   // Place and date are known, as on the donation receipt; only the signature is left to the board.
-  fieldLine(doc, left, y, width * 0.46, 'Ort, Datum', [org.city, formatDate(org.today)].filter(Boolean).join(', '));
-  // The stored signature sits on the line, not above the caption, so it reads as a signed sheet.
-  if (org.signature) doc.image(org.signature, left + width * 0.56, y - mm(13), { fit: [width * 0.36, mm(12)], valign: 'bottom' });
-  fieldLine(doc, left + width * 0.54, y, width * 0.46, 'Unterschrift des Vorstands, ggf. mit Vereinsstempel');
-  // The second line explains itself: many offices want two signatures, one from the managing board.
-  fieldLine(doc, left + width * 0.54, y + mm(14), width * 0.46, 'Zweite Unterschrift, wo die Behörde eine aus dem geschäftsführenden Vorstand verlangt');
+  fieldLine(doc, left, y, width * 0.36, 'Ort, Datum', [org.city, formatDate(org.today)].filter(Boolean).join(', '));
+  // One wide line, not two. No rule asks for a second signature — § 30a BZRG prescribes no form at all — and
+  // where a constitution has two board members sign jointly, both fit on this one.
+  if (org.signature) doc.image(org.signature, left + width * 0.46, y - mm(13), { fit: [width * 0.5, mm(12)], valign: 'bottom' });
+  fieldLine(doc, left + width * 0.44, y, width * 0.56, 'Unterschrift(en) des Vorstands, ggf. mit Vereinsstempel');
 
   // Foot on every sheet: the registry office checks who wrote this and needs somewhere to ask back.
   const foot = [

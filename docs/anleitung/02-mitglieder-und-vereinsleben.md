@@ -597,7 +597,7 @@ Den Knopf gibt es nur bei Personen, die in einer Gruppe mit Pflicht sind. Bei al
 
 **Für viele auf einmal:** Führungszeugnisse → nach „Fehlt“ filtern → „Bestätigungsschreiben (n)“. Du bekommst ein PDF mit allen Briefen, nach Postleitzahl sortiert und auf gerade Seitenzahlen aufgefüllt, damit im Duplexdruck jeder Brief auf einer Vorderseite beginnt. Die Tätigkeit kommt dabei automatisch aus den Gruppen.
 
-**Was drin steht:** Briefkopf des Vereins, die Person im Anschriftenfeld (passt in einen Fensterumschlag), Name, Geburtsdatum und Anschrift, die Tätigkeit, die Aufforderung nach § 30a Abs. 2 BZRG, der Satz zur Gemeinnützigkeit aus Eurem Freistellungs- oder Feststellungsbescheid (Einstellungen → Spenden) und die Bitte um Gebührenfreiheit. Unten zwei Unterschriftenzeilen: manche Behörden verlangen zwei Unterschriften, davon eine aus dem geschäftsführenden Vorstand.
+**Was drin steht:** Briefkopf des Vereins, die Person im Anschriftenfeld (passt in einen Fensterumschlag), Name, Geburtsdatum und Anschrift, die Tätigkeit, die Aufforderung nach § 30a Abs. 2 BZRG, der Satz zur Gemeinnützigkeit aus Eurem Freistellungs- oder Feststellungsbescheid (Einstellungen → Spenden) und die Bitte um Gebührenfreiheit. Unten links Ort und Datum, rechts eine breite Zeile „Unterschrift(en) des Vorstands, ggf. mit Vereinsstempel“ — breit genug für zwei, wo Eure Satzung zwei zeichnen lässt.
 
 **Ohne Geburtsdatum geht es nicht.** Fehlt es beim Mitglied, lehnt OpenVerein ab und sagt es Dir — die Meldebehörde braucht es, um zwei gleiche Namen auseinanderzuhalten.
 
