@@ -36,7 +36,7 @@ test('Führungszeugnis-Brief: Schreiben für eine Person und für viele, Wortlau
 
   // The wording lives on its own tab now, with the rest of what holds for every letter.
   await page.goto('/fuehrungszeugnisse/einstellungen');
-  const text = page.getByLabel('Text');
+  const text = page.getByRole('textbox', { name: 'Text' });
   await expect(text).toHaveValue(/§ 30a Abs. 2 BZRG/);
   await text.fill('Wir bestätigen die Tätigkeit von {{name}}.');
   await expect(page.locator('main')).toContainText('Aufforderung nach § 30a Abs. 2 BZRG fehlt');
@@ -45,10 +45,10 @@ test('Führungszeugnis-Brief: Schreiben für eine Person und für viele, Wortlau
   await page.getByRole('button', { name: 'Text speichern' }).click();
 
   await page.reload();
-  await expect(page.getByLabel('Text')).toHaveValue('Wir bestätigen die Tätigkeit von {{name}}.');
+  await expect(page.getByRole('textbox', { name: 'Text' })).toHaveValue('Wir bestätigen die Tätigkeit von {{name}}.');
   await page.getByRole('button', { name: 'Auf Standard zurücksetzen' }).click();
   await page.reload();
-  await expect(page.getByLabel('Text')).toHaveValue(/Vorbemerkung 1.1.3/);
+  await expect(page.getByRole('textbox', { name: 'Text' })).toHaveValue(/Vorbemerkung 1.1.3/);
   await expect(page.getByRole('button', { name: 'Auf Standard zurücksetzen' })).toHaveCount(0);
 });
 
