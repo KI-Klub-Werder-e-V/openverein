@@ -68,9 +68,9 @@ export function MemberPoliceChecks({ memberId, canWrite }: { memberId: string; c
       {canWrite && writing && (
         <form className="inline-form" noValidate aria-label="Bestätigungsschreiben" onSubmit={(e) => {
           e.preventDefault();
-          const taetigkeit = new FormData(e.currentTarget).get('taetigkeit');
+          const f = new FormData(e.currentTarget);
           setError(undefined);
-          void downloadPdf(`/members/${memberId}/police-checks/letter.pdf`, { taetigkeit })
+          void downloadPdf(`/members/${memberId}/police-checks/letter.pdf`, { taetigkeit: f.get('taetigkeit'), signature: f.get('signature') === 'on' })
             .then(() => setWriting(false), (err: unknown) => setError(err instanceof ApiError ? err : undefined));
         }}>
           <p className="meta" style={{ margin: 0 }}>Das Schreiben fordert die Person nach § 30a Abs. 2 BZRG auf, ein erweitertes Führungszeugnis vorzulegen, und weist die ehrenamtliche Tätigkeit nach, damit das Zeugnis nichts kostet. Den Wortlaut änderst Du unter Führungszeugnisse.</p>
@@ -81,6 +81,7 @@ export function MemberPoliceChecks({ memberId, canWrite }: { memberId: string; c
             <p className="meta">So, wie es die Behörde lesen soll — nicht unbedingt Euer Gruppenname.</p>
             {error?.fieldError('taetigkeit') && <p className="error">{error.fieldError('taetigkeit')}</p>}
           </div>
+          {data.clubSignature && <label className="check"><input type="checkbox" name="signature" defaultChecked /> Hinterlegte Unterschrift einsetzen</label>}
           <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Schreiben erstellen</button><button type="button" className="btn btn-ghost" onClick={() => { setWriting(false); setError(undefined); }}>Abbrechen</button></div>
         </form>
       )}

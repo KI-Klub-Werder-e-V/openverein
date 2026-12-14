@@ -4,6 +4,7 @@ import { fill } from '../../shared/mail.ts';
 import { LETTER_TEMPLATE } from '../../shared/policeChecks.ts';
 import type { Db } from '../db.ts';
 import { Problem } from '../http/problem.ts';
+import { getBlob } from '../files/store.ts';
 import { personLines } from '../invoices/service.ts';
 import { fieldLine, INK, letterhead, mm, MUTED, type LetterheadOrg } from '../letterhead.ts';
 import { orgToday } from './query.ts';
@@ -16,6 +17,8 @@ export interface LetterOrg extends LetterheadOrg {
   exemption: string;
   /** The club's own wording, otherwise the default. */
   template: string;
+  /** The board's stored signature, printed above the line; null = the line stays blank to sign by hand. */
+  signature: Buffer | null;
   today: string;
 }
 
@@ -33,10 +36,13 @@ export interface LetterPerson {
 }
 
 /** The club as the letter needs it: letterhead, charitable status and the wording in force. */
-export async function letterOrg(db: Db, organizationId: string): Promise<LetterOrg> {
+export async function letterOrg(db: Db, organizationId: string, withSignature = true): Promise<LetterOrg> {
   const o = await db.selectFrom('organization')
-    .select(['name', 'street', 'postal_code', 'city', 'is_demo', 'exemption_kind', 'exemption_office', 'exemption_tax_number', 'exemption_date', 'police_check_letter_template'])
+    .select(['name', 'street', 'postal_code', 'city', 'is_demo', 'exemption_kind', 'exemption_office', 'exemption_tax_number', 'exemption_date', 'police_check_letter_template', 'signature_file_id'])
     .where('id', '=', organizationId).executeTakeFirstOrThrow();
+  const sig = withSignature && o.signature_file_id
+    ? await db.selectFrom('file').select('sha256').where('id', '=', o.signature_file_id).where('organization_id', '=', organizationId).executeTakeFirst()
+    : undefined;
   const notice = o.exemption_kind === 'feststellung' ? 'Feststellungsbescheid' : 'Freistellungsbescheid';
   const number = o.exemption_tax_number ? `, Steuernummer ${o.exemption_tax_number}` : '';
   return {
@@ -45,6 +51,7 @@ export async function letterOrg(db: Db, organizationId: string): Promise<LetterO
       ? `Der Verein verfolgt ausschließlich und unmittelbar gemeinnützige Zwecke; das hat das Finanzamt ${o.exemption_office} mit ${notice} vom ${formatDate(o.exemption_date)}${number} festgestellt.`
       : 'Der Verein verfolgt ausschließlich und unmittelbar gemeinnützige Zwecke.',
     template: o.police_check_letter_template ?? LETTER_TEMPLATE,
+    signature: sig ? await getBlob(sig.sha256) : null,
     today: await orgToday(db, organizationId),
   };
 }
@@ -104,6 +111,8 @@ export function renderLetter(org: LetterOrg, p: LetterPerson, taetigkeit: string
   const y = doc.y + mm(11);
   // Place and date are known, as on the donation receipt; only the signature is left to the board.
   fieldLine(doc, left, y, width * 0.46, 'Ort, Datum', [org.city, formatDate(org.today)].filter(Boolean).join(', '));
+  // The stored signature sits on the line, not above the caption, so it reads as a signed sheet.
+  if (org.signature) doc.image(org.signature, left + width * 0.56, y - mm(13), { fit: [width * 0.36, mm(12)], valign: 'bottom' });
   fieldLine(doc, left + width * 0.54, y, width * 0.46, 'Unterschrift des Vorstands, ggf. mit Vereinsstempel');
   // The second line explains itself: many offices want two signatures, one from the managing board.
   fieldLine(doc, left + width * 0.54, y + mm(14), width * 0.46, 'Zweite Unterschrift, wo die Behörde eine aus dem geschäftsführenden Vorstand verlangt');

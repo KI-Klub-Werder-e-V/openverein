@@ -36,6 +36,8 @@ export const memberPoliceChecks = z.object({
   requiredBy: z.array(z.string()),
   records: z.array(policeCheck),
   validYears: z.number().int(),
+  /** Whether the club has a stored signature, so the letter form can offer to print it. */
+  clubSignature: z.boolean(),
 });
 export type MemberPoliceChecks = z.infer<typeof memberPoliceChecks>;
 
@@ -112,4 +114,8 @@ export const activityOf = (requiredBy: string[]) =>
   requiredBy.length ? `Mitarbeit in der Gruppe ${requiredBy.join(', ')}` : 'ehrenamtliche Mitarbeit in der Kinder- und Jugendarbeit';
 
 /** The letter is written from the person, the club and this: nothing about it is stored. */
-export const letterInput = z.object({ taetigkeit: z.string().trim().min(1, 'Pflichtfeld.').max(300) });
+export const letterInput = z.object({
+  taetigkeit: z.string().trim().min(1, 'Pflichtfeld.').max(300),
+  /** false: leave the line blank to sign by hand, even though a signature is stored. */
+  signature: z.boolean().default(true),
+});

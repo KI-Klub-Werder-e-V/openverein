@@ -605,6 +605,12 @@ Den Knopf gibt es nur bei Personen, die in einer Gruppe mit Pflicht sind. Bei al
 
 Briefkopf, Anschriftenfeld, Datum, Überschrift und die Unterschriftenzeilen stehen fest; änderbar ist der Fließtext dazwischen.
 
+**Unterschrift hinterlegen:** Einstellungen → Verein → „Unterschrift“. Entweder ein Bild hochladen — am besten auf weißes Papier unterschreiben und abfotografieren — oder mit „Zeichnen“ direkt auf dem Bildschirm unterschreiben, mit Maus, Finger oder Stift. OpenVerein druckt sie dann auf die erste Unterschriftenzeile. Beim einzelnen Schreiben kannst Du mit „Hinterlegte Unterschrift einsetzen“ auch darauf verzichten und von Hand unterschreiben; bei der Sammelausgabe wird sie immer eingesetzt — dafür ist sie da.
+
+Die hinterlegte Unterschrift ist nicht öffentlich abrufbar: nur wer im Verein die Einstellungen sehen darf, bekommt das Bild zu Gesicht. Zum Ändern einfach ein neues Bild hochladen, zum Löschen „Entfernen“.
+
+**Reicht eine gedruckte Unterschrift?** Für dieses Schreiben schreibt das Gesetz überhaupt keine Form vor: § 30a Abs. 2 BZRG verlangt nur eine „schriftliche Aufforderung“. In der Praxis wollen Meldebehörden trotzdem etwas sehen, das nach Verein aussieht — Briefkopf, Unterschrift, oft einen Stempel. Fragt im Zweifel bei der Behörde nach, bei der Eure Leute das Zeugnis beantragen. Für den Antrag über [fuehrungszeugnis.bund.de](https://www.fuehrungszeugnis.bund.de/) wird das Schreiben hochgeladen; eine eingescannte oder gedruckte Unterschrift ist dort das Übliche.
+
 **Gespeichert wird nichts davon.** Im Protokoll steht nur, dass Schreiben erzeugt wurden und wie viele — nicht für wen. Das Schreiben selbst sagt ohnehin nichts über ein Zeugnis aus, sondern nur über die Tätigkeit.
 
 ### 10.4 Die Liste

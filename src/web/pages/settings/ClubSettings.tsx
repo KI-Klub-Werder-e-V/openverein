@@ -6,6 +6,7 @@ import { BRAND_INK, tooLight as isTooLight, PORTAL_FEATURE_DEFAULTS, PORTAL_FEAT
 import { INVOICE_TEXT_PLACEHOLDERS } from '../../../shared/invoices.ts';
 import { InlineEdit } from '../../components/InlineEdit.tsx';
 import { PaypalSettings } from './PaypalSettings.tsx';
+import { SignaturePad } from '../../components/SignaturePad.tsx';
 import { api, ApiError, uploadFile } from '../../lib/api.ts';
 import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES } from '../../../shared/profiles.ts';
 import { useTitle } from '../../lib/useTitle.ts';
@@ -42,6 +43,30 @@ export function ClubSettings({ me }: { me: Me }) {
       setLogoError(err instanceof ApiError ? (err.problem.detail ?? err.problem.title) : 'Das hat nicht geklappt.');
     }
   }
+  const [sigError, setSigError] = useState<string>();
+  const [drawing, setDrawing] = useState(false);
+  async function signature(change: () => Promise<Organization>) {
+    setSigError(undefined);
+    try {
+      qc.setQueryData(['organization'], await change());
+      setDrawing(false);
+    } catch (err) {
+      setSigError(err instanceof ApiError ? (err.problem.detail ?? err.problem.title) : 'Das hat nicht geklappt.');
+    }
+  }
+  function pickSignature(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    if (file.size > PROFILE_PHOTO_MAX) return setSigError('Das Bild ist größer als 2 MB.');
+    void signature(() => uploadFile<Organization>('/organization/signature', file, {}));
+  }
+  /** The pad gives a PNG data URL; it goes up as bytes, the same way an uploaded file does. */
+  async function drawnSignature(png: string) {
+    const blob = await (await fetch(png)).blob();
+    await signature(() => uploadFile<Organization>('/organization/signature', new File([blob], 'Unterschrift.png', { type: 'image/png' }), {}));
+  }
+
   function pickLogo(e: ChangeEvent<HTMLInputElement>) {
     const file = e.currentTarget.files?.[0];
     // Cleared, so choosing the same file again uploads again; cancelling the dialog changes nothing.
@@ -83,6 +108,32 @@ export function ClubSettings({ me }: { me: Me }) {
             </div>
             {logoError && <p className="field-error" role="alert">{logoError}</p>}
             <p className="meta">PNG, JPG oder WebP, höchstens 2 MB. Erscheint auf den Anmeldeseiten und im Mitgliederportal.</p>
+          </dd>
+          <dt>Unterschrift</dt>
+          <dd>
+            <div className="logo-row">
+              {/* The address carries the club's version, so a new signature replaces the old one in the browser. */}
+              {org.hasSignature && <img className="signature-preview" src={`/api/v1/organization/signature?v=${org.version}`} alt="Hinterlegte Unterschrift" />}
+              {canWrite && !drawing && (
+                <>
+                  <label className="btn">
+                    {org.hasSignature ? 'Andere hochladen' : 'Hochladen'}
+                    <input type="file" accept={PROFILE_PHOTO_TYPES.join(',')} className="sr-only" onChange={pickSignature} />
+                  </label>
+                  <button type="button" className="btn" onClick={() => { setDrawing(true); setSigError(undefined); }}>Zeichnen</button>
+                  {org.hasSignature && <button type="button" className="btn btn-ghost" onClick={() => void signature(() => api<Organization>('/organization/signature', { method: 'DELETE' }))}>Entfernen</button>}
+                </>
+              )}
+              {!org.hasSignature && !canWrite && '—'}
+            </div>
+            {drawing && (
+              <div style={{ maxWidth: '36rem' }}>
+                <SignaturePad label="Unterschrift" onChange={(png) => png && void drawnSignature(png)} />
+                <div className="actions-row"><button type="button" className="btn btn-ghost" onClick={() => setDrawing(false)}>Abbrechen</button></div>
+              </div>
+            )}
+            {sigError && <p className="field-error" role="alert">{sigError}</p>}
+            <p className="meta">Wird auf Schreiben des Vereins über die Unterschriftenzeile gedruckt, zum Beispiel auf dem Bestätigungsschreiben für das Führungszeugnis. Am besten auf weißem Papier unterschreiben und abfotografieren. Sie ist nicht öffentlich abrufbar.</p>
           </dd>
           <dt>Zeitzone</dt>
           <dd>{org.timeZone}</dd>

@@ -4,6 +4,7 @@ import { addDays, addMonthsKeepDay, todayIn } from '../src/shared/dates.ts';
 import { anonymise } from '../src/server/gdpr/service.ts';
 import { prunePoliceChecks } from '../src/server/members/policeChecks.ts';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { PNG } from './photos.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -204,6 +205,29 @@ describe('confirmation letter for the certificate', () => {
     expect(merged.status, JSON.stringify(merged.body).slice(0, 300)).toBe(200);
     expect(String(merged.body).slice(0, 5)).toBe('%PDF-');
     expect((await admin.get('/audit-events')).body.items.find((e: { action: string }) => e.action === 'police_check.letters_printed').diff).toEqual({ anzahl: [null, 2] });
+  });
+
+  it('prints the stored signature and leaves the line blank when asked to', async () => {
+    const { cookie, admin, youth } = await club();
+    const m = await trainer(admin, youth.id, 'Unterschrift');
+    expect((await admin.get(`/members/${m.id}/police-checks`)).body.clubSignature).toBe(false);
+
+    const up = await ctx.app.inject({ method: 'POST', url: '/api/v1/organization/signature', headers: { cookie, 'content-type': 'application/octet-stream' }, payload: PNG });
+    expect(up.statusCode, up.body.slice(0, 200)).toBe(200);
+    expect(up.json().hasSignature).toBe(true);
+    expect((await admin.get(`/members/${m.id}/police-checks`)).body.clubSignature).toBe(true);
+    // The image is readable for the club, never for the public: a signature anyone could fetch is one anyone could paste.
+    expect((await admin.get('/organization/signature')).status).toBe(200);
+
+    const withSig = await admin.post(`/members/${m.id}/police-checks/letter.pdf`, { taetigkeit: 'Betreuung' });
+    const without = await admin.post(`/members/${m.id}/police-checks/letter.pdf`, { taetigkeit: 'Betreuung', signature: false });
+    expect(withSig.status).toBe(200);
+    expect(without.status).toBe(200);
+    // The signed sheet carries the image, so it is the larger of the two.
+    expect(String(withSig.body).length).toBeGreaterThan(String(without.body).length);
+
+    expect((await admin.del('/organization/signature')).body).toMatchObject({ hasSignature: false });
+    expect((await admin.get('/organization/signature')).status).toBe(404);
   });
 
   it('is refused to roles without the proofs module', async () => {

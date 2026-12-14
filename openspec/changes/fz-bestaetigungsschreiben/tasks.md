@@ -23,3 +23,12 @@
 - [x] 4.2 Brief rendern und ansehen (Umbruch, Unterschriftenzeilen, eine Seite)
 - [ ] 4.3 e2e: Schreiben aus dem Mitglied, Sammel-PDF, Text ändern und zurücksetzen
 - [x] 4.4 Anleitung: Kapitel 2, Abschnitt 10.3
+
+## 5. Die hinterlegte Unterschrift
+
+- [x] 5.1 Migration `0140_club_signature.sql` und `organization.signature_file_id`
+- [x] 5.2 `POST`/`DELETE`/`GET /organization/signature`, nicht öffentlich, in der Demo gesperrt
+- [x] 5.3 Einstellungen → Verein: hochladen oder auf dem Schirm zeichnen, Vorschau, entfernen
+- [x] 5.4 Brief druckt die Unterschrift auf die Linie; Haken „Hinterlegte Unterschrift einsetzen“
+- [x] 5.5 Test über Hochladen, beide Briefe und das Entfernen
+- [x] 5.6 Anleitung: Abschnitt über die Unterschrift

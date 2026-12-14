@@ -47,3 +47,39 @@ test('Führungszeugnis-Brief: Schreiben für eine Person und für viele, Wortlau
   await expect(sheet.getByLabel('Text')).toHaveValue(/Vorbemerkung 1.1.3/);
   await expect(sheet.getByRole('button', { name: 'Auf Standard zurücksetzen' })).toHaveCount(0);
 });
+
+test('Führungszeugnis-Brief: Unterschrift auf dem Schirm zeichnen und wieder entfernen', async ({ page }) => {
+  await signIn(page);
+  const h = () => ({ 'idempotency-key': randomUUID() });
+  const code = `U${Date.now().toString(36).slice(-6)}`;
+  const g = await (await page.request.post('/api/v1/groups', { headers: h(), data: { name: `Hütte ${code}`, shortCode: code, requiresPoliceCheck: true } })).json();
+  const m = await (await page.request.post('/api/v1/members', { headers: h(), data: { firstName: 'Udo', lastName: `Unterschrift${code}`, joinDate: '2024-01-01', birthDate: '1979-04-11', street: 'Bergweg 9', postalCode: '14548', city: 'Schwielowsee' } })).json();
+  await page.request.post('/api/v1/group-memberships', { headers: h(), data: { memberId: m.id, groupId: g.id, validFrom: '2024-01-01' } });
+
+  await page.goto('/einstellungen');
+  await expect(page.getByRole('heading', { name: 'Verein' })).toBeVisible();
+  await page.getByRole('button', { name: 'Zeichnen' }).click();
+  // Sign the way a person would: press, draw a line, let go. The pad reports the PNG on release.
+  const pad = page.locator('canvas');
+  const box = (await pad.boundingBox())!;
+  await page.mouse.move(box.x + 20, box.y + box.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(box.x + 20 + i * ((box.width - 40) / 8), box.y + box.height / 2 + (i % 2 ? -14 : 14));
+  await page.mouse.up();
+  await expect(page.getByRole('img', { name: 'Hinterlegte Unterschrift' })).toBeVisible();
+
+  // The letter now offers to use it, and still comes down when it is not wanted.
+  await page.goto(`/mitglieder/${m.id}`);
+  await page.getByRole('button', { name: 'Bestätigungsschreiben' }).click();
+  const form = page.getByRole('form', { name: 'Bestätigungsschreiben' });
+  const use = form.getByLabel('Hinterlegte Unterschrift einsetzen');
+  await expect(use).toBeChecked();
+  await use.uncheck();
+  const dl = page.waitForEvent('download');
+  await form.getByRole('button', { name: 'Schreiben erstellen' }).click();
+  expect((await dl).suggestedFilename()).toBe('Bestaetigung-Fuehrungszeugnis.pdf');
+
+  await page.goto('/einstellungen');
+  await page.getByRole('button', { name: 'Entfernen' }).click();
+  await expect(page.getByRole('img', { name: 'Hinterlegte Unterschrift' })).toHaveCount(0);
+});

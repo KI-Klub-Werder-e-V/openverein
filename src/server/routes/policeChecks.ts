@@ -41,7 +41,8 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
   async function forMember(actor: Actor, personId: string, today: string) {
     const [row] = await policeCheckRows(db, actor.organizationId, today, { scope: null, personId });
     const list = await records(actor.organizationId, personId);
-    return { status: row?.status ?? checkStatus(false, null, today), requiredBy: row?.requiredBy ?? [], records: list, validYears: await validYears(actor.organizationId) };
+    const org = await db.selectFrom('organization').select('signature_file_id').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
+    return { status: row?.status ?? checkStatus(false, null, today), requiredBy: row?.requiredBy ?? [], records: list, validYears: await validYears(actor.organizationId), clubSignature: org.signature_file_id !== null };
   }
 
   app.get('/police-checks', { schema: { tags, summary: 'Erweiterte Führungszeugnisse (§ 72a SGB VIII): alle, die eines brauchen oder eines vorgelegt haben, mit Status', querystring: z.object({ status: z.enum(CHECK_STATUSES).optional() }), response: { 200: z.array(policeCheckRow) } } }, async (req) => {
@@ -119,7 +120,7 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/members/:id/police-checks/letter.pdf', { schema: { tags, summary: 'Bestätigungsschreiben für ein Mitglied: Aufforderung nach § 30a Abs. 2 BZRG und Nachweis für die Gebührenbefreiung', params: idParam, body: letterInput } }, async (req, reply) => {
     const actor = requireActor(req);
     await memberFor(actor, req.params.id, 'write');
-    const [org, people] = await Promise.all([letterOrg(db, actor.organizationId), letterPeople(db, actor.organizationId, [req.params.id])]);
+    const [org, people] = await Promise.all([letterOrg(db, actor.organizationId, req.body.signature), letterPeople(db, actor.organizationId, [req.params.id])]);
     const person = people[0];
     if (!person) throw notFound('Mitglied');
     const pdf = await renderLetter(org, person, req.body.taetigkeit);

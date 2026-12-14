@@ -60,3 +60,22 @@ The system SHALL audit writing letters as `police_check.letters_printed` with th
 
 - **WHEN** letters for two members are written
 - **THEN** the audit event holds the count 2 and no name
+
+### Requirement: The club's stored signature
+
+The system SHALL keep one signature image for the club in `organization.signature_file_id` and SHALL print it above the first signature line of the confirmation letter. It SHALL require `settings: write` to store or remove it and `settings: read` to read it back, and SHALL NOT offer it publicly, unlike the logo. The letter SHALL be writable without it, so a board can still sign by hand.
+
+#### Scenario: Storing and printing
+
+- **WHEN** a user with `settings: write` uploads a PNG, JPG or WebP to `POST /organization/signature`
+- **THEN** the club reports `hasSignature` true, and a letter written afterwards carries the image on the signature line
+
+#### Scenario: Signing by hand anyway
+
+- **WHEN** a letter is asked for with `signature: false`
+- **THEN** the line stays blank, even though a signature is stored
+
+#### Scenario: Not for anyone
+
+- **WHEN** someone without a session asks for `GET /organization/signature`
+- **THEN** the system refuses, since a signature anyone could fetch is a signature anyone could paste
