@@ -161,7 +161,7 @@ Ein Mitglied kann nur in einem Haushalt sein.
 
 Unter „Haushalte“ steht der Abschnitt **„Mögliche Haushalte“**. Dort stehen aktive Mitglieder, die per Lastschrift von **demselben Konto** zahlen und noch in keinem Haushalt sind — meist eine Familie. Zu jeder Gruppe siehst Du, auf wen das Konto läuft und auf welche vier Ziffern die IBAN endet. Die ganze IBAN steht dort nicht.
 
-- **„Haushalt anlegen“**: legt den Haushalt mit allen Genannten an, mit dem Kontoinhaber als zahlender Person, und öffnet ihn gleich. Namen und Rabatt kannst Du dort ändern.
+- **„Zusammenfassen“**: legt den Haushalt mit allen Genannten an, mit dem Kontoinhaber als zahlender Person, und öffnet ihn gleich. Den Namen bildet OpenVerein aus dem Kontoinhaber („Familie Becker“); Name und Rabatt lassen sich dort ändern.
 - **„Nicht zusammen“**: lässt die Gruppe verschwinden. Kommt später ein weiteres Mitglied auf dasselbe Konto, fragt OpenVerein noch einmal — es ist dann eine andere Gruppe.
 
 Zugeordnet wird nie von selbst: Ein Konto können sich auch Leute teilen, die keine Familie sind, etwa eine Betreuerin, die für ein Kind zahlt.
