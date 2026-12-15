@@ -140,6 +140,7 @@ describe('household suggestions', () => {
     expect(s.memberIds.sort()).toEqual([mum.id, kid1.id, kid2.id].sort());
     expect(s.accountHolder).toBe('Mara Konto');
     expect(s.ibanLast4).toBe('2051');
+    expect(s.household).toBeNull();
     // The full IBAN has no business in a suggestion list.
     expect(JSON.stringify(s)).not.toContain(IBAN);
     expect(s.members.filter((m: { isAccountHolder: boolean }) => m.isAccountHolder).map((m: { memberId: string }) => m.memberId)).toEqual([mum.id]);
@@ -156,13 +157,32 @@ describe('household suggestions', () => {
     expect(after.members.filter((m: { isAccountHolder: boolean }) => m.isAccountHolder)).toHaveLength(1);
   });
 
-  it('leaves out members who already have a household, and drops the group below two', async () => {
+  it('points at the household the account already has, instead of a second one beside it', async () => {
     const mum = await withMandate('Mara', IBAN, 'Mara Konto');
-    await withMandate('Kim', IBAN, 'Mara Konto');
-    expect((await admin.get('/households/suggestions')).body).toHaveLength(1);
-    const hh = await admin.post('/households', { name: 'Familie', payerPersonId: mum.personId, memberIds: [mum.id] });
+    const kid = await withMandate('Kim', IBAN, 'Mara Konto');
+    const hh = await admin.post('/households', { name: 'Familie Konto', payerPersonId: mum.personId, memberIds: [mum.id] });
     expect(hh.status, JSON.stringify(hh.body)).toBe(201);
-    // Only Kim is left without a household: one member is no household.
+    const [s] = (await admin.get('/households/suggestions')).body;
+    expect(s.household).toMatchObject({ id: hh.body.id, name: 'Familie Konto', memberIds: [mum.id] });
+    // Nachzutragen ist nur Kim; Mara steht zur Begründung dabei.
+    expect(s.members.filter((m: { inHousehold: boolean }) => !m.inHousehold).map((m: { memberId: string }) => m.memberId)).toEqual([kid.id]);
+    expect(s.memberIds.sort()).toEqual([mum.id, kid.id].sort());
+  });
+
+  it('stays quiet when everyone on the account is already in that household', async () => {
+    const mum = await withMandate('Mara', IBAN, 'Mara Konto');
+    const kid = await withMandate('Kim', IBAN, 'Mara Konto');
+    expect((await admin.post('/households', { name: 'Familie Konto', payerPersonId: mum.personId, memberIds: [mum.id, kid.id] })).status).toBe(201);
+    expect((await admin.get('/households/suggestions')).body).toEqual([]);
+  });
+
+  it('stays quiet when the account leads into two different households', async () => {
+    const a = await withMandate('Mara', IBAN, 'Mara Konto');
+    const b = await withMandate('Kim', IBAN, 'Mara Konto');
+    await withMandate('Kai', IBAN, 'Mara Konto');
+    expect((await admin.post('/households', { name: 'Haushalt A', payerPersonId: a.personId, memberIds: [a.id] })).status).toBe(201);
+    expect((await admin.post('/households', { name: 'Haushalt B', payerPersonId: b.personId, memberIds: [b.id] })).status).toBe(201);
+    // Wohin Kai gehört, ist nicht zu entscheiden: lieber schweigen als raten.
     expect((await admin.get('/households/suggestions')).body).toEqual([]);
   });
 

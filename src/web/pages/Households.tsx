@@ -113,21 +113,32 @@ function Suggestions({ onCreated }: { onCreated: (id: string) => void }) {
           const holder = s.members.find((m) => m.isAccountHolder) ?? s.members[0]!;
           // „Familie Becker“ from the holder's last word; renaming is one click away in the household itself.
           const name = `Familie ${s.accountHolder.replace(/,.*$/, '').trim().split(/\s+/).pop() ?? ''}`.trim();
-          const who = s.members.map((m) => m.name).join(', ');
+          // Genannt werden die, die dazukommen: Beim Nachtragen stehen die übrigen schon im Haushalt.
+          const neue = s.members.filter((m) => !m.inHousehold);
+          const who = neue.map((m) => m.name).join(', ');
           return (
             <li key={key} style={{ gridTemplateColumns: '1fr auto' }}>
               <div>
                 <strong>{who}</strong>
-                <span className="meta">Konto von {s.accountHolder} · IBAN endet auf {s.ibanLast4} · {s.members.length} Mitglieder</span>
+                <span className="meta">Konto von {s.accountHolder} · IBAN endet auf {s.ibanLast4} · {s.household ? `${s.household.name} besteht schon` : `${s.members.length} Mitglieder`}</span>
               </div>
               <div className="actions-inline">
                 {/* Not „Haushalt anlegen“: the page's own button is called that, and one name for two different
                     things leaves anyone listening rather than looking unable to tell them apart. Each row says
                     whom it is about, because several suggestions stand below one another. */}
-                <button className="btn btn-primary" disabled={busy === key} aria-label={`${who} als Haushalt zusammenfassen`} onClick={() => void act(key, async () => {
-                  const h = await api<Household>('/households', { method: 'POST', body: { name, payerPersonId: holder.personId, memberIds: s.memberIds } });
-                  onCreated(h.id);
-                })}>Zusammenfassen</button>
+                {s.household ? (
+                  <button className="btn btn-primary" disabled={busy === key} aria-label={`${who} zu ${s.household.name} hinzufügen`} onClick={() => void act(key, async () => {
+                    const hh = s.household!;
+                    // Geändert wird mit der ganzen Mitgliederliste, also stehen die vorhandenen mit darin.
+                    await api(`/households/${hh.id}`, { method: 'PATCH', body: { memberIds: [...new Set([...hh.memberIds, ...neue.map((m) => m.memberId)])] } });
+                    onCreated(hh.id);
+                  })}>Zu {s.household.name} hinzufügen</button>
+                ) : (
+                  <button className="btn btn-primary" disabled={busy === key} aria-label={`${who} als Haushalt zusammenfassen`} onClick={() => void act(key, async () => {
+                    const h = await api<Household>('/households', { method: 'POST', body: { name, payerPersonId: holder.personId, memberIds: s.memberIds } });
+                    onCreated(h.id);
+                  })}>Zusammenfassen</button>
+                )}
                 <button className="btn btn-ghost" disabled={busy === key} aria-label={`${who} nicht zusammen`} onClick={() => void act(key, () => api('/households/suggestions/dismiss', { method: 'POST', body: { memberIds: s.memberIds } }))}>Nicht zusammen</button>
               </div>
             </li>

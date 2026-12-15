@@ -163,7 +163,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     return reply.status(204).send();
   });
 
-  app.get('/households/suggestions', { schema: { tags, summary: 'Mögliche Haushalte: Mitglieder ohne Haushalt, die per Lastschrift von demselben Konto zahlen', response: { 200: z.array(householdSuggestion) } } }, async (req) => {
+  app.get('/households/suggestions', { schema: { tags, summary: 'Mögliche Haushalte: Mitglieder, die per Lastschrift von demselben Konto zahlen — als neuer Haushalt oder als Nachtrag zu einem bestehenden', response: { 200: z.array(householdSuggestion) } } }, async (req) => {
     const actor = requireActor(req);
     requireSuggestionSight(actor);
     // Anonymisierte Personen können hier nicht auftauchen: die Anonymisierung ersetzt den
@@ -176,7 +176,6 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       .where('sepa_mandate.organization_id', '=', actor.organizationId)
       .where('sepa_mandate.status', '=', 'active')
       .where('member.status', '=', 'active')
-      .where('member.household_id', 'is', null)
       .groupBy('sepa_mandate.iban_hash')
       .having((eb) => eb(eb.fn.count('member.id').distinct(), '>=', 2))
       .execute();
@@ -188,13 +187,29 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       .selectFrom('member')
       .innerJoin('person', 'person.id', 'member.person_id')
       .innerJoin('sepa_mandate', (j) => j.onRef('sepa_mandate.person_id', '=', 'member.person_id').onRef('sepa_mandate.organization_id', '=', 'member.organization_id').on('sepa_mandate.status', '=', 'active'))
-      .select(['member.id', 'member.membership_number', 'person.id as person_id', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'sepa_mandate.iban_hash', 'sepa_mandate.iban_last4', 'sepa_mandate.account_holder'])
+      .select(['member.id', 'member.household_id', 'member.membership_number', 'person.id as person_id', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'sepa_mandate.iban_hash', 'sepa_mandate.iban_last4', 'sepa_mandate.account_holder'])
       .where('member.organization_id', '=', actor.organizationId)
       .where('member.id', 'in', live.flatMap((g) => g.member_ids))
       .execute();
     const byId = new Map(rows.map((r) => [r.id, r]));
-    return live.map((g) => {
+    /**
+     * Ein Konto, auf das schon ein Haushalt lautet, bekommt die fehlenden Mitglieder nachgetragen statt
+     * einen zweiten Haushalt daneben. Lauten die Mitglieder eines Kontos auf zwei verschiedene Haushalte,
+     * ist nicht zu entscheiden, wohin die Übrigen gehören: dann schweigt der Vorschlag lieber.
+     */
+    const found = live.flatMap((g) => {
       const own = g.member_ids.flatMap((id) => byId.get(id) ?? []);
+      const houses = [...new Set(own.map((m) => m.household_id).filter((h) => h !== null))];
+      const nachzutragen = own.filter((m) => m.household_id === null);
+      return houses.length > 1 || !nachzutragen.length ? [] : [{ g, own, householdId: houses[0] ?? null }];
+    });
+    if (!found.length) return [];
+    const houses = found.map((f) => f.householdId).filter((h) => h !== null);
+    const names = new Map((houses.length ? await db.selectFrom('household').select(['id', 'name']).where('organization_id', '=', actor.organizationId).where('id', 'in', houses).execute() : []).map((h) => [h.id, h.name]));
+    // Zum Nachtragen braucht die Oberfläche den vollen Mitgliederstand des Haushalts: Geändert wird er
+    // mit der ganzen Liste, und darin können Mitglieder ohne Mandat stehen, die hier nicht auftauchen.
+    const houseMembers = houses.length ? await db.selectFrom('member').select(['id', 'household_id']).where('organization_id', '=', actor.organizationId).where('household_id', 'in', houses).execute() : [];
+    return found.map(({ g, own, householdId }) => {
       // Auf dasselbe Konto können Mandate mit verschieden getippten Inhabern lauten
       // („Mara Konto“, „M. Konto“). Wer zur Gruppe gehört, gewinnt; sonst der häufigste
       // Wortlaut, und bei Gleichstand der alphabetisch erste — nur nicht der zufällig erste.
@@ -206,6 +221,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         memberIds: g.member_ids,
         accountHolder: holder,
         ibanLast4: own[0]?.iban_last4 ?? '',
+        household: householdId === null ? null : { id: householdId, name: names.get(householdId) ?? '', memberIds: houseMembers.filter((m) => m.household_id === householdId).map((m) => m.id) },
         members: own.map((m) => ({
           memberId: m.id,
           personId: m.person_id,
@@ -213,6 +229,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           membershipNumber: m.membership_number,
           // Compared loosely: holders are typed by hand, so „Max Mustermann“ and „Mustermann, Max“ are the same person.
           isAccountHolder: sameName(nameOf(m), holder),
+          inHousehold: m.household_id !== null,
         })),
       };
     });

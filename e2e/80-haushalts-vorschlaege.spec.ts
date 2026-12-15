@@ -27,4 +27,19 @@ test('Haushalte: Vorschlag aus geteiltem Konto wird zum Haushalt', async ({ page
   const detail = page.getByRole('dialog', { name: `Familie Vorschlag${code}` });
   await expect(detail).toContainText(`Es zahlt Vera Vorschlag${code}`);
   await expect(detail).toContainText(`Vito Vorschlag${code}`);
+  await page.keyboard.press('Escape');
+
+  // Zieht später ein Geschwisterkind auf dasselbe Konto nach, gehört es in den bestehenden Haushalt
+  // und nicht in einen zweiten daneben.
+  const spaet = await (await page.request.post('/api/v1/members', { data: { firstName: 'Vicky', lastName: `Vorschlag${code}`, joinDate: '2024-01-01' } })).json();
+  await page.request.patch(`/api/v1/members/${spaet.id}/payment-method`, { data: { paymentMethod: 'direct_debit' } });
+  expect((await page.request.post(`/api/v1/members/${spaet.id}/mandates`, { data: { signedOn: '2024-02-01', accountHolder: `Vera Vorschlag${code}`, iban } })).status()).toBe(201);
+
+  await page.reload();
+  await expect(section).toContainText(`Familie Vorschlag${code} besteht schon`);
+  await section.getByRole('button', { name: `Vicky Vorschlag${code} zu Familie Vorschlag${code} hinzufügen` }).click();
+  await expect(detail).toContainText(`Vicky Vorschlag${code}`);
+  // Die beiden vorhandenen bleiben drin, das Nachtragen schickt die ganze Liste.
+  await expect(detail).toContainText(`Vito Vorschlag${code}`);
+  await expect(detail).toContainText(`Es zahlt Vera Vorschlag${code}`);
 });

@@ -159,14 +159,17 @@ Ein Mitglied kann nur in einem Haushalt sein.
 
 ### Mögliche Haushalte finden
 
-Unter „Haushalte“ steht der Abschnitt **„Mögliche Haushalte“**. Dort stehen aktive Mitglieder, die per Lastschrift von **demselben Konto** zahlen und noch in keinem Haushalt sind — meist eine Familie. Zu jeder Gruppe siehst Du, auf wen das Konto läuft und auf welche vier Ziffern die IBAN endet. Die ganze IBAN steht dort nicht.
+Unter „Haushalte“ steht der Abschnitt **„Mögliche Haushalte“**. Dort stehen aktive Mitglieder, die per Lastschrift von **demselben Konto** zahlen — meist eine Familie. Zu jeder Gruppe siehst Du, auf wen das Konto läuft und auf welche vier Ziffern die IBAN endet. Die ganze IBAN steht dort nicht.
 
 - **„Zusammenfassen“**: legt den Haushalt mit allen Genannten an, mit dem Kontoinhaber als zahlender Person, und öffnet ihn gleich. Den Namen bildet OpenVerein aus dem Kontoinhaber („Familie Becker“); Name und Rabatt lassen sich dort ändern.
+- **„Zu Familie … hinzufügen“**: steht da, wenn auf das Konto schon ein Haushalt lautet. Dann wird nicht ein zweiter danebengestellt, sondern die fehlenden Mitglieder werden nachgetragen — das ist der Fall, wenn ein Geschwisterkind später dazukommt. Genannt sind die, die dazukommen; der Haushalt steht als Begründung dabei.
 - **„Nicht zusammen“**: lässt die Gruppe verschwinden. Kommt später ein weiteres Mitglied auf dasselbe Konto, fragt OpenVerein noch einmal — es ist dann eine andere Gruppe.
 
 Zugeordnet wird nie von selbst: Ein Konto können sich auch Leute teilen, die keine Familie sind, etwa eine Betreuerin, die für ein Kind zahlt.
 
-Der Abschnitt erscheint nur, wenn es etwas vorzuschlagen gibt, und nur mit Schreibrecht für Mitglieder. Rollen, denen die IBAN verborgen ist, sehen ihn nicht — schon die Treffer würden verraten, wer von welchem Konto zahlt. Wer überweist, taucht hier nicht auf; dann hilft nur die Suche von Hand.
+Führen die Mitglieder eines Kontos in **zwei verschiedene** Haushalte, schweigt der Vorschlag: Wohin die Übrigen gehören, ist dann nicht zu entscheiden.
+
+Der Abschnitt erscheint nur, wenn es etwas vorzuschlagen gibt, und nur mit Schreibrecht für Mitglieder. Zu sehen bekommt ihn, wer die IBAN auch sonst sehen darf: SEPA-Leserecht für den ganzen Verein, die IBAN nicht gesperrt und ein eingerichteter zweiter Faktor. Schon die Treffer würden sonst verraten, wer von welchem Konto zahlt. Wer überweist, taucht hier nicht auf; dann hilft nur die Suche von Hand.
 
 ### Familienrabatt festlegen
 
