@@ -1,6 +1,12 @@
-## MODIFIED Requirements
+## REMOVED Requirements
 
 ### Requirement: Öffentliche Demo im Aussehen von OpenVerein
+**Reason**: Die Demo sperrte Farben und Logo; Besucher:innen sollen sie ausprobieren können (Tim, 15.12.2026).
+**Migration**: Ersetzt durch „Öffentliche Demo: Anmeldeseiten im Aussehen von OpenVerein“.
+
+## ADDED Requirements
+
+### Requirement: Öffentliche Demo: Anmeldeseiten im Aussehen von OpenVerein
 Im Demo-Modus MUSS (SHALL) das System auf den Anmeldeseiten und im Mitgliederportal OpenVereins eigenes Aussehen zeigen (Name „OpenVerein“, Standardfarben, kein Logo) und Änderungen am Portalnamen ablehnen. Vereinsfarben und Logo DÜRFEN in der Demo geändert werden; die Verwaltung MUSS sie dann zeigen. Das Logo der Demo DARF nur an angemeldete Besucher:innen ausgeliefert werden; alle anderen Uploads bleiben in der Demo gesperrt. Die Anmeldeseite des Mitgliederportals MUSS (SHALL) im Demo-Modus die E-Mail-Adresse eines Demo-Mitglieds eintragen.
 
 #### Scenario: Anmeldeseite der Demo
@@ -14,8 +20,6 @@ Im Demo-Modus MUSS (SHALL) das System auf den Anmeldeseiten und im Mitgliederpor
 #### Scenario: Als Mitglied in die Demo
 - **WHEN** eine Besucher:in die Anmeldeseite des Mitgliederportals der Demo öffnet
 - **THEN** ist die Adresse eines Demo-Mitglieds eingetragen, und nach „Code schicken“ steht der Code im Feld
-
-## ADDED Requirements
 
 ### Requirement: Freie Vereinsfarben mit Hinweis
 Das System MUSS (SHALL) jede Vereinsfarbe im Format `#rrggbb` annehmen. Erreicht die Schrift, die OpenVerein auf die Farbe setzt, weniger als 4,5:1 Kontrast, MUSS die Einstellung darauf hinweisen, DARF das Speichern aber NICHT verhindern. Die Einstellungen MÜSSEN das aktuelle Logo aus den Vereinsdaten zeigen, unabhängig vom Aussehen der Anmeldeseiten.
