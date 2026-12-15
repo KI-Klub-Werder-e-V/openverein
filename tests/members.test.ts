@@ -83,6 +83,15 @@ describe('members', () => {
     expect(logged.diff).toEqual({ exit_reason: [null, 'Umzug'] });
     expect((await admin.patch(`/members/${m.id}`, { exitReason: 'x'.repeat(201) })).status).toBe(400);
     expect((await admin.patch(`/members/${m.id}`, { exitReason: '' })).body.exitReason).toBeNull();
+    // Unchanged: no version bump, no empty entry in the log.
+    const entries = async () => (await ctx.db.selectFrom('audit_event').select('id').where('entity_id', '=', m.id).where('action', '=', 'member.updated').execute()).length;
+    const count = await entries();
+    expect((await admin.patch(`/members/${m.id}`, { exitReason: ' ' })).status).toBe(200);
+    expect(await entries()).toBe(count);
+    // An erased person is not filled in again.
+    const { person_id } = await ctx.db.selectFrom('member').select('person_id').where('id', '=', m.id).executeTakeFirstOrThrow();
+    await ctx.db.updateTable('person').set({ anonymised_at: new Date() }).where('id', '=', person_id).execute();
+    expect((await admin.patch(`/members/${m.id}`, { exitReason: 'Umzug' })).body.type).toContain('anonymised');
   });
 
   it('warns when the exit date breaks the notice rule', async () => {
