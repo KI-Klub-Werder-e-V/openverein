@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { sql } from 'kysely';
 import { z } from 'zod';
-import { household, householdInput, householdRuleInput } from '../../shared/households.ts';
+import { household, householdInput, householdRuleInput, householdSuggestion } from '../../shared/households.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
@@ -13,6 +14,12 @@ import { patchOf } from '../../shared/patch.ts';
 
 const tags = ['members'];
 const idParam = z.object({ id: z.uuid() });
+/** „Mustermann, Max“ und „Max Mustermann“ sind derselbe Kontoinhaber: Wortmengen vergleichen, nicht Zeichenketten. */
+const sameName = (a: string, b: string) => {
+  const words = (s: string) => new Set(s.toLowerCase().replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean));
+  const [x, y] = [words(a), words(b)];
+  return x.size > 0 && x.size === y.size && [...x].every((w) => y.has(w));
+};
 const nameOf = (p: { kind: string; first_name: string | null; last_name: string | null; company_name: string | null }) => (p.kind === 'organisation' ? (p.company_name ?? '') : [p.first_name, p.last_name].filter(Boolean).join(' '));
 
 export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -137,6 +144,77 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       await tx.updateTable('member').set({ household_id: null, updated_at: new Date() }).where('household_id', '=', h.id).execute();
       await tx.deleteFrom('household').where('id', '=', h.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'household.deleted', entityType: 'household', entityId: h.id, diff: { name: [h.name, null] } });
+    });
+    return reply.status(204).send();
+  });
+
+  app.get('/households/suggestions', { schema: { tags, summary: 'Mögliche Haushalte: Mitglieder ohne Haushalt, die per Lastschrift von demselben Konto zahlen', response: { 200: z.array(householdSuggestion) } } }, async (req) => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'members', 'read');
+    // Like the duplicate search: the hits themselves would give away who pays from whose account.
+    if (restrictedFields(actor).has('iban')) throw new Problem(403, 'forbidden', 'Die Haushalts-Vorschläge brauchen Einblick in die IBAN.', 'Sie gruppieren nach Bankverbindung; schon die Treffer würden verraten, was Deine Rolle nicht sieht.', { permission: 'fields' });
+    // Anonymisierte Personen können hier nicht auftauchen: die Anonymisierung ersetzt den
+    // iban_hash durch Zufall (gdpr/service.ts), ein geteilter Hash ist danach unmöglich.
+    // Vorgeschlagen werden nur aktive Mitgliedschaften, wie bei der Dublettensuche.
+    const groups = await db
+      .selectFrom('sepa_mandate')
+      .innerJoin('member', (j) => j.onRef('member.person_id', '=', 'sepa_mandate.person_id').onRef('member.organization_id', '=', 'sepa_mandate.organization_id'))
+      .select(({ fn, ref }) => ['sepa_mandate.iban_hash', fn.agg<string[]>('array_agg', [sql`${ref('member.id')} order by ${ref('member.id')}`]).as('member_ids')])
+      .where('sepa_mandate.organization_id', '=', actor.organizationId)
+      .where('sepa_mandate.status', '=', 'active')
+      .where('member.status', '=', 'active')
+      .where('member.household_id', 'is', null)
+      .groupBy('sepa_mandate.iban_hash')
+      .having((eb) => eb(eb.fn.count('member.id').distinct(), '>=', 2))
+      .execute();
+    if (!groups.length) return [];
+    const dismissed = new Set((await db.selectFrom('household_suggestion_dismissal').select('member_ids').where('organization_id', '=', actor.organizationId).execute()).map((d) => d.member_ids.join(',')));
+    const live = groups.filter((g) => !dismissed.has(g.member_ids.join(',')));
+    if (!live.length) return [];
+    const rows = await db
+      .selectFrom('member')
+      .innerJoin('person', 'person.id', 'member.person_id')
+      .innerJoin('sepa_mandate', (j) => j.onRef('sepa_mandate.person_id', '=', 'member.person_id').onRef('sepa_mandate.organization_id', '=', 'member.organization_id').on('sepa_mandate.status', '=', 'active'))
+      .select(['member.id', 'member.membership_number', 'person.id as person_id', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'sepa_mandate.iban_hash', 'sepa_mandate.iban_last4', 'sepa_mandate.account_holder'])
+      .where('member.organization_id', '=', actor.organizationId)
+      .where('member.id', 'in', live.flatMap((g) => g.member_ids))
+      .execute();
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return live.map((g) => {
+      const own = g.member_ids.flatMap((id) => byId.get(id) ?? []);
+      // Auf dasselbe Konto können Mandate mit verschieden getippten Inhabern lauten
+      // („Mara Konto“, „M. Konto“). Wer zur Gruppe gehört, gewinnt; sonst der häufigste
+      // Wortlaut, und bei Gleichstand der alphabetisch erste — nur nicht der zufällig erste.
+      const holders = own.map((m) => m.account_holder);
+      const holder = holders.find((h) => own.some((m) => sameName(nameOf(m), h)))
+        ?? [...new Set(holders)].sort((a, b) => holders.filter((h) => h === b).length - holders.filter((h) => h === a).length || a.localeCompare(b, 'de'))[0]
+        ?? '';
+      return {
+        memberIds: g.member_ids,
+        accountHolder: holder,
+        ibanLast4: own[0]?.iban_last4 ?? '',
+        members: own.map((m) => ({
+          memberId: m.id,
+          personId: m.person_id,
+          name: nameOf(m),
+          membershipNumber: m.membership_number,
+          // Compared loosely: holders are typed by hand, so „Max Mustermann“ and „Mustermann, Max“ are the same person.
+          isAccountHolder: sameName(nameOf(m), holder),
+        })),
+      };
+    });
+  });
+
+  app.post('/households/suggestions/dismiss', { schema: { tags, summary: 'Vorschlag ablehnen: „kein gemeinsamer Haushalt“', body: z.object({ memberIds: z.array(z.uuid()).min(2).max(50) }) } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'members', 'write');
+    const ids = [...new Set(req.body.memberIds)].sort();
+    if (ids.length < 2) throw new Problem(400, 'validation', 'Mindestens zwei verschiedene Mitglieder angeben.');
+    await db.transaction().execute(async (tx) => {
+      const found = await tx.selectFrom('member').select('id').where('organization_id', '=', actor.organizationId).where('id', 'in', ids).execute();
+      if (found.length !== ids.length) throw notFound('Mitglied');
+      await tx.insertInto('household_suggestion_dismissal').values({ organization_id: actor.organizationId, member_ids: ids, dismissed_by: actor.userId }).onConflict((oc) => oc.doNothing()).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'household.suggestion_dismissed', entityType: 'member', entityId: ids[0], diff: { members: [null, ids.join(', ')] } });
     });
     return reply.status(204).send();
   });

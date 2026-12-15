@@ -1187,6 +1187,7 @@ export interface Database {
   idempotency_key: IdempotencyKeyTable;
   invoice_einvoice: InvoiceEinvoiceTable;
   duplicate_dismissal: DuplicateDismissalTable;
+  household_suggestion_dismissal: HouseholdSuggestionDismissalTable;
   saved_view: SavedViewTable;
   household: HouseholdTable;
   household_rule: HouseholdRuleTable;
@@ -1563,6 +1564,14 @@ export interface DuplicateDismissalTable {
   organization_id: string;
   person_a: string;
   person_b: string;
+  dismissed_by: string | null;
+  dismissed_at: Generated<Date>;
+}
+
+export interface HouseholdSuggestionDismissalTable {
+  organization_id: string;
+  /** Sortierte Mitglieds-IDs der abgelehnten Gruppe. */
+  member_ids: string[];
   dismissed_by: string | null;
   dismissed_at: Generated<Date>;
 }

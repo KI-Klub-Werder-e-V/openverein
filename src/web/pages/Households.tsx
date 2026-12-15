@@ -5,7 +5,7 @@ import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro } from '../../shared/fees.ts';
-import { HOUSEHOLD_RULE_KINDS, HOUSEHOLD_RULE_LABEL, type Household } from '../../shared/households.ts';
+import { HOUSEHOLD_RULE_KINDS, HOUSEHOLD_RULE_LABEL, type Household, type HouseholdSuggestion } from '../../shared/households.ts';
 import { displayName, type MemberListItem } from '../../shared/members.ts';
 import { MembersNav } from '../components/MemberFilters.tsx';
 import { PageHead } from '../components/PageHead.tsx';
@@ -70,9 +70,71 @@ export function Households({ me }: { me: Me }) {
           </table>
         )}
       </div>
+      {canWrite && <Suggestions onCreated={(id) => setOpen(id)} />}
       {open === 'new' && <CreateHousehold onClose={() => setOpen(null)} onCreated={(id) => setOpen(id)} />}
       {selected && <HouseholdSheet h={selected} canWrite={canWrite} canRules={canWrite && me.permissions.fees === 'write'} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+/**
+ * Members who pay by direct debit from one and the same account, and are in no household yet.
+ * Nothing is grouped on its own: an account can also be shared by people who are not a family.
+ */
+function Suggestions({ onCreated }: { onCreated: (id: string) => void }) {
+  const qc = useQueryClient();
+  const list = useQuery({ queryKey: ['household-suggestions'], queryFn: () => api<HouseholdSuggestion[]>('/households/suggestions') });
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState<string>();
+  if (!list.data?.length) return null;
+
+  async function act(key: string, fn: () => Promise<unknown>) {
+    setBusy(key);
+    setError(undefined);
+    try {
+      await fn();
+      await qc.invalidateQueries({ queryKey: ['household-suggestions'] });
+      void qc.invalidateQueries({ queryKey: ['households'] });
+    } catch (err) {
+      setError(problemText(err));
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  return (
+    <section className="section" aria-labelledby="hh-sug">
+      <h2 id="hh-sug">Mögliche Haushalte</h2>
+      <p className="muted">Diese Mitglieder zahlen per Lastschrift von demselben Konto. Zugeordnet wird nichts von selbst — ein Konto können sich auch Leute teilen, die keine Familie sind.</p>
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      <ul className="timeline">
+        {list.data.map((s) => {
+          const key = s.memberIds.join(',');
+          const holder = s.members.find((m) => m.isAccountHolder) ?? s.members[0]!;
+          // „Familie Becker“ from the holder's last word; renaming is one click away in the household itself.
+          const name = `Familie ${s.accountHolder.replace(/,.*$/, '').trim().split(/\s+/).pop() ?? ''}`.trim();
+          const who = s.members.map((m) => m.name).join(', ');
+          return (
+            <li key={key} style={{ gridTemplateColumns: '1fr auto' }}>
+              <div>
+                <strong>{who}</strong>
+                <span className="meta">Konto von {s.accountHolder} · IBAN endet auf {s.ibanLast4} · {s.members.length} Mitglieder</span>
+              </div>
+              <div className="actions-inline">
+                {/* Not „Haushalt anlegen“: the page's own button is called that, and one name for two different
+                    things leaves anyone listening rather than looking unable to tell them apart. Each row says
+                    whom it is about, because several suggestions stand below one another. */}
+                <button className="btn btn-primary" disabled={busy === key} aria-label={`${who} als Haushalt zusammenfassen`} onClick={() => void act(key, async () => {
+                  const h = await api<Household>('/households', { method: 'POST', body: { name, payerPersonId: holder.personId, memberIds: s.memberIds } });
+                  onCreated(h.id);
+                })}>Zusammenfassen</button>
+                <button className="btn btn-ghost" disabled={busy === key} aria-label={`${who} nicht zusammen`} onClick={() => void act(key, () => api('/households/suggestions/dismiss', { method: 'POST', body: { memberIds: s.memberIds } }))}>Nicht zusammen</button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
