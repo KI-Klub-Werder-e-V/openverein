@@ -432,10 +432,17 @@ function CampaiReport({ me }: { me: Me }) {
                 const f = e.target.files?.[0];
                 setResult(undefined);
                 try {
-                  const next = { ...files };
-                  if (f) next[key] = { fileName: f.name, content: await readImportFile(f) };
-                  else delete next[key];
-                  setFiles(next);
+                  const content = f ? await readImportFile(f) : null;
+                  // Vom aktuellen Stand aus, nicht vom eingefrorenen: Eine XLSX zu entpacken dauert länger,
+                  // als eine kleine CSV zu lesen. Wer erst die große Datei wählt und gleich darauf die
+                  // kleine, verlöre sonst die erste wieder — der langsamere Lauf schreibt zuletzt und
+                  // kennt die zweite Datei nicht. Im Formular stünde ihr Name weiter, im Bericht fehlte sie.
+                  setFiles((prev) => {
+                    const next = { ...prev };
+                    if (f && content !== null) next[key] = { fileName: f.name, content };
+                    else delete next[key];
+                    return next;
+                  });
                 } catch (err) { setError((err as Error).message); }
               }} />
             </div>
