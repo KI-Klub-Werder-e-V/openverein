@@ -1387,7 +1387,7 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
 .rail-toggle:hover { color: var(--rail-ink); background: color-mix(in srgb, var(--rail-ink) 6%, transparent); }
 .rail-icon-collapsed { display: none; }
 /* The action colour has too little contrast on Hallenblau (2.3:1); on the rail the focus ring uses the rail ink. */
-.rail :focus-visible { outline-color: var(--rail-ink); }
+.rail :focus-visible, .portal-top :focus-visible { outline-color: var(--rail-ink); }
 /* Folded: an icon strip, on desktop only (phones use the tab bar). Labels stay for screen readers; the court line still marks the current page. */
 @media (min-width: 861px) {
   .shell[data-rail='collapsed'] { grid-template-columns: var(--rail-w-collapsed) 1fr; }
@@ -1418,8 +1418,8 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
 
 /* ---------- Dark design: what stays light ---------- */
 /* Paper: the signature goes into PDFs in the pad's ink, and club logos are made for a white ground. The embedded
-   calendar follows the club's website, not the visitor's system. */
-.sig-pad, .brand-logo, .logo-preview, :root:has(.widget) { color-scheme: light; }
+   calendar is kept light by public/theme.js. */
+.sig-pad, .brand-logo, .logo-preview { color-scheme: light; }
 @media print { :root, :root[data-theme] { color-scheme: light; } }
 .rail-tools { display: flex; align-items: center; gap: var(--s-1); margin-bottom: var(--s-4); }
 .rail-tools .rail-search { flex: 1; min-width: 0; margin-bottom: 0; }

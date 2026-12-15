@@ -26,8 +26,10 @@ test('dark design follows the system, can be switched and is remembered on this 
   expect(await background(page)).toBe(LIGHT);
   await expect(page.getByRole('button', { name: 'Dunkles Design' })).toBeVisible();
 
-  // Printed pages are always light.
-  await page.emulateMedia({ colorScheme: 'dark', media: 'print' });
+  // Printed pages are always light, also with the dark design chosen.
+  await page.getByRole('button', { name: 'Dunkles Design' }).click();
+  expect(await background(page)).toBe(DARK);
+  await page.emulateMedia({ colorScheme: 'light', media: 'print' });
   expect(await background(page)).toBe(LIGHT);
 });
 
@@ -42,6 +44,7 @@ test('dark design: a signature stays dark ink on white paper, the embedded calen
     return [getComputedStyle(el).backgroundColor, getComputedStyle(el.firstElementChild!).color];
   });
   expect(pad).toEqual(['rgb(255, 255, 255)', 'rgb(20, 32, 46)']);
+  await page.evaluate(() => localStorage.setItem('ov.theme', 'dark'));
   await page.goto('/widget/termine/00000000-0000-0000-0000-000000000000');
   await expect(page.locator('.widget')).toBeVisible();
   expect(await background(page)).toBe(LIGHT);

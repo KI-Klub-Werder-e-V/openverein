@@ -20,7 +20,7 @@ it('keeps the dark palette readable (WCAG AA)', () => {
     for (const fg of ['ink', 'ink-2', 'ink-3', 'accent-text']) check(fg, bg, 4.5);
     for (const fg of ['line-strong', 'focus', ...Object.keys(light).filter((k) => k.startsWith('court-'))]) check(fg, bg, 3);
   }
-  for (const s of ['ok', 'warn', 'danger']) for (const bg of [`${s}-soft`, 'ground', 'surface']) check(s, bg, 4.5);
+  for (const s of ['ok', 'warn', 'danger']) for (const bg of [`${s}-soft`, 'ground', 'surface', 'surface-sunk', 'accent-soft']) check(s, bg, 4.5);
   check('accent-ink', 'accent', 4.5);
   check('accent-ink', 'accent-hover', 4.5);
   check('accent', 'surface', 3);

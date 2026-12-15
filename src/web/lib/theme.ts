@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 /** Remembered per device, like the folded rail; public/theme.js applies it before the first paint. */
 const KEY = 'ov.theme';
 const system = matchMedia('(prefers-color-scheme: dark)');
+/** Browsers without light-dark() only have the light design (tokens.css): no switch there. */
+const supported = CSS.supports('color', 'light-dark(#000, #fff)');
 const isDark = () => (document.documentElement.dataset.theme ?? (system.matches ? 'dark' : 'light')) === 'dark';
 
 /** Light or dark design, and the switch. Choosing what the system has anyway drops the choice: the app follows the system again. */
@@ -24,5 +26,5 @@ export function useTheme() {
     } catch { /* not remembered, still applied */ }
     setDark(next);
   }
-  return { dark, toggle, label: dark ? 'Helles Design' : 'Dunkles Design' };
+  return { dark, toggle, supported, label: dark ? 'Helles Design' : 'Dunkles Design' };
 }

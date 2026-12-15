@@ -109,7 +109,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
             <Search size={16} aria-hidden /> <span className="rail-label">Suchen</span>
             <kbd className="rail-label">{isMac ? '⌘' : 'Strg'} K</kbd>
           </button>
-          <button className="rail-toggle" aria-label={theme.label} title={theme.label} onClick={theme.toggle}><ThemeIcon size={18} aria-hidden /></button>
+          {theme.supported && <button className="rail-toggle" aria-label={theme.label} title={theme.label} onClick={theme.toggle}><ThemeIcon size={18} aria-hidden /></button>}
         </div>
         <nav id="rail-nav" aria-label="Hauptnavigation">
           {inGroup('top').map((n) => <RailLink key={n.path} n={n} count={count(n)} collapsed={collapsed} />)}
@@ -170,7 +170,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
               </Link>
             </li>
           ))}
-          {tabSheet === 'mehr' && <li><button onClick={theme.toggle}><ThemeIcon size={18} aria-hidden />{theme.label}</button></li>}
+          {tabSheet === 'mehr' && theme.supported && <li><button onClick={theme.toggle}><ThemeIcon size={18} aria-hidden />{theme.label}</button></li>}
           {tabSheet === 'mehr' && <li><button onClick={() => void logout()}><LogOut size={18} aria-hidden />Abmelden</button></li>}
         </ul>
       </Sheet>

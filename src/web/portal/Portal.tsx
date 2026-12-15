@@ -121,7 +121,7 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
           <span>{b?.portalName || me.club.name}</span>
         </span>
         <span className="portal-tools">
-          <button className="portal-logout theme-toggle" aria-label={theme.label} title={theme.label} onClick={theme.toggle}>{theme.dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}</button>
+          {theme.supported && <button className="portal-logout theme-toggle" aria-label={theme.label} title={theme.label} onClick={theme.toggle}>{theme.dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}</button>}
           <button className="portal-logout" onClick={() => void logout()}><LogOut size={16} aria-hidden /> <span>Abmelden</span></button>
         </span>
       </header>
