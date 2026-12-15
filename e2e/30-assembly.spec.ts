@@ -18,6 +18,22 @@ test('general assembly: agenda, invitation, attendance, vote, close and minutes'
   await page.getByRole('button', { name: 'Einladung verschicken' }).click();
   await expect(page.getByText(/Verschickt am/)).toBeVisible();
 
+  // After the invitation the agenda changes only with the confirmation.
+  await page.getByRole('button', { name: 'Tagesordnung ändern' }).click();
+  const agenda = page.getByRole('dialog', { name: 'Tagesordnung ändern' });
+  await agenda.getByRole('button', { name: 'Punkt hinzufügen' }).click();
+  await agenda.getByLabel('Punkt 6', { exact: true }).fill('Antrag Flutlicht');
+  const up = agenda.getByRole('button', { name: 'Antrag Flutlicht nach oben' });
+  await up.click();
+  await expect(up).toBeFocused();
+  await agenda.getByRole('button', { name: 'Bericht der Kassenprüfung entfernen' }).click();
+  await agenda.getByRole('button', { name: 'Speichern' }).click();
+  await expect(agenda.getByRole('alert')).toContainText('Bestätige zuerst');
+  await agenda.getByLabel(/unsere Satzung erlaubt das/).check();
+  await agenda.getByRole('button', { name: 'Speichern' }).click();
+  await expect(agenda).toBeHidden();
+  await expect(page.locator('.agenda-items > li > strong')).toHaveText(['Begrüßung und Feststellung der Beschlussfähigkeit', 'Bericht des Vorstands', 'Entlastung des Vorstands', 'Antrag Flutlicht', 'Verschiedenes']);
+
   await page.getByRole('list', { name: 'Mitglieder' }).getByRole('checkbox').first().check();
   await page.getByRole('button', { name: 'Anwesenheit speichern' }).click();
   await expect(page.getByText(/^1 von \d+ Mitgliedern anwesend\./)).toBeVisible();
