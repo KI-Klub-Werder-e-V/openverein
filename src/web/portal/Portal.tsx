@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router';
-import { Bot, CalendarDays, Camera, FileText, Home, LogOut, Receipt, ReceiptText, Users, Wallet } from 'lucide-react';
+import { Bot, CalendarDays, Camera, FileText, Home, LogOut, Moon, Receipt, ReceiptText, Sun, Users, Wallet } from 'lucide-react';
 import { EXPENSE_STATUS_LABEL } from '../../shared/expenses.ts';
 import { AgentTokens } from '../components/AgentTokens.tsx';
 import { PortalProfile } from './Profile.tsx';
@@ -14,6 +14,7 @@ import { Field } from '../components/Field.tsx';
 import { GroupBadge } from '../components/GroupBadge.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { bytes } from '../lib/format.ts';
+import { useTheme } from '../lib/theme.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import { useBranding, useBrandColors } from '../lib/branding.ts';
 import { useInstanceConfig } from '../lib/session.tsx';
@@ -105,6 +106,7 @@ function useOnline() {
 function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
   const qc = useQueryClient();
   const online = useOnline();
+  const theme = useTheme();
   const b = useBranding();
   useBrandColors(b?.brandPrimary, b?.brandSecondary);
   async function logout() {
@@ -118,7 +120,10 @@ function PortalShell({ me, children }: { me: PortalMe; children: ReactNode }) {
           {b?.logoUrl && <img className="brand-logo" src={b.logoUrl} alt="" />}
           <span>{b?.portalName || me.club.name}</span>
         </span>
-        <button className="portal-logout" onClick={() => void logout()}><LogOut size={16} aria-hidden /> <span>Abmelden</span></button>
+        <span className="portal-tools">
+          {theme.supported && <button className="portal-logout theme-toggle" aria-label={theme.label} title={theme.label} onClick={theme.toggle}>{theme.dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}</button>}
+          <button className="portal-logout" onClick={() => void logout()}><LogOut size={16} aria-hidden /> <span>Abmelden</span></button>
+        </span>
       </header>
       {me.club.isDemo && <div className="demo-banner" role="note"><strong>Demo</strong> Alle Personen und Zahlen hier sind erfunden. Gib keine echten Daten ein.</div>}
       {!online && <div className="portal-offline" role="status">Keine Verbindung. Änderungen und neue Daten gibt es erst wieder, wenn Du online bist.</div>}
