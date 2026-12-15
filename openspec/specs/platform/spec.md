@@ -338,3 +338,33 @@ Das System MUSS (SHALL) jede Vereinsfarbe im Format `#rrggbb` annehmen. Erreicht
 - **WHEN** ein Admin in der Demo ein anderes Logo hochlädt
 - **THEN** zeigt die Einstellung sofort das neue Logo
 
+### Requirement: Installierte Version und Update-Prüfung
+Das System MUSS (SHALL) Personen mit Leserecht auf die Einstellungen die installierte Version und das Datum des letzten Updates zeigen und auf Knopfdruck prüfen, ob eine neuere Version veröffentlicht ist. Es MUSS (SHALL) dann deren Änderungen und den Befehl für den Server nennen und DARF NICHT (SHALL NOT) ein Update über die Oberfläche anbieten.
+
+#### Scenario: Neuere Version
+- **WHEN** eine Admin „Auf Updates prüfen“ drückt und GitHub eine höhere Version nennt
+- **THEN** zeigt die Seite diese Version, ihre Änderungen und `./ovctl update`
+
+#### Scenario: GitHub nicht erreichbar
+- **WHEN** GitHub nicht antwortet
+- **THEN** sagt die Seite das, und die installierte Version bleibt sichtbar
+
+#### Scenario: Ohne Knopfdruck
+- **WHEN** jemand den Reiter nur öffnet
+- **THEN** fragt der Server GitHub nicht
+
+### Requirement: Helles und dunkles Design
+Das System MUSS (SHALL) ein helles und ein dunkles Design anbieten, der Systemeinstellung des Geräts folgen und eine eigene Wahl auf dem Gerät merken. Beide Designs MÜSSEN (SHALL) WCAG 2.2 AA bei den Kontrasten erfüllen. Ausdrucke, Unterschriftenfelder und der auf Websites eingebettete Kalender MÜSSEN (SHALL) hell bleiben.
+
+#### Scenario: Gerät ist dunkel eingestellt
+- **WHEN** jemand OpenVerein auf einem dunkel eingestellten Gerät zum ersten Mal öffnet
+- **THEN** erscheint das dunkle Design
+
+#### Scenario: Eigene Wahl
+- **WHEN** diese Person auf „Helles Design“ umschaltet und die Seite neu lädt
+- **THEN** bleibt das helle Design
+
+#### Scenario: Unterschrift im dunklen Design
+- **WHEN** jemand im dunklen Design ein SEPA-Mandat unterschreibt
+- **THEN** ist die Unterschrift dunkel auf hellem Grund und im PDF lesbar
+
