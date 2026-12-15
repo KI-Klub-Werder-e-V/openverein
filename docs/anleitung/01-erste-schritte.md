@@ -235,7 +235,7 @@ Auf derselben Seite siehst Du unter „Angemeldet“ alle Geräte, auf denen Du 
 **Abschnitt „Verein“**
 
 - „Name“: so steht der Verein überall.
-- „Vereinsfarben“: „Hauptfarbe“ (Navigationsleiste) und „Akzentfarbe“ (Buttons, Auswahl). Farbe wählen, dann „Übernehmen“. Zu helle Farben lehnt OpenVerein ab („Zu hell: …“). Optional.
+- „Vereinsfarben“: „Hauptfarbe“ (Navigationsleiste) und „Akzentfarbe“ (Buttons, Auswahl). Farbe wählen, dann „Übernehmen“. Bei sehr hellen Farben erscheint der Hinweis „Sehr hell: …“, weil die helle Schrift darauf schwer lesbar ist; übernehmen kannst Du sie trotzdem. Optional.
 
 **Abschnitt „Briefkopf und Bankverbindung“** (Pflicht vor der ersten Rechnung)
 

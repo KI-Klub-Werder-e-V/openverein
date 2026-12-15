@@ -622,6 +622,7 @@ li.agenda-item { display: flex; gap: var(--s-2); align-items: center; cursor: de
 .apply-consent .check { align-items: flex-start; }
 .apply-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .field-error { font-size: var(--text-xs); color: var(--danger); font-weight: 600; margin: 0; }
+.field-warn { font-size: var(--text-xs); color: var(--warn); font-weight: 600; margin: 0; }
 .apply-consent .check input { flex: none; margin-top: 3px; }
 .apply-block .check { min-height: 40px; }
 /* Signature pad: a sheet of paper with the signature line drawn in, like the printed mandate. */
