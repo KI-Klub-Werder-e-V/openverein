@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { LayoutGrid, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, UserPlus, Users, Wallet } from 'lucide-react';
+import { LayoutGrid, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, UserPlus, Users, Wallet } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api.ts';
 import { useBrandColors } from '../lib/branding.ts';
 import { useMenuFlip } from '../lib/hooks.ts';
 import { nav, NAV_GROUPS, navCount, type NavItem } from '../lib/nav.ts';
+import { useTheme } from '../lib/theme.ts';
 import { waitingRows } from '../lib/waiting.ts';
 import type { Command } from '../lib/commands.ts';
 import type { Me, OverviewCounts } from '../../shared/auth.ts';
@@ -40,6 +41,8 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
     setCollapsed(!collapsed);
   };
   // Phone tab bar: which sheet (Finanzen or Mehr) is open.
+  const theme = useTheme();
+  const ThemeIcon = theme.dark ? Sun : Moon;
   const [tabSheet, setTabSheet] = useState<'finanzen' | 'mehr' | null>(null);
   const { data: counts } = useQuery({ queryKey: ['overview-counts'], queryFn: () => api<OverviewCounts>('/overview/counts') });
 
@@ -101,10 +104,13 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
             <span className="sr-only">Menü</span>
           </button>
         </div>
-        <button className="rail-search" title={collapsed ? 'Suchen' : undefined} onClick={() => setPaletteOpen(true)}>
-          <Search size={16} aria-hidden /> <span className="rail-label">Suchen</span>
-          <kbd className="rail-label">{isMac ? '⌘' : 'Strg'} K</kbd>
-        </button>
+        <div className="rail-tools">
+          <button className="rail-search" title={collapsed ? 'Suchen' : undefined} onClick={() => setPaletteOpen(true)}>
+            <Search size={16} aria-hidden /> <span className="rail-label">Suchen</span>
+            <kbd className="rail-label">{isMac ? '⌘' : 'Strg'} K</kbd>
+          </button>
+          <button className="rail-toggle" aria-label={theme.label} title={theme.label} onClick={theme.toggle}><ThemeIcon size={18} aria-hidden /></button>
+        </div>
         <nav id="rail-nav" aria-label="Hauptnavigation">
           {inGroup('top').map((n) => <RailLink key={n.path} n={n} count={count(n)} collapsed={collapsed} />)}
           {(['verein', 'finanzen'] as const).map((g) => inGroup(g).length > 0 && (
@@ -164,6 +170,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
               </Link>
             </li>
           ))}
+          {tabSheet === 'mehr' && <li><button onClick={theme.toggle}><ThemeIcon size={18} aria-hidden />{theme.label}</button></li>}
           {tabSheet === 'mehr' && <li><button onClick={() => void logout()}><LogOut size={18} aria-hidden />Abmelden</button></li>}
         </ul>
       </Sheet>

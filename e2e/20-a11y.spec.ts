@@ -17,8 +17,9 @@ async function audit(page: Page, route: string) {
   return violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${route} ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
 }
 
-test('accessibility: no serious or critical axe findings on any admin route', async ({ page }) => {
+for (const colorScheme of ['light', 'dark'] as const) test(`accessibility: no serious or critical axe findings on any admin route (${colorScheme})`, async ({ page }) => {
   test.setTimeout(180_000);
+  await page.emulateMedia({ colorScheme });
   await signIn(page);
   const found: string[] = [];
   for (const route of ROUTES) {
@@ -30,7 +31,8 @@ test('accessibility: no serious or critical axe findings on any admin route', as
   expect(found).toEqual([]);
 });
 
-test('accessibility: sign-in page, portal sign-in and an open member sheet', async ({ page }) => {
+for (const colorScheme of ['light', 'dark'] as const) test(`accessibility: sign-in page, portal sign-in and an open member sheet (${colorScheme})`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme });
   // Not signed in yet: the sign-in page first.
   await page.goto('/anmelden');
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();

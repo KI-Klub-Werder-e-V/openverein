@@ -237,7 +237,7 @@ Auf derselben Seite siehst Du unter „Angemeldet“ alle Geräte, auf denen Du 
 **Abschnitt „Verein“**
 
 - „Name“: so steht der Verein überall.
-- „Vereinsfarben“: „Hauptfarbe“ (Navigationsleiste) und „Akzentfarbe“ (Buttons, Auswahl). Farbe wählen, dann „Übernehmen“. Bei sehr hellen Farben erscheint der Hinweis „Sehr hell: …“, weil die helle Schrift darauf schwer lesbar ist; übernehmen kannst Du sie trotzdem. Optional.
+- „Vereinsfarben“: „Hauptfarbe“ (Navigationsleiste) und „Akzentfarbe“ (Buttons, Auswahl). Farbe wählen, dann „Übernehmen“. Bei sehr hellen Farben erscheint der Hinweis „Sehr hell: …“, weil die helle Schrift darauf schwer lesbar ist; übernehmen kannst Du sie trotzdem. Im dunklen Design hellt OpenVerein die Akzentfarbe bei Bedarf auf. Optional.
 
 **Abschnitt „Briefkopf und Bankverbindung“** (Pflicht vor der ersten Rechnung)
 
@@ -267,6 +267,8 @@ Auf derselben Seite siehst Du unter „Angemeldet“ alle Geräte, auf denen Du 
 **Abschnitt „Mitgliederportal“**: Haken für das, was Mitglieder im Portal tun dürfen. Siehe [Kapitel 2](02-mitglieder-und-vereinsleben.md).
 
 ---
+
+**Helles oder dunkles Design:** OpenVerein richtet sich nach der Einstellung Deines Geräts. Mit dem Sonne- oder Mond-Symbol neben „Suchen“ (am Handy unter „Mehr“, im Mitgliederportal oben rechts) schaltest Du um. Die Wahl gilt nur auf diesem Gerät. Ausdrucke, PDFs und der Kalender auf Eurer Website bleiben hell.
 
 ## 6. E-Mail einrichten und testen
 

@@ -24,6 +24,7 @@
   --accent-ink: #ffffff;
   --accent-soft: #fbe9e3;
   --focus: #bf3a13;
+  --accent-text: #bf3a13;     /* the action colour as text or thin marks on ground and surface */
 
   /* State */
   --ok: #2b7a4b;
@@ -43,6 +44,8 @@
   --court-tuerkis: #13867f;
   --court-grau: #6b7480;
   --court-schwarz: #1d232b;
+
+  --scrim: rgb(20 32 46 / 0.35); /* behind dialogs and sheets */
 
   /* Type */
   --font-text: 'Source Sans 3 Variable', 'Source Sans 3', system-ui, sans-serif;
@@ -80,4 +83,46 @@
 
 @media (pointer: coarse) {
   :root { --control-h: 44px; }
+}
+
+/* Dark design: the same hall at night. The floor goes dark, the rail stays Hallenblau, lines and states light up.
+   It follows the system setting; <html data-theme="light|dark"> (lib/theme.ts) overrides it. Each token below repeats
+   its light value from above: browsers without light-dark() keep the light design. tokens.test.ts checks both. */
+:root { color-scheme: light; }
+@supports (color: light-dark(#000, #fff)) {
+  :root {
+    color-scheme: light dark;
+    --ground: light-dark(#f1f3f4, #0e151d);
+    --surface: light-dark(#ffffff, #17212c);
+    --surface-sunk: light-dark(#e8ebed, #1f2b38);
+    --ink: light-dark(#14202e, #e6ecf2);
+    --ink-2: light-dark(#47525f, #b3bfcb);
+    --ink-3: light-dark(#5f6874, #97a4b1);
+    --line: light-dark(#d5dadd, #2d3a48);
+    --line-strong: light-dark(#858b83, #72808e);
+    --accent: light-dark(#bf3a13, #cb4318);
+    --accent-hover: light-dark(#a5310f, #b23a13);
+    --accent-soft: light-dark(#fbe9e3, #3d2219);
+    --accent-text: light-dark(#bf3a13, #ff9b76);
+    --focus: light-dark(#bf3a13, #f4845a);
+    --ok: light-dark(#2b7a4b, #7ccb98);
+    --ok-soft: light-dark(#e3f1e8, #163425);
+    --warn: light-dark(#8f5a00, #e5b25a);
+    --warn-soft: light-dark(#fbf0d9, #38290d);
+    --danger: light-dark(#b42318, #ff9d8f);
+    --danger-soft: light-dark(#fbe7e5, #451f1b);
+    --court-blau: light-dark(#1f5fa8, #74abea);
+    --court-gruen: light-dark(#2b7a4b, #62ba87);
+    --court-rot: light-dark(#c43b3b, #ee7d7a);
+    --court-gelb: light-dark(#c99a06, #dfb43a);
+    --court-orange: light-dark(#d9661a, #f08c4a);
+    --court-tuerkis: light-dark(#13867f, #45bdb4);
+    --court-grau: light-dark(#6b7480, #98a3b0);
+    --court-schwarz: light-dark(#1d232b, #dbe2e9);
+    --scrim: light-dark(rgb(20 32 46 / 0.35), rgb(0 0 0 / 0.6));
+    --shadow-sheet: -12px 0 32px light-dark(rgb(20 32 46 / 0.12), rgb(0 0 0 / 0.5));
+    --shadow-pop: 0 12px 32px light-dark(rgb(20 32 46 / 0.18), rgb(0 0 0 / 0.6));
+  }
+  :root[data-theme='light'] { color-scheme: light; }
+  :root[data-theme='dark'] { color-scheme: dark; }
 }
