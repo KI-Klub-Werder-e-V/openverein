@@ -9,7 +9,7 @@ import { ruleLabel } from '../fees/household.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { orgToday } from '../members/query.ts';
 import { lockFees } from '../fees/lock.ts';
-import { requireClubWide, restrictedFields, type Actor } from '../policy.ts';
+import { ibanActor, requireClubWide, restrictedFields, scopeOf, seesIban, type Actor } from '../policy.ts';
 import { patchOf } from '../../shared/patch.ts';
 
 const tags = ['members'];
@@ -24,6 +24,21 @@ const nameOf = (p: { kind: string; first_name: string | null; last_name: string 
 
 export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
+
+  /**
+   * Was die Vorschläge zeigen, ist die IBAN in anderer Form: Schon die Treffer verraten, wer von wessen
+   * Konto zahlt. Deshalb dieselbe Hürde wie für die IBAN in der Mitgliederliste (`seesIban`) — SEPA lesen,
+   * IBAN nicht gesperrt, zweiter Faktor eingerichtet, auch wenn die Rolle ihn nicht verlangt (#164).
+   * Vereinsweit, denn die Gruppen halten sich an keine Gruppenzuordnung: `restrictedFields` allein genügt
+   * nicht, weil es je Person zusammenfasst und eine einzige Rolle ohne Sperre die Sperre der anderen aufhebt.
+   */
+  function requireSuggestionSight(actor: Actor) {
+    requireClubWide(actor, 'members', 'read');
+    requireClubWide(actor, 'sepa', 'read');
+    if (!seesIban(actor) || scopeOf(ibanActor(actor), 'sepa', 'read') !== null) {
+      throw new Problem(403, 'forbidden', 'Die Haushalts-Vorschläge brauchen Einblick in die IBAN.', 'Sie gruppieren nach Bankverbindung. Nötig sind SEPA-Leserecht für den ganzen Verein ohne gesperrte IBAN und ein eingerichteter zweiter Faktor.', { permission: 'fields' });
+    }
+  }
 
   async function dto(actor: Actor, ids?: string[]) {
     const today = await orgToday(db, actor.organizationId);
@@ -150,9 +165,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/households/suggestions', { schema: { tags, summary: 'Mögliche Haushalte: Mitglieder ohne Haushalt, die per Lastschrift von demselben Konto zahlen', response: { 200: z.array(householdSuggestion) } } }, async (req) => {
     const actor = requireActor(req);
-    requireClubWide(actor, 'members', 'read');
-    // Like the duplicate search: the hits themselves would give away who pays from whose account.
-    if (restrictedFields(actor).has('iban')) throw new Problem(403, 'forbidden', 'Die Haushalts-Vorschläge brauchen Einblick in die IBAN.', 'Sie gruppieren nach Bankverbindung; schon die Treffer würden verraten, was Deine Rolle nicht sieht.', { permission: 'fields' });
+    requireSuggestionSight(actor);
     // Anonymisierte Personen können hier nicht auftauchen: die Anonymisierung ersetzt den
     // iban_hash durch Zufall (gdpr/service.ts), ein geteilter Hash ist danach unmöglich.
     // Vorgeschlagen werden nur aktive Mitgliedschaften, wie bei der Dublettensuche.
@@ -207,6 +220,8 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post('/households/suggestions/dismiss', { schema: { tags, summary: 'Vorschlag ablehnen: „kein gemeinsamer Haushalt“', body: z.object({ memberIds: z.array(z.uuid()).min(2).max(50) }) } }, async (req, reply) => {
     const actor = requireActor(req);
+    // Wer die Vorschläge nicht sehen darf, soll sie auch nicht wegräumen können.
+    requireSuggestionSight(actor);
     requireClubWide(actor, 'members', 'write');
     const ids = [...new Set(req.body.memberIds)].sort();
     if (ids.length < 2) throw new Problem(400, 'validation', 'Mindestens zwei verschiedene Mitglieder angeben.');

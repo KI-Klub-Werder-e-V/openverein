@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { blindIndex, encrypt } from '../src/server/crypto.ts';
-import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -203,16 +203,56 @@ describe('household suggestions', () => {
     expect(list[0].memberIds.sort()).toEqual([mum.id, kid.id].sort());
   });
 
-  it('refuses the search to a role that may not see the IBAN', async () => {
-    await withMandate('Mara', IBAN, 'Mara Konto');
-    await withMandate('Kim', IBAN, 'Mara Konto');
+  /**
+   * A user with the given roles, each either club-wide or scoped to a group, with a second factor set up:
+   * without one nobody sees an IBAN at all (#164), and every test here would pass for the wrong reason.
+   */
+  async function userWith(label: string, roles: { permissions: Record<string, string>; restrictedFields?: string[]; scopeGroupIds?: string[] | null }[]) {
     const keys = Object.keys(((await admin.get('/roles')).body as { permissions: Record<string, string> }[])[0]!.permissions);
-    const role = (await admin.post('/roles', { name: 'Ohne IBAN', permissions: { ...Object.fromEntries(keys.map((k) => [k, 'none'])), members: 'read' }, restrictedFields: ['iban'] })).body.id;
-    const invited = await admin.post('/users', { name: 'Ohne IBAN Test', email: 'ohne-iban@example.org', grants: [{ roleId: role, scopeGroupIds: null }] });
+    const none = Object.fromEntries(keys.map((k) => [k, 'none']));
+    const grants = [];
+    for (const [i, r] of roles.entries()) {
+      const role = await admin.post('/roles', { name: `${label} ${i + 1}`, permissions: { ...none, ...r.permissions }, restrictedFields: r.restrictedFields ?? [] });
+      expect(role.status, JSON.stringify(role.body)).toBe(201);
+      grants.push({ roleId: role.body.id, scopeGroupIds: r.scopeGroupIds ?? null });
+    }
+    const invited = await admin.post('/users', { name: label, email: `${label.replace(/\W+/g, '-').toLowerCase()}@example.org`, grants });
     expect(invited.status, JSON.stringify(invited.body)).toBe(201);
     const accepted = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token: invited.body.inviteToken, password: 'ein-sehr-langes-passwort' } });
     const cookie = `ov_session=${accepted.cookies.find((c) => c.name === 'ov_session')!.value}`;
-    const r = await client(ctx.app, { cookie }).get('/households/suggestions');
+    await enrollTotp(ctx.app, cookie);
+    return client(ctx.app, { cookie });
+  }
+
+  it('refuses the search to a role that may not see the IBAN', async () => {
+    await withMandate('Mara', IBAN, 'Mara Konto');
+    await withMandate('Kim', IBAN, 'Mara Konto');
+    const user = await userWith('Ohne IBAN', [{ permissions: { members: 'read', sepa: 'read' }, restrictedFields: ['iban'] }]);
+    const r = await user.get('/households/suggestions');
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(r.body)).toContain('IBAN');
+  });
+
+  it('refuses the search without SEPA rights: the hits are bank data', async () => {
+    await withMandate('Mara', IBAN, 'Mara Konto');
+    await withMandate('Kim', IBAN, 'Mara Konto');
+    const user = await userWith('Ohne SEPA', [{ permissions: { members: 'write' } }]);
+    expect((await user.get('/households/suggestions')).status).toBe(403);
+    // Wegräumen darf sie auch nicht, wer sie nicht sieht.
+    expect((await user.post('/households/suggestions/dismiss', { memberIds: [crypto.randomUUID(), crypto.randomUUID()] })).status).toBe(403);
+  });
+
+  it('refuses the search when only a group-scoped role opens the IBAN', async () => {
+    const group = (await admin.post('/groups', { name: 'Turnen', shortCode: 'TU', kind: 'division', color: 'gruen' })).body.id;
+    await withMandate('Mara', IBAN, 'Mara Konto');
+    await withMandate('Kim', IBAN, 'Mara Konto');
+    // Vereinsweit mit gesperrter IBAN, dazu eine Abteilungsrolle ohne Sperre: zusammengefasst ergäbe das
+    // „IBAN nicht gesperrt“ — die Vorschläge gelten aber für den ganzen Verein.
+    const user = await userWith('Gemischt', [
+      { permissions: { members: 'read', sepa: 'read' }, restrictedFields: ['iban'] },
+      { permissions: { members: 'read', sepa: 'read' }, scopeGroupIds: [group] },
+    ]);
+    const r = await user.get('/households/suggestions');
     expect(r.status).toBe(403);
     expect(JSON.stringify(r.body)).toContain('IBAN');
   });
