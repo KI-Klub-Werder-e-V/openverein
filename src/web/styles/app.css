@@ -1405,3 +1405,10 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
   .shell[data-rail='collapsed'] .rail-foot button { display: flex; align-items: center; justify-content: center; min-height: var(--control-h); border-radius: var(--radius); }
   .shell[data-rail='collapsed'] .rail-foot a[aria-current='page'] { background: var(--rail-raised); color: var(--rail-ink); }
 }
+
+/* ---------- Info: installed version and release notes ---------- */
+.release { margin-top: var(--s-5); max-width: 72ch; display: grid; gap: var(--s-3); }
+.release-notes summary { cursor: pointer; font-weight: 600; }
+.release-notes h4 { margin: var(--s-4) 0 var(--s-1); font-size: var(--text-md); }
+.release-notes p, .release-notes ul { margin: var(--s-2) 0 0; }
+.release-notes ul { padding-left: var(--s-5); }

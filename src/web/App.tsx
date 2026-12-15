@@ -36,6 +36,7 @@ import { WorkHours } from './pages/WorkHours.tsx';
 import { AssemblyPage, Assemblies } from './pages/Assemblies.tsx';
 import { MailSettings } from './pages/settings/MailSettings.tsx';
 import { ApplicationSettings } from './pages/settings/ApplicationSettings.tsx';
+import { InstanceInfo } from './pages/settings/InstanceInfo.tsx';
 import { ImportSettings } from './pages/settings/ImportSettings.tsx';
 import { PrivacySettings } from './pages/settings/PrivacySettings.tsx';
 import { FullExport } from './pages/settings/FullExport.tsx';
@@ -182,6 +183,7 @@ function AdminApp() {
           <Route path="agenten" element={<Agents me={me.data} />} />
           <Route path="profile" element={<ProfileTypes me={me.data} />} />
           <Route path="protokoll" element={<AuditLog />} />
+          <Route path="info" element={<InstanceInfo />} />
         </Route>
         {/* Right after signing in the app is still on /anmelden: go on to a pending consent or the overview. */}
         <Route path="/anmelden" element={<AfterSignIn />} />

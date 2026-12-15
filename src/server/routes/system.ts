@@ -1,8 +1,36 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { readFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { config } from '../config.ts';
 import { DEMO_LOGIN } from '../demo/login.ts';
+import { instanceVersion, isNewer, latestRelease, type LatestRelease } from '../../shared/system.ts';
+import { requireActor } from '../auth/session.ts';
+import { Problem } from '../http/problem.ts';
+import { requirePermission } from '../policy.ts';
+
+const VERSION = (JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+const REPO = 'KI-Klub-Werder-e-V/openverein';
+
+const githubRelease = z.object({ tag_name: z.string().regex(/^v\d+\.\d+\.\d+$/), published_at: z.iso.datetime(), body: z.string().nullish() });
+/** Kept for ten minutes: GitHub allows 60 anonymous requests an hour per address. */
+let release: { at: number; value: LatestRelease } | null = null;
+/** Asked only when someone presses the button; GitHub sees this server's address and nothing about the club. */
+async function fetchLatestRelease() {
+  if (release && Date.now() - release.at < 600_000) return release.value;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'openverein' }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`GitHub ${r.status}`);
+    const g = githubRelease.parse(await r.json());
+    const version = g.tag_name.slice(1);
+    release = { at: Date.now(), value: { version, newer: isNewer(version, VERSION), publishedAt: g.published_at, notes: g.body ?? '', url: `https://github.com/${REPO}/releases/tag/${g.tag_name}` } };
+    return release.value;
+  } catch (err) {
+    throw new Problem(502, 'release-check', 'GitHub antwortet gerade nicht.', 'Versuche es später noch einmal, oder sieh direkt auf GitHub nach.', { cause: (err as Error).name });
+  }
+}
 
 // The demo start page shows the repository's stars; asked from here so visitors' browsers never contact GitHub.
 const stars: { n: number | null; at: number } = { n: null, at: 0 };
@@ -31,4 +59,16 @@ export const systemRoutes: FastifyPluginAsyncZod = async (app) => {
     demoResetHours: config.demoMode ? config.demoResetHours : null,
     githubStars: config.demoMode ? githubStars() : null,
   }));
+
+  app.get('/system/version', { schema: { tags: ['system'], summary: 'Installierte Version und letztes Update', response: { 200: instanceVersion } } }, async (req) => {
+    requirePermission(requireActor(req), 'settings', 'read');
+    // An update builds the web app anew, so its file date is the date of the update.
+    const built = await stat(join(config.webDist, 'index.html')).catch(() => null);
+    return { version: VERSION, updatedAt: built?.mtime.toISOString() ?? null, updateCommand: config.multiTenant ? null : './ovctl update' };
+  });
+
+  app.get('/system/latest-release', { schema: { tags: ['system'], summary: 'Neueste veröffentlichte Version bei GitHub nachsehen', response: { 200: latestRelease } } }, async (req) => {
+    requirePermission(requireActor(req), 'settings', 'read');
+    return fetchLatestRelease();
+  });
 };
