@@ -15,3 +15,7 @@ Das System MUSS (SHALL) es erlauben, Tagesordnungspunkte bis zum Abschluss einer
 #### Scenario: Reihenfolge ändern
 - **WHEN** ein Punkt mit eingetragenem Beschluss nach oben verschoben wird
 - **THEN** behält er Stimmen und Beschluss und bekommt die neue Nummer
+
+#### Scenario: Zwei Personen ändern gleichzeitig
+- **WHEN** jemand eine Tagesordnung speichert, die eine andere Person seit dem Laden geändert hat
+- **THEN** lehnt das System die Änderung ab, statt die fremden Punkte zu überschreiben

@@ -87,7 +87,7 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
     board(actor);
     const a = await load(actor.organizationId, req.params.id);
     // Members were invited with this agenda; a changed one needs a new assembly or a supplementary invitation.
-    if (a.invited_at) throw new Problem(409, 'invited', 'Die Einladung ist schon verschickt.', 'Tagesordnung und Termin stehen fest.');
+    if (a.invited_at) throw new Problem(409, 'invited', 'Die Einladung ist schon verschickt.', 'Der Termin steht fest. Die Tagesordnung änderst Du über „Tagesordnung ändern“.');
     const b = req.body;
     await checkGroup(actor, b);
     await db.transaction().execute(async (tx) => {
@@ -102,7 +102,7 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     board(actor);
     const { id } = await load(actor.organizationId, req.params.id);
-    const { items, confirmAfterInvitation } = req.body;
+    const { items, expectedItemIds, confirmAfterInvitation } = req.body;
     await db.transaction().execute(async (tx) => {
       // Serialises with sending the invitation, closing and a second editor.
       const a = await tx.selectFrom('assembly').select(['invited_at', 'closed_at']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
@@ -110,7 +110,7 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
       if (a.invited_at && !confirmAfterInvitation) throw new Problem(409, 'invited', 'Die Einladung ist schon verschickt.', 'Bestätige, dass Du die Tagesordnung trotzdem änderst und Eure Satzung das erlaubt.');
       const before = await tx.selectFrom('assembly_item').selectAll().where('assembly_id', '=', id).orderBy('position').execute();
       const kept = new Map(items.flatMap((it) => (it.id ? [[it.id, it] as const] : [])));
-      if (kept.size !== items.filter((it) => it.id).length || [...kept.keys()].some((k) => !before.some((b) => b.id === k))) throw new Problem(409, 'agenda-changed', 'Die Tagesordnung wurde inzwischen geändert.', 'Lade die Seite neu und ändere sie noch einmal.');
+      if (before.map((b) => b.id).join() !== expectedItemIds.join() || kept.size !== items.filter((it) => it.id).length || [...kept.keys()].some((k) => !expectedItemIds.includes(k))) throw new Problem(409, 'agenda-changed', 'Die Tagesordnung wurde inzwischen geändert.', 'Lade die Seite neu und ändere sie noch einmal.');
       for (const b of before) {
         const voted = b.votes_yes !== null || b.votes_no !== null || b.votes_abstain !== null;
         const next = kept.get(b.id);
@@ -142,19 +142,6 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
     if (today > a.inviteBy) throw new Problem(409, 'notice-period', `Die Einladungsfrist von ${a.noticeDays} Tagen ist nicht mehr einzuhalten.`, `Spätestens am ${formatDate(a.inviteBy)} hätte die Einladung rausgehen müssen. Verschiebe die Versammlung.`);
     const org = await db.selectFrom('organization').select('name').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
     const subject = `Einladung: ${a.title} am ${formatDate(a.heldOn)}`;
-    const body = [
-      'Hallo {{vorname}},',
-      '',
-      `wir laden Dich herzlich ein zur ${a.title}`,
-      `am ${formatDate(a.heldOn)} um ${a.startsAt} Uhr`,
-      `Ort: ${a.place}`,
-      '',
-      'Tagesordnung:',
-      ...a.items.map((i) => `${i.position}. ${i.title}${i.description ? `\n   ${i.description.replace(/\n/g, '\n   ')}` : ''}`),
-      '',
-      'Viele Grüße',
-      org.name,
-    ].join('\n');
     // Invited is who can take part on the day: the same date as attendance and the eligible count.
     const { recipients, excluded } = await resolveRecipients(db, actor, a.groupId ? { mode: 'group', groupId: a.groupId } : { mode: 'all' }, 'notice', a.heldOn);
     // Former members are not invited at all; everyone else without e-mail gets a letter.
@@ -164,6 +151,21 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
       const row = await tx.selectFrom('assembly').select(['invited_at', 'closed_at']).where('id', '=', a.id).forUpdate().executeTakeFirstOrThrow();
       if (row.invited_at) throw new Problem(409, 'invited', 'Die Einladung ist schon verschickt.');
       if (row.closed_at) throw new Problem(409, 'closed', 'Die Versammlung ist schon abgeschlossen.');
+      // Read under the lock: the mail carries the agenda that stands when it goes out.
+      const items = await tx.selectFrom('assembly_item').select(['position', 'title', 'description']).where('assembly_id', '=', a.id).orderBy('position').execute();
+      const body = [
+        'Hallo {{vorname}},',
+        '',
+        `wir laden Dich herzlich ein zur ${a.title}`,
+        `am ${formatDate(a.heldOn)} um ${a.startsAt} Uhr`,
+        `Ort: ${a.place}`,
+        '',
+        'Tagesordnung:',
+        ...items.map((i) => `${i.position}. ${i.title}${i.description ? `\n   ${i.description.replace(/\n/g, '\n   ')}` : ''}`),
+        '',
+        'Viele Grüße',
+        org.name,
+      ].join('\n');
       const messageId = recipients.length ? await createMessage(tx, actor, { kind: 'free', category: 'notice', subject, body, filter: { mode: a.groupId ? 'group' : 'all', groupId: a.groupId, assemblyId: a.id } }, recipients.map((r) => ({ personId: r.personId, memberId: r.memberId, email: r.email }))) : null;
       await tx.updateTable('assembly').set({ invited_at: new Date(), message_id: messageId }).where('id', '=', a.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'assembly.invited', entityType: 'assembly', entityId: a.id, diff: { emails: [null, recipients.length], letters: [null, letters.length] } });
@@ -196,8 +198,9 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
     const a = await load(actor.organizationId, req.params.id);
     const b = req.body;
     await db.transaction().execute(async (tx) => {
-      const r = await tx.updateTable('assembly_item').set({ votes_yes: b.votesYes, votes_no: b.votesNo, votes_abstain: b.votesAbstain, outcome: b.outcome || null }).where('id', '=', req.params.itemId).where('assembly_id', '=', a.id).executeTakeFirst();
-      if (Number(r.numUpdatedRows) === 0) throw notFound('Tagesordnungspunkt');
+      const r = await tx.updateTable('assembly_item').set({ votes_yes: b.votesYes, votes_no: b.votesNo, votes_abstain: b.votesAbstain, outcome: b.outcome || null }).where('id', '=', req.params.itemId).where('assembly_id', '=', a.id).returning('is_vote').executeTakeFirst();
+      if (!r) throw notFound('Tagesordnungspunkt');
+      if (!r.is_vote && (b.votesYes !== null || b.votesNo !== null || b.votesAbstain !== null)) throw new Problem(409, 'no-vote', 'Zu diesem Punkt gibt es keine Abstimmung.', 'Lade die Seite neu. Über „Tagesordnung ändern“ kannst Du die Abstimmung wieder einschalten.');
       await audit(tx, actor.organizationId, actor, { action: 'assembly.result', entityType: 'assembly', entityId: a.id, diff: { item: [null, req.params.itemId], votes: [null, [b.votesYes, b.votesNo, b.votesAbstain]] } });
     });
     return detail(actor.organizationId, a.id);

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
@@ -55,6 +55,7 @@ const points = (xs: { id?: string; title: string; description?: string | null; i
 
 /** Agenda points: title, vote or not, order, add and remove. */
 function AgendaEditor({ items, onChange }: { items: AgendaPoint[]; onChange: (next: AgendaPoint[]) => void }) {
+  const add = useRef<HTMLButtonElement>(null);
   const set = (i: number, patch: Partial<AgendaPoint>) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const move = (i: number, to: number) => {
     if (to < 0 || to >= items.length) return;
@@ -72,17 +73,17 @@ function AgendaEditor({ items, onChange }: { items: AgendaPoint[]; onChange: (ne
             <li key={it.key}>
               <input className="input" aria-label={`Punkt ${i + 1}`} maxLength={200} value={it.title} onChange={(e) => set(i, { title: e.target.value })} />
               <span className="agenda-tools">
-                <label className="check"><input type="checkbox" checked={it.isVote} onChange={(e) => set(i, { isVote: e.target.checked })} /> Abstimmung</label>
+                <label className="check"><input type="checkbox" aria-label={`Abstimmung zu ${name}`} checked={it.isVote} onChange={(e) => set(i, { isVote: e.target.checked })} /> Abstimmung</label>
                 {/* aria-disabled instead of disabled: the button keeps the focus when the point reaches the end. */}
                 <button type="button" className="icon-btn" aria-label={`${name} nach oben`} title="Nach oben" aria-disabled={i === 0} onClick={() => move(i, i - 1)}><ArrowUp size={16} aria-hidden /></button>
                 <button type="button" className="icon-btn" aria-label={`${name} nach unten`} title="Nach unten" aria-disabled={i === items.length - 1} onClick={() => move(i, i + 1)}><ArrowDown size={16} aria-hidden /></button>
-                <button type="button" className="icon-btn" aria-label={`${name} entfernen`} title="Entfernen" onClick={() => onChange(items.filter((_, j) => j !== i))}><Trash2 size={16} aria-hidden /></button>
+                <button type="button" className="icon-btn" aria-label={`${name} entfernen`} title="Entfernen" onClick={() => { onChange(items.filter((_, j) => j !== i)); add.current?.focus(); }}><Trash2 size={16} aria-hidden /></button>
               </span>
             </li>
           );
         })}
       </ol>
-      <button type="button" className="btn btn-ghost" onClick={() => onChange([...items, ...points([{ title: '', isVote: false }])])}><Plus size={16} aria-hidden /> Punkt hinzufügen</button>
+      <button type="button" ref={add} className="btn btn-ghost" disabled={items.length >= 40} onClick={() => onChange([...items, ...points([{ title: '', isVote: false }])])}><Plus size={16} aria-hidden /> Punkt hinzufügen</button>
     </fieldset>
   );
 }
@@ -91,17 +92,24 @@ function AgendaEditor({ items, onChange }: { items: AgendaPoint[]; onChange: (ne
 function EditAgenda({ assembly, onClose, onSaved }: { assembly: Assembly; onClose: () => void; onSaved: (a: Assembly) => void }) {
   const [items, setItems] = useState(() => points(assembly.items));
   const [confirmed, setConfirmed] = useState(false);
+  // Someone else may send the invitation while this sheet is open; the server then asks for the confirmation.
+  const [invited, setInvited] = useState(!!assembly.invitedAt);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (assembly.invitedAt && !confirmed) return setError('Bestätige zuerst, dass Du die Tagesordnung trotz der Einladung ändern willst.');
+    if (saving) return;
+    if (invited && !confirmed) return setError('Bestätige zuerst, dass Du die Tagesordnung trotz der Einladung ändern willst.');
     setError(undefined);
+    setSaving(true);
     try {
-      const body = { items: items.filter((i) => i.id || i.title.trim()).map(({ id, title, description, isVote }) => ({ id, title, description, isVote })), confirmAfterInvitation: confirmed };
+      const body = { expectedItemIds: assembly.items.map((i) => i.id), items: items.filter((i) => i.id || i.title.trim()).map(({ id, title, description, isVote }) => ({ id, title, description, isVote })), confirmAfterInvitation: confirmed };
       onSaved(await api<Assembly>(`/assemblies/${assembly.id}/items`, { method: 'PUT', body }));
       onClose();
     } catch (err) {
+      if (err instanceof ApiError && err.problem.type.endsWith('invited')) setInvited(true);
       setError(problemText(err));
+      setSaving(false);
     }
   }
   return (
@@ -109,13 +117,13 @@ function EditAgenda({ assembly, onClose, onSaved }: { assembly: Assembly; onClos
       <form className="form" noValidate onSubmit={(e) => void submit(e)}>
         {error && <div className="alert alert-error" role="alert">{error}</div>}
         <AgendaEditor items={items} onChange={setItems} />
-        {assembly.invitedAt && (
+        {invited && (
           <div className="alert alert-warn">
-            <p><strong>Die Einladung ist seit dem {formatDate(assembly.invitedAt.slice(0, 10))} verschickt.</strong> OpenVerein informiert die Eingeladenen nicht über die Änderung. Das machst Du selbst.</p>
+            <p><strong>Die Einladung ist schon verschickt.</strong> OpenVerein informiert die Eingeladenen nicht über die Änderung. Das machst Du selbst.</p>
             <label className="check" style={{ marginTop: 'var(--s-3)', alignItems: 'flex-start' }}><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> Ich ändere die Tagesordnung trotzdem, und unsere Satzung erlaubt das.</label>
           </div>
         )}
-        <div className="actions-row"><button className="btn btn-primary">Speichern</button><button type="button" className="btn btn-ghost" onClick={onClose}>Abbrechen</button></div>
+        <div className="actions-row"><button className="btn btn-primary" aria-busy={saving} disabled={saving}>Speichern</button><button type="button" className="btn btn-ghost" onClick={onClose}>Abbrechen</button></div>
       </form>
     </Sheet>
   );

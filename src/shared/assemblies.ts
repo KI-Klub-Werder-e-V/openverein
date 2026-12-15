@@ -20,7 +20,9 @@ export const assemblyInput = z.object({
 
 /** The whole agenda in its new order; points with an id keep their votes and result, missing ones are removed. */
 export const agendaInput = z.object({
-  items: z.array(assemblyItemInput.extend({ id: z.uuid().optional() })).min(1, 'Mindestens ein Tagesordnungspunkt.').max(40),
+  items: z.array(assemblyItemInput.extend({ id: z.uuid().optional() })).min(1, 'Mindestens ein Tagesordnungspunkt.').max(40, 'Höchstens 40 Tagesordnungspunkte.'),
+  /** ids of the agenda as it was loaded, in order: someone else's change in between is refused, not overwritten */
+  expectedItemIds: z.array(z.uuid()),
   /** required once the invitation is out: change it anyway, and the club's statutes allow it */
   confirmAfterInvitation: z.boolean().default(false),
 });
