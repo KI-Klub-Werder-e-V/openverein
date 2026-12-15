@@ -339,7 +339,10 @@ function MembershipSection({ m, canWrite, patch, onChanged, reload }: { m: Membe
         </dd>
         {m.applicationDate && (<><dt>Antrag vom</dt><dd>{formatDate(m.applicationDate)}</dd></>)}
         {m.noticeDate && (<><dt>Kündigung am</dt><dd>{formatDate(m.noticeDate)}</dd></>)}
-        {m.exitDate && (<><dt>Austritt</dt><dd>{formatDate(m.exitDate)}{m.exitReason && <span className="muted"> · {m.exitReason}</span>}</dd></>)}
+        {m.exitDate && (<><dt>Austritt</dt><dd>{formatDate(m.exitDate)}</dd></>)}
+        {m.exitDate && (canWrite || m.exitReason) && (
+          <><dt>Austrittsgrund</dt><dd>{canWrite ? <InlineEdit label="Austrittsgrund" value={m.exitReason} field="exitReason" onSave={(v) => patch({ exitReason: v })} /> : m.exitReason}</dd></>
+        )}
       </dl>
       {error && <div className="alert alert-error" role="alert" style={{ marginTop: 'var(--s-3)' }}>{error}</div>}
       {canWrite && (

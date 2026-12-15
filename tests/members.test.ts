@@ -73,6 +73,18 @@ describe('members', () => {
     expect(res.body.timeline.map((t: { action: string }) => t.action)).toContain('member.resigned');
   });
 
+  it('edits the exit reason of a former member, not of one without an exit date', async () => {
+    const m = await member({ joinDate: '2024-01-01' });
+    expect((await admin.patch(`/members/${m.id}`, { exitReason: 'Umzug' })).body.type).toContain('no-exit');
+    await admin.post(`/members/${m.id}/resign`, { noticeDate: '2025-01-01', exitDate: '2025-03-31' });
+    const set = await admin.patch(`/members/${m.id}`, { exitReason: ' Umzug ' });
+    expect([set.status, set.body.exitReason, set.body.status, set.body.exitDate]).toEqual([200, 'Umzug', 'former', '2025-03-31']);
+    const logged = await ctx.db.selectFrom('audit_event').select('diff').where('entity_id', '=', m.id).where('action', '=', 'member.updated').orderBy('id', 'desc').executeTakeFirstOrThrow();
+    expect(logged.diff).toEqual({ exit_reason: [null, 'Umzug'] });
+    expect((await admin.patch(`/members/${m.id}`, { exitReason: 'x'.repeat(201) })).status).toBe(400);
+    expect((await admin.patch(`/members/${m.id}`, { exitReason: '' })).body.exitReason).toBeNull();
+  });
+
   it('warns when the exit date breaks the notice rule', async () => {
     const m = await member({ joinDate: '2024-01-01' });
     const future = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);

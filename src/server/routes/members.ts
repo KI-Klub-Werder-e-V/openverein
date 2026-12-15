@@ -482,7 +482,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       await db.transaction().execute(async (tx) => {
         // Optimistic concurrency: compare under row locks, so check and write are one step.
-        const locked = await tx.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.updated_at as m', 'person.updated_at as p']).where('member.id', '=', row.id).forUpdate().executeTakeFirstOrThrow();
+        const locked = await tx.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.updated_at as m', 'person.updated_at as p', 'member.exit_date']).where('member.id', '=', row.id).forUpdate().executeTakeFirstOrThrow();
         assertIfMatch(req, versionOf(locked.m, locked.p));
         if (body.custom) await writeCustom(tx, actor, row.person_id, body.custom, 'patch');
         const person = personValues(body);
@@ -497,6 +497,10 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
           if (row.status === 'applicant' || row.status === 'rejected') throw new Problem(400, 'not-admitted', 'Ein Antrag bekommt sein Eintrittsdatum über „Aufnehmen“.');
           memberChange.join_date = body.joinDate;
           if (row.status === 'future' || row.status === 'active') memberChange.status = statusForJoin(body.joinDate, today);
+        }
+        if (body.exitReason !== undefined) {
+          if (!locked.exit_date) throw new Problem(409, 'no-exit', 'Einen Austrittsgrund gibt es nur mit Austrittsdatum.', 'Erfasse zuerst die Kündigung.');
+          memberChange.exit_reason = body.exitReason || null;
         }
         if (Object.keys(memberChange).length) {
           await tx.updateTable('member').set({ ...memberChange, updated_at: new Date() }).where('id', '=', row.id).execute();
