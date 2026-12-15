@@ -405,7 +405,7 @@ Aufgaben umbenennen oder neu zuweisen kann die Oberfläche noch nicht. Löschen 
 1. „Mitgliederversammlung“ oder „Vorstandssitzung“. Bei der Sitzung „Eingeladen wird“: eine Gruppe.
 2. „Titel“, „Datum“, „Beginn“, „Ort“.
 3. „Einladungsfrist laut Satzung (Tage)“. OpenVerein rechnet aus, bis wann eingeladen werden muss.
-4. „Tagesordnung“: Punkte sind vorbelegt. Ändern, „Punkt hinzufügen“, bei Beschlüssen „Abstimmung“ ankreuzen.
+4. „Tagesordnung“: Punkte sind vorbelegt. Ändern, „Punkt hinzufügen“, mit den Pfeilen verschieben, mit dem Papierkorb entfernen, bei Beschlüssen „Abstimmung“ ankreuzen.
 5. „Anlegen“.
 
 In der Versammlung:
@@ -416,7 +416,9 @@ In der Versammlung:
 4. **„Abschluss“**: „Versammlungsleitung“, „Protokoll“ (wer protokolliert) → „Versammlung abschließen“. Danach ist alles unveränderlich.
 5. **„Protokoll (PDF)“** oben. Vor dem Abschluss ist es ein Entwurf.
 
-Titel, Datum oder Tagesordnung nach dem Anlegen ändern geht in der Oberfläche noch nicht (die API erlaubt es bis zur Einladung). Prüf die Angaben vor „Anlegen“.
+**Tagesordnung nachträglich ändern:** Bis zum Abschluss geht das über „Tagesordnung ändern“. Ist die Einladung schon verschickt, bestätigst Du, dass Du trotzdem änderst und Eure Satzung das erlaubt. OpenVerein informiert die Eingeladenen nicht über die Änderung, das machst Du selbst (zum Beispiel unter **Kommunikation**). Einen Punkt mit eingetragenem Ergebnis kannst Du erst entfernen, wenn Du seine Felder geleert hast.
+
+Titel, Datum oder Ort nach dem Anlegen ändern geht in der Oberfläche noch nicht (die API erlaubt es bis zur Einladung). Prüf die Angaben vor „Anlegen“.
 
 ### 7.4 Öffentliche Profile
 

@@ -2,7 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import PDFDocument from 'pdfkit';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { assembly, assemblyInput } from '../../shared/assemblies.ts';
+import { agendaInput, assembly, assemblyInput } from '../../shared/assemblies.ts';
 import { addDays, formatDate } from '../../shared/dates.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
@@ -96,6 +96,40 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
       await audit(tx, actor.organizationId, actor, { action: 'assembly.updated', entityType: 'assembly', entityId: a.id, diff: { title: [a.title, b.title], heldOn: [a.held_on, b.heldOn] } });
     });
     return detail(actor.organizationId, a.id);
+  });
+
+  app.put('/assemblies/:id/items', { schema: { tags, summary: 'Tagesordnung ändern: Punkte hinzufügen, entfernen, umsortieren (bis zum Abschluss; nach der Einladung nur mit confirmAfterInvitation)', params: idParam, body: agendaInput, response: { 200: assembly } } }, async (req) => {
+    const actor = requireActor(req);
+    board(actor);
+    const { id } = await load(actor.organizationId, req.params.id);
+    const { items, confirmAfterInvitation } = req.body;
+    await db.transaction().execute(async (tx) => {
+      // Serialises with sending the invitation, closing and a second editor.
+      const a = await tx.selectFrom('assembly').select(['invited_at', 'closed_at']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      if (a.closed_at) throw new Problem(409, 'closed', 'Die Versammlung ist schon abgeschlossen.');
+      if (a.invited_at && !confirmAfterInvitation) throw new Problem(409, 'invited', 'Die Einladung ist schon verschickt.', 'Bestätige, dass Du die Tagesordnung trotzdem änderst und Eure Satzung das erlaubt.');
+      const before = await tx.selectFrom('assembly_item').selectAll().where('assembly_id', '=', id).orderBy('position').execute();
+      const kept = new Map(items.flatMap((it) => (it.id ? [[it.id, it] as const] : [])));
+      if (kept.size !== items.filter((it) => it.id).length || [...kept.keys()].some((k) => !before.some((b) => b.id === k))) throw new Problem(409, 'agenda-changed', 'Die Tagesordnung wurde inzwischen geändert.', 'Lade die Seite neu und ändere sie noch einmal.');
+      for (const b of before) {
+        const voted = b.votes_yes !== null || b.votes_no !== null || b.votes_abstain !== null;
+        const next = kept.get(b.id);
+        if (!next && (voted || b.outcome)) throw new Problem(409, 'has-result', `Zu „${b.title}“ ist schon ein Ergebnis oder eine Notiz eingetragen.`, 'Leere zuerst die Felder dieses Punktes, dann kannst Du ihn entfernen.');
+        if (next && !next.isVote && voted) throw new Problem(409, 'has-result', `Zu „${b.title}“ sind schon Stimmen eingetragen.`, 'Leere zuerst die Stimmen, dann kannst Du die Abstimmung entfernen.');
+      }
+      const gone = before.filter((b) => !kept.has(b.id)).map((b) => b.id);
+      if (gone.length) await tx.deleteFrom('assembly_item').where('id', 'in', gone).execute();
+      // Positions are unique: move the kept points out of the way before numbering them anew.
+      await tx.updateTable('assembly_item').set((eb) => ({ position: eb('position', '+', 1000) })).where('assembly_id', '=', id).execute();
+      for (const [i, it] of items.entries()) {
+        const values = { position: i + 1, title: it.title, description: it.description || null, is_vote: it.isVote };
+        if (it.id) await tx.updateTable('assembly_item').set(values).where('id', '=', it.id).execute();
+        else await tx.insertInto('assembly_item').values({ assembly_id: id, ...values }).execute();
+      }
+      const text = (xs: { title: string; isVote: boolean }[]) => xs.map((x, i) => `${i + 1}. ${x.title}${x.isVote ? ' (Abstimmung)' : ''}`).join('; ');
+      await audit(tx, actor.organizationId, actor, { action: 'assembly.agenda', entityType: 'assembly', entityId: id, diff: { items: [text(before.map((b) => ({ title: b.title, isVote: b.is_vote }))), text(items)], ...(a.invited_at && { confirmedAfterInvitation: [null, true] }) } });
+    });
+    return detail(actor.organizationId, id);
   });
 
   app.post('/assemblies/:id/invite', { config: { agent: { modules: ['members', 'communication'] } }, schema: { tags, summary: 'Einladung mit Tagesordnung per E-Mail an alle aktuellen Mitglieder, bei Vorstandssitzungen an die Gruppe (prüft die Einladungsfrist); wer keine E-Mail hat, wird für den Brief gelistet', params: idParam, body: z.object({}).optional(), response: { 200: z.object({ sent: z.number(), letters: z.array(z.object({ memberId: z.uuid(), name: z.string(), reason: z.string() })) }) } } }, async (req) => {

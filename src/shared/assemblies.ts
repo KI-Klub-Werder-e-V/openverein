@@ -18,6 +18,13 @@ export const assemblyInput = z.object({
   items: z.array(assemblyItemInput).min(1, 'Mindestens ein Tagesordnungspunkt.').max(40),
 });
 
+/** The whole agenda in its new order; points with an id keep their votes and result, missing ones are removed. */
+export const agendaInput = z.object({
+  items: z.array(assemblyItemInput.extend({ id: z.uuid().optional() })).min(1, 'Mindestens ein Tagesordnungspunkt.').max(40),
+  /** required once the invitation is out: change it anyway, and the club's statutes allow it */
+  confirmAfterInvitation: z.boolean().default(false),
+});
+
 export const assemblyItem = assemblyItemInput.extend({
   id: z.uuid(),
   position: z.number(),

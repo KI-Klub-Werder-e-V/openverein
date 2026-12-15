@@ -66,4 +66,39 @@ describe('general assembly', () => {
     const to = await ctx.db.selectFrom('delivery').select('email').execute();
     expect(to.map((d) => d.email)).toEqual(['vera@example.org']);
   });
+
+  it('changes the agenda until it is closed, keeps results and asks for confirmation after the invitation', async () => {
+    await admin.post('/members', { firstName: 'Anna', lastName: 'Anwesend', email: 'anna@example.org', joinDate: '2020-01-01' });
+    const a = (await admin.post('/assemblies', { title: 'MV', heldOn: addDays(today(), 30), startsAt: '19:30', place: 'Vereinsheim', items: [{ title: 'Bericht' }, { title: 'Entlastung', isVote: true }, { title: 'Verschiedenes' }] })).body;
+    const url = `/assemblies/${a.id}/items`;
+    const [report, vote, misc] = a.items;
+    await admin.put(`${url}/${vote.id}`, { votesYes: 3, votesNo: 0, votesAbstain: 1, outcome: 'Entlastet.' });
+
+    // New order, one point added, one removed, one renamed; the vote keeps its result.
+    const changed = await admin.put(url, { items: [{ id: vote.id, title: 'Entlastung des Vorstands', isVote: true }, { title: 'Antrag Flutlicht', isVote: true }, { id: report.id, title: 'Bericht' }] });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expect(changed.body.items).toMatchObject([
+      { position: 1, id: vote.id, title: 'Entlastung des Vorstands', votesYes: 3, votesAbstain: 1, outcome: 'Entlastet.' },
+      { position: 2, title: 'Antrag Flutlicht', isVote: true, votesYes: null },
+      { position: 3, id: report.id },
+    ]);
+    const now = changed.body.items.map((i: { id: string; title: string; isVote: boolean }) => ({ id: i.id, title: i.title, isVote: i.isVote }));
+
+    // A recorded result is never dropped silently; a stale page (the removed point) is refused.
+    expect((await admin.put(url, { items: now.slice(1) })).body.type).toContain('has-result');
+    expect((await admin.put(url, { items: [{ ...now[0], isVote: false }, ...now.slice(1)] })).body.type).toContain('has-result');
+    expect((await admin.put(url, { items: [...now, { id: misc.id, title: 'Verschiedenes' }] })).body.type).toContain('agenda-changed');
+
+    await admin.post(`/assemblies/${a.id}/invite`, {});
+    expect((await admin.put(url, { items: [...now, { title: 'Dringlichkeitsantrag' }] })).status).toBe(409);
+    expect((await admin.put(url, { items: [...now, { title: 'Dringlichkeitsantrag' }], confirmAfterInvitation: true })).body.items).toHaveLength(4);
+    const log = await ctx.db.selectFrom('audit_event').select('diff').where('action', '=', 'assembly.agenda').orderBy('id', 'desc').executeTakeFirstOrThrow();
+    expect(JSON.stringify(log.diff)).toContain('4. Dringlichkeitsantrag');
+    expect(log.diff).toMatchObject({ confirmedAfterInvitation: [null, true] });
+
+    const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Trainer:in', null) });
+    expect((await trainer.put(url, { items: now, confirmAfterInvitation: true })).status).toBe(403);
+    await admin.post(`/assemblies/${a.id}/close`, { chair: 'Erika', minutesBy: 'Max' });
+    expect((await admin.put(url, { items: now, confirmAfterInvitation: true })).status).toBe(409);
+  });
 });
