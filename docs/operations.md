@@ -102,7 +102,7 @@ Fehlt der Nachweis im Token, verlangt OpenVerein weiter TOTP. Für kritische Akt
 ./ovctl logs
 ```
 
-`update` holt den neuesten Stand des Branches, auf dem Dein Klon steht. Bei `main` ist das jeder gemergte Stand, nicht nur getaggte Versionen wie `v0.2.0`. Das Image baut `update` aus diesem Code auf Deinem Server, es lädt kein fertiges Image. Welcher Stand läuft, zeigt `git log -1` im Klon.
+`update` holt den neuesten Stand des Branches, auf dem Dein Klon steht. Bei `main` ist das jeder gemergte Stand, nicht nur getaggte Versionen wie `v0.2.0`. Das Image baut `update` aus diesem Code auf Deinem Server, es lädt kein fertiges Image. Welcher Stand läuft, zeigt `git log -1` im Klon. In der App zeigt **Einstellungen → Info** die Versionsnummer und das Datum des letzten Updates (wann das Image gebaut wurde) und vergleicht auf Knopfdruck mit der neuesten veröffentlichten Version auf GitHub; Stände zwischen zwei Versionen unterscheidet es nicht.
 
 Tägliches Backup per Cron, danach vom Server wegkopiert (restic, rsync oder die Storage Box des Hosters):
 

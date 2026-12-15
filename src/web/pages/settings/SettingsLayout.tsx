@@ -19,6 +19,7 @@ export function SettingsLayout({ me }: { me: Me }) {
     { to: '/einstellungen/webhooks', label: 'Webhooks', show: me.permissions.api === 'write' && me.permissions.settings === 'write' },
     { to: '/einstellungen/export', label: 'Gesamtexport', show: me.roles.includes('Admin') },
     { to: '/einstellungen/protokoll', label: 'Protokoll', show: me.permissions.audit !== 'none' },
+    { to: '/einstellungen/info', label: 'Info', show: me.permissions.settings !== 'none' },
   ];
   return (
     <div className="page">

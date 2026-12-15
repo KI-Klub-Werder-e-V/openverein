@@ -161,6 +161,8 @@ Tägliches Backup einrichten:
 
 Das Backup enthält Bankdaten und persönliche Daten. Speichere es nur verschlüsselt oder an einem Ort, den nur der Vorstand erreicht.
 
+Welche Version läuft, siehst Du in der App unter **Einstellungen → Info**: „Installierte Version“ und „Letztes Update“. „Auf Updates prüfen“ fragt auf GitHub nach der neuesten veröffentlichten Version und zeigt ihre Änderungen und den Befehl für den Server. Das Update selbst startest Du immer auf dem Server.
+
 Gut zu wissen:
 
 - `ovctl update` und `ovctl restore` legen selbst eine Sicherung an. Sie zählen zu den 14, die bleiben.
