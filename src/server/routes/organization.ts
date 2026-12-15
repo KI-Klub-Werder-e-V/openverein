@@ -212,12 +212,16 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   app.get('/public/logo', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags: ['public'], summary: 'Logo des Vereins', security: [], querystring: z.object({ v: z.string().max(64).optional() }) } }, async (req, reply) => {
+    // Demo visitors upload logos: only signed-in visitors see them, so the demo hosts no files for the public.
+    if (config.demoMode) requireActor(req);
     const org = await tenantForRequest(db, req);
     const f = org && (await brandingOf(org.id));
     // An old or partial address never serves the current logo under a long cache: only the exact version does.
-    if (!f?.sha256 || !f.mime_type || (req.query.v !== undefined && req.query.v !== f.logo_file_id)) throw notFound('Logo');
+    // Addresses name the file; the hash prefix of earlier addresses still counts for the same logo.
+    if (!f?.sha256 || !f.mime_type || (req.query.v !== undefined && req.query.v !== f.logo_file_id && req.query.v !== f.sha256.slice(0, 16))) throw notFound('Logo');
+    const scope = config.demoMode ? 'private' : 'public';
     return reply
-      .headers({ 'content-type': f.mime_type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=300' })
+      .headers({ 'content-type': f.mime_type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': req.query.v ? `${scope}, max-age=31536000, immutable` : `${scope}, max-age=300` })
       .send(await getBlob(f.sha256));
   });
 };

@@ -71,7 +71,8 @@ describe('demo mode', () => {
   });
 
   it('keeps OpenVerein\'s own look on the demo sign-in pages, lets visitors try colours and offers a member for the portal sign-in', async () => {
-    const admin = client(ctx.app, { cookie: (await setupClub(ctx.app)).cookie });
+    const { cookie } = await setupClub(ctx.app);
+    const admin = client(ctx.app, { cookie });
     expect((await admin.patch('/organization', { brandPrimary: '#0b3d2e' })).status).toBe(200);
     const m = await admin.post('/members', { firstName: 'Mia', lastName: 'Demo', birthDate: '1990-01-01', email: 'mia@example.org', joinDate: '2020-01-01' });
     expect(m.status).toBe(201);
@@ -83,6 +84,16 @@ describe('demo mode', () => {
       expect((await admin.patch('/organization', { brandSecondary: '#ffee88' })).status).toBe(200);
       expect((await ctx.app.inject({ url: '/api/v1/public/branding' })).json().brandSecondary).toBeNull();
       expect((await admin.patch('/organization', { portalName: 'Klubraum' })).status).toBe(403);
+      // The logo can be replaced and removed; the demo shows it to signed-in visitors only, and other uploads stay locked.
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4IScHAAK2AQU0pnWqAAAAAElFTkSuQmCC', 'base64');
+      const up = await ctx.app.inject({ method: 'POST', url: '/api/v1/organization/logo', headers: { 'content-type': 'application/octet-stream', cookie }, payload: png });
+      expect(up.statusCode).toBe(200);
+      const logoUrl = up.json().logoUrl as string;
+      expect((await ctx.app.inject({ url: logoUrl })).statusCode).toBe(401);
+      const seen = await admin.get(logoUrl.replace('/api/v1', ''));
+      expect(seen.status).toBe(200);
+      expect((await admin.del('/organization/logo')).status).toBe(200);
+      expect((await ctx.app.inject({ method: 'POST', url: '/api/v1/files', headers: { 'content-type': 'application/octet-stream', cookie }, payload: png })).statusCode).toBe(403);
       expect((await admin.patch('/organization', { city: 'Werder' })).status).toBe(200);
       expect((await ctx.app.inject({ url: '/api/v1/config' })).json().demoMemberEmail).toBe('mia@example.org');
     } finally {

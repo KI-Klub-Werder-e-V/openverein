@@ -30,6 +30,9 @@ it('sets portal name and logo, serves the logo cleaned and versioned, and replac
   expect(first.json()).toMatchObject({ hasLogo: true });
   // Settings show the logo from the club's own record, so the preview works in the demo too (its sign-in pages hide it).
   expect((await get(first.json().logoUrl.replace('/api/v1', ''))).statusCode).toBe(200);
+  // Addresses handed out before the switch to file IDs name the hash prefix; they keep working for the same logo.
+  const sha = (await ctx.db.selectFrom('file').select('sha256').where('purpose', '=', 'logo').executeTakeFirstOrThrow()).sha256!;
+  expect((await get(`/public/logo?v=${sha.slice(0, 16)}`)).statusCode).toBe(200);
 
   const b = (await get('/public/branding')).json();
   expect(b).toMatchObject({ name: 'TSV Musterstadt 1890 e.V.', portalName: 'Klubraum', brandPrimary: '#0b3d2e' });

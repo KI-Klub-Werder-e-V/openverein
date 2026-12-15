@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Öffentliche Demo im Aussehen von OpenVerein
-Im Demo-Modus MUSS (SHALL) das System auf den Anmeldeseiten und im Mitgliederportal OpenVereins eigenes Aussehen zeigen (Name „OpenVerein“, Standardfarben, kein Logo) und Änderungen am Portalnamen ablehnen. Vereinsfarben und Logo DÜRFEN in der Demo geändert werden; die Verwaltung MUSS sie dann zeigen. Die Anmeldeseite des Mitgliederportals MUSS (SHALL) im Demo-Modus die E-Mail-Adresse eines Demo-Mitglieds eintragen.
+Im Demo-Modus MUSS (SHALL) das System auf den Anmeldeseiten und im Mitgliederportal OpenVereins eigenes Aussehen zeigen (Name „OpenVerein“, Standardfarben, kein Logo) und Änderungen am Portalnamen ablehnen. Vereinsfarben und Logo DÜRFEN in der Demo geändert werden; die Verwaltung MUSS sie dann zeigen. Das Logo der Demo DARF nur an angemeldete Besucher:innen ausgeliefert werden; alle anderen Uploads bleiben in der Demo gesperrt. Die Anmeldeseite des Mitgliederportals MUSS (SHALL) im Demo-Modus die E-Mail-Adresse eines Demo-Mitglieds eintragen.
 
 #### Scenario: Anmeldeseite der Demo
 - **WHEN** eine Besucher:in die Anmeldeseite der öffentlichen Demo öffnet
