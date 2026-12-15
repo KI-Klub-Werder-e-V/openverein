@@ -1,3 +1,4 @@
+import type { FastifyBaseLogger } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -18,7 +19,7 @@ const githubRelease = z.object({ tag_name: z.string().regex(/^v\d+\.\d+\.\d+$/),
 /** Kept for ten minutes: GitHub allows 60 anonymous requests an hour per address. */
 let release: { at: number; value: LatestRelease } | null = null;
 /** Asked only when someone presses the button; GitHub sees this server's address and nothing about the club. */
-async function fetchLatestRelease() {
+async function fetchLatestRelease(log: FastifyBaseLogger) {
   if (release && Date.now() - release.at < 600_000) return release.value;
   try {
     const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'openverein' }, signal: AbortSignal.timeout(8000) });
@@ -28,7 +29,8 @@ async function fetchLatestRelease() {
     release = { at: Date.now(), value: { version, newer: isNewer(version, VERSION), publishedAt: g.published_at, notes: g.body ?? '', url: `https://github.com/${REPO}/releases/tag/${g.tag_name}` } };
     return release.value;
   } catch (err) {
-    throw new Problem(502, 'release-check', 'GitHub antwortet gerade nicht.', 'Versuche es später noch einmal, oder sieh direkt auf GitHub nach.', { cause: (err as Error).name });
+    log.warn({ err }, 'release check failed');
+    throw new Problem(502, 'release-check', 'GitHub antwortet gerade nicht.', 'Versuche es später noch einmal, oder sieh direkt auf GitHub nach.');
   }
 }
 
@@ -60,15 +62,15 @@ export const systemRoutes: FastifyPluginAsyncZod = async (app) => {
     githubStars: config.demoMode ? githubStars() : null,
   }));
 
-  app.get('/system/version', { schema: { tags: ['system'], summary: 'Installierte Version und letztes Update', response: { 200: instanceVersion } } }, async (req) => {
+  app.get('/system/version', { config: { agent: { modules: ['settings'] } }, schema: { tags: ['system'], summary: 'Installierte Version und letztes Update', response: { 200: instanceVersion } } }, async (req) => {
     requirePermission(requireActor(req), 'settings', 'read');
     // An update builds the web app anew, so its file date is the date of the update.
     const built = await stat(join(config.webDist, 'index.html')).catch(() => null);
     return { version: VERSION, updatedAt: built?.mtime.toISOString() ?? null, updateCommand: config.multiTenant ? null : './ovctl update' };
   });
 
-  app.get('/system/latest-release', { schema: { tags: ['system'], summary: 'Neueste veröffentlichte Version bei GitHub nachsehen', response: { 200: latestRelease } } }, async (req) => {
+  app.get('/system/latest-release', { config: { agent: { modules: ['settings'] } }, schema: { tags: ['system'], summary: 'Neueste veröffentlichte Version bei GitHub nachsehen', response: { 200: latestRelease } } }, async (req) => {
     requirePermission(requireActor(req), 'settings', 'read');
-    return fetchLatestRelease();
+    return fetchLatestRelease(req.log);
   });
 };
