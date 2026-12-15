@@ -62,6 +62,7 @@ const toDto = (o: Selectable<Database['organization']>) => ({
   brandSecondary: o.brand_secondary,
   portalName: o.portal_name,
   hasLogo: o.logo_file_id !== null,
+  logoUrl: o.logo_file_id ? `/api/v1/public/logo?v=${o.logo_file_id}` : null,
 });
 
 /** API field → column; only fields present in the body are written. */
@@ -128,8 +129,9 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
       const actor = requireActor(req);
       requirePermission(actor, 'settings', 'write');
       const values: Record<string, unknown> = {};
-      // One visitor's colours would restyle the public demo for everyone until the next reset.
-      if (config.demoMode && ['brandPrimary', 'brandSecondary', 'portalName'].some((k) => (req.body as Record<string, unknown>)[k] !== undefined)) throw new Problem(403, 'demo', 'In der Demo ist das gesperrt.', 'Farben und Portalname lassen sich in der öffentlichen Demo nicht ändern.');
+      // Colours and logo may be tried out in the demo (its sign-in pages keep OpenVerein's look); the portal name would
+      // rename the window title for every visitor, so it stays locked.
+      if (config.demoMode && (req.body as Record<string, unknown>).portalName !== undefined) throw new Problem(403, 'demo', 'In der Demo ist das gesperrt.', 'Den Portalnamen kannst Du in der öffentlichen Demo nicht ändern.');
       for (const [api, col] of Object.entries(COLUMNS)) {
         const v = (req.body as Record<string, unknown>)[api];
         if (v !== undefined) values[col] = col === 'dunning_levels' || col === 'portal_features' ? JSON.stringify(v) : v;
@@ -194,10 +196,9 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
   const brandingOf = (organizationId: string) =>
     db.selectFrom('organization')
       .leftJoin('file', (j) => j.onRef('file.id', '=', 'organization.logo_file_id').onRef('file.organization_id', '=', 'organization.id').on('file.purpose', '=', 'logo').on('file.mime_type', 'in', [...PROFILE_PHOTO_TYPES]))
-      .select(['organization.name', 'organization.portal_name', 'organization.brand_primary', 'organization.brand_secondary', 'file.sha256', 'file.mime_type'])
+      .select(['organization.name', 'organization.portal_name', 'organization.brand_primary', 'organization.brand_secondary', 'organization.logo_file_id', 'file.sha256', 'file.mime_type'])
       .where('organization.id', '=', organizationId).executeTakeFirst();
-  // The logo's address names its exact version: a new logo gets a new address, so the old one may be cached for good.
-  const logoVersion = (sha256: string) => sha256.slice(0, 16);
+  // The logo's address names its exact file: a new logo gets a new address, so the old one may be cached for good.
 
   const branding = z.object({ name: z.string().nullable(), portalName: z.string().nullable(), brandPrimary: z.string().nullable(), brandSecondary: z.string().nullable(), logoUrl: z.string().nullable() });
   // Read by the sign-in pages, so it answers before setup too (all null): no club yet, OpenVerein's own look.
@@ -207,14 +208,14 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     reply.header('cache-control', 'no-cache');
     // The public demo keeps OpenVerein's own look: its sign-in pages are the product's front door, not a club's.
     if (!o || config.demoMode) return { name: null, portalName: null, brandPrimary: null, brandSecondary: null, logoUrl: null };
-    return { name: o.name, portalName: o.portal_name, brandPrimary: o.brand_primary, brandSecondary: o.brand_secondary, logoUrl: o.sha256 ? `/api/v1/public/logo?v=${logoVersion(o.sha256)}` : null };
+    return { name: o.name, portalName: o.portal_name, brandPrimary: o.brand_primary, brandSecondary: o.brand_secondary, logoUrl: o.sha256 ? `/api/v1/public/logo?v=${o.logo_file_id}` : null };
   });
 
   app.get('/public/logo', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags: ['public'], summary: 'Logo des Vereins', security: [], querystring: z.object({ v: z.string().max(64).optional() }) } }, async (req, reply) => {
     const org = await tenantForRequest(db, req);
     const f = org && (await brandingOf(org.id));
     // An old or partial address never serves the current logo under a long cache: only the exact version does.
-    if (!f?.sha256 || !f.mime_type || (req.query.v !== undefined && req.query.v !== logoVersion(f.sha256))) throw notFound('Logo');
+    if (!f?.sha256 || !f.mime_type || (req.query.v !== undefined && req.query.v !== f.logo_file_id)) throw notFound('Logo');
     return reply
       .headers({ 'content-type': f.mime_type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=300' })
       .send(await getBlob(f.sha256));

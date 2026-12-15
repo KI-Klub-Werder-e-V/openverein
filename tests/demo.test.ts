@@ -70,7 +70,7 @@ describe('demo mode', () => {
     }
   });
 
-  it('keeps OpenVerein\'s own look in the public demo and offers a member for the portal sign-in', async () => {
+  it('keeps OpenVerein\'s own look on the demo sign-in pages, lets visitors try colours and offers a member for the portal sign-in', async () => {
     const admin = client(ctx.app, { cookie: (await setupClub(ctx.app)).cookie });
     expect((await admin.patch('/organization', { brandPrimary: '#0b3d2e' })).status).toBe(200);
     const m = await admin.post('/members', { firstName: 'Mia', lastName: 'Demo', birthDate: '1990-01-01', email: 'mia@example.org', joinDate: '2020-01-01' });
@@ -78,8 +78,11 @@ describe('demo mode', () => {
     config.demoMode = true;
     try {
       expect((await ctx.app.inject({ url: '/api/v1/public/branding' })).json()).toEqual({ name: null, portalName: null, brandPrimary: null, brandSecondary: null, logoUrl: null });
-      expect((await admin.get('/auth/me')).body.organization.brandPrimary).toBeNull();
-      expect((await admin.patch('/organization', { brandSecondary: '#8a1c7c' })).status).toBe(403);
+      // Inside the app visitors see and change the colours, also very light ones; the portal name stays locked.
+      expect((await admin.get('/auth/me')).body.organization.brandPrimary).toBe('#0b3d2e');
+      expect((await admin.patch('/organization', { brandSecondary: '#ffee88' })).status).toBe(200);
+      expect((await ctx.app.inject({ url: '/api/v1/public/branding' })).json().brandSecondary).toBeNull();
+      expect((await admin.patch('/organization', { portalName: 'Klubraum' })).status).toBe(403);
       expect((await admin.patch('/organization', { city: 'Werder' })).status).toBe(200);
       expect((await ctx.app.inject({ url: '/api/v1/config' })).json().demoMemberEmail).toBe('mia@example.org');
     } finally {

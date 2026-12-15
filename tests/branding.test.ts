@@ -28,6 +28,8 @@ it('sets portal name and logo, serves the logo cleaned and versioned, and replac
   const first = await upload(cookie, JPEG_GPS);
   expect(first.statusCode).toBe(200);
   expect(first.json()).toMatchObject({ hasLogo: true });
+  // Settings show the logo from the club's own record, so the preview works in the demo too (its sign-in pages hide it).
+  expect((await get(first.json().logoUrl.replace('/api/v1', ''))).statusCode).toBe(200);
 
   const b = (await get('/public/branding')).json();
   expect(b).toMatchObject({ name: 'TSV Musterstadt 1890 e.V.', portalName: 'Klubraum', brandPrimary: '#0b3d2e' });
