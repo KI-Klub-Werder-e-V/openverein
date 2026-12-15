@@ -123,6 +123,8 @@ Andere Sammelaktionen (Status ändern, Feld setzen, löschen) gibt es nicht. Das
 
 Die Regel stellst Du unter **Einstellungen → „Verein“ → „Mitgliedschaft“ → „Kündigungsfrist“** ein (Wochen und Zeitpunkt).
 
+Den Austrittsgrund kannst Du jederzeit nachtragen oder ändern, auch bei importierten ehemaligen Mitgliedern: im Mitglied unter „Mitgliedschaft“ auf den Wert neben „Austrittsgrund“ klicken. Leeren entfernt ihn. Du findest sie in der Ansicht „Ehemalige“.
+
 Ein Fehler? „Kündigung zurücknehmen“, solange der Status „Gekündigt“ ist.
 
 Kündigt ein Mitglied im Portal, steht die Kündigung auf der **Übersicht** unter „Aus dem Mitgliederportal“. Dort „Bestätigen“ oder „Ablehnen“.

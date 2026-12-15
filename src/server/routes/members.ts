@@ -481,8 +481,11 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
         throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'postalCode', message: postalProblem }] });
       }
       await db.transaction().execute(async (tx) => {
+        // Person before member, the order anonymising uses; an erased person is not filled in again.
+        const { anonymised_at } = await tx.selectFrom('person').select('anonymised_at').where('id', '=', row.person_id).forUpdate().executeTakeFirstOrThrow();
+        if (anonymised_at) throw new Problem(409, 'anonymised', 'Diese Person ist anonymisiert.');
         // Optimistic concurrency: compare under row locks, so check and write are one step.
-        const locked = await tx.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.updated_at as m', 'person.updated_at as p']).where('member.id', '=', row.id).forUpdate().executeTakeFirstOrThrow();
+        const locked = await tx.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.updated_at as m', 'person.updated_at as p', 'member.exit_date', 'member.exit_reason']).where('member.id', '=', row.id).forUpdate().executeTakeFirstOrThrow();
         assertIfMatch(req, versionOf(locked.m, locked.p));
         if (body.custom) await writeCustom(tx, actor, row.person_id, body.custom, 'patch');
         const person = personValues(body);
@@ -498,9 +501,13 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
           memberChange.join_date = body.joinDate;
           if (row.status === 'future' || row.status === 'active') memberChange.status = statusForJoin(body.joinDate, today);
         }
+        if (body.exitReason !== undefined && body.exitReason !== locked.exit_reason) {
+          if (!locked.exit_date) throw new Problem(409, 'no-exit', 'Einen Austrittsgrund gibt es nur mit Austrittsdatum.', 'Erfasse zuerst die Kündigung.');
+          memberChange.exit_reason = body.exitReason;
+        }
         if (Object.keys(memberChange).length) {
           await tx.updateTable('member').set({ ...memberChange, updated_at: new Date() }).where('id', '=', row.id).execute();
-          await audit(tx, actor.organizationId, actor, { action: 'member.updated', entityType: 'member', entityId: row.id, diff: diffOf(row as Record<string, unknown>, memberChange) });
+          await audit(tx, actor.organizationId, actor, { action: 'member.updated', entityType: 'member', entityId: row.id, diff: diffOf({ ...row, exit_reason: locked.exit_reason } as Record<string, unknown>, memberChange) });
         }
       });
       return memberDetail(db, actor, row.id);

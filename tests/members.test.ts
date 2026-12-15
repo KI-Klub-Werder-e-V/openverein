@@ -73,6 +73,27 @@ describe('members', () => {
     expect(res.body.timeline.map((t: { action: string }) => t.action)).toContain('member.resigned');
   });
 
+  it('edits the exit reason of a former member, not of one without an exit date', async () => {
+    const m = await member({ joinDate: '2024-01-01' });
+    expect((await admin.patch(`/members/${m.id}`, { exitReason: 'Umzug' })).body.type).toContain('no-exit');
+    await admin.post(`/members/${m.id}/resign`, { noticeDate: '2025-01-01', exitDate: '2025-03-31' });
+    const set = await admin.patch(`/members/${m.id}`, { exitReason: ' Umzug ' });
+    expect([set.status, set.body.exitReason, set.body.status, set.body.exitDate]).toEqual([200, 'Umzug', 'former', '2025-03-31']);
+    const logged = await ctx.db.selectFrom('audit_event').select('diff').where('entity_id', '=', m.id).where('action', '=', 'member.updated').orderBy('id', 'desc').executeTakeFirstOrThrow();
+    expect(logged.diff).toEqual({ exit_reason: [null, 'Umzug'] });
+    expect((await admin.patch(`/members/${m.id}`, { exitReason: 'x'.repeat(201) })).status).toBe(400);
+    expect((await admin.patch(`/members/${m.id}`, { exitReason: '' })).body.exitReason).toBeNull();
+    // Unchanged: no version bump, no empty entry in the log.
+    const entries = async () => (await ctx.db.selectFrom('audit_event').select('id').where('entity_id', '=', m.id).where('action', '=', 'member.updated').execute()).length;
+    const count = await entries();
+    expect((await admin.patch(`/members/${m.id}`, { exitReason: ' ' })).status).toBe(200);
+    expect(await entries()).toBe(count);
+    // An erased person is not filled in again.
+    const { person_id } = await ctx.db.selectFrom('member').select('person_id').where('id', '=', m.id).executeTakeFirstOrThrow();
+    await ctx.db.updateTable('person').set({ anonymised_at: new Date() }).where('id', '=', person_id).execute();
+    expect((await admin.patch(`/members/${m.id}`, { exitReason: 'Umzug' })).body.type).toContain('anonymised');
+  });
+
   it('warns when the exit date breaks the notice rule', async () => {
     const m = await member({ joinDate: '2024-01-01' });
     const future = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);

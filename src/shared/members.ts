@@ -85,6 +85,8 @@ export const memberPatch = patchOf(personBase)
   .extend({
     joinDate: date.optional(),
     applicationDate: date.nullish(),
+    /** only with an exit date, e.g. to complete imported former members */
+    exitReason: optText(200).optional(),
     custom: z.record(z.uuid(), z.unknown()).optional(),
     status: z.unknown().refine(() => false, 'Der Status ändert sich nur über Aktionen: resign, withdraw-resignation, admit, reject.').optional(),
   })
