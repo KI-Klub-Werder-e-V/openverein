@@ -15,4 +15,10 @@
 
 - [x] 3.1 API-Tests für Eigentümerschaft, Verein, Bereich, unveränderte Freigabe, Altbestände und gleichzeitiges Anlegen vorbereiten.
 - [x] 3.2 Browsertests für die Aktualisierung, das Abbrechen und den Namenskonflikt im gemeinsamen Picker in Mitgliederliste und Ehrungsübersicht vorbereiten.
-- [ ] 3.3 Ausschließlich die relevanten Tests nacheinander ausführen. Vitest mit einem Worker und deaktivierter Testdatei-Parallelität, Playwright mit einem Worker. Umfangreiche Testläufe bedürfen ausdrücklicher Zustimmung.
+- [x] 3.3 Ausschließlich die relevanten Tests nacheinander ausführen. Vitest mit einem Worker und deaktivierter Testdatei-Parallelität, Playwright mit einem Worker. Umfangreiche Testläufe bedürfen ausdrücklicher Zustimmung.
+
+## Prüfnachweis
+
+- Vitest meldete `tests/reports.test.ts` und `tests/views.test.ts` als bestanden.
+- Playwright führte `e2e/18-views.spec.ts` und `e2e/25-honours.spec.ts` mit einem Worker aus. Im letzten Lauf bestanden alle neun Tests.
+- Die Prüfung war auf diese vier Testdateien begrenzt.

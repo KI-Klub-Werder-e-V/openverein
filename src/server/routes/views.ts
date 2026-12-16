@@ -9,6 +9,8 @@ import { notFound, Problem } from '../http/problem.ts';
 import { can, requirePermission } from '../policy.ts';
 
 const tags = ['members'];
+// Match the whitespace removed by String.trim() in the Zod name schema.
+const viewNameWhitespace = '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
 const view = z.object({ id: z.uuid(), name: z.string(), params: z.string(), shared: z.boolean(), sharedRoleId: z.uuid().nullable(), sharedRoleName: z.string().nullable(), mine: z.boolean(), createdAt: z.iso.datetime() });
 const querystring = z.object({ scope: z.enum(['members', 'honours']).default('members') });
 const filters = z.object({ params: z.string().max(2000) });
@@ -77,7 +79,7 @@ export const viewRoutes: FastifyPluginAsyncZod = async (app) => {
       await tx.selectFrom('app_user').select('id').where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow();
       const existing = await tx.selectFrom('saved_view').select('id')
         .where('organization_id', '=', actor.organizationId).where('owner_id', '=', actor.id).where('scope', '=', scope)
-        .where(sql<string>`lower(name)`, '=', sql<string>`lower(${b.name}::text)`).orderBy('created_at').orderBy('id').execute();
+        .where(sql<string>`lower(btrim(name, ${viewNameWhitespace}))`, '=', sql<string>`lower(${b.name}::text)`).orderBy('created_at').orderBy('id').execute();
       if (existing.length) {
         throw new Problem(409, 'member-view-name-exists', 'Eine Ansicht mit diesem Namen existiert bereits.', undefined, { existingViewIds: existing.map((v) => v.id) });
       }

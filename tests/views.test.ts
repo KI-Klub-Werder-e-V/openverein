@@ -160,6 +160,37 @@ describe('member facets and saved views', () => {
     expect((await trainer.post('/member-views', { name: 'übungsgruppe', params: '' })).status).toBe(201);
   });
 
+  it('rejects concurrent creates that match stored names with surrounding whitespace', async () => {
+    const saved = await admin.post('/member-views', { name: 'Jugendgruppe', params: 'alter_bis=18' });
+    expect(saved.status).toBe(201);
+    const owner = await ctx.db.selectFrom('saved_view').select(['organization_id', 'owner_id'])
+      .where('id', '=', saved.body.id).executeTakeFirstOrThrow();
+    const paddedName = '  Jugendgruppe  ';
+    const legacyName = '\tJUGENDGRUPPE\u00a0';
+    await ctx.db.updateTable('saved_view').set({ name: paddedName }).where('id', '=', saved.body.id).execute();
+    const legacy = await ctx.db.insertInto('saved_view')
+      .values({ ...owner, name: legacyName, params: 'alter_bis=20', shared_role_id: null })
+      .returning('id').executeTakeFirstOrThrow();
+
+    const conflicts = await Promise.all([
+      admin.post('/member-views', { name: 'jugendgruppe', params: '' }),
+      admin.post('/member-views', { name: '\tJugendGruppe\u00a0', params: 'alter_bis=21' }),
+    ]);
+    for (const conflict of conflicts) {
+      expect(conflict.status).toBe(409);
+      expect(conflict.body.existingViewIds).toHaveLength(2);
+      expect(conflict.body.existingViewIds).toEqual(expect.arrayContaining([saved.body.id, legacy.id]));
+    }
+
+    const remaining = await admin.get('/member-views');
+    expect(remaining.status).toBe(200);
+    expect(remaining.body).toHaveLength(2);
+    expect(remaining.body).toEqual(expect.arrayContaining([
+      { ...saved.body, name: paddedName },
+      expect.objectContaining({ id: legacy.id, name: legacyName, params: 'alter_bis=20' }),
+    ]));
+  });
+
   it('leaves legacy duplicates editable by id and keeps names and updates within the current club', async () => {
     const saved = await admin.post('/member-views', { name: 'Jugend', params: 'alter_bis=18' });
     expect(saved.status).toBe(201);

@@ -70,7 +70,8 @@ const distinguishView = (v: View, views: View[]) => {
   return views.some((other) => other.id !== v.id && viewDetails(other) === details) ? `${details}, ID ${v.id}` : details;
 };
 function savedViewDetails(view: View, views: View[]) {
-  const sameName = views.filter((other) => other.name.toLowerCase() === view.name.toLowerCase());
+  const name = view.name.trim().toLowerCase();
+  const sameName = views.filter((other) => other.name.trim().toLowerCase() === name);
   return sameName.length > 1 ? distinguishView(view, sameName) : sharedText(view);
 }
 /** The saved view the URL shows right now, if any. */
@@ -120,7 +121,7 @@ type ViewConfirmation =
   | { kind: 'conflict'; views: View[]; selectedId: string; params: string };
 
 /** One picker manages built-in and saved views in both scopes. */
-export function ViewPicker({ me, params, onApply, scope = 'members' }: { me: Me; params: URLSearchParams; onApply: (params: URLSearchParams) => void; scope?: ViewScope }) {
+export function ViewPicker({ me, params, onApply, scope = 'members', filtersPending = false }: { me: Me; params: URLSearchParams; onApply: (params: URLSearchParams) => void; scope?: ViewScope; filtersPending?: boolean }) {
   const qc = useQueryClient();
   const views = useViews(scope);
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<{ id: string; name: string }[]>('/roles'), enabled: me.permissions.settings === 'write' });
@@ -135,6 +136,9 @@ export function ViewPicker({ me, params, onApply, scope = 'members' }: { me: Me;
   const updateButton = useRef<HTMLButtonElement>(null);
   const queryKey = ['member-views', scope];
   const filterKey = viewKey(params);
+  const confirmationFilterKey = confirmation && viewKey(new URLSearchParams(confirmation.params));
+  const staleConfirmation = !!confirmation && (filtersPending || confirmationFilterKey !== filterKey);
+  if (staleConfirmation) setConfirmation(undefined);
   const savedViews = views.data ?? [];
   const selected = savedViews.find((v) => v.id === selectedId);
   const current = selected && matchesView(selected, filterKey) ? selected : savedViews.find((v) => matchesView(v, filterKey));
@@ -143,11 +147,11 @@ export function ViewPicker({ me, params, onApply, scope = 'members' }: { me: Me;
   const label = selected?.name ?? current?.name ?? builtIn?.label ?? (scope === 'honours' ? 'Gefiltert' : VIEWS[0]!.label);
   const conflict = confirmation?.kind === 'conflict' ? confirmation : undefined;
   const target = confirmation?.kind === 'update' ? confirmation.view : conflict && conflict.views.find((v) => v.id === conflict.selectedId);
-  const hasChanges = target && confirmation && !matchesView(target, viewKey(new URLSearchParams(confirmation.params)));
+  const hasChanges = target && confirmationFilterKey !== undefined && !matchesView(target, confirmationFilterKey);
 
   useEffect(() => {
-    if (saving && !confirmation) nameInput.current?.focus();
-  }, [saving, confirmation]);
+    if (saving) nameInput.current?.focus();
+  }, [saving]);
 
   function choose(el: HTMLElement, next: URLSearchParams, id?: string) {
     setSelectedId(id);
@@ -157,7 +161,8 @@ export function ViewPicker({ me, params, onApply, scope = 'members' }: { me: Me;
   }
 
   function cancelUpdate() {
-    if (confirmation?.kind === 'update') requestAnimationFrame(() => updateButton.current?.focus());
+    const focusTarget = confirmation?.kind === 'update' ? updateButton : nameInput;
+    requestAnimationFrame(() => focusTarget.current?.focus());
     setConfirmation(undefined);
     setError(undefined);
   }
@@ -199,7 +204,7 @@ export function ViewPicker({ me, params, onApply, scope = 'members' }: { me: Me;
 
   async function update(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!target || !confirmation || !hasChanges || busy) return;
+    if (!target || !confirmation || staleConfirmation || !hasChanges || busy) return;
     setBusy(true);
     setError(undefined);
     setNotice(undefined);
@@ -294,7 +299,7 @@ export function ViewPicker({ me, params, onApply, scope = 'members' }: { me: Me;
           ) : !saving && (
             <>
               {selected?.mine && <div className="viewpick-save">
-                <button ref={updateButton} type="button" className="btn btn-ghost" disabled={busy || matchesView(selected, filterKey)} onClick={() => {
+                <button ref={updateButton} type="button" className="btn btn-ghost" disabled={busy || filtersPending || matchesView(selected, filterKey)} onClick={() => {
                   const next = new URLSearchParams(params);
                   next.delete('neu');
                   setError(undefined);

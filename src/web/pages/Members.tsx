@@ -183,7 +183,7 @@ export function Members({ me }: { me: Me }) {
           <input ref={searchRef} className="input" type="search" aria-label="Mitglieder suchen" placeholder="Name, Nummer, Ort, E-Mail" value={search} onChange={(e) => setSearch(e.target.value)} />
           {!search && <kbd aria-hidden>/</kbd>}
         </div>
-        <ViewPicker me={me} params={params} onApply={apply} />
+        <ViewPicker me={me} params={params} onApply={apply} filtersPending={search !== q} />
         <ColumnPicker columns={columns} />
       </div>
       <FilterChips me={me} params={params} onApply={apply} aside={current && <>Gespeichert, {sharedText(current)}</>} />
