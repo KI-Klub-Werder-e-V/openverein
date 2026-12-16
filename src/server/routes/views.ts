@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { ANNIVERSARY_FILTER, anniversaryYearsFilter } from '../../shared/honours.ts';
+import { ANNIVERSARY_FILTER, parseAnniversarySelection } from '../../shared/honours.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import { notFound, Problem } from '../http/problem.ts';
@@ -45,8 +45,7 @@ export const viewRoutes: FastifyPluginAsyncZod = async (app) => {
     const scope = req.query.scope;
     let search = new URLSearchParams(b.params);
     if (scope === 'honours') {
-      const selected = search.get(ANNIVERSARY_FILTER);
-      const parsed = anniversaryYearsFilter.optional().safeParse(selected ?? undefined);
+      const parsed = parseAnniversarySelection(search);
       if (!parsed.success) throw new Problem(400, 'validation', 'Wähle Jubiläumsstufen von 10 bis 100 Jahren in Fünferschritten.', undefined, { errors: [{ field: 'params', message: 'Ungültige Jubiläumsstufen.' }] });
       // Only anniversary years belong to an honours view.
       search = new URLSearchParams();

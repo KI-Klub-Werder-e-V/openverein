@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
-import { ANNIVERSARY_FILTER, ANNIVERSARY_YEARS, anniversaryYearsFilter } from '../../shared/honours.ts';
+import { ANNIVERSARY_FILTER, ANNIVERSARY_YEARS, parseAnniversarySelection } from '../../shared/honours.ts';
 import { Field } from '../components/Field.tsx';
 import { useCloseMenus, ViewPicker } from '../components/MemberFilters.tsx';
 import { PageHead } from '../components/PageHead.tsx';
@@ -24,13 +24,14 @@ export function HonoursPage({ me }: { me: Me }) {
   useCloseMenus();
   const thisYear = new Date().getFullYear();
   const year = Number(params.get('jahr') ?? thisYear);
-  const parsed = anniversaryYearsFilter.safeParse(params.get(ANNIVERSARY_FILTER));
-  const selectedYears = parsed.success ? parsed.data : [];
+  const parsed = parseAnniversarySelection(params);
+  const invalidFilter = !parsed.success;
+  const selectedYears = parsed.data ?? [];
   const selection = selectedYears.join(',');
   const viewParams = new URLSearchParams(selection ? { [ANNIVERSARY_FILTER]: selection } : {});
   const reportParams = new URLSearchParams({ year: String(year) });
   if (selection) reportParams.set('anniversaryYears', selection);
-  const data = useQuery({ queryKey: ['honours', year, selection], queryFn: () => api<Honours>(`/reports/honours?${reportParams}`), retry: false });
+  const data = useQuery({ queryKey: ['honours', year, selection], queryFn: () => api<Honours>(`/reports/honours?${reportParams}`), enabled: !invalidFilter, retry: false });
   const canMail = me.permissions.communication === 'write';
   const canWrite = me.permissions.members === 'write';
   const qc = useQueryClient();
@@ -71,10 +72,10 @@ export function HonoursPage({ me }: { me: Me }) {
     await qc.invalidateQueries({ queryKey: ['honours'] });
   }
 
-  const list = (title: string, unit: string, items: Honour[], honour = false) => (
-    <section className="section" aria-labelledby={`h-${unit}`}>
+  const list = (headingId: string, title: string, unit: string, items: Honour[], honour = false) => (
+    <section className="section" aria-labelledby={headingId}>
       <div className="section-head">
-        <h2 id={`h-${unit}`}>{title}</h2>
+        <h2 id={headingId}>{title}</h2>
         {canMail && items.length > 0 && <button className="btn" onClick={() => navigate('/kommunikation', { state: { memberIds: items.map((i) => i.memberId) } })}>E-Mail an alle {items.length}</button>}
       </div>
       {items.length === 0 ? <p className="muted">{honour && selection ? 'Keine passenden Jubiläen in diesem Jahr.' : `Niemand in ${year}.`}</p> : (
@@ -112,7 +113,7 @@ export function HonoursPage({ me }: { me: Me }) {
                 <input type="checkbox" checked={selectedYears.includes(value)} onChange={(e) => toggleYear(value, e.target.checked)} /> {value} Jahre
               </label>
             ))}
-            {selection && <button type="button" className="menu-item" onClick={(e) => {
+            {(selection || invalidFilter) && <button type="button" className="menu-item" onClick={(e) => {
               const menu = e.currentTarget.closest('details');
               menu?.removeAttribute('open');
               menu?.querySelector('summary')?.focus();
@@ -120,13 +121,14 @@ export function HonoursPage({ me }: { me: Me }) {
             }}>Filter zurücksetzen</button>}
           </div>
         </details>
-        <ViewPicker me={me} params={viewParams} onApply={applyView} scope="honours" />
+        {!invalidFilter && <ViewPicker me={me} params={viewParams} onApply={applyView} scope="honours" />}
       </div>
-      {data.error && <div className="alert alert-error" role="alert">{data.error instanceof ApiError ? data.error.problem.title : 'Nicht verfügbar.'}</div>}
-      {data.data && (
+      {invalidFilter && <div className="alert alert-error" role="alert">Der Jubiläumsfilter im Link ist ungültig. Wähle unter „Mitgliedschaftsjubiläen“ gültige Stufen oder setze den Filter zurück.</div>}
+      {!invalidFilter && data.error && <div className="alert alert-error" role="alert">{data.error instanceof ApiError ? data.error.problem.title : 'Nicht verfügbar.'}</div>}
+      {!invalidFilter && data.data && (
         <>
-          {list('Vereinsjubiläen', 'Jahre Mitglied', data.data.anniversaries, true)}
-          {data.data.birthdays ? list('Runde Geburtstage', 'Jahre', data.data.birthdays) : <p className="meta">Geburtstage siehst Du nur mit dem Recht auf Geburtsdaten.</p>}
+          {list('honours-anniversaries', 'Vereinsjubiläen', 'Jahre Mitglied', data.data.anniversaries, true)}
+          {data.data.birthdays ? list('honours-birthdays', 'Runde Geburtstage', 'Jahre', data.data.birthdays) : <p className="meta">Geburtstage siehst Du nur mit dem Recht auf Geburtsdaten.</p>}
           <section className="section" aria-labelledby="h-awarded">
             <h2 id="h-awarded">Verliehen {year}</h2>
             {awarding && (

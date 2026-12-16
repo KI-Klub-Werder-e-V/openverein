@@ -57,6 +57,7 @@ describe('honours (Ehrungen)', () => {
     for (const invalid of ['15.5', '12', '105', '25,,75', '']) {
       expect((await admin.get(`/reports/honours?year=2027&anniversaryYears=${invalid}`)).status).toBe(400);
     }
+    expect((await admin.get('/reports/honours?year=2027&anniversaryYears=25&anniversaryYears=50')).status).toBe(400);
   });
 
   it('lists membership anniversaries every 5 years from 10 and round birthdays, hiding birthdays without the right', async () => {

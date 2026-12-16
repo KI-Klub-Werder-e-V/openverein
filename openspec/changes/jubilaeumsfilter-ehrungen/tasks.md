@@ -6,4 +6,4 @@
 ## 2. Oberfläche und Prüfung
 
 - [x] 2.1 Mehrfachauswahl und Ansichtenwähler in die Ehrungsübersicht integrieren.
-- [ ] 2.2 API- und Browserabläufe prüfen.
+- [x] 2.2 API- und Browserabläufe prüfen.

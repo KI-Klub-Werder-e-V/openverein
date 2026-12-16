@@ -15,6 +15,11 @@ Das System MUSS (SHALL) für ein gewähltes Jahr die Mitgliedschaftsjubiläen de
 - **WHEN** die Auswahl der Jubiläumsstufen geleert wird
 - **THEN** zeigt die Jubiläumsliste alle Jubiläen des gewählten Jahres
 
+#### Scenario: Ungültiger Jubiläumsfilter
+- **WHEN** ein Filterlink ungültige Jubiläumsstufen oder den Jubiläumsparameter mehrfach enthält
+- **THEN** zeigt die Oberfläche einen Hinweis und sperrt die Ergebnisanzeige und „E-Mail an alle“ bis zu einer gültigen Auswahl oder einem bewussten Zurücksetzen
+- **AND** die öffentliche API lehnt entsprechend ungültige Jubiläumsparameter mit `400` ab
+
 ### Requirement: Ansichten speichern nur Listenparameter
 Das System MUSS (SHALL) eine gespeicherte Ansicht als Parameter der zugehörigen Liste speichern und jede Listenanfrage unter den eigenen Berechtigungen der betrachtenden Person auswerten, sodass eine geteilte Ansicht jeder Person nur zeigt, was sie sehen darf. Ehrungsansichten MÜSSEN benennbar, privat oder für eine Rolle freigebbar und in der Ehrungsübersicht auswählbar sein. Sie speichern die Jubiläumsstufen und werden auf das aktuell gewählte Kalenderjahr angewendet.
 
@@ -33,3 +38,7 @@ Das System MUSS (SHALL) eine gespeicherte Ansicht als Parameter der zugehörigen
 #### Scenario: Sichtbarkeit einer Ehrungsansicht
 - **WHEN** eine Person die gespeicherten Ehrungsansichten öffnet
 - **THEN** sieht sie nur eigene oder mit ihrer Rolle im selben Verein geteilte Ehrungsansichten
+
+#### Scenario: Ehrungsansicht mit einer gruppenbeschränkten Rolle
+- **WHEN** eine Person eine mit ihr geteilte Ehrungsansicht mit Leserechten für ausgewählte Gruppen anwendet
+- **THEN** enthält die Jubiläumsliste ausschließlich passende Mitglieder, die sie mit diesen Leserechten sehen darf
