@@ -1,16 +1,37 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
+import { hashPassword } from '../src/server/auth/password.ts';
+import { createDb } from '../src/server/db.ts';
+import { createClub } from '../src/server/routes/auth.ts';
+import { ADMIN, signIn } from './helpers.ts';
+import { e2eDatabaseUrl } from './reset-db.ts';
 
 test('BLSV: fehlende Spartennummer ergänzen und Excel-Datei herunterladen', async ({ page }) => {
+  // Keep the default club available for other specs, even when this test runs first.
   await signIn(page);
+  await page.context().clearCookies();
+
+  // Every member in the club must be reportable. Give each attempt its own club.
+  const email = `blsv-${randomUUID()}@example.org`;
+  const passwordHash = await hashPassword(ADMIN.password);
+  const db = createDb(e2eDatabaseUrl);
+  try {
+    await db.transaction().execute((tx) => createClub(tx, {
+      name: 'BLSV-Testverein', isDemo: false, hostname: null,
+      admin: { name: 'BLSV Test', email, passwordHash },
+    }));
+  } finally {
+    await db.destroy();
+  }
+  await expect(await page.request.post('/api/v1/auth/login', { data: { email, password: ADMIN.password } })).toBeOK();
+
   const group = await page.request.post('/api/v1/groups', { data: { name: 'Laienspiel', shortCode: 'BLSV-LS' } });
-  expect(group.ok()).toBe(true);
+  await expect(group).toBeOK();
   const { id } = await group.json();
-  // Use an early census date so other specs' modern memberships do not affect the report.
   const member = await page.request.post('/api/v1/members', { data: {
     firstName: 'Ina', lastName: 'Bühne', gender: 'female', birthDate: '1970-02-01', joinDate: '2000-01-01', groupIds: [id],
   } });
-  expect(member.ok()).toBe(true);
+  await expect(member).toBeOK();
   await page.goto('/mitglieder/bestandserhebung?jahr=2000');
   await expect(page.getByLabel('Jahr')).toHaveValue('2000');
   await expect(page.getByRole('link', { name: 'CSV' })).toHaveAttribute('href', '/api/v1/reports/census.csv?year=2000');
@@ -26,7 +47,12 @@ test('BLSV: fehlende Spartennummer ergänzen und Excel-Datei herunterladen', asy
   await page.getByLabel('BLSV-Spartennummer').press('Enter');
   await expect(page.getByRole('button', { name: /BLSV-Spartennummer bearbeiten/ })).toContainText('9');
   await page.goto('/mitglieder/bestandserhebung?jahr=2000&meldestelle=blsv');
-  const downloaded = page.waitForEvent('download');
-  await excel.click();
-  expect((await downloaded).suggestedFilename()).toBe('BLSV-2000.xlsx');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.waitForResponse('**/api/v1/reports/census/blsv.xlsx?year=2000').then((response) => {
+      expect(response.status()).toBe(200);
+    }),
+    excel.click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('BLSV-2000.xlsx');
 });
