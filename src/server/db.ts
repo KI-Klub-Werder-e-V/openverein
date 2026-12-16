@@ -243,6 +243,7 @@ export interface ClubGroupTable {
   organization_id: string;
   name: string;
   short_code: string;
+  blsv_sport: string | null;
   kind: Generated<'division' | 'segment' | 'board' | 'team'>;
   color: Generated<string>;
   parent_id: string | null;

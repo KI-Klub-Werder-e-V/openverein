@@ -187,6 +187,7 @@ exports[`limit and operation ids > gives every operation a unique, stable id 1`]
   "getReceipts",
   "getReceiptsIdFile",
   "getReportsCensus",
+  "getReportsCensusBlsvXlsx",
   "getReportsCensusCsv",
   "getReportsHonours",
   "getRoles",

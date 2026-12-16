@@ -22,6 +22,7 @@ const toDto = (g: Selectable<ClubGroupTable>, memberCount: number) => ({
   id: g.id,
   name: g.name,
   shortCode: g.short_code,
+  blsvSport: g.blsv_sport,
   kind: g.kind,
   color: g.color,
   parentId: g.parent_id,
@@ -40,6 +41,7 @@ const columns = (b: Partial<z.infer<typeof groupPatch>>) => {
   const out: Record<string, unknown> = {};
   if (b.name !== undefined) out.name = b.name;
   if (b.shortCode !== undefined) out.short_code = b.shortCode;
+  if (b.blsvSport !== undefined) out.blsv_sport = b.blsvSport;
   if (b.kind !== undefined) out.kind = b.kind;
   if (b.color !== undefined) out.color = b.color;
   if (b.parentId !== undefined) out.parent_id = b.parentId;
@@ -119,7 +121,7 @@ export const groupRoutes: FastifyPluginAsyncZod = async (app) => {
     if (req.body.nextGroupId) await loadGroup(actor, req.body.nextGroupId);
     const g = await db.transaction().execute(async (tx) => {
       const g = await tx.insertInto('club_group').values({ organization_id: actor.organizationId, ...(columns(req.body) as { name: string; short_code: string }) }).returningAll().executeTakeFirstOrThrow();
-      await audit(tx, actor.organizationId, actor, { action: 'group.created', entityType: 'club_group', entityId: g.id, diff: { name: [null, g.name] } });
+      await audit(tx, actor.organizationId, actor, { action: 'group.created', entityType: 'club_group', entityId: g.id, diff: { name: [null, g.name], ...(g.blsv_sport && { blsv_sport: [null, g.blsv_sport] }) } });
       return g;
     });
     reply.status(201);

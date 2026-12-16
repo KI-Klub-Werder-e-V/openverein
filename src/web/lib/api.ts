@@ -31,7 +31,7 @@ const newKey = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(
 const stepUp = (problem: ApiProblem) => (stepUpInFlight ??= stepUpHandler!(problem).finally(() => (stepUpInFlight = null)));
 
 /** The UI talks only to the public REST API, so every UI action is also an API action. */
-export async function api<T>(path: string, init: { method?: string; body?: unknown; ifMatch?: string } = {}, retried = false): Promise<T> {
+export async function api<T>(path: string, init: { method?: string; body?: unknown; ifMatch?: string; responseType?: 'blob' } = {}, retried = false): Promise<T> {
   const method = init.method ?? 'GET';
   // Every write is JSON, even without payload: the server rejects other content types (CSRF guard).
   const body = method === 'GET' ? undefined : JSON.stringify(init.body ?? {});
@@ -53,6 +53,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   // A 5xx leaves the outcome open (the write may have committed): keep the key, so a retry cannot book twice.
   if (sig && res.status !== 409 && res.status < 500) openKeys.delete(sig);
   if (res.status === 204) return undefined as T;
+  if (res.ok && init.responseType === 'blob') return await res.blob() as T;
   const data = await res.json().catch(() => ({ title: 'Keine Antwort vom Server.', status: res.status, type: 'network' }));
   if (!res.ok) {
     if (!retried && res.status === 403 && String((data as ApiProblem).type).endsWith('/step-up-required') && stepUpHandler && (await stepUp(data as ApiProblem))) return api<T>(path, init, true);

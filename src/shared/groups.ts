@@ -12,6 +12,7 @@ export const KIND_LABEL: Record<(typeof GROUP_KINDS)[number], string> = { divisi
 export const groupFields = z.object({
   name: z.string().trim().min(1, 'Pflichtfeld.').max(120),
   shortCode: z.string().trim().min(1, 'Pflichtfeld.').max(20).regex(/^[\p{L}\p{N}_-]+$/u, 'Nur Buchstaben, Ziffern, - und _.'),
+  blsvSport: z.string().trim().regex(/^[0-9]{1,10}$/, 'Gib eine Spartennummer mit bis zu zehn Ziffern ein.').nullish(),
   kind: z.enum(GROUP_KINDS).default('segment'),
   color: z.enum(COURT_COLORS).default('blau'),
   parentId: z.uuid().nullish(),
@@ -31,6 +32,7 @@ export const group = z.object({
   id: z.uuid(),
   name: z.string(),
   shortCode: z.string(),
+  blsvSport: z.string().nullable(),
   kind: z.enum(GROUP_KINDS),
   color: z.string(),
   parentId: z.uuid().nullable(),

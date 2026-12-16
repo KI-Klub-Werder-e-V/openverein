@@ -82,7 +82,7 @@ function CreateGroup({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     try {
-      await api('/groups', { method: 'POST', body: { name: f.get('name'), shortCode: f.get('shortCode'), kind: f.get('kind'), color: f.get('color'), visibleToMembers: f.get('adminOnly') !== 'on' } });
+      await api('/groups', { method: 'POST', body: { name: f.get('name'), shortCode: f.get('shortCode'), blsvSport: f.get('blsvSport') || null, kind: f.get('kind'), color: f.get('color'), visibleToMembers: f.get('adminOnly') !== 'on' } });
       await qc.invalidateQueries({ queryKey: ['groups'] });
       onClose();
     } catch (err) {
@@ -110,6 +110,7 @@ function CreateGroup({ onClose }: { onClose: () => void }) {
           </select>
         </div>
       </div>
+      <Field label="BLSV-Spartennummer" name="blsvSport" inputMode="numeric" placeholder="z. B. 9" error={error?.fieldError('blsvSport')} />
       <label className="check"><input type="checkbox" name="adminOnly" /> Nur für die Verwaltung sichtbar (erscheint nie im Mitgliederbereich)</label>
       <div className="actions-row" style={{ marginTop: 0 }}>
         <button className="btn btn-primary">Gruppe anlegen</button>
@@ -151,6 +152,11 @@ function GroupSheet({ group, canWrite, onClose }: { group: Group | null; canWrit
               <dd>{canWrite ? <InlineEdit label="Name" value={group.name} onSave={(v) => save({ name: v })} /> : group.name}</dd>
               <dt>Kürzel</dt>
               <dd>{canWrite ? <InlineEdit label="Kürzel" field="shortCode" value={group.shortCode} onSave={(v) => save({ shortCode: v })} /> : group.shortCode}</dd>
+              <dt>BLSV-Spartennummer</dt>
+              <dd>
+                {canWrite ? <InlineEdit label="BLSV-Spartennummer" field="blsvSport" value={group.blsvSport} onSave={(v) => save({ blsvSport: v.trim() || null })} /> : group.blsvSport ?? '–'}
+                <p className="meta">Für die Bestandserhebung kannst Du mehreren Gruppen dieselbe Nummer geben.</p>
+              </dd>
               <dt>Art</dt>
               <dd>
                 <select className="select" aria-label="Art" disabled={!canWrite} value={group.kind} onChange={(e) => void save({ kind: e.target.value })}>
