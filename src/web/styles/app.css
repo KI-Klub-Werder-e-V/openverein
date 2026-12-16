@@ -1205,6 +1205,7 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
 .viewpick-list ul, .facet-editor ul { list-style: none; margin: 0; padding: 0; }
 .viewpick-list ul + ul { border-top: 1px solid var(--line); padding-top: var(--s-1); }
 .viewpick-list li { display: flex; align-items: center; }
+.viewpick-list li > .icon-btn { display: inline-grid; flex: none; width: var(--control-h); padding: 0; }
 .viewpick-list li > button:first-child, .facet-editor li > button { flex: 1; display: grid; justify-items: start; text-align: left; gap: 0; padding: var(--s-2) var(--s-3); border: 0; border-radius: 2px; background: none; font: inherit; font-size: var(--text-sm); color: var(--ink); cursor: pointer; min-height: 36px; width: 100%; }
 .viewpick-list li > button:first-child:hover, .facet-editor li > button:hover { background: var(--surface-sunk); }
 .viewpick-list [aria-current='true'], .viewpick-list li > button[aria-current='true'], .facet-editor button[aria-current='true'] { font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
