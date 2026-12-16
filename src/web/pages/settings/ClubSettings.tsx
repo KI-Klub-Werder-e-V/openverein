@@ -8,7 +8,7 @@ import { InlineEdit } from '../../components/InlineEdit.tsx';
 import { PaypalSettings } from './PaypalSettings.tsx';
 import { SignaturePad } from '../../components/SignaturePad.tsx';
 import { api, ApiError, uploadFile } from '../../lib/api.ts';
-import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES } from '../../../shared/profiles.ts';
+import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, SIGNATURE_TYPES } from '../../../shared/profiles.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
 const EXIT_AT = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende' } as const;
@@ -119,7 +119,7 @@ export function ClubSettings({ me }: { me: Me }) {
                 <>
                   <label className="btn">
                     {org.hasSignature ? 'Andere hochladen' : 'Hochladen'}
-                    <input type="file" accept={PROFILE_PHOTO_TYPES.join(',')} className="sr-only" onChange={pickSignature} />
+                    <input type="file" accept={SIGNATURE_TYPES.join(',')} className="sr-only" onChange={pickSignature} />
                   </label>
                   <button type="button" className="btn" onClick={() => { setDrawn(''); setSigError(undefined); }}>Zeichnen</button>
                   {org.hasSignature && <button type="button" className="btn btn-ghost" onClick={() => void signature(() => api<Organization>('/organization/signature', { method: 'DELETE' }))}>Entfernen</button>}
@@ -144,7 +144,7 @@ export function ClubSettings({ me }: { me: Me }) {
               </div>
             )}
             {sigError && <p className="field-error" role="alert">{sigError}</p>}
-            <p className="meta">Wird auf Schreiben des Vereins über die Unterschriftenzeile gedruckt, zum Beispiel auf dem Bestätigungsschreiben für das Führungszeugnis. Am besten auf weißem Papier unterschreiben und abfotografieren. Sie ist nicht öffentlich abrufbar.</p>
+            <p className="meta">PNG oder JPG, höchstens 2 MB. Wird auf Schreiben des Vereins über die Unterschriftenzeile gedruckt, zum Beispiel auf dem Bestätigungsschreiben für das Führungszeugnis. Am besten auf weißem Papier unterschreiben und abfotografieren. Sie ist nicht öffentlich abrufbar.</p>
           </dd>
           <dt>Zeitzone</dt>
           <dd>{org.timeZone}</dd>

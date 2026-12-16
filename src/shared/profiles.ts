@@ -5,6 +5,12 @@ export const CONTACT_VISIBILITY_LABEL = { board: 'Nur der Vorstand', members: 'D
 export const PROFILE_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export const PROFILE_PHOTO_MAX = 2 * 1024 * 1024;
 
+/**
+ * The club's signature: the same images as a profile photo, minus WebP. It is printed into PDFs, and pdfkit's
+ * doc.image() reads PNG and JPEG only — a WebP would be accepted here and fail later, when a letter is printed.
+ */
+export const SIGNATURE_TYPES = ['image/jpeg', 'image/png'] as const;
+
 const optionalText = (max: number) => z.string().trim().max(max).transform((v) => v || null).nullable();
 
 export const profileLink = z.object({

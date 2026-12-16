@@ -211,6 +211,21 @@ describe('confirmation letter for the certificate', () => {
     expect((await admin.get('/audit-events')).body.items.find((e: { action: string }) => e.action === 'police_check.letters_printed').diff).toEqual({ anzahl: [null, 2] });
   });
 
+  it('takes PNG and JPG as a signature, but no WebP: pdfkit could not print it', async () => {
+    const { cookie } = await club();
+    const upload = (payload: Buffer) => ctx.app.inject({ method: 'POST', url: '/api/v1/organization/signature', headers: { cookie, 'content-type': 'application/octet-stream' }, payload });
+
+    // The logo takes WebP, the signature must not: it ends up in a PDF, and doc.image() reads PNG and JPEG only.
+    // Were it accepted here, nothing would go wrong until someone printed or sent a letter.
+    const webp = await upload(WEBP);
+    expect(webp.statusCode, webp.body.slice(0, 200)).toBe(415);
+    expect(webp.json().title).toContain('PNG oder JPG');
+    expect((await ctx.db.selectFrom('organization').select('signature_file_id').executeTakeFirstOrThrow()).signature_file_id).toBeNull();
+
+    expect((await upload(JPEG)).statusCode).toBe(200);
+    expect((await upload(PNG)).json().hasSignature).toBe(true);
+  });
+
   it('lets the wording be rewritten only by someone who may also change the club settings', async () => {
     const { admin, youth } = await club();
     const m = await trainer(admin, youth.id, 'Wortlaut');

@@ -49,3 +49,4 @@
 ## 7. Aus dem Review
 
 - [x] 7.1 Brieftext braucht zusätzlich `settings: write`; Test mit einer Rolle, die nur `proofs: write` hat und dennoch Gültigkeit, Tätigkeit und Unterschrift-Schalter setzen darf
+- [x] 7.2 Unterschrift nimmt nur noch PNG und JPG: pdfkit druckt kein WebP, sonst scheiterte erst das fertige Schreiben. Dateifeld, Fehlertexte, Spec und Anleitung mit

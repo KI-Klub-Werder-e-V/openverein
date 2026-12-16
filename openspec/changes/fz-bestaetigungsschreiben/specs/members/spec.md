@@ -91,7 +91,7 @@ The system SHALL keep one signature image for the club in `organization.signatur
 
 #### Scenario: Storing and printing
 
-- **WHEN** a user with `settings: write` uploads a PNG, JPG or WebP to `POST /organization/signature`
+- **WHEN** a user with `settings: write` uploads a PNG or JPG to `POST /organization/signature`
 - **THEN** the club reports `hasSignature` true, and a letter written afterwards carries the image on the signature line
 
 #### Scenario: Signing by hand anyway
@@ -103,3 +103,12 @@ The system SHALL keep one signature image for the club in `organization.signatur
 
 - **WHEN** someone without a session asks for `GET /organization/signature`
 - **THEN** the system refuses, since a signature anyone could fetch is a signature anyone could paste
+
+### Requirement: Only a format the PDF can carry
+
+The signature SHALL (MUST) be accepted as PNG or JPEG only, unlike the logo, which also takes WebP: it is printed into PDFs, and pdfkit reads no other format. A file it cannot print SHALL be refused when it is uploaded, not when a letter is written.
+
+#### Scenario: A format that cannot be printed
+
+- **WHEN** a WebP is uploaded to `POST /organization/signature`
+- **THEN** it is refused with 415, and nothing is stored, so no letter fails later for a signature that was accepted

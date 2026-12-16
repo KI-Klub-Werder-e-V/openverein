@@ -7,7 +7,7 @@ import { requirePermission, type Actor } from '../policy.ts';
 import type { Database, Db } from '../db.ts';
 import type { Selectable } from 'kysely';
 import { z } from 'zod';
-import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES } from '../../shared/profiles.ts';
+import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, SIGNATURE_TYPES } from '../../shared/profiles.ts';
 import { imageTypeOf, stripPhotoMetadata } from '../profiles/service.ts';
 import { dropFile, getBlob, putBlob } from '../files/store.ts';
 import { tenantForRequest } from '../tenant.ts';
@@ -209,14 +209,16 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
       return toDto(after);
     });
 
-  app.post('/organization/signature', { bodyLimit: PROFILE_PHOTO_MAX, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }, schema: { tags: ['organization'], summary: 'Unterschrift des Vorstands hinterlegen (PNG, JPG oder WebP; erscheint auf Schreiben des Vereins)', response: { 200: organization } } }, async (req) => {
+  app.post('/organization/signature', { bodyLimit: PROFILE_PHOTO_MAX, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }, schema: { tags: ['organization'], summary: 'Unterschrift des Vorstands hinterlegen (PNG oder JPG; erscheint auf Schreiben des Vereins)', response: { 200: organization } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');
     const type = imageTypeOf(req.body);
-    if (!type) throw new Problem(415, 'file-type', 'Bitte die Unterschrift als PNG, JPG oder WebP hochladen.');
+    // No WebP, unlike the logo: the signature is printed into PDFs, and pdfkit's doc.image() reads PNG and JPEG
+    // only. Accepting it here would move the failure to the moment a letter is printed or sent.
+    if (!type || !(SIGNATURE_TYPES as readonly string[]).includes(type)) throw new Problem(415, 'file-type', 'Bitte die Unterschrift als PNG oder JPG hochladen.');
     const bytes = stripPhotoMetadata(req.body, type);
-    if (!bytes) throw new Problem(415, 'file-type', 'Das Bild lässt sich nicht lesen. Bitte als PNG, JPG oder WebP neu speichern.');
+    if (!bytes) throw new Problem(415, 'file-type', 'Das Bild lässt sich nicht lesen. Bitte als PNG oder JPG neu speichern.');
     const sha = await putBlob(bytes);
     return setSignature(actor, async (tx) =>
       (await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: null, purpose: 'signature', sha256: sha, size_bytes: bytes.length, mime_type: type, name: `Unterschrift.${type.split('/')[1]}`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow()).id,
