@@ -66,6 +66,11 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
   app.put('/police-checks/settings', { schema: { tags, summary: 'Gültigkeit (gilt für neue Einsichten) und Text des Bestätigungsschreibens ändern; letterTemplate null setzt ihn auf den Standard zurück', body: policeCheckSettingsInput, response: { 200: policeCheckSettings } } }, async (req) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'proofs', 'write');
+    // The wording is the only field here that replaces every letter's text and has no counterpart when one is
+    // written: the activity and the signature can be overridden per letter, the wording cannot. Letters leave the
+    // club under its letterhead and with the stored signature, so rewriting them takes the right that guards the
+    // signature itself.
+    if (req.body.letterTemplate !== undefined) requirePermission(actor, 'settings', 'write');
     await db.transaction().execute(async (tx) => {
       const before = await tx.selectFrom('organization').select(['police_check_valid_years', 'police_check_letter_template', 'police_check_letter_activity', 'police_check_letter_signature']).where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
       // Left out: the wording stays as it is. Explicitly null: back to the default, as with mail templates.

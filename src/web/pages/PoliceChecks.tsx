@@ -209,6 +209,8 @@ export function PoliceCheckSettings({ me }: { me: Me }) {
   useTitle('Führungszeugnisse — Einstellungen');
   const qc = useQueryClient();
   const canWrite = me.permissions.proofs === 'write';
+  /** The wording goes out under the club's letterhead and signature, so the server asks for `settings: write` too. */
+  const canText = canWrite && me.permissions.settings === 'write';
   const { data } = useQuery(settingsQuery);
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string>();
@@ -277,11 +279,12 @@ export function PoliceCheckSettings({ me }: { me: Me }) {
       {warnings.map((w) => <div key={w} className="alert alert-warn" role="status">{w}</div>)}
       <div className="field">
         <label htmlFor="pc-letter">Text</label>
-        <textarea id="pc-letter" className="textarea" style={{ minHeight: 360 }} disabled={!canWrite} value={shown} onChange={(e) => setText(e.target.value)} />
+        <textarea id="pc-letter" className="textarea" style={{ minHeight: 360 }} disabled={!canText} value={shown} onChange={(e) => setText(e.target.value)} />
         <p className="meta">Platzhalter: {Object.entries(LETTER_PLACEHOLDERS).map(([k, v]) => `{{${k}}} — ${v}`).join(' · ')}.</p>
       </div>
       <p className="meta">Briefkopf, Anschrift, Datum, Überschrift, Unterschriftenzeile und Fußzeile stehen fest; hier steht nur der Fließtext dazwischen.</p>
-      {canWrite && (
+      {canWrite && !canText && <p className="meta">Den Text ändern darf, wer auch die Vereinseinstellungen bearbeiten darf: Das Schreiben geht mit dem Briefkopf und der Unterschrift des Vereins hinaus.</p>}
+      {canText && (
         <div className="actions-row">
           <button className="btn btn-primary" disabled={!shown.trim() || shown === data.letterTemplate} onClick={async () => { if (await put({ letterTemplate: shown })) setText(null); }}>Text speichern</button>
           {data.letterCustom && <button className="btn btn-ghost" onClick={async () => { if (await put({ letterTemplate: null })) setText(null); }}>Auf Standard zurücksetzen</button>}

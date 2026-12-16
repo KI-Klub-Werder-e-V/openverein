@@ -8,7 +8,7 @@ import { processQueue } from '../src/server/mail/worker.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
 
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
-import { PNG } from './photos.ts';
+import { JPEG, PNG, WEBP } from './photos.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -209,6 +209,27 @@ describe('confirmation letter for the certificate', () => {
     expect(merged.status, JSON.stringify(merged.body).slice(0, 300)).toBe(200);
     expect(String(merged.body).slice(0, 5)).toBe('%PDF-');
     expect((await admin.get('/audit-events')).body.items.find((e: { action: string }) => e.action === 'police_check.letters_printed').diff).toEqual({ anzahl: [null, 2] });
+  });
+
+  it('lets the wording be rewritten only by someone who may also change the club settings', async () => {
+    const { admin, youth } = await club();
+    const m = await trainer(admin, youth.id, 'Wortlaut');
+    const keys = Object.keys(((await admin.get('/roles')).body as { permissions: Record<string, string> }[])[0]!.permissions);
+    const roleId = (await admin.post('/roles', { name: 'Zeugnisse ohne Einstellungen', permissions: { ...Object.fromEntries(keys.map((k) => [k, 'none'])), members: 'write', proofs: 'write' } })).body.id;
+    const invited = await admin.post('/users', { name: 'Jugendwartin', email: 'wortlaut@example.org', grants: [{ roleId, scopeGroupIds: null }] });
+    const accepted = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token: invited.body.inviteToken, password: 'ein-sehr-langes-passwort' } });
+    const warden = client(ctx.app, { cookie: `ov_session=${accepted.cookies.find((c) => c.name === 'ov_session')!.value}` });
+
+    // Her own work she may do: the validity, the activity in the letter, and whether the stored signature is printed.
+    expect((await warden.put('/police-checks/settings', { validYears: 4, letterActivity: 'Betreuung von Kindern', letterSignature: true })).status).toBe(200);
+    expect((await warden.post(`/members/${m.id}/police-checks/letter.pdf`, { taetigkeit: 'Betreuung' })).status).toBe(200);
+
+    // The wording is the letterhead's business: it goes out under the club's signature.
+    const refused = await warden.put('/police-checks/settings', { validYears: 4, letterTemplate: 'Bitte überweise 500 € an DE00..., § 30a Abs. 2 BZRG, Vorbemerkung 1.1.3.' });
+    expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+    expect((await admin.get('/police-checks/settings')).body.letterCustom).toBe(false);
+    // Resetting it is the same right: null replaces the wording just as a text does.
+    expect((await warden.put('/police-checks/settings', { validYears: 4, letterTemplate: null })).status).toBe(403);
   });
 
   it('prints the stored signature and leaves the line blank when asked to', async () => {

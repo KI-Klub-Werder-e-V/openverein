@@ -36,12 +36,17 @@ The system SHALL write a confirmation letter for a person required to show an ex
 
 ### Requirement: Wording of the confirmation letter
 
-The system SHALL keep the club's own wording of the letter body in `organization.police_check_letter_template` and SHALL use the shipped default while that is null. Placeholders SHALL be filled when the letter is written, and unknown ones SHALL stay visible.
+The system SHALL keep the club's own wording of the letter body in `organization.police_check_letter_template` and SHALL use the shipped default while that is null. Placeholders SHALL be filled when the letter is written, and unknown ones SHALL stay visible. Changing the wording SHALL (MUST) require `settings: write` on top of club-wide `proofs: write`, because the letter leaves the club under its letterhead and with the stored signature; the other settings SHALL stay with `proofs: write` alone.
 
 #### Scenario: Own wording and back again
 
-- **WHEN** a user with club-wide `proofs: write` saves an own wording and later saves null
+- **WHEN** a user with club-wide `proofs: write` and `settings: write` saves an own wording and later saves null
 - **THEN** the settings report `letterCustom` true and then false, and the wording in force is the shipped default again
+
+#### Scenario: Letters, but not the letterhead
+
+- **WHEN** a user with club-wide `proofs: write` but without `settings: write` sends `letterTemplate` in a `PUT`
+- **THEN** the request is refused with 403, while the same user may still change the validity, the activity and whether the signature is printed
 
 #### Scenario: Validity changed on its own
 

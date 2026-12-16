@@ -45,3 +45,7 @@
 - [x] 6.8 Versandarbeiter baut das Schreiben beim Verschicken, nichts wird abgelegt
 - [x] 6.9 Test bis in den Posteingang und Test über die Bereichsprüfung
 - [x] 6.10 Anleitung: Abschnitt 10.3 und 10.4 auf den neuen Stand
+
+## 7. Aus dem Review
+
+- [x] 7.1 Brieftext braucht zusätzlich `settings: write`; Test mit einer Rolle, die nur `proofs: write` hat und dennoch Gültigkeit, Tätigkeit und Unterschrift-Schalter setzen darf
