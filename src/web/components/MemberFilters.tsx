@@ -49,14 +49,17 @@ export function facetQuery(params: URLSearchParams, into: URLSearchParams) {
 export const activeFacets = (params: URLSearchParams) => Object.keys(FILTERS).filter((k) => params.get(k)).length;
 
 interface View { id: string; name: string; params: string; shared: boolean; sharedRoleName: string | null; mine: boolean }
-export const useViews = () => useQuery({ queryKey: ['member-views'], queryFn: () => api<View[]>('/member-views') });
+type ViewScope = 'members' | 'honours';
+const viewPath = (scope: ViewScope, id?: string) => `/member-views${id ? `/${id}` : ''}?scope=${scope}`;
+const useViews = (scope: ViewScope) => useQuery({ queryKey: ['member-views', scope], queryFn: () => api<View[]>(viewPath(scope)) });
+const HONOURS_VIEWS: typeof VIEWS = [{ key: 'all', label: 'Alle Jubiläen', status: '', params: '' }];
 
 /** List parameters that make up a view (search text and the create flag are not part of it). */
 const viewKey = (p: URLSearchParams) => [...p].filter(([k, v]) => v && k !== 'neu').sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('&');
 export const sharedText = (v: View) => (v.sharedRoleName ? `geteilt mit Rolle ${v.sharedRoleName}` : v.shared ? 'geteilt' : 'nur für Dich');
 /** The saved view the URL shows right now, if any. */
-export function useCurrentView(params: URLSearchParams) {
-  const { data } = useViews();
+export function useCurrentView(params: URLSearchParams, scope: ViewScope = 'members') {
+  const { data } = useViews(scope);
   const key = viewKey(params);
   return data?.find((v) => viewKey(new URLSearchParams(v.params)) === key);
 }
@@ -69,7 +72,12 @@ export function useCloseMenus() {
   useEffect(() => {
     const close = (keep?: EventTarget | null) => document.querySelectorAll<HTMLDetailsElement>('details.menu[open]').forEach((d) => !d.contains(keep as Node) && d.removeAttribute('open'));
     const onDown = (e: PointerEvent) => close(e.target);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const summary = document.activeElement?.closest('details.menu[open]')?.querySelector('summary');
+      close();
+      summary?.focus();
+    };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
@@ -92,15 +100,16 @@ export function MembersNav() {
 }
 
 /** One picker for the built-in status views and the saved views; saving and deleting live here too. */
-export function ViewPicker({ me, params, onApply }: { me: Me; params: URLSearchParams; onApply: (params: URLSearchParams) => void }) {
+export function ViewPicker({ me, params, onApply, scope = 'members' }: { me: Me; params: URLSearchParams; onApply: (params: URLSearchParams) => void; scope?: ViewScope }) {
   const qc = useQueryClient();
-  const views = useViews();
-  const current = useCurrentView(params);
+  const views = useViews(scope);
+  const current = useCurrentView(params, scope);
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<{ id: string; name: string }[]>('/roles'), enabled: me.permissions.settings === 'write' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const builtIn = VIEWS.find((v) => (v.params ? viewKey(new URLSearchParams(v.params)) === viewKey(params) : v.key === (params.get('ansicht') ?? 'current'))) ?? VIEWS[0]!;
-  const label = current?.name ?? builtIn.label;
+  const builtIns = scope === 'honours' ? HONOURS_VIEWS : VIEWS;
+  const builtIn = builtIns.find((v) => v.params !== undefined ? viewKey(new URLSearchParams(v.params)) === viewKey(params) : v.key === (params.get('ansicht') ?? 'current'));
+  const label = current?.name ?? builtIn?.label ?? (scope === 'honours' ? 'Gefiltert' : VIEWS[0]!.label);
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -109,8 +118,8 @@ export function ViewPicker({ me, params, onApply }: { me: Me; params: URLSearchP
     next.delete('neu');
     setError(undefined);
     try {
-      await api('/member-views', { method: 'POST', body: { name: String(f.get('name')).trim(), params: next.toString(), sharedRoleId: (f.get('share') as string) || null } });
-      await qc.invalidateQueries({ queryKey: ['member-views'] });
+      await api(viewPath(scope), { method: 'POST', body: { name: String(f.get('name')).trim(), params: next.toString(), sharedRoleId: (f.get('share') as string) || null } });
+      await qc.invalidateQueries({ queryKey: ['member-views', scope] });
       setSaving(false);
     } catch (err) {
       setError(errorText(err));
@@ -119,11 +128,11 @@ export function ViewPicker({ me, params, onApply }: { me: Me; params: URLSearchP
   async function remove(id: string) {
     setError(undefined);
     try {
-      await api(`/member-views/${id}`, { method: 'DELETE' });
+      await api(viewPath(scope, id), { method: 'DELETE' });
     } catch (err) {
       setError(errorText(err));
     }
-    await qc.invalidateQueries({ queryKey: ['member-views'] });
+    await qc.invalidateQueries({ queryKey: ['member-views', scope] });
   }
 
   return (
@@ -131,7 +140,7 @@ export function ViewPicker({ me, params, onApply }: { me: Me; params: URLSearchP
       <summary className="btn"><Bookmark size={16} aria-hidden /><span className="muted hide-sm">Ansicht</span> <strong>{label}</strong><ChevronDown size={16} aria-hidden /></summary>
       <div className="menu-list viewpick-list">
         <ul aria-label="Ansichten">
-          {VIEWS.map((v) => (
+          {builtIns.map((v) => (
             <li key={v.key}>
               <button type="button" aria-current={!current && v === builtIn ? 'true' : undefined} onClick={(e) => { closeMenu(e.currentTarget); onApply(new URLSearchParams(v.params ?? (v.status ? { ansicht: v.key } : {}))); }}>{v.label}</button>
             </li>
@@ -152,7 +161,7 @@ export function ViewPicker({ me, params, onApply }: { me: Me; params: URLSearchP
         {error && <div className="alert alert-error" role="alert">{error}</div>}
         {saving ? (
           <form className="viewpick-save" onSubmit={save}>
-            <div className="field"><label htmlFor="view-name">Name der Ansicht</label><input id="view-name" name="name" className="input" required maxLength={80} autoFocus placeholder="z. B. Lastschrift ohne Mandat" /></div>
+            <div className="field"><label htmlFor="view-name">Name der Ansicht</label><input id="view-name" name="name" className="input" required maxLength={80} autoFocus placeholder={scope === 'honours' ? 'z. B. Vereinsehrungen' : 'z. B. Lastschrift ohne Mandat'} /></div>
             {me.permissions.settings === 'write' && roles.data && (
               <div className="field"><label htmlFor="view-share">Teilen mit</label><select id="view-share" name="share" className="select" style={{ width: '100%' }} defaultValue=""><option value="">nur mir</option>{roles.data.map((r) => <option key={r.id} value={r.id}>Rolle {r.name}</option>)}</select></div>
             )}
