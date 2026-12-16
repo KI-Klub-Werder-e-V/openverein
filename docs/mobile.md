@@ -13,7 +13,7 @@ Variablen beim Bauen:
 
 | Variable | Bedeutung | Beispiel | Gelesen von |
 |---|---|---|---|
-| `OPENVEREIN_URL` | Optional: die Adresse des einen Vereins, dem die App gehört | `https://verein.example.org` | `capacitor.config.ts` (von `cap sync` in beide Apps kopiert) |
+| `OPENVEREIN_URL` | Optional: die Adresse des einen Vereins, dem die App gehört | `https://verein.example.org` | `capacitor.config.ts` (von `npm run app:sync` in beide Apps kopiert) |
 | `OPENVEREIN_APP_ID` | Store-ID (eindeutig je veröffentlichter App) | `org.example.verein` | Android: `android/app/build.gradle` |
 | `OPENVEREIN_APP_NAME` | Name unter dem App-Symbol | `SV Lindenhof` | Android: `android/app/build.gradle` |
 
@@ -25,7 +25,7 @@ Beide Arten verlangen eine Adresse mit `https://`; mit einer anderen `OPENVEREIN
 
 ```sh
 npm ci
-npx cap sync           # baut auch die Seiten aus mobile/; für einen Verein: OPENVEREIN_URL=https://verein.example.org npx cap sync
+npm run app:sync       # für einen Verein: OPENVEREIN_URL=https://verein.example.org npm run app:sync
 npx cap open android   # Android Studio (JDK 21, Android SDK)
 npx cap open ios       # Xcode auf macOS (Swift Package Manager, kein CocoaPods)
 ```

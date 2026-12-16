@@ -8,7 +8,7 @@ definitions:
       script: npm ci
     - &sync
       name: Build the app's own pages and sync them into the native projects
-      script: npx cap sync
+      script: npm run app:sync
 
 workflows:
   android-debug:
