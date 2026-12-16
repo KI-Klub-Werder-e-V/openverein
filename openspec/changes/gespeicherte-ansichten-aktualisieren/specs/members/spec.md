@@ -6,6 +6,11 @@ Das System MUSS (SHALL) in jedem Ansichtsbereich erlauben, die Filter einer eige
 #### Scenario: Ausgewählte Ansicht mit geänderten Filtern aktualisieren
 - **WHEN** eine Person eine eigene Ansicht auswählt, die Filter ändert und „Ansicht aktualisieren“ bestätigt
 - **THEN** speichert das System die aktuellen Filter für die ausgewählte Ansicht mit ihrer bisherigen ID und ihren übrigen Eigenschaften
+- **AND** die Oberfläche bestätigt die erfolgreiche Aktualisierung
+
+#### Scenario: Gespeicherte Filter sind unverändert
+- **WHEN** eine Person eine eigene Ansicht auswählt und die Filter unverändert sind oder auf die gespeicherten Werte zurückgesetzt werden
+- **THEN** ist „Ansicht aktualisieren“ deaktiviert
 
 #### Scenario: Aktualisierung abbrechen
 - **WHEN** eine Person die Bestätigung abbricht
@@ -20,10 +25,10 @@ Das System MUSS (SHALL) in jedem Ansichtsbereich erlauben, die Filter einer eige
 - **THEN** weist die API die Änderung zurück
 
 ### Requirement: Eindeutige Namen für neue eigene Ansichten
-Das System MUSS (SHALL) das Anlegen einer eigenen Ansicht ablehnen, wenn dieselbe Person im gleichen Verein und Ansichtsbereich bereits eine Ansicht mit exakt gleichem Namen besitzt. Der Vergleich MUSS nach dem Entfernen von Leerraum an den Rändern die Groß- und Kleinschreibung berücksichtigen. Die API MUSS den Konflikt melden. Die Oberfläche MUSS die Aktualisierung einer vorhandenen Ansicht oder die Eingabe eines anderen Namens anbieten.
+Das System MUSS (SHALL) das Anlegen einer eigenen Ansicht ablehnen, wenn dieselbe Person im gleichen Verein und Ansichtsbereich bereits eine Ansicht mit gleichem Namen besitzt. Der Vergleich MUSS Leerraum an den Rändern sowie Groß- und Kleinschreibung ignorieren. Die API MUSS den Konflikt melden. Die Oberfläche MUSS die Aktualisierung einer vorhandenen Ansicht oder die Eingabe eines anderen Namens anbieten.
 
 #### Scenario: Name bereits vorhanden
-- **WHEN** der Name beim Anlegen mit einer bestehenden eigenen Ansicht im selben Bereich übereinstimmt
+- **WHEN** „vereinSEHRUNGEN“ angelegt wird und bereits eine eigene Ansicht „Vereinsehrungen“ im selben Bereich besteht
 - **THEN** antwortet die API mit `409 Conflict` und die Oberfläche fragt „Eine Ansicht mit diesem Namen existiert bereits. Möchtest du die bestehende Ansicht aktualisieren?“
 - **AND** die Person kann die Aktualisierung bestätigen oder im vorhandenen Formular einen anderen Namen eingeben
 

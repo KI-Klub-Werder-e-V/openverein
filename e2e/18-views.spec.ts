@@ -29,6 +29,45 @@ test('member list: filter chip by age, save the view, open it again from the pic
   await expect(page).not.toHaveURL(/alter_bis/);
 });
 
+test('member list: update the selected view only when its filters changed and after confirmation', async ({ page }) => {
+  await signIn(page);
+  const saved = await page.request.post('/api/v1/member-views', { data: { name: 'Jugend aktualisieren', params: 'alter_bis=16' } });
+  const other = await page.request.post('/api/v1/member-views', { data: { name: 'Vergleichsansicht', params: '' } });
+  expect(saved.status()).toBe(201);
+  expect(other.status()).toBe(201);
+  const { id } = await saved.json();
+  const { id: otherId } = await other.json();
+
+  await page.goto('/mitglieder');
+  const picker = page.getByText('Ansicht', { exact: true });
+  await picker.click();
+  await page.getByRole('list', { name: 'Gespeicherte Ansichten' }).getByRole('button', { name: /^Jugend aktualisieren\b(?!.*löschen)/ }).click();
+  await expect(page).toHaveURL(/alter_bis=16/);
+  await picker.click();
+  await expect(page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true })).toBeDisabled();
+  await picker.click();
+  await page.getByRole('button', { name: 'Filter Alter entfernen' }).click();
+  await expect(page).not.toHaveURL(/alter_bis/);
+
+  await picker.click();
+  await page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true }).click();
+  const confirmation = page.getByRole('form', { name: 'Aktualisierung bestätigen' });
+  await expect(confirmation).toContainText('„Jugend aktualisieren“');
+  await confirmation.getByRole('button', { name: 'Abbrechen' }).click();
+  expect(await (await page.request.get('/api/v1/member-views')).json()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id, params: 'alter_bis=16' }),
+  ]));
+
+  await page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Ansicht aktualisieren', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Ansicht „Jugend aktualisieren“ wurde aktualisiert.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true })).toBeDisabled();
+  expect(await (await page.request.get('/api/v1/member-views')).json()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id, params: '' }),
+    expect.objectContaining({ id: otherId, name: 'Vergleichsansicht', params: '' }),
+  ]));
+});
+
 /**
  * The chip editor is a form inside the chip, so two broad rules used to reach its buttons: `.fchip button`
  * (the chip's "×", 24 × 24 px) and `.menu-list button` (a flat menu row). "Anwenden" came out as a small grey

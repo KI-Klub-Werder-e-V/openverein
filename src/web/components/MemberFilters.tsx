@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, useLocation } from 'react-router';
 import { ArrowDown, ArrowUp, Bookmark, ChevronDown, Columns3, Plus, Trash2, X } from 'lucide-react';
@@ -48,20 +48,36 @@ export function facetQuery(params: URLSearchParams, into: URLSearchParams) {
 }
 export const activeFacets = (params: URLSearchParams) => Object.keys(FILTERS).filter((k) => params.get(k)).length;
 
-interface View { id: string; name: string; params: string; shared: boolean; sharedRoleName: string | null; mine: boolean }
+interface View { id: string; name: string; params: string; shared: boolean; sharedRoleName: string | null; mine: boolean; createdAt: string }
 type ViewScope = 'members' | 'honours';
 const viewPath = (scope: ViewScope, id?: string) => `/member-views${id ? `/${id}` : ''}?scope=${scope}`;
 const useViews = (scope: ViewScope) => useQuery({ queryKey: ['member-views', scope], queryFn: () => api<View[]>(viewPath(scope)) });
 const HONOURS_VIEWS: typeof VIEWS = [{ key: 'all', label: 'Alle Jubiläen', status: '', params: '' }];
 
-/** List parameters that make up a view (search text and the create flag are not part of it). */
-const viewKey = (p: URLSearchParams) => [...p].filter(([k, v]) => v && k !== 'neu').sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('&');
+/** Use URL encoding to distinguish filter values that themselves contain '&' or '='. */
+function viewKey(params: URLSearchParams) {
+  const sorted = new URLSearchParams([...params].filter(([key, value]) => value && key !== 'neu' && !(key === 'ansicht' && value === 'current')));
+  sorted.sort();
+  return sorted.toString();
+}
+const matchesView = (view: View, key: string) => viewKey(new URLSearchParams(view.params)) === key;
+
 export const sharedText = (v: View) => (v.sharedRoleName ? `geteilt mit Rolle ${v.sharedRoleName}` : v.shared ? 'geteilt' : 'nur für Dich');
+const viewDate = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'medium' });
+const viewDetails = (v: View) => `${sharedText(v)}, ${viewDate.format(new Date(v.createdAt))}`;
+const distinguishView = (v: View, views: View[]) => {
+  const details = viewDetails(v);
+  return views.some((other) => other.id !== v.id && viewDetails(other) === details) ? `${details}, ID ${v.id}` : details;
+};
+function savedViewDetails(view: View, views: View[]) {
+  const sameName = views.filter((other) => other.name.toLowerCase() === view.name.toLowerCase());
+  return sameName.length > 1 ? distinguishView(view, sameName) : sharedText(view);
+}
 /** The saved view the URL shows right now, if any. */
 export function useCurrentView(params: URLSearchParams, scope: ViewScope = 'members') {
   const { data } = useViews(scope);
   const key = viewKey(params);
-  return data?.find((v) => viewKey(new URLSearchParams(v.params)) === key);
+  return data?.find((v) => matchesView(v, key));
 }
 
 const errorText = (err: unknown) => (err instanceof ApiError ? [err.problem.title, err.problem.detail].filter(Boolean).join(' ') : 'Das hat nicht geklappt.');
@@ -99,79 +115,200 @@ export function MembersNav() {
   );
 }
 
-/** One picker for the built-in status views and the saved views; saving and deleting live here too. */
+type ViewConfirmation =
+  | { kind: 'update'; view: View; params: string }
+  | { kind: 'conflict'; views: View[]; selectedId: string; params: string };
+
+/** One picker manages built-in and saved views in both scopes. */
 export function ViewPicker({ me, params, onApply, scope = 'members' }: { me: Me; params: URLSearchParams; onApply: (params: URLSearchParams) => void; scope?: ViewScope }) {
   const qc = useQueryClient();
   const views = useViews(scope);
-  const current = useCurrentView(params, scope);
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<{ id: string; name: string }[]>('/roles'), enabled: me.permissions.settings === 'write' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const [selectedId, setSelectedId] = useState<string>();
+  const [confirmation, setConfirmation] = useState<ViewConfirmation>();
+  const [busy, setBusy] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  const updateButton = useRef<HTMLButtonElement>(null);
+  const queryKey = ['member-views', scope];
+  const filterKey = viewKey(params);
+  const savedViews = views.data ?? [];
+  const selected = savedViews.find((v) => v.id === selectedId);
+  const current = selected && matchesView(selected, filterKey) ? selected : savedViews.find((v) => matchesView(v, filterKey));
   const builtIns = scope === 'honours' ? HONOURS_VIEWS : VIEWS;
-  const builtIn = builtIns.find((v) => v.params !== undefined ? viewKey(new URLSearchParams(v.params)) === viewKey(params) : v.key === (params.get('ansicht') ?? 'current'));
-  const label = current?.name ?? builtIn?.label ?? (scope === 'honours' ? 'Gefiltert' : VIEWS[0]!.label);
+  const builtIn = builtIns.find((v) => v.params !== undefined ? viewKey(new URLSearchParams(v.params)) === filterKey : v.key === (params.get('ansicht') ?? 'current'));
+  const label = selected?.name ?? current?.name ?? builtIn?.label ?? (scope === 'honours' ? 'Gefiltert' : VIEWS[0]!.label);
+  const conflict = confirmation?.kind === 'conflict' ? confirmation : undefined;
+  const target = confirmation?.kind === 'update' ? confirmation.view : conflict && conflict.views.find((v) => v.id === conflict.selectedId);
+  const hasChanges = target && confirmation && !matchesView(target, viewKey(new URLSearchParams(confirmation.params)));
+
+  useEffect(() => {
+    if (saving && !confirmation) nameInput.current?.focus();
+  }, [saving, confirmation]);
+
+  function choose(el: HTMLElement, next: URLSearchParams, id?: string) {
+    setSelectedId(id);
+    setNotice(undefined);
+    closeMenu(el);
+    onApply(next);
+  }
+
+  function cancelUpdate() {
+    if (confirmation?.kind === 'update') requestAnimationFrame(() => updateButton.current?.focus());
+    setConfirmation(undefined);
+    setError(undefined);
+  }
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
     const f = new FormData(e.currentTarget);
     const next = new URLSearchParams(params);
     next.delete('neu');
+    setBusy(true);
     setError(undefined);
+    setNotice(undefined);
     try {
       await api(viewPath(scope), { method: 'POST', body: { name: String(f.get('name')).trim(), params: next.toString(), sharedRoleId: (f.get('share') as string) || null } });
-      await qc.invalidateQueries({ queryKey: ['member-views', scope] });
+      await qc.invalidateQueries({ queryKey });
       setSaving(false);
     } catch (err) {
-      setError(errorText(err));
+      if (err instanceof ApiError && err.problem.type.endsWith('/member-view-name-exists') && err.problem.existingViewIds?.length) {
+        const ids = err.problem.existingViewIds;
+        try {
+          const fresh = await views.refetch({ throwOnError: true });
+          const candidates = fresh.data?.filter((v) => v.mine && ids.includes(v.id)) ?? [];
+          if (candidates.length) {
+            setConfirmation({ kind: 'conflict', views: candidates, selectedId: candidates.length === 1 ? candidates[0]!.id : '', params: next.toString() });
+          } else {
+            setError('Die bestehende Ansicht ist nicht mehr verfügbar. Versuche erneut zu speichern.');
+          }
+        } catch (refreshError) {
+          setError(errorText(refreshError));
+        }
+      } else {
+        setError(errorText(err));
+      }
+    } finally {
+      setBusy(false);
     }
   }
+
+  async function update(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!target || !confirmation || !hasChanges || busy) return;
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const updated = await api<View>(viewPath(scope, target.id), { method: 'PATCH', body: { params: confirmation.params } });
+      qc.setQueryData<View[]>(queryKey, (list) => list?.map((v) => v.id === updated.id ? updated : v));
+      setSelectedId(updated.id);
+      setConfirmation(undefined);
+      setSaving(false);
+      setNotice(`Ansicht „${updated.name}“ wurde aktualisiert.`);
+      summary.current?.focus();
+      await qc.invalidateQueries({ queryKey });
+    } catch (err) {
+      setError(errorText(err));
+      if (err instanceof ApiError && err.problem.status === 404) {
+        setConfirmation(undefined);
+        await qc.invalidateQueries({ queryKey });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(id: string) {
     setError(undefined);
     try {
       await api(viewPath(scope, id), { method: 'DELETE' });
+      if (id === selectedId) setSelectedId(undefined);
     } catch (err) {
       setError(errorText(err));
     }
-    await qc.invalidateQueries({ queryKey: ['member-views', scope] });
+    await qc.invalidateQueries({ queryKey });
   }
 
   return (
-    <details className="menu viewpick" onToggle={(e) => !(e.currentTarget as HTMLDetailsElement).open && setSaving(false)}>
-      <summary className="btn"><Bookmark size={16} aria-hidden /><span className="muted hide-sm">Ansicht</span> <strong>{label}</strong><ChevronDown size={16} aria-hidden /></summary>
-      <div className="menu-list viewpick-list">
-        <ul aria-label="Ansichten">
-          {builtIns.map((v) => (
-            <li key={v.key}>
-              <button type="button" aria-current={!current && v === builtIn ? 'true' : undefined} onClick={(e) => { closeMenu(e.currentTarget); onApply(new URLSearchParams(v.params ?? (v.status ? { ansicht: v.key } : {}))); }}>{v.label}</button>
-            </li>
-          ))}
-        </ul>
-        {views.data && views.data.length > 0 && (
-          <ul aria-label="Gespeicherte Ansichten">
-            {views.data.map((v) => (
-              <li key={v.id}>
-                <button type="button" aria-current={current?.id === v.id ? 'true' : undefined} onClick={(e) => { closeMenu(e.currentTarget); onApply(new URLSearchParams(v.params)); }}>
-                  {v.name}<span className="meta"><span className="sr-only">, </span>{sharedText(v)}</span>
-                </button>
-                {(v.mine || me.permissions.settings === 'write') && <button type="button" className="icon-btn" aria-label={`Ansicht ${v.name} löschen`} onClick={() => void remove(v.id)}><Trash2 size={16} aria-hidden /></button>}
+    <>
+      <details className="menu viewpick" onToggle={(e) => {
+        if (!e.currentTarget.open && !busy) {
+          setSaving(false);
+          setConfirmation(undefined);
+        }
+      }}>
+        <summary ref={summary} className="btn"><Bookmark size={16} aria-hidden /><span className="muted hide-sm">Ansicht</span> <strong>{label}</strong><ChevronDown size={16} aria-hidden /></summary>
+        <div className="menu-list viewpick-list">
+          <ul aria-label="Ansichten">
+            {builtIns.map((v) => (
+              <li key={v.key}>
+                <button type="button" disabled={busy || !!confirmation} aria-current={!current && v === builtIn ? 'true' : undefined} onClick={(e) => choose(e.currentTarget, new URLSearchParams(v.params ?? (v.status ? { ansicht: v.key } : {})))}>{v.label}</button>
               </li>
             ))}
           </ul>
-        )}
-        {error && <div className="alert alert-error" role="alert">{error}</div>}
-        {saving ? (
-          <form className="viewpick-save" onSubmit={save}>
-            <div className="field"><label htmlFor="view-name">Name der Ansicht</label><input id="view-name" name="name" className="input" required maxLength={80} autoFocus placeholder={scope === 'honours' ? 'z. B. Vereinsehrungen' : 'z. B. Lastschrift ohne Mandat'} /></div>
-            {me.permissions.settings === 'write' && roles.data && (
-              <div className="field"><label htmlFor="view-share">Teilen mit</label><select id="view-share" name="share" className="select" style={{ width: '100%' }} defaultValue=""><option value="">nur mir</option>{roles.data.map((r) => <option key={r.id} value={r.id}>Rolle {r.name}</option>)}</select></div>
-            )}
-            <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Speichern</button><button type="button" className="btn btn-ghost" onClick={() => setSaving(false)}>Abbrechen</button></div>
-          </form>
-        ) : (
-          !current && <button type="button" className="viewpick-add" onClick={() => setSaving(true)}><Plus size={16} aria-hidden /> Aktuelle Filter als Ansicht speichern</button>
-        )}
-      </div>
-    </details>
+          {savedViews.length > 0 && (
+            <ul aria-label="Gespeicherte Ansichten">
+              {savedViews.map((v) => (
+                <li key={v.id}>
+                  <button type="button" disabled={busy || !!confirmation} aria-current={current?.id === v.id ? 'true' : undefined} onClick={(e) => choose(e.currentTarget, new URLSearchParams(v.params), v.id)}>
+                    {v.name}<span className="meta"><span className="sr-only">, </span>{savedViewDetails(v, savedViews)}</span>
+                  </button>
+                  {(v.mine || me.permissions.settings === 'write') && <button type="button" className="icon-btn" disabled={busy || !!confirmation} aria-label={`Ansicht ${v.name} löschen`} onClick={() => void remove(v.id)}><Trash2 size={16} aria-hidden /></button>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {error && <div className="alert alert-error" role="alert">{error}</div>}
+          {saving && <div hidden={!!confirmation}>
+            <form className="viewpick-save" onSubmit={save}>
+              <div className="field"><label htmlFor="view-name">Name der Ansicht</label><input ref={nameInput} id="view-name" name="name" className="input" required maxLength={80} readOnly={busy} placeholder={scope === 'honours' ? 'z. B. Vereinsehrungen' : 'z. B. Lastschrift ohne Mandat'} /></div>
+              {me.permissions.settings === 'write' && roles.data && (
+                <div className="field"><label htmlFor="view-share">Teilen mit</label><select id="view-share" name="share" className="select" style={{ width: '100%' }} defaultValue="" disabled={busy}><option value="">nur mir</option>{roles.data.map((r) => <option key={r.id} value={r.id}>Rolle {r.name}</option>)}</select></div>
+              )}
+              <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary" disabled={busy}>Speichern</button><button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSaving(false)}>Abbrechen</button></div>
+            </form>
+          </div>}
+          {confirmation ? (
+            <form className="viewpick-save" aria-label="Aktualisierung bestätigen" onSubmit={update}>
+              {confirmation.kind === 'conflict' && <p role="alert">Eine Ansicht mit diesem Namen existiert bereits. Möchtest du die bestehende Ansicht aktualisieren?</p>}
+              {confirmation.kind === 'conflict' && confirmation.views.length > 1 && (
+                <div className="field">
+                  <label htmlFor="view-conflict">Bestehende Ansicht</label>
+                  <select id="view-conflict" className="select" value={confirmation.selectedId} disabled={busy} onChange={(e) => setConfirmation({ ...confirmation, selectedId: e.target.value })}>
+                    <option value="">Ansicht auswählen</option>
+                    {confirmation.views.map((v) => <option key={v.id} value={v.id}>{v.name} · {distinguishView(v, confirmation.views)}</option>)}
+                  </select>
+                </div>
+              )}
+              {target && <p>{hasChanges ? `Die gespeicherten Filter von „${target.name}“ mit den aktuellen Filtern überschreiben?` : 'Diese Ansicht enthält bereits dieselben Filter.'}</p>}
+              <div className="actions-row" style={{ marginTop: 0 }}>
+                <button className="btn btn-primary" disabled={busy || !hasChanges}>Ansicht aktualisieren</button>
+                <button type="button" className="btn btn-ghost" autoFocus disabled={busy} onClick={cancelUpdate}>{confirmation.kind === 'conflict' ? 'Anderen Namen vergeben' : 'Abbrechen'}</button>
+              </div>
+            </form>
+          ) : !saving && (
+            <>
+              {selected?.mine && <div className="viewpick-save">
+                <button ref={updateButton} type="button" className="btn btn-ghost" disabled={busy || matchesView(selected, filterKey)} onClick={() => {
+                  const next = new URLSearchParams(params);
+                  next.delete('neu');
+                  setError(undefined);
+                  setNotice(undefined);
+                  setConfirmation({ kind: 'update', view: selected, params: next.toString() });
+                }}>Ansicht aktualisieren</button>
+              </div>}
+              {!current && <button type="button" className="viewpick-add" disabled={busy} onClick={() => setSaving(true)}><Plus size={16} aria-hidden /> Aktuelle Filter als Ansicht speichern</button>}
+            </>
+          )}
+        </div>
+      </details>
+      {notice && <span className="meta" role="status">{notice}</span>}
+    </>
   );
 }
 

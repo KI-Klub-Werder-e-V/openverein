@@ -6,8 +6,8 @@ Wer die Filter einer eigenen gespeicherten Ansicht ändern möchte, muss sie der
 
 ## What Changes
 
-- Wer eine eigene Ansicht ausgewählt und ihre Filter geändert hat, kann sie nach Bestätigung mit den aktuellen Filtern aktualisieren.
-- Bei einem exakt gleichen eigenen Namen im selben Verein und Ansichtsbereich bietet die Oberfläche die Aktualisierung einer bestehenden Ansicht oder die Eingabe eines anderen Namens an.
+- Wer eine eigene Ansicht ausgewählt und ihre Filter geändert hat, kann sie nach Bestätigung mit den aktuellen Filtern aktualisieren. Die Oberfläche meldet die erfolgreiche Aktualisierung.
+- Bei einem gleichen eigenen Namen im selben Verein und Ansichtsbereich bietet die Oberfläche die Aktualisierung einer bestehenden Ansicht oder die Eingabe eines anderen Namens an. Groß- und Kleinschreibung spielen beim Vergleich keine Rolle.
 - Die API verhindert neue Namensduplikate auch bei gleichzeitigen Anfragen. Bereits vorhandene gleichnamige Ansichten bleiben einzeln auswählbar.
 - Beim Aktualisieren bleiben Name, Eigentümerschaft und Rollenfreigabe erhalten.
 
