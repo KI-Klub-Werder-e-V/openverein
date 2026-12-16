@@ -5,4 +5,4 @@
 - [x] 1.3 „Anderen Verein wählen“ auf den Anmeldeseiten
 - [x] 1.4 Builds beider Apps auf GitHub
 - [x] 1.5 Android im Emulator geprüft: wählen, falsche Adresse, offline, neu starten, wechseln
-- [ ] 1.6 iOS auf einem Gerät oder im Simulator geprüft
+- [x] 1.6 iOS im Simulator geprüft: wählen, neu starten, Server nicht erreichbar, wechseln
