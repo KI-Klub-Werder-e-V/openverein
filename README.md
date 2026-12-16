@@ -145,7 +145,7 @@ npm run validate:xrechnung  # Beispiel-E-Rechnungen durch den offiziellen KoSIT-
 - `src/server/` Fastify-API, `src/web/` React-App, `src/shared/` gemeinsame Schemas für beide, `migrations/` SQL-Migrationen, die nur vorwärts laufen.
 - `docs/adr/` Architekturentscheidungen, `docs/decisions.md` kleinere Entscheidungen.
 - `PRODUCT.md` und `DESIGN.md` beschreiben das Produkt und das Designsystem.
-- `android/`, `ios/`, `capacitor.config.ts`, `codemagic.yaml`: mobile Apps, die den Web-Build einpacken, siehe [docs/mobile.md](docs/mobile.md).
+- `android/`, `ios/`, `mobile/`, `capacitor.config.ts`, `codemagic.yaml`: mobile Apps, die den Server des Vereins öffnen, siehe [docs/mobile.md](docs/mobile.md).
 
 ## Mitmachen
 

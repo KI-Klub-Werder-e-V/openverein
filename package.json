@@ -13,6 +13,7 @@
     "dev:api": "node --env-file-if-exists=.env --watch src/server/index.ts",
     "dev:web": "vite",
     "build": "vite build",
+    "capacitor:copy:before": "vite build -c mobile/vite.config.ts",
     "start": "node src/server/index.ts",
     "migrate": "node --env-file-if-exists=.env src/server/migrate.ts",
     "seed:demo": "node --env-file-if-exists=.env src/server/demo/seed-cli.ts",

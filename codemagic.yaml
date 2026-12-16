@@ -4,12 +4,10 @@
 definitions:
   scripts:
     - &install
-      name: Install and build the web app
-      script: |
-        npm ci
-        npm run build
+      name: Install
+      script: npm ci
     - &sync
-      name: Sync web build into the native projects
+      name: Build the app's own pages and sync them into the native projects
       script: npx cap sync
 
 workflows:
@@ -20,8 +18,6 @@ workflows:
     environment:
       node: 24
       java: 21
-      vars:
-        OPENVEREIN_URL: https://demo.openverein.org # the public demo; release builds take the club's URL from the group
     scripts:
       - *install
       - *sync
@@ -37,8 +33,6 @@ workflows:
     environment:
       node: 24
       xcode: latest
-      vars:
-        OPENVEREIN_URL: https://demo.openverein.org
     scripts:
       - *install
       - *sync
@@ -61,7 +55,7 @@ workflows:
       android_signing:
         - openverein
       groups:
-        - openverein_release # OPENVEREIN_URL, OPENVEREIN_APP_ID, OPENVEREIN_APP_NAME of the club's app
+        - openverein_release # OPENVEREIN_APP_ID, OPENVEREIN_APP_NAME; OPENVEREIN_URL only for an app of one club
     scripts:
       - *install
       - *sync
