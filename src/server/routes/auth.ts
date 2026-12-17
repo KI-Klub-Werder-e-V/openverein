@@ -540,21 +540,23 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/auth/password', { ...limited, schema: { tags: ['auth'], summary: 'Eigenes Passwort ändern (mit dem bisherigen); beendet alle anderen Anmeldungen', body: passwordChangeBody, response: { 200: okBody } } }, async (req) => {
     const actor = requireActor(req);
     requirePerson(actor);
-    const row = await db.selectFrom('app_user').selectAll().where('id', '=', actor.id).executeTakeFirstOrThrow();
-    if (isLocked(row)) throw stillLocked();
-    if (!(await verifyPassword(row.password_hash, req.body.currentPassword))) {
-      // Counts like a wrong sign-in: a stolen session must not guess the password without limit.
-      const r = await db.transaction().execute(async (tx) => countFailure(tx, await tx.selectFrom('app_user').selectAll().where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow(), req));
-      if (r === 'locked') throw lockedOut();
-      throw invalidPassword('currentPassword', 'Das bisherige Passwort stimmt nicht.');
-    }
+    // Checked and counted under the row lock like a wrong sign-in, so parallel guesses from a stolen session still stop at the lock.
+    const row = await db.transaction().execute(async (tx) => {
+      const user = await tx.selectFrom('app_user').selectAll().where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow();
+      if (isLocked(user)) return 'is-locked' as const;
+      if (user.password_hash && (await verifyPassword(user.password_hash, req.body.currentPassword))) return user;
+      return countFailure(tx, user, req);
+    });
+    if (row === 'locked') throw lockedOut();
+    if (row === 'is-locked') throw stillLocked();
+    if (row === 'wrong') throw invalidPassword('currentPassword', 'Das bisherige Passwort stimmt nicht.');
     const pwProblem = passwordProblem(req.body.newPassword);
     if (pwProblem) throw invalidPassword('newPassword', pwProblem);
     const passwordHash = await hashPassword(req.body.newPassword);
     await db.transaction().execute(async (tx) => {
       // Only if the password is still the one just checked and this session still exists: a reset in between wins.
       // The user row first, then sessions, in the same order as the reset (no deadlock).
-      const r = await tx.updateTable('app_user').set({ password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, password_changed_at: new Date(), updated_at: new Date() }).where('id', '=', actor.id).where('password_hash', '=', row.password_hash).executeTakeFirst();
+      const r = await tx.updateTable('app_user').set({ password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, password_changed_at: new Date(), failed_logins: 0, updated_at: new Date() }).where('id', '=', actor.id).where('password_hash', '=', row.password_hash!).executeTakeFirst();
       const alive = Number(r.numUpdatedRows) > 0 && (await tx.selectFrom('session').select('token_hash').where('token_hash', '=', currentSession(req)).where('user_id', '=', actor.id).forUpdate().executeTakeFirst());
       if (!alive) throw new Problem(409, 'password-changed', 'Das Passwort wurde inzwischen geändert.', 'Melde Dich neu an und versuch es noch einmal.');
       await tx.deleteFrom('session').where('user_id', '=', actor.id).where('token_hash', '!=', currentSession(req)).execute();

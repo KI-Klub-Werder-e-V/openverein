@@ -164,6 +164,7 @@ cmd_backup() {
   mv -T "$dir" "$final"
   dir="$final"
   trap - EXIT
+  rm -rf "$BACKUP_DIR"/openverein-*.unvollstaendig
   wait_healthy
   # Old backups go: an erased person must not live on in backups for longer than needed.
   # shellcheck disable=SC2086 # the glob must expand
