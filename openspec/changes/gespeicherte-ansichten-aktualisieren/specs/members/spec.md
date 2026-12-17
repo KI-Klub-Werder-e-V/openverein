@@ -8,9 +8,22 @@ Das System MUSS (SHALL) in jedem Ansichtsbereich erlauben, die Filter einer eige
 - **THEN** speichert das System die aktuellen Filter für die ausgewählte Ansicht mit ihrer bisherigen ID und ihren übrigen Eigenschaften
 - **AND** die Oberfläche bestätigt die erfolgreiche Aktualisierung
 
+#### Scenario: Eigene Ansicht direkt nach dem Speichern
+- **WHEN** eine Person eine Ansicht anlegt
+- **THEN** bleibt die neue Ansicht für folgende Filteränderungen ausgewählt
+
+#### Scenario: Mitgliederliste erneut laden
+- **WHEN** eine Person eine eigene Mitgliederansicht auswählt, die Seite neu lädt und anschließend einen Filter ändert
+- **THEN** bleibt dieselbe Ansicht als Ziel der Aktualisierung ausgewählt
+- **AND** die geteilte Filteradresse enthält keine Ansichts-ID
+
+#### Scenario: Keine eigene Ansicht ausgewählt
+- **WHEN** keine eigene Ansicht ausgewählt ist, auch wenn die Filter zu einer gespeicherten Ansicht passen
+- **THEN** bleibt die direkte Aktion „Ansicht aktualisieren“ im Ansichtenmenü ausgeblendet
+
 #### Scenario: Gespeicherte Filter sind unverändert
 - **WHEN** eine Person eine eigene Ansicht auswählt und die Filter unverändert sind oder auf die gespeicherten Werte zurückgesetzt werden
-- **THEN** ist „Ansicht aktualisieren“ deaktiviert
+- **THEN** bleibt „Ansicht aktualisieren“ ausgeblendet
 
 #### Scenario: Aktualisierung abbrechen
 - **WHEN** eine Person die Bestätigung abbricht

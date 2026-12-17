@@ -20,5 +20,12 @@
 ## Prüfnachweis
 
 - Vitest meldete `tests/reports.test.ts` und `tests/views.test.ts` als bestanden.
-- Playwright führte `e2e/18-views.spec.ts` und `e2e/25-honours.spec.ts` mit einem Worker aus. Im letzten Lauf bestanden alle neun Tests.
+- Playwright führte `e2e/18-views.spec.ts` und `e2e/25-honours.spec.ts` mit einem Worker aus. Im letzten Lauf bestanden alle elf Tests.
 - Die Prüfung war auf diese vier Testdateien begrenzt.
+
+## 4. Direkte Aktualisierung
+
+- [x] 4.1 Neu gespeicherte Ansicht auswählen und die Aktualisierung nur bei geänderten Filtern einer ausgewählten eigenen Ansicht anzeigen.
+- [x] 4.2 Den Ablauf mit den Browsertests der Mitgliederliste und Ehrungen prüfen.
+- [x] 4.3 „Ansicht aktualisieren“ unter den gespeicherten Ansichten anzeigen und die Sichtbarkeit im geöffneten Menü prüfen.
+- [x] 4.4 In der Mitgliederliste nach Auswahl, Neuladen und Bearbeiten eines Filterwerts das eindeutige Aktualisierungsziel prüfen.

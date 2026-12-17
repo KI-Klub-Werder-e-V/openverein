@@ -21,6 +21,14 @@ test('member list: filter chip by age, save the view, open it again from the pic
   await page.getByLabel('Name der Ansicht').fill('Kinder bis 12');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('group', { name: 'Aktive Filter' })).toContainText('Gespeichert, nur für Dich');
+  const update = page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true });
+  await expect(update).toHaveCount(0);
+  await page.getByRole('button', { name: 'Filter Alter entfernen' }).click();
+  await page.getByText('Ansicht', { exact: true }).click();
+  await expect(update).toBeEnabled();
+  await update.click();
+  await expect(page.getByRole('form', { name: 'Aktualisierung bestätigen' })).toContainText('„Kinder bis 12“');
+  await page.getByRole('button', { name: 'Abbrechen', exact: true }).click();
 
   await page.goto('/mitglieder');
   await page.getByText('Ansicht', { exact: true }).click();
@@ -33,6 +41,7 @@ test('member list: filter chip by age, save the view, open it again from the pic
 
 test('member list: update the selected view only when its filters changed and after confirmation', async ({ page }) => {
   await signIn(page);
+  await page.setViewportSize({ width: 1280, height: 620 });
   const saved = await page.request.post('/api/v1/member-views', { data: { name: 'Jugend aktualisieren', params: 'alter_bis=16' } });
   const other = await page.request.post('/api/v1/member-views', { data: { name: 'Vergleichsansicht', params: '' } });
   expect(saved.status()).toBe(201);
@@ -46,15 +55,21 @@ test('member list: update the selected view only when its filters changed and af
   await page.getByRole('list', { name: 'Gespeicherte Ansichten' }).getByRole('button', { name: /^Jugend aktualisieren\b(?!.*löschen)/ }).click();
   await expect(page).toHaveURL(/alter_bis=16/);
   await picker.click();
-  await expect(page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true })).toHaveCount(0);
   await picker.click();
   await page.getByRole('button', { name: 'Filter Alter entfernen' }).click();
   await expect(page).not.toHaveURL(/alter_bis/);
 
   await picker.click();
-  await page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true }).click();
+  const update = page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true });
+  await expect(update).toBeInViewport({ ratio: 1 });
+  const savedViews = page.getByRole('list', { name: 'Gespeicherte Ansichten' });
+  expect(await savedViews.evaluate(list => list.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(await update.evaluate(button => button.getBoundingClientRect().top));
+  await update.click();
   const confirmation = page.getByRole('form', { name: 'Aktualisierung bestätigen' });
   await expect(confirmation).toContainText('„Jugend aktualisieren“');
+  await expect(confirmation).toBeInViewport({ ratio: 1 });
   await confirmation.getByRole('button', { name: 'Abbrechen' }).click();
   expect(await (await page.request.get('/api/v1/member-views')).json()).toEqual(expect.arrayContaining([
     expect.objectContaining({ id, params: 'alter_bis=16' }),
@@ -63,7 +78,7 @@ test('member list: update the selected view only when its filters changed and af
   await page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true }).click();
   await confirmation.getByRole('button', { name: 'Ansicht aktualisieren', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Ansicht „Jugend aktualisieren“ wurde aktualisiert.' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true })).toHaveCount(0);
   expect(await (await page.request.get('/api/v1/member-views')).json()).toEqual(expect.arrayContaining([
     expect.objectContaining({ id, params: '' }),
     expect.objectContaining({ id: otherId, name: 'Vergleichsansicht', params: '' }),
@@ -201,4 +216,35 @@ test('member list: the chip editor keeps real buttons, and a menu with no room b
   expect(box.up).toBe(true);
   expect(box.top).toBeGreaterThanOrEqual(0);
   expect(box.bottom).toBeLessThanOrEqual(box.inner);
+});
+
+test('member list: keep the chosen view on reload while editing an age filter', async ({ page }) => {
+  await signIn(page);
+  const name = 'Jugend ' + randomUUID().slice(0, 8);
+  const apiPath = '/api/v1/member-views';
+  const saved = await page.request.post(apiPath, { data: { name, params: 'alter_bis=16' } });
+  await expect(saved).toBeOK();
+  const original = await saved.json();
+  await page.goto('/mitglieder?alter_bis=16');
+  const picker = page.locator('.viewpick summary');
+  const update = page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true });
+  await picker.click();
+  const choice = page.getByRole('button', { name: new RegExp('^' + name) });
+  await expect(choice).toBeVisible();
+  await expect(update).toHaveCount(0);
+  await choice.click();
+  await expect(page.locator('.viewpick')).not.toHaveAttribute('open', '');
+  await page.reload();
+  await page.getByLabel('Filter Alter ändern').click();
+  await page.getByLabel('bis (Alter)').fill('18');
+  await page.getByRole('button', { name: 'Anwenden' }).click();
+  await expect(page).toHaveURL(/alter_bis=18/);
+  await expect(picker).toContainText(name);
+  await picker.click();
+  await expect(update).toBeInViewport({ ratio: 1 });
+  await update.click();
+  await expect(page.getByRole('form', { name: 'Aktualisierung bestätigen' })).toContainText(name);
+  await update.click();
+  await expect(page.getByRole('status').filter({ hasText: name })).toBeVisible();
+  expect(await (await page.request.get(apiPath)).json()).toContainEqual({ ...original, params: 'alter_bis=18' });
 });

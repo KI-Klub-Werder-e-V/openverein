@@ -121,14 +121,21 @@ type ViewConfirmation =
   | { kind: 'conflict'; views: View[]; selectedId: string; params: string };
 
 /** One picker manages built-in and saved views in both scopes. */
-export function ViewPicker({ me, params, onApply, scope = 'members', filtersPending = false }: { me: Me; params: URLSearchParams; onApply: (params: URLSearchParams) => void; scope?: ViewScope; filtersPending?: boolean }) {
+export function ViewPicker({ me, params, onApply, selectedId, onSelect, scope = 'members', filtersPending = false }: {
+  me: Me;
+  params: URLSearchParams;
+  onApply: (params: URLSearchParams, id?: string) => void;
+  selectedId?: string;
+  onSelect: (id?: string) => void;
+  scope?: ViewScope;
+  filtersPending?: boolean;
+}) {
   const qc = useQueryClient();
   const views = useViews(scope);
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<{ id: string; name: string }[]>('/roles'), enabled: me.permissions.settings === 'write' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
-  const [selectedId, setSelectedId] = useState<string>();
   const [confirmation, setConfirmation] = useState<ViewConfirmation>();
   const [busy, setBusy] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -154,10 +161,9 @@ export function ViewPicker({ me, params, onApply, scope = 'members', filtersPend
   }, [saving]);
 
   function choose(el: HTMLElement, next: URLSearchParams, id?: string) {
-    setSelectedId(id);
     setNotice(undefined);
     closeMenu(el);
-    onApply(next);
+    onApply(next, id);
   }
 
   function cancelUpdate() {
@@ -177,7 +183,8 @@ export function ViewPicker({ me, params, onApply, scope = 'members', filtersPend
     setError(undefined);
     setNotice(undefined);
     try {
-      await api(viewPath(scope), { method: 'POST', body: { name: String(f.get('name')).trim(), params: next.toString(), sharedRoleId: (f.get('share') as string) || null } });
+      const created = await api<View>(viewPath(scope), { method: 'POST', body: { name: String(f.get('name')).trim(), params: next.toString(), sharedRoleId: (f.get('share') as string) || null } });
+      onSelect(created.id);
       await qc.invalidateQueries({ queryKey });
       setSaving(false);
     } catch (err) {
@@ -211,7 +218,7 @@ export function ViewPicker({ me, params, onApply, scope = 'members', filtersPend
     try {
       const updated = await api<View>(viewPath(scope, target.id), { method: 'PATCH', body: { params: confirmation.params } });
       qc.setQueryData<View[]>(queryKey, (list) => list?.map((v) => v.id === updated.id ? updated : v));
-      setSelectedId(updated.id);
+      onSelect(updated.id);
       setConfirmation(undefined);
       setSaving(false);
       setNotice(`Ansicht „${updated.name}“ wurde aktualisiert.`);
@@ -232,16 +239,50 @@ export function ViewPicker({ me, params, onApply, scope = 'members', filtersPend
     setError(undefined);
     try {
       await api(viewPath(scope, id), { method: 'DELETE' });
-      if (id === selectedId) setSelectedId(undefined);
+      if (id === selectedId) onSelect(undefined);
     } catch (err) {
       setError(errorText(err));
     }
     await qc.invalidateQueries({ queryKey });
   }
 
+  const updateAction = confirmation ? (
+    <form className="viewpick-save" aria-label="Aktualisierung bestätigen" onSubmit={update}>
+      {confirmation.kind === 'conflict' && <p role="alert">Eine Ansicht mit diesem Namen existiert bereits. Möchtest du die bestehende Ansicht aktualisieren?</p>}
+      {confirmation.kind === 'conflict' && confirmation.views.length > 1 && (
+        <div className="field">
+          <label htmlFor="view-conflict">Bestehende Ansicht</label>
+          <select id="view-conflict" className="select" value={confirmation.selectedId} disabled={busy} onChange={(e) => setConfirmation({ ...confirmation, selectedId: e.target.value })}>
+            <option value="">Ansicht auswählen</option>
+            {confirmation.views.map((v) => <option key={v.id} value={v.id}>{v.name} · {distinguishView(v, confirmation.views)}</option>)}
+          </select>
+        </div>
+      )}
+      {target && <p>{hasChanges ? `Die gespeicherten Filter von „${target.name}“ mit den aktuellen Filtern überschreiben?` : 'Diese Ansicht enthält bereits dieselben Filter.'}</p>}
+      <div className="actions-row" style={{ marginTop: 0 }}>
+        <button className="btn btn-primary" disabled={busy || !hasChanges}>Ansicht aktualisieren</button>
+        <button type="button" className="btn btn-ghost" autoFocus disabled={busy} onClick={cancelUpdate}>{confirmation.kind === 'conflict' ? 'Anderen Namen vergeben' : 'Abbrechen'}</button>
+      </div>
+    </form>
+  ) : !saving && selected?.mine && !matchesView(selected, filterKey) && (
+    <div className="viewpick-save">
+      <button ref={updateButton} type="button" className="btn btn-ghost" disabled={busy || filtersPending} onClick={() => {
+        const next = new URLSearchParams(params);
+        next.delete('neu');
+        setError(undefined);
+        setNotice(undefined);
+        setConfirmation({ kind: 'update', view: selected, params: next.toString() });
+      }}>Ansicht aktualisieren</button>
+    </div>
+  );
+
   return (
     <>
       <details className="menu viewpick" onToggle={(e) => {
+        if (e.currentTarget.open) {
+          const menu = e.currentTarget.querySelector('.viewpick-list');
+          if (menu) menu.scrollTop = updateButton.current ? menu.scrollHeight : 0;
+        }
         if (!e.currentTarget.open && !busy) {
           setSaving(false);
           setConfirmation(undefined);
@@ -278,38 +319,8 @@ export function ViewPicker({ me, params, onApply, scope = 'members', filtersPend
               <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary" disabled={busy}>Speichern</button><button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSaving(false)}>Abbrechen</button></div>
             </form>
           </div>}
-          {confirmation ? (
-            <form className="viewpick-save" aria-label="Aktualisierung bestätigen" onSubmit={update}>
-              {confirmation.kind === 'conflict' && <p role="alert">Eine Ansicht mit diesem Namen existiert bereits. Möchtest du die bestehende Ansicht aktualisieren?</p>}
-              {confirmation.kind === 'conflict' && confirmation.views.length > 1 && (
-                <div className="field">
-                  <label htmlFor="view-conflict">Bestehende Ansicht</label>
-                  <select id="view-conflict" className="select" value={confirmation.selectedId} disabled={busy} onChange={(e) => setConfirmation({ ...confirmation, selectedId: e.target.value })}>
-                    <option value="">Ansicht auswählen</option>
-                    {confirmation.views.map((v) => <option key={v.id} value={v.id}>{v.name} · {distinguishView(v, confirmation.views)}</option>)}
-                  </select>
-                </div>
-              )}
-              {target && <p>{hasChanges ? `Die gespeicherten Filter von „${target.name}“ mit den aktuellen Filtern überschreiben?` : 'Diese Ansicht enthält bereits dieselben Filter.'}</p>}
-              <div className="actions-row" style={{ marginTop: 0 }}>
-                <button className="btn btn-primary" disabled={busy || !hasChanges}>Ansicht aktualisieren</button>
-                <button type="button" className="btn btn-ghost" autoFocus disabled={busy} onClick={cancelUpdate}>{confirmation.kind === 'conflict' ? 'Anderen Namen vergeben' : 'Abbrechen'}</button>
-              </div>
-            </form>
-          ) : !saving && (
-            <>
-              {selected?.mine && <div className="viewpick-save">
-                <button ref={updateButton} type="button" className="btn btn-ghost" disabled={busy || filtersPending || matchesView(selected, filterKey)} onClick={() => {
-                  const next = new URLSearchParams(params);
-                  next.delete('neu');
-                  setError(undefined);
-                  setNotice(undefined);
-                  setConfirmation({ kind: 'update', view: selected, params: next.toString() });
-                }}>Ansicht aktualisieren</button>
-              </div>}
-              {!current && <button type="button" className="viewpick-add" disabled={busy} onClick={() => setSaving(true)}><Plus size={16} aria-hidden /> Aktuelle Filter als Ansicht speichern</button>}
-            </>
-          )}
+          {updateAction}
+          {!confirmation && !saving && !current && <button type="button" className="viewpick-add" disabled={busy} onClick={() => setSaving(true)}><Plus size={16} aria-hidden /> Aktuelle Filter als Ansicht speichern</button>}
         </div>
       </details>
       {notice && <span className="meta" role="status">{notice}</span>}
