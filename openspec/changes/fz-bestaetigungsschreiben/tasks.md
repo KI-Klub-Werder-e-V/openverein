@@ -1,6 +1,6 @@
 ## 1. Daten und Text
 
-- [x] 1.1 Migration `0140_police_check_letter.sql`, Spalte in `src/server/db.ts`
+- [x] 1.1 Migration `0142_police_check_letter.sql`, Spalte in `src/server/db.ts`
 - [x] 1.2 Standardtext, Platzhalterliste, Warnungen und Tätigkeitsvorschlag in `src/shared/policeChecks.ts`
 - [x] 1.3 `fill()` in `src/shared/mail.ts` für beliebige Platzhaltermengen öffnen
 
@@ -26,7 +26,7 @@
 
 ## 5. Die hinterlegte Unterschrift
 
-- [x] 5.1 Migration `0141_club_signature.sql` und `organization.signature_file_id`
+- [x] 5.1 Migration `0143_club_signature.sql` und `organization.signature_file_id`
 - [x] 5.2 `POST`/`DELETE`/`GET /organization/signature`, nicht öffentlich, in der Demo gesperrt
 - [x] 5.3 Einstellungen → Verein: hochladen oder auf dem Schirm zeichnen, Vorschau, entfernen
 - [x] 5.4 Brief druckt die Unterschrift auf die Linie; Haken „Hinterlegte Unterschrift einsetzen“
@@ -38,9 +38,9 @@
 - [x] 6.1 Fußzeile mit Anschrift, Vereinsregister, Telefon und E-Mail; eine breite Unterschriftenzeile statt zweier
 - [x] 6.2 Auswahlkästchen je Zeile und Auswahlleiste in der Liste, Muster wie in der Mitgliederliste
 - [x] 6.3 Eigener Reiter „Einstellungen“ beim Modul: Gültigkeit, Vorgabe-Tätigkeit, Unterschrift-Schalter, Text
-- [x] 6.4 Migration `0142_police_check_letter_defaults.sql`; weggelassene Felder bleiben unverändert
+- [x] 6.4 Migration `0144_police_check_letter_defaults.sql`; weggelassene Felder bleiben unverändert
 - [x] 6.5 Tätigkeit und Unterschrift auch beim Stapel, mit Warnung ohne ableitbare Tätigkeit
-- [x] 6.6 Migration `0143_police_check_letter_mail.sql`, Nachrichtenart `police_check_letters`, Systemvorlage
+- [x] 6.6 Migration `0145_police_check_letter_mail.sql`, Nachrichtenart `police_check_letters`, Systemvorlage
 - [x] 6.7 `POST /police-checks/letters/send`: Sperre gegen Doppelversand, Bereichsprüfung für Kommunikation, Liste zum Drucken
 - [x] 6.8 Versandarbeiter baut das Schreiben beim Verschicken, nichts wird abgelegt
 - [x] 6.9 Test bis in den Posteingang und Test über die Bereichsprüfung
