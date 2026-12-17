@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef } from 'react';
 
 /**
- * Signature field on a canvas: finger, stylus or mouse via pointer events. Reports a PNG data URL (transparent
+ * Signature field on a canvas: finger or stylus via pointer events. Reports a PNG data URL (transparent
  * background, so an empty field is fully transparent) or null after clearing.
  */
 export function SignaturePad({ label, required, error, onChange }: { label: string; required?: boolean; error?: string; onChange: (png: string | null) => void }) {
   const id = useId();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const active = useRef<number | null>(null);
   const last = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -36,12 +37,15 @@ export function SignaturePad({ label, required, error, onChange }: { label: stri
     ctx.stroke();
     last.current = to;
   }
-  function end() {
-    if (!last.current) return;
+  function end(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (active.current !== e.pointerId) return;
+    active.current = null;
     last.current = null;
     onChange(canvas.current!.toDataURL('image/png'));
   }
   function clear() {
+    active.current = null;
+    last.current = null;
     const c = canvas.current!;
     c.getContext('2d')!.clearRect(0, 0, c.width, c.height);
     onChange(null);
@@ -57,17 +61,20 @@ export function SignaturePad({ label, required, error, onChange }: { label: stri
           aria-labelledby={`${id}-label`}
           aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
           onPointerDown={(e) => {
+            if (active.current !== null || (e.pointerType !== 'touch' && e.pointerType !== 'pen')) return;
+            active.current = e.pointerId;
             e.currentTarget.setPointerCapture(e.pointerId);
             last.current = null;
             line(point(e));
           }}
-          onPointerMove={(e) => last.current && line(point(e))}
+          onPointerMove={(e) => active.current === e.pointerId && line(point(e))}
           onPointerUp={end}
           onPointerCancel={end}
+          onLostPointerCapture={end}
         />
       </div>
       <div className="sig-actions">
-        <span id={`${id}-hint`} className="hint">Unterschreib mit Finger, Stift oder Maus über der Linie. Mit der Tastatur geht das nicht; frag dann den Verein nach dem Mandat auf Papier.</span>
+        <span id={`${id}-hint`} className="hint">Unterschreib mit dem Finger oder Stift über der Linie. Maus, Touchpad und Tastatur funktionieren hier nicht. Bei Bedarf frag den Verein nach dem Mandat auf Papier.</span>
         <button type="button" className="btn btn-ghost" onClick={clear}>Unterschrift löschen</button>
       </div>
       {error && <span id={`${id}-error`} className="error" role="alert">{error}</span>}

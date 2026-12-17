@@ -1,3 +1,4 @@
+import { MANDATE_TEXT } from '../src/shared/applications.ts';
 import { crc32, deflateSync } from 'node:zlib';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -286,4 +287,31 @@ describe('mandate signature', () => {
     expect(await ctx.db.selectFrom('application').select('id').execute()).toHaveLength(0);
     expect(await ctx.db.selectFrom('file').select('id').execute()).toHaveLength(0);
   });
+});
+
+it('isolates phone and desktop capabilities, validates ink, consumes once and expires', async () => {
+  const post = (path: string, payload: Record<string, string | boolean>) =>
+    ctx.app.inject({ method: 'POST', url: '/api/v1/public/' + path, payload });
+  const form = (await ctx.app.inject({ method: 'GET', url: '/api/v1/public/forms/mitmachen' })).json();
+  const mandate = MANDATE_TEXT(form.clubName, form.creditorId);
+  const start = () => post('forms/mitmachen/signature', { token: form.token, mandate });
+  const { reader, writer } = (await start()).json();
+  expect((await post('signature/phone', { writer })).json()).toEqual({ mandate });
+  expect((await post('signature/collect', { reader: writer })).statusCode).toBe(410);
+  expect((await post('signature/phone', { writer: reader })).statusCode).toBe(410);
+  expect((await post('signature/phone', { writer, signature: 'invalid' })).statusCode).toBe(400);
+  expect((await post('signature/collect', { reader })).json()).toEqual({ signature: null });
+  expect((await post('signature/phone', { writer, signature: INK })).statusCode).toBe(200);
+  expect((await post('signature/phone', { writer, signature: INK })).statusCode).toBe(410);
+  const collected = (await post('signature/collect', { reader })).json();
+  expect(parseSignature(collected.signature)).toEqual(parseSignature(INK));
+  expect((await post('signature/collect', { reader })).statusCode).toBe(410);
+  const cancelled = (await start()).json();
+  await post('signature/collect', { reader: cancelled.reader, cancel: true });
+  expect((await post('signature/phone', { writer: cancelled.writer })).statusCode).toBe(410);
+  const expired = (await start()).json();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 601_000);
+  try {
+    expect((await post('signature/phone', { writer: expired.writer })).statusCode).toBe(410);
+  } finally { clock.mockRestore(); }
 });

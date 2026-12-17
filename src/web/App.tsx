@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { PortalApp } from './portal/Portal.tsx';
 import { ApplicationForm } from './pages/ApplicationForm.tsx';
+import { PhoneSignature } from './components/MandateSignature.tsx';
 import { Shell } from './components/Shell.tsx';
 import { api } from './lib/api.ts';
 import { useInstanceConfig, useMe } from './lib/session.tsx';
@@ -65,7 +66,7 @@ import { StepUpPrompt } from './components/StepUp.tsx';
 /** The member portal is its own small app with its own sign-in; everything else is the admin app. */
 export function App() {
   const { pathname } = useLocation();
-  if (pathname.startsWith('/aufnahme/')) return <Routes><Route path="/aufnahme/:slug" element={<ApplicationForm />} /></Routes>;
+  if (pathname.startsWith('/aufnahme/')) return <Routes><Route path="/aufnahme/:slug/unterschrift" element={<PhoneSignature />} /><Route path="/aufnahme/:slug" element={<ApplicationForm />} /></Routes>;
   if (pathname.startsWith('/widget/termine/')) return <Routes><Route path="/widget/termine/:id" element={<CalendarWidget />} /></Routes>;
   return pathname.startsWith('/portal') ? <PortalApp /> : <AdminApp />;
 }

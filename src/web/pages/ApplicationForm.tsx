@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { ageOn, MANDATE_TEXT } from '../../shared/applications.ts';
+import { ageOn, MANDATE_TEXT, submission } from '../../shared/applications.ts';
 import { Field } from '../components/Field.tsx';
-import { SignaturePad } from '../components/SignaturePad.tsx';
+import { MandateSignature } from '../components/MandateSignature.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { euro } from '../../shared/fees.ts';
 import { todayLocal } from '../lib/hooks.ts';
@@ -44,39 +44,54 @@ export function ApplicationForm() {
   const minor = birthDate ? ageOn(birthDate, todayLocal()) < 18 : false;
   const fe = (name: string) => error?.fieldError(`data.${name}`);
 
+  function changeBirthDate(value: string) {
+    setBirthDate(value);
+    if (!value || !fe('birthDate') || !error?.problem.errors) return;
+    const errors = error.problem.errors.filter(issue => issue.field !== 'data.birthDate');
+    setError(errors.length ? new ApiError({ ...error.problem, errors }) : undefined);
+  }
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    if (busy) return;
     const fd = new FormData(e.currentTarget);
+    const d = Object.fromEntries(fd) as Record<string, string>;
     const signing = f!.askMandate && debit && f!.signature !== 'off';
+    const body = {
+      token: f!.token,
+      website: d.website || undefined,
+      consent: d.consent === 'on' ? true : undefined,
+      data: {
+        firstName: d.firstName, lastName: d.lastName, birthDate: d.birthDate, email: d.email, phone: d.phone || undefined,
+        street: d.street, postalCode: d.postalCode, city: d.city,
+        groupIds: fd.getAll('groupIds'),
+        feePlanId: d.feePlanId || null,
+        guardian: minor ? { name: d.guardianName, email: d.guardianEmail, phone: d.guardianPhone || undefined } : null,
+        mandate: f!.askMandate && debit ? { accountHolder: d.accountHolder, iban: d.iban } : null,
+        note: d.note || undefined,
+      },
+      signature: signing && signature ? signature : undefined,
+      mandateShown: signing && signature ? { club: f!.clubName, creditorId: f!.creditorId } : undefined,
+    };
     setError(undefined);
-    setSignatureMissing(false);
-    if (signing && f!.signature === 'required' && !signature) {
-      setSignatureMissing(true);
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('.sig-pad canvas')?.scrollIntoView({ block: 'center' }));
+    const missing = signing && f!.signature === 'required' && !signature;
+    setSignatureMissing(missing);
+    // Check the other fields even when a missing signature prevents submission.
+    const result = submission.safeParse(body);
+    const errors = result.success ? [] : result.error.issues.map(issue => ({ field: issue.path.join('.'), message: issue.message }));
+    if (f!.feePlans.length && !body.data.feePlanId) errors.push({ field: 'data.feePlanId', message: 'Bitte wähle einen Beitrag.' });
+    if (errors.length) {
+      setError(new ApiError({ type: 'validation', status: 400, title: 'Bitte prüfe die markierten Felder.', errors }));
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.alert-error')?.focus());
+      return;
+    }
+    if (missing) {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-signature]')?.scrollIntoView({ block: 'center' }));
       return;
     }
     setBusy(true);
     try {
-      await api(`/public/forms/${slug}/submit`, {
-        method: 'POST',
-        body: {
-          token: f!.token,
-          website: d.website || undefined,
-          consent: d.consent === 'on' ? true : undefined,
-          data: {
-            firstName: d.firstName, lastName: d.lastName, birthDate: d.birthDate, email: d.email, phone: d.phone || undefined,
-            street: d.street, postalCode: d.postalCode, city: d.city,
-            groupIds: fd.getAll('groupIds'),
-            feePlanId: d.feePlanId || null,
-            guardian: minor ? { name: d.guardianName, email: d.guardianEmail, phone: d.guardianPhone || undefined } : null,
-            mandate: f!.askMandate && debit ? { accountHolder: d.accountHolder, iban: d.iban } : null,
-            note: d.note || undefined,
-          },
-          signature: signing && signature ? signature : undefined,
-          mandateShown: signing && signature ? { club: f!.clubName, creditorId: f!.creditorId } : undefined,
-        },
-      });
+      await api(`/public/forms/${slug}/submit`, { method: 'POST', body });
       setSent(minor ? d.guardianEmail : d.email);
     } catch (err) {
       setError(err instanceof ApiError ? err : undefined);
@@ -115,7 +130,7 @@ export function ApplicationForm() {
             <Field label="Vorname" name="firstName" autoComplete="given-name" required error={fe('firstName')} />
             <Field label="Nachname" name="lastName" autoComplete="family-name" required error={fe('lastName')} />
           </div>
-          <Field label="Geburtsdatum" name="birthDate" type="date" required value={birthDate} onChange={(e) => setBirthDate(e.target.value)} error={fe('birthDate')} />
+          <Field label="Geburtsdatum" name="birthDate" type="date" required value={birthDate} onChange={(e) => changeBirthDate(e.target.value)} error={fe('birthDate')} />
           <Field label="E-Mail" name="email" type="email" autoComplete="email" required error={fe('email')} />
           <Field label="Telefon (freiwillig)" name="phone" type="tel" autoComplete="tel" error={fe('phone')} />
           <Field label="Straße und Hausnummer" name="street" autoComplete="street-address" required error={fe('street')} />
@@ -161,7 +176,7 @@ export function ApplicationForm() {
                 <Field label="Kontoinhaber:in" name="accountHolder" autoComplete="name" required error={fe('mandate.accountHolder')} hint={minor ? 'Bei Minderjährigen die erziehungsberechtigte Person.' : undefined} />
                 <Field label="IBAN" name="iban" autoComplete="off" required error={fe('mandate.iban')} />
                 <p className="meta apply-mandate">{MANDATE_TEXT(f.clubName, f.creditorId)}</p>
-                {f.signature !== 'off' && <SignaturePad label="Unterschrift" required={f.signature === 'required'} error={signatureMissing ? 'Bitte unterschreib das Lastschriftmandat.' : error?.fieldError('signature')} onChange={(png) => { setSignature(png); if (png) setSignatureMissing(false); }} />}
+                {f.signature !== 'off' && <MandateSignature slug={slug!} token={f.token} mandate={MANDATE_TEXT(f.clubName, f.creditorId)} signature={signature} required={f.signature === 'required'} error={signatureMissing && !signature ? 'Bitte unterschreib das Lastschriftmandat.' : error?.fieldError('signature')} onChange={setSignature} />}
               </>
             )}
           </fieldset>
