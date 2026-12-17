@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { isHonouredAnniversary, isRoundBirthday, sameDay } from '../../shared/honours.ts';
+import { anniversaryYearsFilter, isHonouredAnniversary, isRoundBirthday, sameDay } from '../../shared/honours.ts';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { requireActor } from '../auth/session.ts';
@@ -92,14 +92,16 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       tags: ['members'],
       summary: 'Ehrungen eines Jahres: Vereinsjubiläen (ab 10 Jahre, alle 5 Jahre) und runde Geburtstage der aktuellen Mitglieder',
-      querystring: z.object({ year: z.coerce.number().int().min(2000).max(2100) }),
+      querystring: query.extend({
+        anniversaryYears: anniversaryYearsFilter.optional().describe('Jubiläumsstufen von 10 bis 100 in Fünferschritten, durch Kommas getrennt.'),
+      }),
       response: { 200: z.object({ anniversaries: z.array(honour), birthdays: z.array(honour).nullable(), awarded: z.array(awarded) }) },
     },
   }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
     const today = await orgToday(db, actor.organizationId);
-    const { year } = req.query;
+    const { year, anniversaryYears } = req.query;
     const base = db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id')
       .select(['member.id', 'member.join_date', 'member.exit_date', 'person.birth_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name'])
       .where('member.organization_id', '=', actor.organizationId)
@@ -113,6 +115,7 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
       .filter((r) => r.join_date)
       .map((r) => ({ r, years: year - Number(r.join_date!.slice(0, 4)) }))
       .filter(({ years }) => isHonouredAnniversary(years))
+      .filter(({ years }) => !anniversaryYears || anniversaryYears.includes(years))
       .map(({ r, years }) => ({ r, memberId: r.id, name: nameOf(r), date: sameDay(r.join_date!, year), years }))
       .filter((h) => memberOn(h.r, h.date))
       .map(({ r: _r, ...h }) => h)

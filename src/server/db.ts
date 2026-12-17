@@ -1582,6 +1582,7 @@ export interface SavedViewTable {
   owner_id: string;
   name: string;
   params: string;
+  scope: Generated<'members' | 'honours'>;
   shared_role_id: string | null;
   created_at: Generated<Date>;
 }

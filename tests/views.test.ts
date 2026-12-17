@@ -64,4 +64,58 @@ describe('member facets and saved views', () => {
     expect((await admin.del(`/member-views/${own.body.id}`)).status).toBe(404);
     expect((await trainer.del(`/member-views/${own.body.id}`)).status).toBe(204);
   });
+
+  it('keeps honours views in their own scope and shares only the anniversary filter', async () => {
+    const roles = (await admin.get('/roles')).body as { id: string; name: string }[];
+    const trainerRole = roles.find((r) => r.name === 'Trainer:in')!;
+    const list = '/member-views?scope=honours';
+    const saved = await admin.post(list, {
+      name: 'Vereinsehrungen', params: 'jahr=2027&jubilaeen=75,25,50,25', sharedRoleId: trainerRole.id,
+    });
+    expect(saved.status).toBe(201);
+    expect(new URLSearchParams(saved.body.params).toString()).toBe('jubilaeen=25%2C50%2C75');
+    const privateView = await admin.post(list, { name: 'Privat', params: 'jubilaeen=100' });
+    expect(privateView.status).toBe(201);
+    expect((await admin.post(list, { name: 'Ungültig', params: 'jubilaeen=19' })).status).toBe(400);
+    expect((await admin.post(list, { name: 'Mehrdeutig', params: 'jubilaeen=25&jubilaeen=50' })).status).toBe(400);
+    expect((await admin.get('/member-views')).body).toEqual([]);
+
+    const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Trainer:in') });
+    expect((await trainer.get(list)).body).toEqual([expect.objectContaining({ id: saved.body.id, shared: true, mine: false })]);
+    expect((await trainer.post(list, { name: 'Teilen', params: 'jubilaeen=25', sharedRoleId: trainerRole.id })).status).toBe(403);
+    const savedPath = `/member-views/${saved.body.id}`;
+    expect((await admin.del(savedPath)).status).toBe(404);
+    expect((await trainer.del(`${savedPath}?scope=honours`)).status).toBe(403);
+    expect((await admin.del(`${savedPath}?scope=honours`)).status).toBe(204);
+  });
+
+  it('applies a shared honours view within the reader’s group permissions', async () => {
+    const group = await admin.post('/groups', { name: 'Tennis', shortCode: 'TEN' });
+    expect(group.status).toBe(201);
+    const inScope = await admin.post('/members', { lastName: 'Tennisjubilar', joinDate: '2002-05-01', groupIds: [group.body.id] });
+    const outOfScope = await admin.post('/members', { lastName: 'Anderer Jubilar', joinDate: '2002-05-01' });
+    const otherMilestone = await admin.post('/members', { lastName: 'Tennis ohne 25 Jahre', joinDate: '2017-05-01', groupIds: [group.body.id] });
+    expect(inScope.status).toBe(201);
+    expect(outOfScope.status).toBe(201);
+    expect(otherMilestone.status).toBe(201);
+
+    const roles = (await admin.get('/roles')).body as { id: string; name: string }[];
+    const trainerRole = roles.find((r) => r.name === 'Trainer:in')!;
+    const list = '/member-views?scope=honours';
+    const saved = await admin.post(list, { name: '25 Jahre Mitgliedschaft', params: 'jubilaeen=25', sharedRoleId: trainerRole.id });
+    expect(saved.status).toBe(201);
+    const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Trainer:in', [group.body.id]) });
+    const visible = await trainer.get(list);
+    expect(visible.status).toBe(200);
+    expect(visible.body).toEqual([expect.objectContaining({ id: saved.body.id, shared: true, mine: false })]);
+
+    const anniversaryYears = new URLSearchParams(visible.body[0].params).get('jubilaeen');
+    const report = `/reports/honours?year=2027&anniversaryYears=${anniversaryYears}`;
+    const unrestricted = await admin.get(report);
+    expect(unrestricted.status).toBe(200);
+    expect(unrestricted.body.anniversaries.map((h: { memberId: string }) => h.memberId).sort()).toEqual([inScope.body.id, outOfScope.body.id].sort());
+    const restricted = await trainer.get(report);
+    expect(restricted.status).toBe(200);
+    expect(restricted.body.anniversaries.map((h: { memberId: string }) => h.memberId)).toEqual([inScope.body.id]);
+  });
 });
