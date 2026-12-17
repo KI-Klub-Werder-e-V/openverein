@@ -1462,7 +1462,7 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
 .help-body p { margin: var(--s-3) 0; }
 .help-body ul, .help-body ol { margin: var(--s-3) 0; padding-left: var(--s-5); display: grid; gap: var(--s-2); }
 .help-body li > ul, .help-body li > ol { margin: var(--s-2) 0 0; }
-.help-body a { color: var(--accent); }
+.help-body a { color: var(--accent-text); }
 .help-body hr { border: 0; border-top: 1px solid var(--line); margin: var(--s-6) 0; }
 .help-body code { background: var(--surface-sunk); border-radius: 3px; padding: 1px 5px; font-size: 0.9em; }
 .help-body pre { background: var(--surface-sunk); border-radius: var(--radius); padding: var(--s-3) var(--s-4); overflow-x: auto; }
