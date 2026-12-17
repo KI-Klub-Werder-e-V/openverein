@@ -177,7 +177,8 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       .where('sepa_mandate.status', '=', 'active')
       .where('member.status', '=', 'active')
       .groupBy('sepa_mandate.iban_hash')
-      .having((eb) => eb(eb.fn.count('member.id').distinct(), '>=', 2))
+      // Ein Haushalt fasst höchstens 30 Mitglieder (householdInput); ein größeres Konto ist ein Sammelzahler.
+      .having((eb) => eb.between(eb.fn.count('member.id').distinct(), 2, 30))
       .execute();
     if (!groups.length) return [];
     const dismissed = new Set((await db.selectFrom('household_suggestion_dismissal').select('member_ids').where('organization_id', '=', actor.organizationId).execute()).map((d) => d.member_ids.join(',')));

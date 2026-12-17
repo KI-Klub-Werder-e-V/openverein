@@ -129,8 +129,9 @@ function Suggestions({ onCreated }: { onCreated: (id: string) => void }) {
                 {s.household ? (
                   <button className="btn btn-primary" disabled={busy === key} aria-label={`${who} zu ${s.household.name} hinzufügen`} onClick={() => void act(key, async () => {
                     const hh = s.household!;
-                    // Geändert wird mit der ganzen Mitgliederliste, also stehen die vorhandenen mit darin.
-                    await api(`/households/${hh.id}`, { method: 'PATCH', body: { memberIds: [...new Set([...hh.memberIds, ...neue.map((m) => m.memberId)])] } });
+                    // Geändert wird mit der ganzen Mitgliederliste. Frisch geladen, sonst flöge heraus, wer seit dem Öffnen der Seite dazukam.
+                    const now = (await api<Household[]>('/households')).find((h) => h.id === hh.id)?.members.map((m) => m.memberId) ?? hh.memberIds;
+                    await api(`/households/${hh.id}`, { method: 'PATCH', body: { memberIds: [...new Set([...now, ...neue.map((m) => m.memberId)])] } });
                     onCreated(hh.id);
                   })}>Zu {s.household.name} hinzufügen</button>
                 ) : (
