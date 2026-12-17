@@ -61,6 +61,7 @@ class ClubPlugin: CAPInstancePlugin, CAPBridgedPlugin {
             saved.removeObject(forKey: "club.start")
         case "verein":
             // Only the app's own page names a server: a page on the web must not move the app to another one.
+            // Relies on the app's own scheme (capacitor://): with `iosScheme: 'https'` this check would let every server through.
             guard webView?.url?.scheme == bridge?.config.localURL.scheme,
                   let url = query?.first(where: { $0.name == "url" })?.value, url.hasPrefix("https://") else { return true }
             saved.set(url, forKey: "club.url")

@@ -30,6 +30,8 @@ npx cap open android   # Android Studio (JDK 21, Android SDK)
 npx cap open ios       # Xcode auf macOS (Swift Package Manager, kein CocoaPods)
 ```
 
+`npm run app:sync` ist auch vor `./gradlew` oder `xcodebuild` nötig: Es erzeugt Dateien, die nicht im Repository liegen, zum Beispiel das Gradle-Projekt `capacitor-cordova-android-plugins`.
+
 ## Prüfung auf GitHub
 
 `.github/workflows/mobile.yml` baut beide Apps bei jeder Änderung an ihnen und legt das Android-Debug-APK als Artefakt ab.

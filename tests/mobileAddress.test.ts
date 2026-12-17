@@ -7,6 +7,6 @@ it('turns what someone types into the origin of the club’s server', () => {
   expect(clubOrigin('verein.example.org:8443')).toBe('https://verein.example.org:8443');
 });
 
-it('refuses what is no address, carries a user name or would travel unencrypted', () => {
-  for (const typed of ['', 'verein', 'TSV Musterstadt', 'http://verein.example.org', 'javascript://example.org', 'https://verein.example.org@evil.example']) expect(clubOrigin(typed), typed).toBeUndefined();
+it('refuses what is no address, hides its real server or would travel unencrypted', () => {
+  for (const typed of ['', 'verein', 'TSV Musterstadt', 'http://verein.example.org', 'javascript://example.org', 'https://verein.example.org@evil.example', 'https://:verein.example.org@evil.example', 'https://evil.example\\@verein.example.org']) expect(clubOrigin(typed), typed).toBeUndefined();
 });
