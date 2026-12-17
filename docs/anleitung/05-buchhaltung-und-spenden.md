@@ -541,7 +541,7 @@ Ein Buchungsstapel im Format **EXTF** — aus DATEV, von Deiner Steuerberatung o
 
 Was OpenVerein dabei tut:
 
-- Der **Saldenvortrag auf 9000** landet auf dem Konto „Saldenvorträge“ und zählt nicht zur EÜR. Fehlt es, legt der Probelauf es als „Neues Konto“ an.
+- Der **Saldenvortrag auf 9000** landet auf dem Konto „Saldenvorträge“ und zählt nicht zur EÜR. Fehlt es, zeigt der Probelauf es als „Neues Konto“; angelegt wird es erst beim Import.
 - **Zahlungen von Debitoren** landen auf der offenen Rechnung über genau diesen Betrag, sonst auf Geldtransit.
 - Die Buchungen stehen danach im Journal mit der Herkunft **„Import“**.
 

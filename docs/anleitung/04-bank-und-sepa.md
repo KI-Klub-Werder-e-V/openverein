@@ -526,7 +526,6 @@ Kurz zusammengefasst, damit Du nicht suchst:
 - CAMT.052, CAMT.054, MT940, ZIP; CSV mit Soll/Haben-Spalte; eigene CSV-Profile mit Spaltenzuordnung.
 - Überzahlungen als Guthaben des Mitglieds führen (aufteilen und auf ein Konto buchen geht).
 - Abgleich über Mitgliedsnummer oder Mandatsreferenz. Über den Namen geht es, aber nur bei genauer Übereinstimmung.
-- „Abgehakt“ in der Oberfläche rückgängig machen.
 - Bankkonto nach dem Anlegen bearbeiten (Name, Anfangssaldo, Vorlauffrist, Auftragslimit) in der Oberfläche.
 - Eigene Mandatsreferenz oder Einmal-Mandat in der Oberfläche; Mandatsformular zum Ausdrucken.
 - Neue Vorabankündigung für eine schon ausgestellte Rechnung.
