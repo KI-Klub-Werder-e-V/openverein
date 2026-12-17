@@ -118,11 +118,11 @@ export function ClubSettings({ me }: { me: Me }) {
               {canWrite && drawn === null && (
                 <>
                   <label className="btn">
-                    {org.hasSignature ? 'Andere hochladen' : 'Hochladen'}
+                    {org.hasSignature ? 'Andere Unterschrift' : 'Unterschrift hochladen'}
                     <input type="file" accept={SIGNATURE_TYPES.join(',')} className="sr-only" onChange={pickSignature} />
                   </label>
                   <button type="button" className="btn" onClick={() => { setDrawn(''); setSigError(undefined); }}>Zeichnen</button>
-                  {org.hasSignature && <button type="button" className="btn btn-ghost" onClick={() => void signature(() => api<Organization>('/organization/signature', { method: 'DELETE' }))}>Entfernen</button>}
+                  {org.hasSignature && <button type="button" className="btn btn-ghost" onClick={() => void signature(() => api<Organization>('/organization/signature', { method: 'DELETE' }))}>Unterschrift entfernen</button>}
                 </>
               )}
               {!org.hasSignature && !canWrite && '—'}

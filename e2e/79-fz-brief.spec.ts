@@ -91,6 +91,6 @@ test('Führungszeugnis-Brief: Unterschrift auf dem Schirm zeichnen und wieder en
   expect((await dl).suggestedFilename()).toBe('Bestaetigung-Fuehrungszeugnis.pdf');
 
   await page.goto('/einstellungen');
-  await page.getByRole('button', { name: 'Entfernen' }).click();
+  await page.getByRole('button', { name: 'Unterschrift entfernen' }).click();
   await expect(page.getByRole('img', { name: 'Hinterlegte Unterschrift' })).toHaveCount(0);
 });
