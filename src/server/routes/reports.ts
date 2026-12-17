@@ -7,6 +7,7 @@ import { csvCell } from './members.ts';
 import { displayName } from '../../shared/members.ts';
 import { applyScope, loadMemberRow, orgToday } from '../members/query.ts';
 import { audit } from '../audit.ts';
+import { blsvWorkbook, type BlsvMember } from '../exports/blsv.ts';
 import { forbidden, notFound } from '../http/problem.ts';
 import { requireClubWide, requirePermission, restrictedFields, type Actor } from '../policy.ts';
 
@@ -27,22 +28,28 @@ const row = z.object({ groupId: z.uuid().nullable(), name: z.string(), counts, n
 export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
 
-  async function census(actor: Actor, year: number) {
+  function censusFrom(actor: Actor, date: string, divisionsOnly: boolean) {
     // Club-wide figures: a division lead would see a partial total and report it as the club's.
     requireClubWide(actor, 'members', 'read');
     // Age brackets and gender per division: in a small division a cell names one person's hidden data.
     const hidden = restrictedFields(actor);
     for (const f of ['birth_date', 'gender']) if (hidden.has(f)) throw forbidden(`members.field.${f}`);
+    return sql`
+      from member m
+      join person p on p.id = m.person_id and p.organization_id = m.organization_id
+      left join group_membership gm on gm.member_id = m.id and gm.valid_from <= ${date}::date and (gm.valid_to is null or gm.valid_to >= ${date}::date)
+      left join club_group g on g.id = gm.group_id and g.organization_id = m.organization_id
+        ${divisionsOnly ? sql`and g.kind = 'division'` : sql``}
+      where m.organization_id = ${actor.organizationId} and p.kind = 'natural'
+        and m.join_date <= ${date}::date and (m.exit_date is null or m.exit_date >= ${date}::date)`;
+  }
+
+  async function census(actor: Actor, year: number) {
     const date = `${year}-01-01`;
     // Members on the census date (by join and exit date, not today's status); one row per member and division.
     const members = await sql<{ id: string; gender: string | null; birth_year: number | null; group_id: string | null; group_name: string | null }>`
       select m.id, p.gender, extract(year from p.birth_date)::int as birth_year, g.id as group_id, g.name as group_name
-      from member m
-      join person p on p.id = m.person_id
-      left join group_membership gm on gm.member_id = m.id and gm.valid_from <= ${date}::date and (gm.valid_to is null or gm.valid_to >= ${date}::date)
-      left join club_group g on g.id = gm.group_id and g.kind = 'division'
-      where m.organization_id = ${actor.organizationId} and p.kind = 'natural'
-        and m.join_date <= ${date}::date and (m.exit_date is null or m.exit_date >= ${date}::date)`.execute(db);
+      ${censusFrom(actor, date, true)}`.execute(db);
     const tally = (rows: typeof members.rows) => {
       const c = Object.fromEntries(CENSUS_BRACKETS.map((b) => [b.label, Object.fromEntries(GENDERS.map((g) => [g, 0]))])) as Record<string, Record<(typeof GENDERS)[number], number>>;
       let noBirthDate = 0;
@@ -84,6 +91,26 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
     const head = ['Bereich', ...CENSUS_BRACKETS.flatMap((b) => [`${b.label} w`, `${b.label} m`, `${b.label} d`, `${b.label} ohne Angabe`]), 'ohne Geburtsdatum', 'gesamt'];
     const lines = rows.map((r) => [r.name, ...CENSUS_BRACKETS.flatMap((b) => GENDERS.map((g) => r.counts[b.label]![g])), r.noBirthDate, r.total].map(csvCell).join(';'));
     return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="Bestandserhebung-${year}.csv"`).send('﻿' + [head.map(csvCell).join(';'), ...lines].join('\r\n') + '\r\n');
+  });
+
+  app.get('/reports/census/blsv.xlsx', {
+    schema: { tags: ['members'], summary: 'BLSV-Bestandsmeldung zum 1. Januar als Excel-Datei', querystring: query },
+  }, async (req, reply) => {
+    const actor = requireActor(req);
+    const { year } = req.query;
+    reply.header('cache-control', 'no-store');
+    const { rows } = await sql<BlsvMember>`
+      select m.membership_number, p.last_name, p.first_name, p.gender, p.birth_date,
+        string_agg(distinct g.blsv_sport, ',' order by g.blsv_sport) as sports
+      ${censusFrom(actor, `${year}-01-01`, false)}
+        -- Anonymised people have no name or birth date left to report, and nobody can add them.
+        and p.anonymised_at is null
+      group by m.id, p.id
+      order by p.last_name, p.first_name, m.membership_number`.execute(db);
+    const file = blsvWorkbook(rows, year);
+    await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { format: 'blsv.xlsx', year, rows: rows.length } });
+    return reply.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('content-disposition', `attachment; filename="BLSV-${year}.xlsx"`).send(file);
   });
 
   const honour = z.object({ memberId: z.uuid(), name: z.string(), date: z.string(), years: z.number() });

@@ -1,3 +1,4 @@
+import { readXlsx } from '../src/shared/xlsx.ts';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
@@ -13,6 +14,51 @@ beforeEach(async () => {
 });
 
 describe('census (Bestandserhebung)', () => {
+  it('exports one XLSX row per member with distinct sports from all valid groups', async () => {
+    const football = (await admin.post('/groups', { name: 'Fußball', shortCode: 'FB', kind: 'division', blsvSport: '9' })).body;
+    const actors = (await admin.post('/groups', { name: 'Laienspiel', shortCode: 'LS', blsvSport: '9' })).body;
+    const team = (await admin.post('/groups', { name: 'Team', shortCode: 'TM', kind: 'team', blsvSport: '12' })).body;
+    expect(actors.blsvSport).toBe('9');
+    const member = await admin.post('/members', { lastName: 'Müller & <Test>', firstName: '=Eva', gender: 'diverse', birthDate: '2000-02-29', joinDate: '2021-01-01', groupIds: [football.id, actors.id] });
+    expect(member.status).toBe(201);
+    expect((await admin.post('/group-memberships', { memberId: member.body.id, groupId: team.id, validFrom: '2027-01-01', validTo: '2027-01-01' })).status).toBe(201);
+    await admin.post('/members', { lastName: 'Später', joinDate: '2027-01-02' });
+    const file = await ctx.app.inject({ url: '/api/v1/reports/census/blsv.xlsx?year=2027', headers: { cookie } });
+    expect(file.statusCode).toBe(200);
+    expect(file.headers['content-disposition']).toContain('BLSV-2027.xlsx');
+    expect(file.headers['cache-control']).toBe('no-store');
+    expect(await readXlsx(Uint8Array.from(file.rawPayload).buffer)).toEqual([
+      ['Titel', 'Name', 'Vorname', 'Namenszusatz', 'Geschlecht', 'Geburtsdatum', 'Spartenkennzeichen'],
+      ['', 'Müller & <Test>', '=Eva', '', 'd', '29.02.2000', '12,9'],
+    ]);
+    const audit = await ctx.db.selectFrom('audit_event').select('diff').where('action', '=', 'member.export').executeTakeFirstOrThrow();
+    expect(audit.diff).toMatchObject({ format: 'blsv.xlsx', year: 2027, rows: 1 });
+    const prior = await ctx.app.inject({ url: '/api/v1/reports/census/blsv.xlsx?year=2026', headers: { cookie } });
+    expect((await readXlsx(Uint8Array.from(prior.rawPayload).buffer))[1]![6]).toBe('9');
+    const url = '/reports/census/blsv.xlsx?year=2027';
+    const lead = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Abteilungsleitung', [football.id]) });
+    const adviser = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Steuerberatung') });
+    expect((await lead.get(url)).status).toBe(403);
+    expect((await adviser.get(url)).status).toBe(403);
+  });
+
+  it('validates group codes and reports missing mandatory fields instead of exporting partial data', async () => {
+    const group = (await admin.post('/groups', { name: 'Fußball', shortCode: 'FB' })).body;
+    const path = `/groups/${group.id}`;
+    expect((await admin.patch(path, { blsvSport: '3,9' })).status).toBe(400);
+    expect((await admin.patch(path, { blsvSport: '9' })).body.blsvSport).toBe('9');
+    expect((await admin.patch(path, { name: 'Fußball Jugend' })).body.blsvSport).toBe('9');
+    expect((await admin.patch(path, { blsvSport: null })).body.blsvSport).toBeNull();
+    const member = (await admin.post('/members', { lastName: 'Ohne', joinDate: '2020-01-01', groupIds: [group.id] })).body;
+    const result = await admin.get('/reports/census/blsv.xlsx?year=2027');
+    expect(result.status).toBe(422);
+    expect(result.body.errors).toEqual([{ field: member.membershipNumber, message: 'Vorname, Geschlecht, Geburtsdatum, Gruppe mit Spartennummer am 1.1.2027' }]);
+    // Anonymised: nothing left to add, so the person must not block the report for good.
+    await ctx.db.updateTable('person').set({ anonymised_at: new Date() }).where('id', '=', member.personId).execute();
+    expect((await admin.get('/reports/census/blsv.xlsx?year=2027')).status).toBe(200);
+    expect((await admin.get('/reports/census/blsv.xlsx?year=abc')).status).toBe(400);
+  });
+
   it('counts members on 1 January by age bracket and gender, per division, and only for club-wide readers', async () => {
     const tennis = (await admin.post('/groups', { name: 'Tennis', shortCode: 'TEN', kind: 'division' })).body.id;
     await admin.post('/members', { lastName: 'Jung', gender: 'female', birthDate: '2010-05-01', joinDate: '2020-01-01', groupIds: [tennis] });

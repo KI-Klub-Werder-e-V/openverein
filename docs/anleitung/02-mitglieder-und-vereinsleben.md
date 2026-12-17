@@ -210,7 +210,7 @@ Jede Gruppenzugehörigkeit hat ein Datum „ab“ und optional ein Ende. So blei
 
 **Mitglieder → „Auswertungen“**. Oben drei Reiter:
 
-- **„Bestandserhebung“**: Mitglieder am 1. Januar nach Altersgruppe und Geschlecht, je Abteilung. Für die Meldung an Landessportbund und Fachverbände. Jahr wählen („Stichtag 1.1.…“), dann „CSV“. Fehlt ein Geburtsdatum, zählt die Person unter „o. Geb.“. Trag es nach.
+- **„Bestandserhebung“**: Mitglieder am 1. Januar nach Altersgruppe und Geschlecht, je Abteilung. Für die Meldung an Landessportbund und Fachverbände. Jahr wählen („Stichtag 1.1.…“), dann „CSV“. Fehlt ein Geburtsdatum, zählt die Person unter „o. Geb.“. Trag es nach. Für den BLSV (Bayern): „Meldestelle“ → „BLSV (Bayern)“ → „Excel (.xlsx)“. Dafür braucht jedes Mitglied am Stichtag mindestens eine Gruppe mit „BLSV-Spartennummer“ (Gruppen → Gruppe).
 - **„Ehrungen“**: Vereinsjubiläen und runde Geburtstage eines Jahres. „E-Mail an alle …“ schreibt allen. Bei Jubiläen: „Ehrung eintragen“ → „Ehrung“, „Verliehen am“, „Beschluss (optional)“ → „Eintragen“. Geburtstage siehst Du nur mit dem Recht auf Geburtsdaten.
 - **„Arbeitsstunden“**: Regel oben eintragen (Stunden pro Jahr, „Ersatzgeld“ je fehlender Stunde, Altersspanne) → „Speichern“. In der Tabelle „Stunden …“ → „Datum“, „Stunden“, „Wofür“ → „Eintragen“. Für ein abgelaufenes Jahr erstellt „Ersatzgeld abrechnen (…)“ die Rechnungen (Rechnungen siehe [Kapitel 3](03-beitraege-und-rechnungen.md)).
 

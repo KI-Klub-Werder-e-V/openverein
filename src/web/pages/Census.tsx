@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
-import { NavLink, useSearchParams } from 'react-router';
+import { Link, NavLink, useSearchParams } from 'react-router';
 import { MembersNav } from '../components/MemberFilters.tsx';
 import { PageHead } from '../components/PageHead.tsx';
 import { api, ApiError } from '../lib/api.ts';
@@ -32,6 +32,25 @@ export function Census() {
   const [params, setParams] = useSearchParams();
   const thisYear = new Date().getFullYear();
   const year = Number(params.get('jahr') ?? thisYear);
+  const years = new Set([thisYear + 1, thisYear, thisYear - 1, thisYear - 2]);
+  if (Number.isInteger(year) && year >= 2000 && year <= 2100) years.add(year);
+  const blsv = params.get('meldestelle') === 'blsv';
+  const download = useMutation({
+    mutationFn: async (year: number) => {
+      const file = await api<Blob>(`/reports/census/blsv.xlsx?year=${year}`, { responseType: 'blob' });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `BLSV-${year}.xlsx`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  });
+  const problem = download.error instanceof ApiError && download.variables === year ? download.error.problem : null;
+  const select = (year: string, blsv: boolean) => {
+    download.reset();
+    setParams({ jahr: year, ...(blsv && { meldestelle: 'blsv' }) }, { replace: true });
+  };
   const census = useQuery({ queryKey: ['census', year], queryFn: () => api<Census>(`/reports/census?year=${year}`), retry: false });
 
   return (
@@ -42,11 +61,37 @@ export function Census() {
       />
       <ReportsNav />
       <div className="toolbar">
-        <select className="select" aria-label="Jahr" value={year} onChange={(e) => setParams({ jahr: e.target.value }, { replace: true })}>
-          {[thisYear + 1, thisYear, thisYear - 1, thisYear - 2].map((y) => <option key={y} value={y}>Stichtag 1.1.{y}</option>)}
+        <select className="select" aria-label="Jahr" value={year} disabled={download.isPending} onChange={(e) => select(e.target.value, blsv)}>
+          {[...years].map((y) => <option key={y} value={y}>Stichtag 1.1.{y}</option>)}
         </select>
-        <a className="btn" href={`/api/v1/reports/census.csv?year=${year}`} download><Download size={16} aria-hidden /> CSV</a>
+        <label>Meldestelle{' '}
+          <select className="select" value={blsv ? 'blsv' : 'lsb'} disabled={download.isPending} onChange={(e) => select(String(year), e.target.value === 'blsv')}>
+            <option value="lsb">LSB / DOSB (Statistik)</option>
+            <option value="blsv">BLSV (Bayern)</option>
+          </select>
+        </label>
+        {blsv ? (
+          <button className="btn" disabled={download.isPending || !census.data} onClick={() => download.mutate(year)}>
+            <Download size={16} aria-hidden /> {download.isPending ? 'Wird erstellt …' : 'Excel (.xlsx)'}
+          </button>
+        ) : <a className="btn" href={`/api/v1/reports/census.csv?year=${year}`} download><Download size={16} aria-hidden /> CSV</a>}
       </div>
+      {blsv && (
+        <p>Die Excel-Datei enthält Namen, Geschlecht, Geburtsdatum und die Spartennummern aller am Stichtag gültigen <Link to="/gruppen">Gruppen</Link>. Hinterlege dort mindestens eine Spartennummer je Mitglied. Gleiche Nummern zählen nur einmal. Anonymisierte Personen fehlen in der Datei.</p>
+      )}
+      {blsv && download.isError && !problem && <div className="alert alert-error" role="alert">Der Download ist fehlgeschlagen. Bitte versuche es erneut.</div>}
+      {blsv && problem && (
+        <div className="alert alert-error" role="alert">
+          <div>{problem.detail ?? problem.title}
+            {problem.status === 422 && problem.errors && (
+              <details>
+                <summary>Fehlende Angaben anzeigen ({problem.errors.length})</summary>
+                <ul>{problem.errors.map(({ field, message }) => <li key={field}>Mitglied {field} – {message}</li>)}</ul>
+              </details>
+            )}
+          </div>
+        </div>
+      )}
       {census.error && <div className="alert alert-error" role="alert">{census.error instanceof ApiError ? [census.error.problem.title, census.error.problem.detail].filter(Boolean).join(' ') : 'Nicht verfügbar.'}</div>}
       {census.data && (
         <div className="table-wrap">

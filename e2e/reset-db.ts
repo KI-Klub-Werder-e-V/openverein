@@ -1,8 +1,10 @@
 import pg from 'pg';
 
+export const e2eDatabaseUrl = process.env.E2E_DATABASE_URL ?? 'postgres://openverein:openverein@localhost:54329/openverein_e2e';
+
 /** Fresh, empty database per e2e run; the server migrates it on start. */
 export async function resetDb() {
-  const url = new URL(process.env.E2E_DATABASE_URL ?? 'postgres://openverein:openverein@localhost:54329/openverein_e2e');
+  const url = new URL(e2eDatabaseUrl);
   const name = url.pathname.slice(1);
   url.pathname = '/postgres';
   const admin = new pg.Client({ connectionString: url.toString() });
