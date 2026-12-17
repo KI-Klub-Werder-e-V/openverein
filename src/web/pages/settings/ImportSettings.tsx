@@ -433,27 +433,23 @@ function CampaiReport({ me }: { me: Me }) {
                 const input = e.currentTarget;
                 const f = input.files?.[0];
                 setResult(undefined);
+                setError(undefined);
+                // Die bisherige Datei gilt ab jetzt nicht mehr, auch wenn sich die neue nicht lesen lässt.
+                setFiles((prev) => ({ ...prev, [key]: undefined }));
+                if (!f) return;
                 setReading((n) => n + 1);
                 try {
-                  const content = f ? await readImportFile(f) : null;
-                  if (input.files?.[0] !== f) return; // inzwischen steht eine andere Datei im Feld
-                  // Vom aktuellen Stand aus, nicht vom eingefrorenen: Eine XLSX zu entpacken dauert länger,
-                  // als eine kleine CSV zu lesen. Wer erst die große Datei wählt und gleich darauf die
-                  // kleine, verlöre sonst die erste wieder — der langsamere Lauf schreibt zuletzt und
-                  // kennt die zweite Datei nicht. Im Formular stünde ihr Name weiter, im Bericht fehlte sie.
-                  setFiles((prev) => {
-                    const next = { ...prev };
-                    if (f && content !== null) next[key] = { fileName: f.name, content };
-                    else delete next[key];
-                    return next;
-                  });
-                } catch (err) { setError((err as Error).message); } finally { setReading((n) => n - 1); }
+                  const content = await readImportFile(f);
+                  // Vom aktuellen Stand aus: Eine große XLSX ist oft später gelesen als die kleine CSV daneben.
+                  // Steht inzwischen eine andere Datei im Feld, zählt diese hier nicht mehr.
+                  if (input.files?.[0] === f) setFiles((prev) => ({ ...prev, [key]: { fileName: f.name, content } }));
+                } catch (err) { if (input.files?.[0] === f) setError((err as Error).message); } finally { setReading((n) => n - 1); }
               }} />
             </div>
           ))}
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}>
-          <button className="btn btn-primary" disabled={busy || reading > 0 || !Object.keys(files).length} aria-busy={busy || reading > 0} onClick={() => void build()}>Bericht erstellen</button>
+          <button className="btn btn-primary" disabled={busy || reading > 0 || !Object.values(files).some(Boolean)} aria-busy={busy || reading > 0} onClick={() => void build()}>Bericht erstellen</button>
         </div>
       </div>
       {result && (
