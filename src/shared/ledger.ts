@@ -19,7 +19,7 @@ export const accountInput = z.object({
   defaultSphere: sphere.default('ideell'),
   datevNumber: z.string().trim().regex(/^[0-9]{4,9}$/, '4 bis 9 Ziffern.').nullish().or(z.literal('').transform(() => null)),
 });
-export const accountPatch = patchOf(accountInput.pick({ name: true, defaultSphere: true, datevNumber: true })).extend({ hidden: z.boolean().optional(), retired: z.boolean().optional() });
+export const accountPatch = patchOf(accountInput.pick({ number: true, name: true, kind: true, defaultSphere: true, datevNumber: true })).extend({ hidden: z.boolean().optional(), retired: z.boolean().optional() });
 
 export const taxRate = z.object({ id: z.uuid(), label: z.string(), rateBp: z.number(), validFrom: z.string(), validTo: z.string().nullable(), outputAccountId: z.uuid().nullable(), inputAccountId: z.uuid().nullable() });
 export const taxRateInput = z.object({
@@ -48,6 +48,10 @@ export const bookingInput = z.discriminatedUnion('kind', [
 
 export const journalLine = z.object({ accountId: z.uuid(), accountNumber: z.string(), accountName: z.string(), debitCents: z.number(), creditCents: z.number(), sphere, costCenter: z.string().nullable(), taxRate: z.string().nullable(), text: z.string().nullable() });
 export const journalEntry = z.object({ id: z.uuid(), number: z.number(), date: z.string(), text: z.string(), source: z.string(), reversesNumber: z.number().nullable(), reversedBy: z.number().nullable(), createdBy: z.string().nullable(), createdAt: z.string(), lines: z.array(journalLine) });
+
+/** Opening balance (Anfangsbestand) of a money account; negative for an overdrawn bank account. */
+export const openingBalanceInput = z.object({ accountId: z.uuid(), date: z.iso.date(), amountCents: z.number().int().refine((n) => n !== 0, 'Bitte einen Betrag angeben.') });
+export const openingBalance = z.object({ accountId: z.uuid(), number: z.string(), name: z.string(), entry: z.object({ id: z.uuid(), number: z.number(), date: z.string(), amountCents: z.number() }).nullable() });
 
 export const ledgerSettings = z.object({
   bankAccountId: z.uuid().nullable(),

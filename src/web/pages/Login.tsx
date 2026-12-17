@@ -17,6 +17,8 @@ export function Login() {
   const hash = new URLSearchParams(window.location.hash.slice(1));
   const [ticket, setTicket] = useState<string | undefined>(hash.get('ticket') ?? undefined);
   const [error, setError] = useState<string | undefined>(OIDC_ERRORS[hash.get('fehler') ?? '']);
+  // "Passwort vergessen?": 'ask' shows the e-mail form, 'sent' the neutral confirmation.
+  const [forgot, setForgot] = useState<'ask' | 'sent'>();
   // A pending consent's continuation id goes along through the identity provider.
   const weiter = new URLSearchParams(window.location.search).get('weiter');
   const oidc = useQuery({ queryKey: ['oidc'], queryFn: () => api<{ enabled: boolean; label: string }>('/auth/oidc') });
@@ -51,6 +53,20 @@ export function Login() {
     }
   }
 
+  async function requestReset(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api('/auth/password/forgot', { method: 'POST', body: { email: new FormData(e.currentTarget).get('email') } });
+      setForgot('sent');
+    } catch (err) {
+      setError(err instanceof ApiError ? (err.problem.errors?.[0]?.message ?? err.problem.title) : 'Keine Verbindung zum Server.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function loginWithPasskey(forTicket?: string) {
     setBusy(true);
     setError(undefined);
@@ -64,6 +80,27 @@ export function Login() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (forgot) {
+    return (
+      <AuthLayout>
+        <h1>Passwort vergessen</h1>
+        {forgot === 'sent' ? (
+          <p role="status">Wenn es zu dieser Adresse einen Zugang gibt, ist eine E-Mail mit einem Link unterwegs. Der Link gilt 60 Minuten. Schau auch im Spam-Ordner nach.</p>
+        ) : (
+          <>
+            <p>Gib die E-Mail-Adresse Deines Zugangs ein. Wir schicken Dir einen Link, mit dem Du ein neues Passwort festlegst.</p>
+            <form className="form" onSubmit={requestReset} noValidate>
+              {error && <div className="alert alert-error" role="alert">{error}</div>}
+              <Field label="E-Mail" name="email" type="email" autoComplete="username" required autoFocus />
+              <button className="btn btn-primary btn-block" aria-busy={busy} disabled={busy}>Link schicken</button>
+            </form>
+          </>
+        )}
+        <button type="button" className="btn btn-ghost btn-block" onClick={() => { setForgot(undefined); setError(undefined); }}>Zurück zur Anmeldung</button>
+      </AuthLayout>
+    );
   }
 
   if (ticket) {
@@ -96,6 +133,7 @@ export function Login() {
         <Field label="E-Mail" name="email" type="email" autoComplete="username" required defaultValue={cfg?.demoLogin?.email} />
         <Field label="Passwort" name="password" type="password" autoComplete="current-password" required defaultValue={cfg?.demoLogin?.password} />
         <button className="btn btn-primary btn-block" aria-busy={busy} disabled={busy}>Anmelden</button>
+        {!cfg?.demoLogin && <button type="button" className="btn btn-ghost btn-block" onClick={() => { setForgot('ask'); setError(undefined); }}>Passwort vergessen?</button>}
       </form>
       <p className="meta auth-or">oder</p>
       <button type="button" className="btn btn-block" disabled={busy} onClick={() => void loginWithPasskey()}>Mit Passkey anmelden</button>

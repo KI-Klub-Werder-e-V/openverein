@@ -34,7 +34,11 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         <p>Mitglieder, Beiträge und Lastschriften für Deinen Verein. Offen, exportierbar, Deins.</p>
       </aside>
       <main className="auth-main">
-        <div className="auth-card">{children}</div>
+        <div className="auth-card">
+          {children}
+          {/* Followed by the mobile app itself, which then asks for the club again (docs/mobile.md). */}
+          {navigator.userAgent.includes('OpenVereinApp') && <a className="btn btn-ghost btn-block" style={{ marginTop: 'var(--s-3)' }} href="openverein://wechseln">Anderen Verein wählen</a>}
+        </div>
       </main>
     </div>
   );

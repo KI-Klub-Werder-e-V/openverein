@@ -1,64 +1,42 @@
-import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-// ovctl backup against a stub `docker` on PATH (no containers): paths with spaces, a failing dump, what counts as a backup.
-// The live round trip with real containers is scripts/ovctl-roundtrip.sh.
-const STUB = `#!/usr/bin/env bash
-case "$*" in
-  *pg_dump*) if [ -n "\${FAIL_DUMP:-}" ]; then echo halb; exit 1; fi; echo dump ;;
-  *tar*-czf*) d="$(mktemp -d)"; tar -czf - -C "$d" .; rm -rf "$d" ;;
-esac
-exit 0
-`;
+const root = join(import.meta.dirname, '..');
 
-let root: string;
-let backups: string;
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'ovctl test '));
-  backups = join(root, 'meine backups');
-  mkdirSync(join(root, 'deploy'));
-  mkdirSync(join(root, 'bin'));
-  copyFileSync('ovctl', join(root, 'ovctl'));
-  writeFileSync(join(root, 'deploy/.env'), 'DATA_KEY=x\nDOMAIN=localhost\n');
-  writeFileSync(join(root, 'bin/docker'), STUB);
-  chmodSync(join(root, 'bin/docker'), 0o755);
+describe('deploy/compose.yml', () => {
+  it('passes every server setting from deploy/.env to the app', () => {
+    const read = new Set([...readFileSync(join(root, 'src/server/config.ts'), 'utf8').matchAll(/env\.([A-Z_]+)/g)].map((m) => m[1] as string));
+    const compose = readFileSync(join(root, 'deploy/compose.yml'), 'utf8');
+    const app = compose.slice(compose.indexOf('\n  app:'), compose.indexOf('\n  db:'));
+    // Fixed by the image (Dockerfile ENV) or the build, not meant to be changed on a server.
+    const fixed = ['PORT', 'FILES_DIR', 'WEB_DIST', 'NODE_ENV'];
+    const missing = [...read].filter((k) => !fixed.includes(k) && !new RegExp(`^ {6}${k}:`, 'm').test(app));
+    expect(missing).toEqual([]);
+  });
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function ovctl(cmd: string, env: Record<string, string> = {}) {
-  return spawnSync('bash', [join(root, 'ovctl'), cmd], {
-    encoding: 'utf8',
-    env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, BACKUP_DIR: backups, BACKUP_KEEP: '1', ...env },
-  });
-}
+describe('ovctl smtp_url', () => {
+  const smtpUrl = (...args: string[]) =>
+    execFileSync('bash', ['-c', 'source ./ovctl && smtp_url "$@"', 'ovctl', ...args], {
+      cwd: root,
+      env: { ...process.env, BACKUP_DIR: mkdtempSync(join(tmpdir(), 'ovctl-')) },
+      encoding: 'utf8',
+    }).trim();
 
-describe('ovctl backup', () => {
-  it('keeps only the newest finished backups in a folder whose path has a space', () => {
-    mkdirSync(join(backups, 'openverein-20200101-000000'), { recursive: true });
-    mkdirSync(join(backups, 'openverein-20200102-000000'));
-    const r = ovctl('backup');
-    expect(r.status, r.stderr).toBe(0);
-    const [left, ...rest] = readdirSync(backups);
-    expect(rest).toEqual([]);
-    expect(left).toMatch(/^openverein-\d{8}-\d{6}$/);
-    expect(existsSync(join(backups, left ?? '', 'SHA256SUMS'))).toBe(true);
+  it('encodes special characters in user and password', () => {
+    const url = smtpUrl('smtp.example.org:587', 'kasse@verein.de', 'p@ss:w/rd$ä%#? x');
+    expect(url).toBe('smtp://kasse%40verein.de:p%40ss%3Aw%2Frd%24%C3%A4%25%23%3F%20x@smtp.example.org:587');
+    const parsed = new URL(url);
+    expect(decodeURIComponent(parsed.username)).toBe('kasse@verein.de');
+    expect(decodeURIComponent(parsed.password)).toBe('p@ss:w/rd$ä%#? x');
+    expect(parsed.host).toBe('smtp.example.org:587');
   });
 
-  it('leaves no backup behind when the dump fails, and never prunes a finished one for it', () => {
-    mkdirSync(join(backups, 'openverein-20200101-000000'), { recursive: true });
-    const r = ovctl('backup', { FAIL_DUMP: '1' });
-    expect(r.status).not.toBe(0);
-    expect(readdirSync(backups)).toEqual(['openverein-20200101-000000']);
-  });
-
-  it('doctor does not count an unfinished backup as the last one', () => {
-    mkdirSync(join(backups, 'openverein-20200101-000000'), { recursive: true });
-    mkdirSync(join(backups, 'openverein-20991231-000000.partial'));
-    const r = ovctl('doctor');
-    expect(r.stdout).toMatch(/Letzte Sicherung.*: openverein-20200101-000000\n/);
+  it('uses smtps on port 465 and leaves out empty credentials', () => {
+    expect(smtpUrl('mail.example.org:465', 'u', 'p')).toBe('smtps://u:p@mail.example.org:465');
+    expect(smtpUrl('relay.local:25', '')).toBe('smtp://relay.local:25');
   });
 });

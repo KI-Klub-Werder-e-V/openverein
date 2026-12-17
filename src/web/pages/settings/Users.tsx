@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FIELD_LABEL, LEVEL_LABEL, MODULE_LABEL, type Role, type User } from '../../../shared/access.ts';
 import type { Me } from '../../../shared/auth.ts';
 import { Field } from '../../components/Field.tsx';
+import { SecondFactorHint } from '../../components/SecondFactorHint.tsx';
 import { Sheet } from '../../components/Sheet.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useGroups } from '../../lib/hooks.ts';
@@ -34,11 +35,13 @@ function GrantPicker({ roles, defaultRole, defaultScope }: { roles: Role[]; defa
 
 const grantFrom = (f: FormData) => ({ roleId: f.get('roleId'), scopeGroupIds: f.getAll('scope').length ? f.getAll('scope') : null });
 
-function OneTimeLink({ token }: { token: string }) {
-  const url = inviteUrl(token);
+interface Invite { inviteToken: string; mailed: boolean }
+
+function OneTimeLink({ invite }: { invite: Invite }) {
+  const url = inviteUrl(invite.inviteToken);
   return (
     <div className="alert alert-ok" role="status">
-      <p style={{ marginBottom: 'var(--s-2)' }}>Einladungslink, 7 Tage gültig. Er wird nur jetzt angezeigt; schick ihn der Person.</p>
+      <p style={{ marginBottom: 'var(--s-2)' }}>{invite.mailed ? 'Der Einladungslink ist per E-Mail an die Person unterwegs. Er gilt 7 Tage. Kommt die E-Mail nicht an, schick ihr diesen Link selbst; er wird nur jetzt angezeigt.' : 'Die E-Mail konnte nicht verschickt werden. Einladungslink, 7 Tage gültig. Er wird nur jetzt angezeigt; schick ihn der Person.'}</p>
       <div className="token-once">{url}</div>
       <button className="btn" style={{ marginTop: 'var(--s-2)' }} onClick={() => void navigator.clipboard?.writeText(url)}>Link kopieren</button>
     </div>
@@ -48,11 +51,12 @@ function OneTimeLink({ token }: { token: string }) {
 export function Users({ me }: { me: Me }) {
   useTitle('Zugänge');
   const qc = useQueryClient();
-  const canWrite = me.permissions.settings === 'write';
+  // Every change to accesses needs a fresh second factor (step-up); without one set up, the actions stay off.
+  const canWrite = me.permissions.settings === 'write' && me.mfa.enrolled;
   const users = useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('/users') });
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<Role[]>('/roles') });
   const [creating, setCreating] = useState(false);
-  const [invite, setInvite] = useState<string>();
+  const [invite, setInvite] = useState<Invite>();
   const [error, setError] = useState<ApiError>();
   const [open, setOpen] = useState<string | null>(null);
 
@@ -61,8 +65,7 @@ export function Users({ me }: { me: Me }) {
     const f = new FormData(e.currentTarget);
     setError(undefined);
     try {
-      const r = await api<{ inviteToken: string }>('/users', { method: 'POST', body: { name: f.get('name'), email: f.get('email'), grants: [grantFrom(f)] } });
-      setInvite(r.inviteToken);
+      setInvite(await api<Invite>('/users', { method: 'POST', body: { name: f.get('name'), email: f.get('email'), grants: [grantFrom(f)] } }));
       setCreating(false);
       await qc.invalidateQueries({ queryKey: ['users'] });
     } catch (err) {
@@ -74,9 +77,10 @@ export function Users({ me }: { me: Me }) {
     <>
       <div className="page-head" style={{ marginBottom: 'var(--s-4)' }}>
         <div><h2>Zugänge</h2><p>Wer die Verwaltung nutzen darf. Admins müssen keine Mitglieder sein.</p></div>
-        {canWrite && !creating && <button className="btn btn-primary" onClick={() => { setCreating(true); setInvite(undefined); }}>Zugang anlegen</button>}
+        {me.permissions.settings === 'write' && !creating && <button className="btn btn-primary" disabled={!canWrite} onClick={() => { setCreating(true); setInvite(undefined); }}>Zugang anlegen</button>}
       </div>
-      {invite && <OneTimeLink token={invite} />}
+      {me.permissions.settings === 'write' && <SecondFactorHint me={me} what="Zugänge anlegen und ändern" />}
+      {invite && <OneTimeLink invite={invite} />}
       {creating && roles.data && (
         <form className="inline-form" style={{ marginBottom: 'var(--s-5)' }} onSubmit={create} noValidate aria-label="Neuer Zugang">
           {error && !error.problem.errors && <div className="alert alert-error" role="alert">{error.problem.detail ?? error.problem.title}</div>}
@@ -113,14 +117,14 @@ export function Users({ me }: { me: Me }) {
 
 function UserSheet({ user, roles, me, onClose }: { user: User | null; roles: Role[]; me: Me; onClose: () => void }) {
   const qc = useQueryClient();
-  const canWrite = me.permissions.settings === 'write';
+  const canWrite = me.permissions.settings === 'write' && me.mfa.enrolled;
   const perms = useQuery({
     queryKey: ['permissions', user?.id, user?.grants],
     queryFn: () => api<{ modules: { module: string; level: keyof typeof LEVEL_LABEL; scope: string[] | null }[]; restrictedFields: string[] }>(`/users/${user!.id}/permissions`),
     enabled: !!user,
   });
   const [error, setError] = useState<string>();
-  const [invite, setInvite] = useState<string>();
+  const [invite, setInvite] = useState<Invite>();
 
   async function patch(body: unknown) {
     setError(undefined);
@@ -137,7 +141,8 @@ function UserSheet({ user, roles, me, onClose }: { user: User | null; roles: Rol
       {user && (
         <>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
-          {invite && <OneTimeLink token={invite} />}
+          {me.permissions.settings === 'write' && <SecondFactorHint me={me} what="Zugänge ändern" />}
+          {invite && <OneTimeLink invite={invite} />}
           <section className="sheet-section">
             <p className="muted">{user.email}{user.lastLoginAt && ` · zuletzt angemeldet ${new Date(user.lastLoginAt).toLocaleString('de-DE')}`} · zweiter Faktor {user.totpEnabled ? 'eingerichtet' : 'nicht eingerichtet'}</p>
             {canWrite && (
@@ -149,7 +154,7 @@ function UserSheet({ user, roles, me, onClose }: { user: User | null; roles: Rol
             {canWrite && (
               <div className="actions-row">
                 {user.id !== me.id && <button className="btn" onClick={() => void patch({ status: user.status === 'active' ? 'disabled' : 'active' })}>{user.status === 'active' ? 'Zugang sperren' : 'Zugang entsperren'}</button>}
-                {user.invited && <button className="btn" onClick={async () => setInvite((await api<{ inviteToken: string }>(`/users/${user.id}/invite`, { method: 'POST' })).inviteToken)}>Neuen Einladungslink</button>}
+                {user.invited && <button className="btn" onClick={async () => setInvite(await api<Invite>(`/users/${user.id}/invite`, { method: 'POST' }))}>Neuen Einladungslink</button>}
                 {user.totpEnabled && user.id !== me.id && <button className="btn" onClick={async () => { try { await api(`/users/${user.id}/totp/reset`, { method: 'POST' }); setError(undefined); await qc.invalidateQueries({ queryKey: ['users'] }); } catch (e) { setError(e instanceof ApiError ? (e.problem.detail ?? e.problem.title) : String(e)); } }}>Zweiten Faktor zurücksetzen</button>}
               </div>
             )}

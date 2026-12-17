@@ -96,6 +96,7 @@ Dann http://localhost:3300 öffnen.
 
 ## Für den Verein
 
+- **[Anleitung](docs/anleitung/README.md)**: die ausführliche Anleitung, Kapitel für Kapitel, von der Installation bis zu SEPA und Jahresabschluss. [`openverein-komplett.md`](docs/anleitung/openverein-komplett.md) enthält alle Kapitel in einer Datei, zum Weitergeben an eine KI.
 - [Handbuch für die Kasse](docs/handbuch-kasse.md): ein Vereinsjahr von den Beiträgen bis zur Steuerberatung.
 - [Handbuch für Vorstand und Verwaltung](docs/handbuch-verwaltung.md): Mitglieder, Aufnahme, Termine, Mail, Portal und Datenschutz.
 - [Verfahrensdokumentation (Vorlage)](docs/verfahrensdokumentation.md): Vorlage für die GoBD-Verfahrensdokumentation zum Ausfüllen.
@@ -144,7 +145,7 @@ npm run validate:xrechnung  # Beispiel-E-Rechnungen durch den offiziellen KoSIT-
 - `src/server/` Fastify-API, `src/web/` React-App, `src/shared/` gemeinsame Schemas für beide, `migrations/` SQL-Migrationen, die nur vorwärts laufen.
 - `docs/adr/` Architekturentscheidungen, `docs/decisions.md` kleinere Entscheidungen.
 - `PRODUCT.md` und `DESIGN.md` beschreiben das Produkt und das Designsystem.
-- `android/`, `ios/`, `capacitor.config.ts`, `codemagic.yaml`: mobile Apps, die den Web-Build einpacken, siehe [docs/mobile.md](docs/mobile.md).
+- `android/`, `ios/`, `mobile/`, `capacitor.config.ts`, `codemagic.yaml`: mobile Apps, die den Server des Vereins öffnen, siehe [docs/mobile.md](docs/mobile.md).
 
 ## Mitmachen
 

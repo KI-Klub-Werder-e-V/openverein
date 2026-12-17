@@ -93,7 +93,7 @@ export async function mandateNotices(db: Db, organizationId: string, memberIds: 
 }
 
 /** Letterhead, sender line, address window and date block as on invoices (DIN 5008 form B); returns the document. */
-function letter(org: MandateFormOrg, f: MandateForm, title: string) {
+function letter(org: MandateFormOrg, f: Pick<MandateForm, 'name' | 'recipientLines' | 'membershipNumber'>, title: string) {
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(15) }, info: { Title: `${title} ${f.name}`, Author: org.name } });
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
@@ -115,7 +115,7 @@ function letter(org: MandateFormOrg, f: MandateForm, title: string) {
   doc.font('text').fontSize(7).fillColor(MUTED).text([org.name, org.street, place].filter(Boolean).join(' · '), mm(20), mm(47), { width: mm(85), lineBreak: false, ellipsis: true });
   doc.font('text').fontSize(10).fillColor(INK).text(f.recipientLines.join('\n'), mm(20), mm(53), { width: mm(85) });
   let y = mm(50);
-  for (const [k, v] of [['Datum', formatDate(org.today)], ['Mitgliedsnummer', f.membershipNumber]]) {
+  for (const [k, v] of [['Datum', formatDate(org.today)], ['Mitgliedsnummer', f.membershipNumber]].filter(([, v]) => v)) {
     doc.font('text').fontSize(9).fillColor(MUTED).text(k!, mm(125), y, { width: mm(30) });
     doc.font('text').fontSize(9).fillColor(INK).text(v!, mm(155), y, { width: right - mm(155), align: 'right' });
     y += 13;
@@ -211,6 +211,34 @@ export function renderMandateForm(org: MandateFormOrg, f: MandateForm): Promise<
   doc.moveTo(left, foot).lineTo(right, foot).lineWidth(0.5).strokeColor('#b4b9b0').stroke();
   doc.font('bold').fontSize(9).fillColor(INK).text('Bitte unterschrieben zurück an', left, foot + 6, { width });
   doc.font('text').fontSize(9).fillColor(INK).text([org.name, address, org.email].filter(Boolean).join(' · '), left, doc.y + 1, { width });
+  doc.end();
+  return done;
+}
+
+/** A separate SEPA pre-notification for one issued invoice, to its payer (the holder of the mandate's person). */
+export interface Prenotification extends Pick<MandateForm, 'name' | 'firstName' | 'recipientLines' | 'membershipNumber'> {
+  invoiceNumber: string;
+  amountCents: number;
+  mandateReference: string;
+  /** earliest debit date: the due date, at least the club's lead time after the notice */
+  collectFrom: string;
+}
+
+/** The pre-notification letter: amount, earliest debit date, mandate reference and creditor ID, as on the invoice. */
+export function renderPrenotification(org: MandateFormOrg, f: Prenotification): Promise<Buffer> {
+  const { doc, done, left, width, address } = letter(org, f, 'Vorabankündigung SEPA-Lastschrift');
+  const amount = (f.amountCents / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+  doc.moveDown(0.6).font('text').fontSize(10).fillColor(INK).text(`Hallo ${f.firstName},`, { width }).moveDown(0.5).text(`den Betrag von ${amount} zur Rechnung ${f.invoiceNumber} ziehen wir frühestens am ${formatDate(f.collectFrom)} per SEPA-Lastschrift von Deinem Konto ein. Bitte sorge für Deckung.`, { width, lineGap: 1.5 });
+  const y = facts(doc, left, width, doc.y + 14, [
+    ['Zahlungsempfänger', [org.name, address].filter(Boolean).join(', ')],
+    ['Gläubiger-ID', org.creditorId],
+    ['Mandatsreferenz', f.mandateReference],
+    ['Rechnung', f.invoiceNumber],
+    ['Betrag', amount],
+    ['Einzug frühestens am', formatDate(f.collectFrom)],
+  ]);
+  doc.font('text').fontSize(10).fillColor(INK).text(`Stimmt etwas nicht? Dann melde Dich bitte bei uns${org.email ? `: ${org.email}` : '.'}`, left, y + 14, { width, lineGap: 1.5 });
+  doc.moveDown(1.5).text(`Viele Grüße\n${org.name}`, { width });
   doc.end();
   return done;
 }

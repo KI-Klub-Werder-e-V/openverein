@@ -56,6 +56,8 @@ export const organization = z.object({
   /** shown instead of "OpenVerein" on sign-in pages, in the portal and in window titles; null = club name */
   portalName: z.string().nullable(),
   hasLogo: z.boolean(),
+  /** the current logo; a new logo gets a new address */
+  logoUrl: z.string().nullable(),
 });
 export type Organization = z.infer<typeof organization>;
 
@@ -74,8 +76,21 @@ export function contrast(a: string, b: string) {
 }
 /** Muted rail text (--rail-ink-muted, the darkest text on the rail) and white on the action colour (--accent-ink) must stay readable. */
 export const BRAND_INK = { primary: '#a9bdd2', secondary: '#ffffff' } as const;
-const brandColor = (ink: string) =>
-  z.string().trim().toLowerCase().regex(/^#[0-9a-f]{6}$/, 'Format: #rrggbb.').refine((c) => contrast(c, ink) >= 4.5, 'Zu hell: Helle Schrift darauf wäre schlecht lesbar. Wähle eine dunklere Farbe.').nullable().optional();
+/** A club colour for the dark design: lightened as far as white text on it stays readable, so buttons stand out from the dark floor. */
+export function brandOnDark(hex: string) {
+  let out = hex;
+  for (let mix = 0.02; mix < 1; mix += 0.02) {
+    const next = `#${[1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16); return Math.round(c + (255 - c) * mix).toString(16).padStart(2, '0'); }).join('')}`;
+    if (contrast(next, BRAND_INK.secondary) < 4.6) break;
+    out = next;
+  }
+  return out;
+}
+const brandColor =
+  // The club decides: a colour too light for the light text on it is only flagged in the settings (tooLight).
+  z.string().trim().toLowerCase().regex(/^#[0-9a-f]{6}$/, 'Format: #rrggbb.').nullable().optional();
+/** True when the light text OpenVerein puts on this colour falls below WCAG AA (4.5:1). */
+export const tooLight = (colour: string, ink: string) => contrast(colour, ink) < 4.5;
 
 export const organizationPatch = z.object({
   name: z.string().trim().min(2, 'Mindestens 2 Zeichen.').max(200).optional(),
@@ -113,8 +128,8 @@ export const organizationPatch = z.object({
   smallBusiness: z.boolean().optional(),
   einvoiceContactName: optText(100),
   einvoiceContactPhone: optText(40),
-  brandPrimary: brandColor(BRAND_INK.primary),
-  brandSecondary: brandColor(BRAND_INK.secondary),
+  brandPrimary: brandColor,
+  brandSecondary: brandColor,
   portalName: optText(60),
   mailReplyTo: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254).nullish().or(z.literal('').transform(() => null)).optional(),
   creditorId: z.preprocess((v) => (typeof v === 'string' ? v.replace(/\s+/g, '').toUpperCase() : v), z.string().max(35).nullish().transform((v) => (v === '' ? null : v)).refine((v) => !v || isValidCreditorId(v), 'Diese Gläubiger-ID ist nicht gültig (Prüfziffer).')).optional(),

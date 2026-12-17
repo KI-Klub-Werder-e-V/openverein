@@ -16,6 +16,12 @@ env_file $'APP_PORT=13300\nAPP_BIND_ADDRESS=127.0.0.1\n'
 [ "$(services -f deploy/compose.yml -f deploy/compose.external.yml)" = "app db " ] || fail "external darf Caddy nicht starten"
 docker compose --project-directory deploy -f deploy/compose.yml -f deploy/compose.external.yml --env-file deploy/.env config | grep -q 'published: "13300"' || fail "App-Port nicht veröffentlicht"
 
+# Optional settings in deploy/.env reach the app; unset ones get the server's defaults.
+env_file $'MULTI_TENANT=true\nMAIL_PER_MINUTE_MAX=5\n'
+cfg="$(docker compose --project-directory deploy -f deploy/compose.yml --env-file deploy/.env config)"
+grep -q 'MULTI_TENANT: "true"' <<<"$cfg" && grep -q 'MAIL_PER_MINUTE_MAX: "5"' <<<"$cfg" || fail "Einstellungen aus deploy/.env erreichen die App nicht"
+grep -q 'RATE_LIMIT_PER_MINUTE: "600"' <<<"$cfg" || fail "Voreinstellung für RATE_LIMIT_PER_MINUTE fehlt"
+
 rm -f deploy/.env
 install_fails() { # install_fails <Meldung> VAR=Wert ...
   local msg="$1"; shift

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Verein wählen</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" fill="none" stroke-width="2.5" aria-hidden="true">
+        <g stroke="var(--rail-ink)" stroke-opacity="0.16"><path d="M250 -20V140" /><circle cx="250" cy="60" r="44" /></g>
+        <path d="M400 -30A90 90 0 0 0 400 150" stroke="var(--court-orange)" stroke-opacity="0.55" />
+        <path d="M-20 104H420" stroke="var(--court-gruen)" stroke-opacity="0.5" />
+      </svg>
+      <strong>OpenVerein</strong>
+    </header>
+    <main>
+      <h1>Dein Verein</h1>
+      <p>Gib die Adresse ein, unter der Dein Verein OpenVerein nutzt. Du findest sie in der Einladung oder fragst im Vorstand nach.</p>
+      <form novalidate>
+        <label for="address">Adresse des Vereins</label>
+        <input id="address" name="address" inputmode="url" autocapitalize="none" autocorrect="off" autocomplete="url" spellcheck="false" placeholder="verein.example.org" aria-describedby="error" />
+        <p id="error" role="alert" hidden></p>
+        <button class="primary" value="/portal">Zum Mitgliederportal</button>
+        <button value="/">Zur Vereinsverwaltung</button>
+      </form>
+      <script type="module" src="./main.ts"></script>
+    </main>
+  </body>
+</html>

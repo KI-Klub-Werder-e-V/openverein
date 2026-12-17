@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Me } from '../../../shared/auth.ts';
+import { SecondFactorHint } from '../../components/SecondFactorHint.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { isActive, useJobs } from '../../components/JobTray.tsx';
 import { bytes } from '../../lib/format.ts';
@@ -7,7 +9,7 @@ import { useTitle } from '../../lib/useTitle.ts';
 
 interface Export { id: string; sizeBytes: number; sha256: string; createdAt: string; expiresAt: string }
 
-export function FullExport() {
+export function FullExport({ me }: { me: Me }) {
   useTitle('Gesamtexport');
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ['full-exports'], queryFn: () => api<Export[]>('/exports/full'), retry: false });
@@ -46,6 +48,7 @@ export function FullExport() {
       <p className="muted" style={{ maxWidth: '72ch', marginBottom: 'var(--s-4)' }}>
         Alle Daten Deines Vereins in einer ZIP-Datei: je Tabelle JSON-Lines und CSV, alle gespeicherten Dateien und ein Manifest mit Prüfsummen. Bankverbindungen sind entschlüsselt enthalten, Passwörter und Anmeldegeheimnisse nicht. Der Export bleibt 7 Tage abrufbar; jeder Abruf wird protokolliert. Das Format ist in <code>docs/export-schema.md</code> beschrieben.
       </p>
+      <SecondFactorHint me={me} what="Der Gesamtexport" />
       {list.error && <div className="alert alert-error" role="alert">{list.error instanceof ApiError ? list.error.problem.title : 'Nicht verfügbar.'}</div>}
       {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-4)' }}>{error}</div>}
       {!list.error && (

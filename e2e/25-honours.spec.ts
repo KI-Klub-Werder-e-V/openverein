@@ -15,3 +15,105 @@ test('honours: a 25-year member is listed and can be greeted by e-mail', async (
   await page.getByRole('button', { name: /E-Mail an alle/ }).first().click();
   await expect(page).toHaveURL(/\/kommunikation$/);
 });
+
+test('honours: save selected milestones, apply them in another year and address the filtered list', async ({ page }) => {
+  await signIn(page);
+  const year = new Date().getFullYear();
+  for (const [name, years] of [['Silber', 25], ['Gold', 50], ['Zehn', 10]] as const) {
+    const response = await page.request.post('/api/v1/members', {
+      headers: { 'idempotency-key': randomUUID() },
+      data: { lastName: name, joinDate: `${year - years}-04-01` },
+    });
+    expect(response.ok()).toBe(true);
+  }
+  const silverNext = await page.request.post('/api/v1/members', {
+    headers: { 'idempotency-key': randomUUID() },
+    data: { lastName: 'NächstesJahr', joinDate: `${year - 24}-04-01` },
+  });
+  expect(silverNext.ok()).toBe(true);
+  const goldNext = await page.request.post('/api/v1/members', {
+    headers: { 'idempotency-key': randomUUID() },
+    data: { lastName: 'NächstesJubiläum', email: 'jubilaeum@example.org', joinDate: `${year - 49}-04-01` },
+  });
+  expect(goldNext.ok()).toBe(true);
+  const expectedIds = [(await silverNext.json()).id, (await goldNext.json()).id];
+
+  await page.goto(`/mitglieder/ehrungen?jahr=${year}`);
+  const list = page.getByRole('list', { name: 'Vereinsjubiläen' });
+  await expect(list).toContainText('Zehn');
+  await page.getByText('Mitgliedschaftsjubiläen', { exact: true }).click();
+  const choices = page.getByRole('group', { name: 'Mitgliedschaftsjubiläen' });
+  const silver = choices.getByRole('checkbox', { name: '25 Jahre', exact: true });
+  const gold = choices.getByRole('checkbox', { name: '50 Jahre', exact: true });
+  await silver.press('Space');
+  await expect(silver).toBeChecked();
+  await gold.click();
+  await expect(gold).toBeChecked();
+  await expect(silver).toBeChecked();
+  await gold.press('Escape');
+  await expect(list).toContainText('Silber');
+  await expect(list).toContainText('Gold');
+  await expect(list).not.toContainText('Zehn');
+
+  await page.getByText('Ansicht', { exact: true }).click();
+  await page.getByRole('button', { name: 'Aktuelle Filter als Ansicht speichern' }).click();
+  await page.getByLabel('Name der Ansicht').fill('Vereinsehrungen');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  const saved = page.getByRole('list', { name: 'Gespeicherte Ansichten' }).getByRole('button', { name: /^Vereinsehrungen/ });
+  await expect(saved).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Jahr', exact: true }).selectOption(String(year - 1));
+  await expect(page.getByText('Keine passenden Jubiläen in diesem Jahr.')).toBeVisible();
+
+  await page.goto(`/mitglieder/ehrungen?jahr=${year + 1}`);
+  await page.getByText('Ansicht', { exact: true }).click();
+  await saved.click();
+  await expect(page.getByRole('combobox', { name: 'Jahr', exact: true })).toHaveValue(String(year + 1));
+  await expect(list).toContainText('NächstesJubiläum');
+  await expect(list).toContainText('NächstesJahr');
+  const recipients = page.waitForRequest((request) => request.url().endsWith('/api/v1/messages/recipients'));
+  await page.getByRole('region', { name: 'Vereinsjubiläen' }).getByRole('button', { name: 'E-Mail an alle 2' }).click();
+  expect((await recipients).postDataJSON().filter.memberIds.toSorted()).toEqual(expectedIds.toSorted());
+});
+
+test('honours: invalid filter links block results and bulk email until corrected or reset', async ({ page }) => {
+  await signIn(page);
+  const year = new Date().getFullYear();
+  for (const [name, years] of [['LinkfilterSilber', 25], ['LinkfilterZehn', 10]] as const) {
+    const response = await page.request.post('/api/v1/members', {
+      headers: { 'idempotency-key': randomUUID() },
+      data: { lastName: name, joinDate: `${year - years}-04-01` },
+    });
+    expect(response.ok()).toBe(true);
+  }
+
+  const list = page.getByRole('list', { name: 'Vereinsjubiläen' });
+  const notice = page.getByRole('alert').filter({ hasText: 'Der Jubiläumsfilter im Link ist ungültig.' });
+  const bulkEmail = page.getByRole('button', { name: /E-Mail an alle/ });
+  const filterMenu = page.getByText('Mitgliedschaftsjubiläen', { exact: true });
+
+  await page.goto(`/mitglieder/ehrungen?jahr=${year}&jubilaeen=25,26`);
+  await expect(notice).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await expect(bulkEmail).toHaveCount(0);
+  await filterMenu.click();
+  const silver = page.getByRole('checkbox', { name: '25 Jahre', exact: true });
+  await silver.click();
+  await expect(silver).toBeChecked();
+  await expect(notice).toHaveCount(0);
+  await expect(list).toContainText('LinkfilterSilber');
+  await expect(list).not.toContainText('LinkfilterZehn');
+
+  await page.goto(`/mitglieder/ehrungen?jahr=${year}&jubilaeen=25&jubilaeen=50`);
+  await expect(notice).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await expect(bulkEmail).toHaveCount(0);
+  await filterMenu.click();
+  await page.getByRole('button', { name: 'Filter zurücksetzen', exact: true }).click();
+  await expect(page).not.toHaveURL(/[?&]jubilaeen=/);
+  await expect(page.getByRole('combobox', { name: 'Jahr', exact: true })).toHaveValue(String(year));
+  await expect(notice).toHaveCount(0);
+  await expect(list).toContainText('LinkfilterSilber');
+  await expect(list).toContainText('LinkfilterZehn');
+  await expect(page.getByRole('region', { name: 'Vereinsjubiläen' }).getByRole('button', { name: /E-Mail an alle/ })).toBeVisible();
+});

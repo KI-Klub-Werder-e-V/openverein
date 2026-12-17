@@ -27,3 +27,24 @@ test('campai import: XLSX export with group row, tags as segments, acceptance re
   await page.getByRole('button', { name: 'Ja' }).click();
   await expect(page.getByText('zurückgenommen').first()).toBeVisible();
 });
+
+test('Abnahmebericht: beide Dateien zählen, auch wenn eine langsamer gelesen wird', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/einstellungen/import');
+  await page.getByRole('button', { name: 'Abnahmebericht' }).click();
+
+  // Beide Dateien werden im Browser gelesen, und eine XLSX zu entpacken dauert länger als eine kleine CSV.
+  // Gedrosselt gilt das auf jeder Maschine, ungedrosselt nur auf langsamen — sonst bewiese der Test nichts.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
+  await page.getByLabel('Mitglieder und Kontakte').setInputFiles('tests/fixtures/campai/mitglieder.xlsx');
+  await page.getByLabel('Offene Posten').setInputFiles('tests/fixtures/campai/offene-posten.csv');
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+
+  // Der Knopf ist gesperrt, bis beide Dateien gelesen sind; der Klick wartet darauf.
+  await page.getByRole('button', { name: 'Bericht erstellen' }).click();
+  const table = page.getByRole('table', { name: 'Kontrollsummen' });
+  // Beide Dateien müssen im Bericht ankommen: die langsame darf die schnelle nicht überschreiben.
+  await expect(table.getByRole('row', { name: /Mitglieder \(aktiv/ })).toBeVisible();
+  await expect(table.getByRole('row', { name: /Offene Posten/ })).toContainText('85,50 €');
+});

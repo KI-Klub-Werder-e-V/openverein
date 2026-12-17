@@ -196,7 +196,7 @@ Verworfen: eine farbige Kopfleiste über grauen Karten und gestapelte Modals (di
 Die Palette ist ein kühler, nahezu neutraler Boden mit einer tiefblauen Leiste, einem kräftigen Akzent und einem festen Satz Spielfeldlinien-Farben.
 
 ### Primärfarbe
-- **Handballlinien-Orangerot** (accent): primäre Buttons, der Fokusring (`--focus` hat denselben Wert), die 24px-Spielfeldlinie unter dem aktuellen Leisten-Link, die Unterstreichung des aktuellen Einstellungs-Tabs, die Leiste des aktuellen Portal-Tabs, das heutige Datum im Monatsraster, der linke Rand der ausgewählten Palettenzeile, die Füllung von Checkboxen. Bei Hover dunkler zu accent-hover. **Akzent-Lasur** (accent-soft) ist die ausgewählte Tabellenzeile und die Textauswahl.
+- **Handballlinien-Orangerot** (accent): primäre Buttons, der Fokusring (`--focus` hat denselben Wert, im dunklen Design heller), die 24px-Spielfeldlinie unter dem aktuellen Leisten-Link, die Unterstreichung des aktuellen Einstellungs-Tabs, die Leiste des aktuellen Portal-Tabs, das heutige Datum im Monatsraster, der linke Rand der ausgewählten Palettenzeile, die Füllung von Checkboxen. Bei Hover dunkler zu accent-hover. **Akzent-Lasur** (accent-soft) ist die ausgewählte Tabellenzeile und die Textauswahl.
 
 ### Neutraltöne
 - **Heller Birkenboden** (ground): Seitenhintergrund für App, Portal und Antragsformular.
@@ -215,6 +215,15 @@ Die Palette ist ein kühler, nahezu neutraler Boden mit einer tiefblauen Leiste,
 
 ### Spielfeldlinien (Gruppen- und Kalenderfarben)
 blau, gruen, rot, gelb, orange, tuerkis, grau, schwarz. Eine Gruppe oder ein Kalender speichert den Schlüssel; Komponenten setzen `--court: var(--court-<key>)` und zeichnen mit `var(--court, var(--court-grau))`.
+
+### Dunkles Design
+Dieselbe Halle bei Nacht: Der Boden wird dunkel (ground #0e151d, surface #17212c, surface-sunk #1f2b38), die Leiste bleibt Hallenblau, Linien und Zustände leuchten heller. Es folgt der Systemeinstellung; der Schalter in der Leiste, im Blatt „Mehr“ und im Portal überstimmt sie auf diesem Gerät (`data-theme` auf `<html>`).
+
+- Jede Farbe steht in `tokens.css` als `light-dark(hell, dunkel)`. Browser ohne `light-dark()` zeigen das helle Design. `tokens.test.ts` prüft Kontraste und die Übereinstimmung der hellen Werte.
+- Ein neuer Farbtoken braucht immer beide Werte.
+- **accent-text** ist der Akzent als Schrift oder dünnes Zeichen; `accent` bleibt Fläche unter weißer Schrift. Die Akzentfarbe des Vereins wird für das dunkle Design aufgehellt, soweit weiße Schrift darauf lesbar bleibt (`brandOnDark`).
+- Flächen in `ink` (Segment, Massenaktionen) kehren sich um; Schrift darauf ist `surface`, nie `#fff`.
+- **Papier bleibt hell:** Unterschriftenfeld, Logos, Ausdrucke und der eingebettete Kalender (`color-scheme: light`).
 
 ### Benannte Regeln
 **Die Ein-Signal-Regel.** Der Akzent markiert Aktion, Fokus und „Du bist hier“. Was nicht anklickbar, fokussiert, ausgewählt oder aktuell ist, ist nicht Akzent.
@@ -259,7 +268,7 @@ Standardmäßig flach. Tiefe entsteht aus der Stufe zwischen ground und surface 
 ### Schatten-Vokabular
 - **Sheet-Kante** (`box-shadow: -12px 0 32px rgb(20 32 46 / 0.12)`): nur das Sheet rechts.
 - **Pop** (`box-shadow: 0 12px 32px rgb(20 32 46 / 0.18)`): die Befehlspalette.
-- Hintergründe: Dialog `rgb(20 32 46 / 0.35)`.
+- Hintergründe: Dialog `--scrim`.
 
 ### Benannte Regeln
 **Die Der-Boden-ist-flach-Regel.** Tabellen, Karten, Banner und Buttons tragen nie einen Schatten. Was auf dem Boden liegt, wird mit einer 1px-Haarlinie umrandet.
@@ -374,6 +383,6 @@ Der Code bricht einige der obigen Regeln absichtlich oder als offene Schuld. Üb
 - **`.pill`** (neutrales Meta-Tag: „Standard“, „minderjährig“, „Rundschreiben“) ist vollständig abgerundet mit grauer Füllung. Es ist die einzige abgerundete Form; neue Tags verwenden sie, statt eine weitere zu erfinden.
 - **Befehlspalette** verwendet 6px Radius.
 - **Kalender auf dem Telefon:** Unter 760px sind Termine im Monatsraster farbige 4px-Balken ohne Text; das bricht die 44px-Zielgröße und die Regel „nie Farbe allein“. Schuld: die Tageszelle zum Ziel machen und eine Anzahl zeigen.
-- **Fest kodierte Farben:** `#fff` auf Akzent und dunklen Flächen, die Spielfeldlinien im SVG des Anmeldepanels und die QR-Codes. Alles andere kommt aus Tokens.
+- **Fest kodierte Farben:** `#fff` auf der Leiste, die Spielfeldlinien im SVG des Anmeldepanels und die QR-Codes. Alles andere kommt aus Tokens.
 - **`kbd`**-Hinweise sind 12px, unter der 13px-Untergrenze für Metaangaben.
 - **Pfeile in Linktexten** („← Zurück“, „× aufheben“) sind Textzeichen, keine Icons.

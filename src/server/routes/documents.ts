@@ -10,7 +10,7 @@ import { getBlob, putBlob } from '../files/store.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { uploadName } from '../http/upload.ts';
 import { loadMemberRow, orgToday } from '../members/query.ts';
-import { can, requirePermission, scopeOf, type Actor } from '../policy.ts';
+import { can, ibanActor, requirePermission, scopeOf, type Actor } from '../policy.ts';
 import { patchOf } from '../../shared/patch.ts';
 
 const tags = ['documents'];
@@ -30,9 +30,8 @@ export function effectiveGroups(folders: FolderRow[], id: string | null): string
   return null;
 }
 
-// The online signed mandate carries the full IBAN: the same rule as IBAN columns in member lists (cf. ibanActor/seesIban
-// in members.ts): a SEPA reader whose grant does not hide the IBAN, for this member, with an enrolled second factor.
-const ibanActor = (actor: Actor): Actor => ({ ...actor, grants: actor.grants.filter((g) => g.permissions.sepa && g.permissions.sepa !== 'none' && !g.restricted.includes('iban')) });
+// The online signed mandate carries the full IBAN: the same rule as IBAN columns in member lists (ibanActor/seesIban
+// in policy.ts): a SEPA reader whose grant does not hide the IBAN, for this member, with an enrolled second factor.
 const signedMandate = sql<boolean>`exists (select 1 from sepa_mandate s where s.signature_file_id = file.id)`;
 
 export const documentRoutes: FastifyPluginAsyncZod = async (app) => {

@@ -1,13 +1,13 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { account, accountInput, accountPatch, bookingInput, costCenter, euerReport, fiscalYearOf, journalEntry, ledgerSettings, SPHERES, taxRate, taxRateInput, wirtschaftLimitCents } from '../../shared/ledger.ts';
+import { account, accountInput, accountPatch, bookingInput, costCenter, euerReport, fiscalYearOf, journalEntry, ledgerSettings, openingBalance, openingBalanceInput, SPHERES, taxRate, taxRateInput, wirtschaftLimitCents } from '../../shared/ledger.ts';
 import { treasurerReportPdf } from '../ledger/report-pdf.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
-import { assertCashNotNegative, bookingLines, lockJournal, postEntry, reverseEntry, syncAllocations, unpostedPayments } from '../ledger/service.ts';
+import { activeOpening, assertCashNotNegative, bookingLines, lockJournal, postEntry, postOpening, reverseEntry, syncAllocations, unpostedPayments } from '../ledger/service.ts';
 import { orgToday } from '../members/query.ts';
 import { requireClubWide, requireStepUp, type Actor } from '../policy.ts';
 import { refreshPayment } from '../invoices/service.ts';
@@ -60,15 +60,43 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'ledger', 'write');
     const b = req.body;
     const a = await db.transaction().execute(async (tx) => {
+      // Bookings read account kinds under this lock; taking it first means no booking slips in between check and change.
+      if (b.number !== undefined || b.kind !== undefined) await lockJournal(tx, actor.organizationId);
       const before = await tx.selectFrom('ledger_account').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
       if (!before) throw notFound('Konto');
+      const numberChanged = b.number !== undefined && b.number !== before.number;
+      const kindChanged = b.kind !== undefined && b.kind !== before.kind;
+      if ((numberChanged || kindChanged) && (await tx.selectFrom('journal_line').select('id').where('account_id', '=', before.id).executeTakeFirst()))
+        throw new Problem(409, 'account-used', 'Auf dieses Konto ist schon gebucht.', 'Nummer und Art bleiben dann fest. Leg ein neues Konto an und leg dieses still.');
+      // Opening balances find their counter-account by number 9000 (saldoAccount); it stays 'other' under that number.
+      if ((numberChanged || kindChanged) && (before.number === '9000' || b.number === '9000'))
+        throw new Problem(409, 'account-opening-balance', 'Die Nummer 9000 gehört dem Konto für Saldenvorträge.', 'Wähl eine andere Nummer.');
+      if (kindChanged) {
+        if (before.kind === 'tax' || before.kind === 'transit') throw new Problem(409, 'account-kind-fixed', 'Steuer- und Transitkonten behalten ihre Art.');
+        // Wherever an account is referenced, OpenVerein expects a particular kind (money for bank, income for fees, ...).
+        const { rows } = await sql<{ n: number }>`select (
+            (select count(*) from ledger_setting where organization_id = ${actor.organizationId} and ${before.id}::uuid in (bank_account_id, cash_account_id, fee_account_id, other_income_account_id, dunning_account_id, paypal_account_id))
+          + (select count(*) from bank_account where ledger_account_id = ${before.id})
+          + (select count(*) from tax_rate where ${before.id}::uuid in (output_account_id, input_account_id))
+          + (select count(*) from receipt where money_account_id = ${before.id})
+          + (select count(*) from receipt_line where account_id = ${before.id})
+          + (select count(*) from bank_rule where account_id = ${before.id})
+          + (select count(*) from budget_line where account_id = ${before.id})
+          + (select count(*) from fee_plan where account_id = ${before.id})
+          + (select count(*) from article where account_id = ${before.id})
+          + (select count(*) from invoice_line where account_id = ${before.id})
+          )::int as n`.execute(tx);
+        if (rows[0]!.n > 0) throw new Problem(409, 'account-referenced', 'Dieses Konto ist schon eingetragen, die Art bleibt deshalb fest.', 'Es steht in den Buchungseinstellungen, bei einem Bankkonto, Steuersatz, Beleg, einer Bankregel, im Haushalt, bei einem Beitragsplan, Artikel oder einer Rechnung. Leg ein neues Konto mit der richtigen Art an.');
+      }
+      const set = { ...(numberChanged ? { number: b.number } : {}), ...(kindChanged ? { kind: b.kind } : {}), ...(b.name ? { name: b.name } : {}), ...(b.defaultSphere ? { default_sphere: b.defaultSphere } : {}), ...(b.datevNumber !== undefined ? { datev_number: b.datevNumber } : {}), ...(b.hidden !== undefined ? { hidden: b.hidden } : {}), ...(b.retired !== undefined ? { retired_at: b.retired ? new Date() : null } : {}) };
+      if (!Object.keys(set).length) return before;
       const a = await tx
         .updateTable('ledger_account')
-        .set({ ...(b.name ? { name: b.name } : {}), ...(b.defaultSphere ? { default_sphere: b.defaultSphere } : {}), ...(b.datevNumber !== undefined ? { datev_number: b.datevNumber } : {}), ...(b.hidden !== undefined ? { hidden: b.hidden } : {}), ...(b.retired !== undefined ? { retired_at: b.retired ? new Date() : null } : {}) })
+        .set(set)
         .where('id', '=', before.id)
         .returningAll()
         .executeTakeFirstOrThrow();
-      await audit(tx, actor.organizationId, actor, { action: 'ledger.account_updated', entityType: 'ledger_account', entityId: a.id, diff: { name: [before.name, a.name], datev: [before.datev_number, a.datev_number], retired: [!!before.retired_at, !!a.retired_at] } });
+      await audit(tx, actor.organizationId, actor, { action: 'ledger.account_updated', entityType: 'ledger_account', entityId: a.id, diff: { number: [before.number, a.number], kind: [before.kind, a.kind], name: [before.name, a.name], datev: [before.datev_number, a.datev_number], retired: [!!before.retired_at, !!a.retired_at] } });
       return a;
     });
     const used = !!(await db.selectFrom('journal_line').select('id').where('account_id', '=', a.id).executeTakeFirst());
@@ -340,6 +368,33 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
     return (await entriesDto(actor.organizationId, [e.id]))[0]!;
   });
 
+  // ---------- Opening balances ----------
+
+  async function openingsDto(organizationId: string) {
+    const money = await db.selectFrom('ledger_account').select(['id', 'number', 'name']).where('organization_id', '=', organizationId).where('kind', '=', 'money').where('retired_at', 'is', null).orderBy('number').execute();
+    return Promise.all(money.map(async (a) => {
+      const e = await activeOpening(db, organizationId, a.id);
+      const net = e ? await db.selectFrom('journal_line').select(sql<number>`sum(debit_cents - credit_cents)::bigint`.as('n')).where('entry_id', '=', e.id).where('account_id', '=', a.id).executeTakeFirstOrThrow() : null;
+      return { accountId: a.id, number: a.number, name: a.name, entry: e ? { id: e.id, number: e.number, date: e.entry_date, amountCents: Number(net!.n) } : null };
+    }));
+  }
+
+  app.get('/ledger/opening-balances', { schema: { tags, summary: 'Anfangsbestände je Geldkonto (Kasse, Bank)', response: { 200: z.array(openingBalance) } } }, async (req) => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'ledger', 'read');
+    await settingsOf(actor.organizationId);
+    return openingsDto(actor.organizationId);
+  });
+
+  app.post('/ledger/opening-balances', { schema: { tags, summary: 'Anfangsbestand eines Geldkontos buchen (gegen 9000 Saldenvorträge, keine Einnahme); einmal je Konto, Korrektur per Storno', body: openingBalanceInput, response: { 201: z.array(openingBalance) } } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'ledger', 'write');
+    await settingsOf(actor.organizationId);
+    await db.transaction().execute((tx) => postOpening(tx, actor.organizationId, actor, req.body));
+    reply.status(201);
+    return openingsDto(actor.organizationId);
+  });
+
   // ---------- Reports ----------
 
   async function warnings(organizationId: string, from: string, to: string) {
@@ -414,12 +469,14 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   async function balances(actor: Actor, from: string, to: string) {
+    // Opening entries (and their reversals) are opening balance even when dated inside the period: opening + movements = closing.
     const rows = await sql<{ id: string; number: string; name: string; kind: string; opening: number; debit: number; credit: number }>`
       select a.id, a.number, a.name, a.kind,
-        coalesce(sum(case when e.entry_date < ${from}::date then l.debit_cents - l.credit_cents end), 0)::bigint as opening,
-        coalesce(sum(case when e.entry_date between ${from}::date and ${to}::date then l.debit_cents end), 0)::bigint as debit,
-        coalesce(sum(case when e.entry_date between ${from}::date and ${to}::date then l.credit_cents end), 0)::bigint as credit
+        coalesce(sum(case when e.entry_date < ${from}::date or e.source = 'opening' or o.source = 'opening' then l.debit_cents - l.credit_cents end), 0)::bigint as opening,
+        coalesce(sum(case when e.entry_date between ${from}::date and ${to}::date and e.source <> 'opening' and o.source is distinct from 'opening' then l.debit_cents end), 0)::bigint as debit,
+        coalesce(sum(case when e.entry_date between ${from}::date and ${to}::date and e.source <> 'opening' and o.source is distinct from 'opening' then l.credit_cents end), 0)::bigint as credit
       from ledger_account a left join journal_line l on l.account_id = a.id left join journal_entry e on e.id = l.entry_id and e.entry_date <= ${to}::date
+        left join journal_entry o on o.id = e.reverses_id
       where a.organization_id = ${actor.organizationId}
       group by a.id order by a.number`.execute(db);
     return rows.rows.filter((r) => Number(r.opening) || Number(r.debit) || Number(r.credit)).map((r) => ({ accountId: r.id, number: r.number, name: r.name, kind: r.kind, openingCents: Number(r.opening), debitCents: Number(r.debit), creditCents: Number(r.credit), closingCents: Number(r.opening) + Number(r.debit) - Number(r.credit) }));

@@ -290,3 +290,81 @@ Das System MUSS (SHALL) Admin-Seiten über die ganze Breite neben der Leiste dar
 - **WHEN** der Bildschirm schmaler als 861 px ist
 - **THEN** zeigt das System unabhängig von der Wahl die Leiste unten statt der Seitenleiste
 
+### Requirement: Einstellungen aus deploy/.env erreichen die App
+Das System MUSS (SHALL) jede Servereinstellung, die eine Betreiber:in in `deploy/.env` setzt (`RATE_LIMIT_PER_MINUTE`, `MAIL_PER_MINUTE_MAX`, `MULTI_TENANT`, `OPERATOR_TOKEN`, `DEMO_MODE`, `DEMO_RESET_HOURS`, `WEBHOOKS_ALLOW_PRIVATE`, `OIDC_ALLOW_HTTP`, `OIDC_ALLOW_PRIVATE`), an die App einer `ovctl`-Installation weitergeben und ohne Eintrag die Voreinstellung des Servers verwenden. Werte, die Image und `deploy/compose.yml` festlegen (`PORT`, `FILES_DIR`, `DATABASE_URL`, `PUBLIC_URL`, `COOKIE_SECURE`, `TRUST_PROXY` außer bei `REVERSE_PROXY=external`), DÜRFEN NICHT aus `deploy/.env` überschrieben werden.
+
+#### Scenario: Managed Hosting per deploy/.env
+- **WHEN** eine Betreiber:in `MULTI_TENANT=true` und ein `OPERATOR_TOKEN` in `deploy/.env` einträgt und `./ovctl update` ausführt
+- **THEN** startet die App im Managed-Hosting-Modus
+
+#### Scenario: Einstellung nicht gesetzt
+- **WHEN** `deploy/.env` kein `MAIL_PER_MINUTE_MAX` enthält
+- **THEN** gilt die Voreinstellung 60 Mails je Minute und Verein
+
+### Requirement: Mailserver-Zugang bei der Installation
+`ovctl install` MUSS (SHALL) ohne vorgegebenes `SMTP_URL` nach Mailserver mit Port, Benutzername und Passwort fragen (das Passwort ohne Anzeige) und daraus `SMTP_URL` bilden, wobei Sonderzeichen in Benutzername und Passwort URL-kodiert werden und Port 465 `smtps://` ergibt. Ein vorgegebenes `SMTP_URL` MUSS unverändert übernommen werden.
+
+#### Scenario: Passwort mit Sonderzeichen
+- **WHEN** eine Betreiber:in bei `ovctl install` den Benutzer `kasse@verein.de` und das Passwort `p@ss:w/rd` eingibt
+- **THEN** steht in `deploy/.env` `SMTP_URL=smtp://kasse%40verein.de:p%40ss%3Aw%2Frd@<server>`, und der Server meldet sich mit genau diesem Benutzer und Passwort an
+
+#### Scenario: Server ohne Anmeldung
+- **WHEN** der Benutzername leer bleibt
+- **THEN** fragt `install` nach keinem Passwort und schreibt `SMTP_URL=smtp://<server>`
+
+### Requirement: Öffentliche Demo: Anmeldeseiten im Aussehen von OpenVerein
+Im Demo-Modus MUSS (SHALL) das System auf den Anmeldeseiten und im Mitgliederportal OpenVereins eigenes Aussehen zeigen (Name „OpenVerein“, Standardfarben, kein Logo) und Änderungen am Portalnamen ablehnen. Vereinsfarben und Logo DÜRFEN in der Demo geändert werden; die Verwaltung MUSS sie dann zeigen. Das Logo der Demo DARF nur an angemeldete Besucher:innen ausgeliefert werden; alle anderen Uploads bleiben in der Demo gesperrt. Die Anmeldeseite des Mitgliederportals MUSS (SHALL) im Demo-Modus die E-Mail-Adresse eines Demo-Mitglieds eintragen.
+
+#### Scenario: Anmeldeseite der Demo
+- **WHEN** eine Besucher:in die Anmeldeseite der öffentlichen Demo öffnet
+- **THEN** steht dort „OpenVerein“ in den Standardfarben, nicht der Name des Demo-Vereins, auch wenn jemand die Vereinsfarben geändert hat
+
+#### Scenario: Farben in der Demo ausprobieren
+- **WHEN** jemand in der öffentlichen Demo die Hauptfarbe des Vereins ändert
+- **THEN** übernimmt das System sie, und die Verwaltung zeigt sie bis zum nächsten Zurücksetzen der Demo
+
+#### Scenario: Als Mitglied in die Demo
+- **WHEN** eine Besucher:in die Anmeldeseite des Mitgliederportals der Demo öffnet
+- **THEN** ist die Adresse eines Demo-Mitglieds eingetragen, und nach „Code schicken“ steht der Code im Feld
+
+### Requirement: Freie Vereinsfarben mit Hinweis
+Das System MUSS (SHALL) jede Vereinsfarbe im Format `#rrggbb` annehmen. Erreicht die Schrift, die OpenVerein auf die Farbe setzt, weniger als 4,5:1 Kontrast, MUSS die Einstellung darauf hinweisen, DARF das Speichern aber NICHT verhindern. Die Einstellungen MÜSSEN das aktuelle Logo aus den Vereinsdaten zeigen, unabhängig vom Aussehen der Anmeldeseiten.
+
+#### Scenario: Sehr helle Akzentfarbe
+- **WHEN** ein Admin Gelb als Akzentfarbe wählt
+- **THEN** steht neben der Farbe „Sehr hell: …“, und „Übernehmen“ speichert sie trotzdem
+
+#### Scenario: Logo austauschen in der Demo
+- **WHEN** ein Admin in der Demo ein anderes Logo hochlädt
+- **THEN** zeigt die Einstellung sofort das neue Logo
+
+### Requirement: Installierte Version und Update-Prüfung
+Das System MUSS (SHALL) Personen mit Leserecht auf die Einstellungen die installierte Version und das Datum des letzten Updates zeigen und auf Knopfdruck prüfen, ob eine neuere Version veröffentlicht ist. Es MUSS (SHALL) dann deren Änderungen und den Befehl für den Server nennen und DARF NICHT (SHALL NOT) ein Update über die Oberfläche anbieten.
+
+#### Scenario: Neuere Version
+- **WHEN** eine Admin „Auf Updates prüfen“ drückt und GitHub eine höhere Version nennt
+- **THEN** zeigt die Seite diese Version, ihre Änderungen und `./ovctl update`
+
+#### Scenario: GitHub nicht erreichbar
+- **WHEN** GitHub nicht antwortet
+- **THEN** sagt die Seite das, und die installierte Version bleibt sichtbar
+
+#### Scenario: Ohne Knopfdruck
+- **WHEN** jemand den Reiter nur öffnet
+- **THEN** fragt der Server GitHub nicht
+
+### Requirement: Helles und dunkles Design
+Das System MUSS (SHALL) ein helles und ein dunkles Design anbieten, der Systemeinstellung des Geräts folgen und eine eigene Wahl auf dem Gerät merken. Beide Designs MÜSSEN (SHALL) WCAG 2.2 AA bei den Kontrasten erfüllen. Ausdrucke, Unterschriftenfelder und der auf Websites eingebettete Kalender MÜSSEN (SHALL) hell bleiben.
+
+#### Scenario: Gerät ist dunkel eingestellt
+- **WHEN** jemand OpenVerein auf einem dunkel eingestellten Gerät zum ersten Mal öffnet
+- **THEN** erscheint das dunkle Design
+
+#### Scenario: Eigene Wahl
+- **WHEN** diese Person auf „Helles Design“ umschaltet und die Seite neu lädt
+- **THEN** bleibt das helle Design
+
+#### Scenario: Unterschrift im dunklen Design
+- **WHEN** jemand im dunklen Design ein SEPA-Mandat unterschreibt
+- **THEN** ist die Unterschrift dunkel auf hellem Grund und im PDF lesbar
+

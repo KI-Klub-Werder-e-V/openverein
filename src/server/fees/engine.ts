@@ -29,6 +29,8 @@ export interface Assignment {
   validTo: string | null;
   firstPeriodStart: string | null;
   overrideCents: number | null;
+  /** taken over from another system that already billed the start: no admission fee */
+  takenOver?: boolean;
   /** pauses and time-limited reductions of this assignment */
   adjustments?: Adjustment[];
 }
@@ -177,7 +179,7 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
     }
 
     // Admission fee: once, with the first period of the assignment.
-    if (first.admissionFeeCents > 0 && start <= input.until) {
+    if (first.admissionFeeCents > 0 && start <= input.until && !a.takenOver) {
       const admissionSlot = `admission:${a.planId}`;
       if (admissions.has(admissionSlot)) {
         skipped.push({ slot: admissionSlot, periodStart: start, periodEnd: start, reason: 'Aufnahmegebühr bereits berechnet.' });

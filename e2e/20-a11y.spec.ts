@@ -8,7 +8,7 @@ const ROUTES = [
   '/buchhaltung', '/buchhaltung/euer', '/buchhaltung/haushaltsplan', '/buchhaltung/konten', '/buchhaltung/einstellungen', '/buchhaltung/export', '/buchhaltung/belege', '/buchhaltung/kassenbuch', '/buchhaltung/pauschalen',
   '/spenden', '/spenden/bestaetigungen', '/spenden/einstellungen', '/antraege', '/kommunikation', '/kommunikation/umfragen', '/dokumente', '/dokumente/inventar',
   '/einstellungen', '/einstellungen/email', '/einstellungen/aufnahme', '/einstellungen/import', '/einstellungen/datenschutz', '/einstellungen/export',
-  '/einstellungen/felder', '/einstellungen/sicherheit', '/einstellungen/zugaenge', '/einstellungen/rollen', '/einstellungen/api', '/einstellungen/webhooks', '/einstellungen/protokoll',
+  '/einstellungen/felder', '/einstellungen/sicherheit', '/einstellungen/zugaenge', '/einstellungen/rollen', '/einstellungen/api', '/einstellungen/webhooks', '/einstellungen/protokoll', '/einstellungen/info',
 ];
 
 /** Serious and critical WCAG 2.2 A/AA findings on the page as it is now. */
@@ -17,8 +17,9 @@ async function audit(page: Page, route: string) {
   return violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${route} ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
 }
 
-test('accessibility: no serious or critical axe findings on any admin route', async ({ page }) => {
+for (const colorScheme of ['light', 'dark'] as const) test(`accessibility: no serious or critical axe findings on any admin route (${colorScheme})`, async ({ page }) => {
   test.setTimeout(180_000);
+  await page.emulateMedia({ colorScheme });
   await signIn(page);
   const found: string[] = [];
   for (const route of ROUTES) {
@@ -30,7 +31,8 @@ test('accessibility: no serious or critical axe findings on any admin route', as
   expect(found).toEqual([]);
 });
 
-test('accessibility: sign-in page, portal sign-in and an open member sheet', async ({ page }) => {
+for (const colorScheme of ['light', 'dark'] as const) test(`accessibility: sign-in page, portal sign-in and an open member sheet (${colorScheme})`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme });
   // Not signed in yet: the sign-in page first.
   await page.goto('/anmelden');
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
@@ -40,7 +42,10 @@ test('accessibility: sign-in page, portal sign-in and an open member sheet', asy
   found.push(...(await audit(page, '/portal')));
   await signIn(page);
   await page.goto('/mitglieder?neu=1');
-  await expect(page.getByRole('dialog')).toBeVisible();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  // Visible is not yet still: the sheet fades in, and axe would measure the contrast through it at part opacity.
+  await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   found.push(...(await audit(page, 'member sheet')));
   expect(found).toEqual([]);
 });

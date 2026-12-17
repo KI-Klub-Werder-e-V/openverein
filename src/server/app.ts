@@ -121,9 +121,10 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
   });
   await app.register(swaggerUi, { routePrefix: '/api/docs' });
 
-  const DEMO_LOCKED = /^\/api\/v1\/(users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import|settings\/paypal|organization\/logo)(\/|$)/;
-  // The one upload the demo takes: a portal receipt, whose bytes the route swaps for a stand-in PDF.
-  const DEMO_STAND_IN = '/api/v1/portal/expenses/files';
+  const DEMO_LOCKED = /^\/api\/v1\/(auth\/password|users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import|settings\/paypal)(\/|$)/;
+  // The uploads the demo takes: a portal receipt, whose bytes the route swaps for a stand-in PDF, and the club logo,
+  // which the demo serves to signed-in visitors only (see /public/logo), so it cannot host files for the public.
+  const DEMO_UPLOADS = ['/api/v1/portal/expenses/files', '/api/v1/organization/logo'];
   const isApi = (url: string) => {
     const path = url.split('?')[0]!;
     return path === '/api' || path.startsWith('/api/');
@@ -165,7 +166,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
     // While the demo is rebuilt, visitors wait (they would collide with the seed); health checks stay up.
     if (config.demoMode && !opts.demoSeed && !req.url.startsWith('/api/v1/health') && (await demoResetting(db))) throw new Problem(503, 'demo-resetting', 'Die Demo wird gerade zurückgesetzt.', 'Versuch es in einer Minute noch einmal.');
     // Any raw byte upload is locked too, whatever its route (default deny for new upload routes: Codex review of #11).
-    const upload = String(req.headers['content-type'] ?? '').startsWith('application/octet-stream') && req.routeOptions.url !== DEMO_STAND_IN;
+    const upload = String(req.headers['content-type'] ?? '').startsWith('application/octet-stream') && !DEMO_UPLOADS.includes(req.routeOptions.url ?? '');
     if (config.demoMode && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && (upload || DEMO_LOCKED.test(req.routeOptions.url ?? req.url))) {
       throw new Problem(403, 'demo', 'In der Demo ist das gesperrt.', 'Zugänge, Rollen, API-Schlüssel, Uploads, Importe und Mailserver-Einstellungen lassen sich in der öffentlichen Demo nicht ändern.');
     }

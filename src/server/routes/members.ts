@@ -38,7 +38,7 @@ import { fieldsFor, seesSensitive, writeCustom } from '../members/custom.ts';
 import { assertIfMatch, setETag, versionOf } from '../http/concurrency.ts';
 import { customText } from '../../shared/customFields.ts';
 import { PAYMENT_METHOD_LABEL } from '../../shared/fees.ts';
-import { can, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
+import { can, ibanActor, requirePermission, restrictedFields, scopeOf, seesIban, seesMoney, type Actor } from '../policy.ts';
 import { decrypt, maskIban } from '../crypto.ts';
 
 const idParam = z.object({ id: z.uuid() });
@@ -243,12 +243,6 @@ function invoiceInScope(actor: Actor, today: string) {
 }
 
 /** Read access to a finance module, with the second-factor rule requirePermission applies. */
-const seesMoney = (actor: Actor, m: 'fees' | 'sepa' | 'invoices') => can(actor, m, 'read') && !(actor.mfa?.required && !actor.mfa.enrolled);
-/** IBANs in lists and exports: SEPA read rights, IBAN not restricted, and a second factor set up even where the role does not require one (#164). */
-// Fails closed: an actor without second-factor state (API key) sees no IBAN.
-// Per grant, not per actor: only grants that read SEPA and do not restrict the IBAN open it, each within its own scope.
-const ibanActor = (actor: Actor): Actor => ({ ...actor, grants: actor.grants.filter((g) => g.permissions.sepa && g.permissions.sepa !== 'none' && !g.restricted.includes('iban')) });
-const seesIban = (actor: Actor) => seesMoney(actor, 'sepa') && actor.mfa?.enrolled === true && ibanActor(actor).grants.length > 0;
 /** The active mandate's encrypted IBAN; the household payer's mandate counts for its members. */
 const mandateIban = sql<string | null>`(select s.iban_encrypted from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id) order by s.signed_on desc limit 1)`;
 
@@ -475,8 +469,11 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
         throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'postalCode', message: postalProblem }] });
       }
       await db.transaction().execute(async (tx) => {
+        // Person before member, the order anonymising uses; an erased person is not filled in again.
+        const { anonymised_at } = await tx.selectFrom('person').select('anonymised_at').where('id', '=', row.person_id).forUpdate().executeTakeFirstOrThrow();
+        if (anonymised_at) throw new Problem(409, 'anonymised', 'Diese Person ist anonymisiert.');
         // Optimistic concurrency: compare under row locks, so check and write are one step.
-        const locked = await tx.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.updated_at as m', 'person.updated_at as p']).where('member.id', '=', row.id).forUpdate().executeTakeFirstOrThrow();
+        const locked = await tx.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.updated_at as m', 'person.updated_at as p', 'member.exit_date', 'member.exit_reason']).where('member.id', '=', row.id).forUpdate().executeTakeFirstOrThrow();
         assertIfMatch(req, versionOf(locked.m, locked.p));
         if (body.custom) await writeCustom(tx, actor, row.person_id, body.custom, 'patch');
         const person = personValues(body);
@@ -492,9 +489,13 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
           memberChange.join_date = body.joinDate;
           if (row.status === 'future' || row.status === 'active') memberChange.status = statusForJoin(body.joinDate, today);
         }
+        if (body.exitReason !== undefined && body.exitReason !== locked.exit_reason) {
+          if (!locked.exit_date) throw new Problem(409, 'no-exit', 'Einen Austrittsgrund gibt es nur mit Austrittsdatum.', 'Erfasse zuerst die Kündigung.');
+          memberChange.exit_reason = body.exitReason;
+        }
         if (Object.keys(memberChange).length) {
           await tx.updateTable('member').set({ ...memberChange, updated_at: new Date() }).where('id', '=', row.id).execute();
-          await audit(tx, actor.organizationId, actor, { action: 'member.updated', entityType: 'member', entityId: row.id, diff: diffOf(row as Record<string, unknown>, memberChange) });
+          await audit(tx, actor.organizationId, actor, { action: 'member.updated', entityType: 'member', entityId: row.id, diff: diffOf({ ...row, exit_reason: locked.exit_reason } as Record<string, unknown>, memberChange) });
         }
       });
       return memberDetail(db, actor, row.id);

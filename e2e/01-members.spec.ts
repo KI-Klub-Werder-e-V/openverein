@@ -49,7 +49,12 @@ test('groups and members: create a division, add a member, find and resign them'
   await term.getByLabel('Grund').selectOption('Umzug');
   await term.getByRole('button', { name: 'Kündigung zum 31.12.2030 speichern' }).click();
   await expect(detail.getByText('Gekündigt', { exact: true })).toBeVisible();
-  await expect(detail.getByText('31.12.2030 · Umzug')).toBeVisible();
+  await expect(detail.getByText('31.12.2030', { exact: true })).toBeVisible();
+  // The reason can be corrected afterwards.
+  await detail.getByRole('button', { name: /Umzug.*Austrittsgrund bearbeiten/ }).click();
+  await detail.getByRole('textbox', { name: 'Austrittsgrund' }).fill('Studium');
+  await page.keyboard.press('Enter');
+  await expect(detail.getByRole('button', { name: /Studium.*Austrittsgrund bearbeiten/ })).toBeVisible();
   await expect(detail.getByText('Kündigung erfasst')).toBeVisible();
 
   await detail.getByRole('button', { name: 'Kündigung zurücknehmen' }).click();

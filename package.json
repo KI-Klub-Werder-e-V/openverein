@@ -13,6 +13,7 @@
     "dev:api": "node --env-file-if-exists=.env --watch src/server/index.ts",
     "dev:web": "vite",
     "build": "vite build",
+    "app:sync": "vite build -c mobile/vite.config.ts && cap sync",
     "start": "node src/server/index.ts",
     "migrate": "node --env-file-if-exists=.env src/server/migrate.ts",
     "seed:demo": "node --env-file-if-exists=.env src/server/demo/seed-cli.ts",
@@ -22,7 +23,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "openapi": "node src/server/openapi-dump.ts > openapi.json",
-    "validate:xrechnung": "bash scripts/validate-xrechnung.sh"
+    "validate:xrechnung": "bash scripts/validate-xrechnung.sh",
+    "docs:komplett": "(printf \"# OpenVerein-Anleitung (alle Kapitel)\\n\\nErzeugt aus docs/anleitung/0*.md mit npm run docs:komplett. Nicht von Hand ändern.\\n\\n\"; for f in docs/anleitung/0*.md; do cat \"$f\"; printf \"\\n\\n---\\n\\n\"; done) > docs/anleitung/openverein-komplett.md"
   },
   "dependencies": {
     "@capacitor/android": "8.5.3",

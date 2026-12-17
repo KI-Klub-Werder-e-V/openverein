@@ -152,6 +152,39 @@ describe('ledger', () => {
     expect((await admin.post(`/ledger/entries/${income.body.id}/reverse`, {})).status).toBe(409);
   });
 
+  it('lets the club fix number and kind of an account until it is booked or referenced (#191)', async () => {
+    const created = await admin.post('/ledger/accounts', { number: '6990', name: 'Tippfehler', kind: 'expense' });
+    expect(created.status).toBe(201);
+    const fixed = await admin.patch(`/ledger/accounts/${created.body.id}`, { number: '4990', kind: 'income' });
+    expect(fixed.status, JSON.stringify(fixed.body)).toBe(200);
+    expect(fixed.body).toMatchObject({ number: '4990', kind: 'income', used: false });
+    const ev = await sql<{ diff: { number: string[]; kind: string[] } }>`select diff from audit_event where action = 'ledger.account_updated' and entity_id = ${created.body.id}`.execute(ctx.db);
+    expect(ev.rows[0]!.diff).toMatchObject({ number: ['6990', '4990'], kind: ['expense', 'income'] });
+    const dup = await admin.patch(`/ledger/accounts/${created.body.id}`, { number: '1100' });
+    expect(dup.status).toBe(409);
+    expect(dup.body.detail).toBe('Diese Kontonummer gibt es schon.');
+
+    // booked: number and kind are fixed, renaming still works
+    await admin.post('/ledger/bookings', { kind: 'income', date: '2026-03-01', text: 'Spende', moneyAccountId: acc('1100'), lines: [{ grossCents: 1000, accountId: created.body.id }] });
+    const used = await admin.patch(`/ledger/accounts/${created.body.id}`, { kind: 'expense' });
+    expect(used.status).toBe(409);
+    expect(used.body.type).toContain('account-used');
+    expect((await admin.patch(`/ledger/accounts/${created.body.id}`, { number: '4991' })).status).toBe(409);
+    expect((await admin.patch(`/ledger/accounts/${created.body.id}`, { number: '4990', name: 'Spenden Sonder' })).status).toBe(200);
+
+    // referenced in the settings (cash account): kind is fixed, number is not
+    const bank = (await admin.get('/ledger/settings')).body.cashAccountId as string;
+    const fresh = (await admin.get('/ledger/accounts')).body as { id: string; number: string; kind: string; used: boolean }[];
+    expect(fresh.find((a) => a.id === bank)!.used).toBe(false);
+    expect((await admin.patch(`/ledger/accounts/${bank}`, { kind: 'other' })).status).toBe(409);
+    expect((await admin.patch(`/ledger/accounts/${bank}`, { number: '1090' })).status).toBe(200);
+    expect((await admin.patch(`/ledger/accounts/${bank}`, { kind: 'money', number: '1090' })).status).toBe(200); // unchanged: no-op, no 500
+    const spare = await admin.post('/ledger/accounts', { number: '6991', name: 'Frei', kind: 'expense' });
+    expect((await admin.patch(`/ledger/accounts/${spare.body.id}`, { number: '9000' })).status).toBe(409);
+    const tax = fresh.find((a) => a.kind === 'tax')!.id;
+    expect((await admin.patch(`/ledger/accounts/${tax}`, { kind: 'other' })).status).toBe(409);
+  });
+
   it('lets the club add its own tax rate and end it, never before a booking with it', async () => {
     const accounts = (await admin.get('/ledger/accounts')).body as { id: string; kind: string }[];
     const tax = accounts.find((a) => a.kind === 'tax')!.id;

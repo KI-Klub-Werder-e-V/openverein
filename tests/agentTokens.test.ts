@@ -4,7 +4,7 @@ import { sha256 } from '../src/server/auth/session.ts';
 import { issueLoginCode } from '../src/server/routes/portal.ts';
 import { processJobs } from '../src/server/jobs/worker.ts';
 import { purgeTenant } from '../src/server/tenantPurge.ts';
-import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, eventually, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 /** Change agent-access, slice 1: personal tokens act as their person, narrowed, never more. */
 const ctx = await testApp();
@@ -22,7 +22,6 @@ beforeEach(async () => {
   org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
 });
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const make = async (body: Record<string, unknown>, as = admin) => {
   const r = await as.post('/personal-tokens', { name: 'Claude', ...body });
   expect(r.status, JSON.stringify(r.body)).toBe(201);
@@ -80,9 +79,11 @@ describe('admin personal tokens', () => {
     const m = (await admin.post('/members', { lastName: 'Log', joinDate: '2024-01-01' })).body;
     await t.get(`/members/${m.id}`);
     await t.get('/members?limit=5');
-    await sleep(100);
-    const [tok] = (await admin.get('/personal-tokens')).body;
-    expect(tok.calls24h).toBe(2);
+    // Both calls are logged without being awaited: wait for the second row, do not guess a delay.
+    const tok = await eventually(async () => {
+      const [first] = (await admin.get('/personal-tokens')).body;
+      return first.calls24h === 2 ? first : null;
+    });
     expect(tok.recentCalls.map((c: { operation: string }) => c.operation).sort()).toEqual(['GET /members', 'GET /members/:id']);
     expect(JSON.stringify(tok.recentCalls)).not.toContain(m.id);
     expect((await admin.post(`/personal-tokens/${tok.id}/revoke`, {})).body.revoked).toBe(true);
@@ -120,8 +121,14 @@ describe('member tokens', () => {
     expect((await viaToken.post('/portal/tokens', { name: 'Mehr' })).status).toBe(403);
     // Read-only by default: no change requests.
     expect((await viaToken.post('/portal/change-requests', {})).status).toBe(403);
-    const list = (await ctx.app.inject({ url: '/api/v1/portal/tokens', headers: { cookie: pc } })).json();
-    expect(list[0].recentCalls.length).toBeGreaterThan(0);
+    // The call log is written without being awaited, so the response can beat the insert.
+    // Wait for the row instead of assuming it won the race — on CI, with the database over the
+    // network, it regularly loses.
+    const calls = await eventually(async () => {
+      const list = (await ctx.app.inject({ url: '/api/v1/portal/tokens', headers: { cookie: pc } })).json();
+      return list[0].recentCalls.length > 0 ? list[0].recentCalls : null;
+    });
+    expect(calls.length).toBeGreaterThan(0);
   });
 
   it('are deleted when the person is anonymised', async () => {
@@ -175,7 +182,8 @@ describe('review fixes (claude-counsel on #122)', () => {
   it('lets the club be purged after its agents made calls', async () => {
     const t = client(ctx.app, { token: await make({ access: 'read' }) });
     await t.get('/members');
-    await sleep(100);
+    // The purge only proves something once the call is actually in the log.
+    await eventually(async () => (await ctx.db.selectFrom('agent_call').select('id').executeTakeFirst()) ?? null);
     await purgeTenant(ctx.db, org);
     expect(await ctx.db.selectFrom('agent_call').select('id').execute()).toEqual([]);
   });

@@ -38,6 +38,7 @@ export function waitingRows(c: OverviewCounts | undefined): WaitingRow[] {
   if (c.applications) rows.push({ key: 'applications', what: n(c.applications, '1 neuer Aufnahmeantrag', '# neue Aufnahmeanträge'), why: 'Online eingegangen und noch nicht bearbeitet.', to: '/antraege', action: 'Prüfen' });
   if (c.applicants) rows.push({ key: 'applicants', what: n(c.applicants, '1 Mitglied im Status Antrag', '# Mitglieder im Status Antrag'), why: 'Nimm sie auf oder lehne den Antrag ab.', to: '/mitglieder?ansicht=applicant', action: 'Ansehen' });
   const steps = [
+    { label: 'Zweiten Faktor einrichten', done: c.setup.mfa, to: '/einstellungen/sicherheit' },
     { label: 'Anschrift und E-Mail des Vereins eintragen', done: c.setup.clubDetails, to: '/einstellungen' },
     { label: 'Gruppen und Abteilungen anlegen', done: c.setup.groups, to: '/gruppen' },
     { label: 'erste Mitglieder erfassen', done: c.setup.members, to: '/mitglieder?neu=1' },

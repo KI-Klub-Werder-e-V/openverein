@@ -4,6 +4,7 @@ import type { Role } from '../../../shared/access.ts';
 import type { Me } from '../../../shared/auth.ts';
 import { formatDate } from '../../../shared/dates.ts';
 import { Field } from '../../components/Field.tsx';
+import { SecondFactorHint } from '../../components/SecondFactorHint.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
@@ -45,6 +46,7 @@ export function ApiTokens({ me }: { me: Me }) {
           <p>Für Website, Skripte und andere Werkzeuge. Jeder Schlüssel handelt mit genau einer Rolle. Die Beschreibung aller Schnittstellen findest Du unter <a href="/api/docs" target="_blank" rel="noreferrer">/api/docs</a>.</p>
         </div>
       </div>
+      {canWrite && <SecondFactorHint me={me} what="API-Schlüssel anlegen" />}
       {secret && (
         <div className="alert alert-ok" role="status" style={{ marginBottom: 'var(--s-4)' }}>
           <p style={{ marginBottom: 'var(--s-2)' }}>Dein neuer Schlüssel. Er wird nur dieses eine Mal angezeigt.</p>

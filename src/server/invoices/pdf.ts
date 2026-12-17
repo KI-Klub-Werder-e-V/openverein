@@ -52,7 +52,7 @@ export function pdfTaxes(lines: { totalCents: number; taxRate: number }[]) {
 
 /** Renders an invoice-like document on a DIN 5008 letter layout (window envelope, form B). */
 export function renderInvoicePdf(d: PdfInvoice): Promise<Buffer> {
-  const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(20) }, info: { Title: `${d.title} ${d.number}`, Author: d.org.name } });
+  const doc = new PDFDocument({ size: 'A4', bufferPages: true, margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(20) }, info: { Title: `${d.title} ${d.number}`, Author: d.org.name } });
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const chunks: Buffer[] = [];

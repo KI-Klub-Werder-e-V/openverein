@@ -23,7 +23,7 @@ interface Entry { id: string; number: number; date: string; text: string; source
 interface Euer { from: string; to: string; rows: { accountId: string; number: string; name: string; kind: 'income' | 'expense'; sphere: Sphere; netCents: number }[]; spheres: { sphere: Sphere; incomeCents: number; expenseCents: number; resultCents: number }[]; vat: { outputCents: number; inputCents: number }; totals: { incomeCents: number; expenseCents: number; resultCents: number }; warnings: { kind: string; message: string; href: string | null }[] }
 export interface Settings { bankAccountId: string | null; cashAccountId: string | null; feeAccountId: string | null; otherIncomeAccountId: string | null; dunningAccountId: string | null; paypalAccountId: string | null; lockDate: string | null; fiscalYearStartMonth: number; fiscalYearInUse: boolean; bankAccounts: { id: string; name: string; ibanLast4: string; ledgerAccountId: string | null }[] }
 
-const SOURCE_LABEL: Record<string, string> = { manual: 'Buchung', allocation: 'Zahlung', allocation_reversal: 'Zahlung zurückgenommen', reversal: 'Storno', receipt: 'Beleg', import: 'Import', donation: 'Spende' };
+const SOURCE_LABEL: Record<string, string> = { manual: 'Buchung', allocation: 'Zahlung', allocation_reversal: 'Zahlung zurückgenommen', reversal: 'Storno', receipt: 'Beleg', import: 'Import', donation: 'Spende', opening: 'Anfangsbestand' };
 export const useAccounts = () => useQuery({ queryKey: ['ledger-accounts'], queryFn: () => api<Account[]>('/ledger/accounts') });
 const useSettings = () => useQuery({ queryKey: ['ledger-settings'], queryFn: () => api<Settings>('/ledger/settings') });
 /** The month the club's fiscal year starts in; undefined while loading. */
@@ -355,7 +355,9 @@ export function Accounts({ me }: { me: Me }) {
   const canWrite = me.permissions.ledger === 'write';
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<ApiError>();
-  const patch = async (id: string, body: Partial<{ datevNumber: string | null; hidden: boolean; retired: boolean; name: string }>) => {
+  const [rowError, setRowError] = useState<string>();
+  const [rowSaved, setRowSaved] = useState<string>();
+  const patch = async (id: string, body: Partial<{ number: string; kind: Account['kind']; datevNumber: string | null; hidden: boolean; retired: boolean; name: string }>) => {
     await api(`/ledger/accounts/${id}`, { method: 'PATCH', body });
     await qc.invalidateQueries({ queryKey: ['ledger-accounts'] });
   };
@@ -373,7 +375,7 @@ export function Accounts({ me }: { me: Me }) {
   }
   return (
     <LedgerLayout me={me} action={<button className="btn" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Konto anlegen</button>}>
-      <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '72ch' }}>Ein schlanker Kontenplan für Vereine. Trag in der Spalte DATEV die Kontonummer aus dem Kontenrahmen Deiner Steuerberatung ein (zum Beispiel SKR 42 oder SKR 49); ohne sie geht kein DATEV-Export. Benutzte Konten werden nie gelöscht, nur stillgelegt.</p>
+      <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '72ch' }}>Ein schlanker Kontenplan für Vereine. Trag in der Spalte DATEV die Kontonummer aus dem Kontenrahmen Deiner Steuerberatung ein (zum Beispiel SKR 42 oder SKR 49); ohne sie geht kein DATEV-Export. Solange auf ein Konto nichts gebucht ist, kannst Du Nummer und Art noch ändern. Benutzte Konten werden nie gelöscht, nur stillgelegt.</p>
       {adding && (
         <form className="inline-form" noValidate onSubmit={add} style={{ maxWidth: 720, marginBottom: 'var(--s-4)' }}>
           {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
@@ -389,15 +391,23 @@ export function Accounts({ me }: { me: Me }) {
           <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Anlegen</button><button type="button" className="btn btn-ghost" onClick={() => setAdding(false)}>Abbrechen</button></div>
         </form>
       )}
+      {rowError && <div className="alert alert-error" role="alert">{rowError}</div>}
+      {rowSaved && <div className="alert alert-ok" role="status">{rowSaved}</div>}
       <div className="table-wrap">
         <table className="table" aria-label="Kontenplan">
           <thead><tr><th scope="col" className="num">Nr.</th><th scope="col">Name</th><th scope="col" className="hide-sm">Art</th><th scope="col" className="hide-sm">Sphäre</th><th scope="col" className="num">DATEV</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
           <tbody>
             {data?.map((a) => (
               <tr key={a.id} style={a.retired ? { opacity: 0.6 } : undefined}>
-                <td className="num">{a.number}</td>
+                <td className="num">{canWrite && !a.used ? <InlineEdit label={`Nummer von ${a.name}`} value={a.number} field="number" onSave={(number) => patch(a.id, { number })} /> : a.number}</td>
                 <td>{canWrite ? <InlineEdit label={`Name von ${a.number}`} value={a.name} onSave={(name) => patch(a.id, { name })} /> : a.name}{a.retired && <span className="pill" style={{ marginLeft: 8 }}>stillgelegt</span>}{a.hidden && <span className="pill" style={{ marginLeft: 8 }}>ausgeblendet</span>}</td>
-                <td className="hide-sm">{ACCOUNT_KIND_LABEL[a.kind]}</td>
+                <td className="hide-sm">
+                  {canWrite && !a.used && a.kind !== 'tax' && a.kind !== 'transit' ? (
+                    <select className="select" aria-label={`Art von ${a.number}`} value={a.kind} onChange={(e) => { const kind = e.target.value as Account['kind']; setRowError(undefined); setRowSaved(undefined); patch(a.id, { kind }).then(() => setRowSaved(`Gespeichert: ${a.number} ${a.name} ist jetzt ${ACCOUNT_KIND_LABEL[kind]}.`)).catch((err) => setRowError(err instanceof ApiError ? [err.problem.title, err.problem.detail].filter(Boolean).join(' ') : 'Das hat nicht geklappt.')); }}>
+                      {(['income', 'expense', 'money', 'other'] as const).map((k) => <option key={k} value={k}>{ACCOUNT_KIND_LABEL[k]}</option>)}
+                    </select>
+                  ) : ACCOUNT_KIND_LABEL[a.kind]}
+                </td>
                 <td className="hide-sm">{SPHERE_LABEL[a.defaultSphere]}</td>
                 <td className="num">{canWrite ? <InlineEdit label={`DATEV-Konto für ${a.number}`} value={a.datevNumber ?? ''} onSave={(v) => patch(a.id, { datevNumber: v || null })} /> : (a.datevNumber ?? '—')}</td>
                 <td className="num">{canWrite && <button className="linklike" onClick={() => void patch(a.id, a.used ? { retired: !a.retired } : { hidden: !a.hidden })}>{a.used ? (a.retired ? 'reaktivieren' : 'stilllegen') : a.hidden ? 'einblenden' : 'ausblenden'}</button>}</td>
@@ -489,6 +499,61 @@ function TaxRates({ canWrite, accounts }: { canWrite: boolean; accounts: Account
   );
 }
 
+interface Opening { accountId: string; number: string; name: string; entry: { id: string; number: number; date: string; amountCents: number } | null }
+
+/** Opening balance per money account: posted once against 9000 Saldenvorträge, corrected by reversal in the journal. */
+function OpeningBalances({ canWrite }: { canWrite: boolean }) {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ['opening-balances'], queryFn: () => api<Opening[]>('/ledger/opening-balances') });
+  const [open, setOpen] = useState<string>();
+  const [error, setError] = useState<ApiError>();
+  async function post(e: FormEvent<HTMLFormElement>, accountId: string) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const raw = String(f.get('amount') ?? '').trim();
+    const cents = parseEuro(raw.replace(/^-/, ''));
+    setError(undefined);
+    try {
+      qc.setQueryData(['opening-balances'], await api<Opening[]>('/ledger/opening-balances', { method: 'POST', body: { accountId, date: f.get('date'), amountCents: cents === null ? NaN : raw.startsWith('-') ? -cents : cents } }));
+      setOpen(undefined);
+      await qc.invalidateQueries({ queryKey: ['journal'] });
+    } catch (err) {
+      setError(err instanceof ApiError ? err : undefined);
+    }
+  }
+  return (
+    <section className="section" aria-labelledby="opening">
+      <h2 id="opening" style={{ marginBottom: 'var(--s-2)' }}>Anfangsbestände</h2>
+      <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Wie viel Geld zu Beginn in Kasse und auf den Konten war. OpenVerein bucht es gegen 9000 Saldenvorträge: keine Einnahme, die EÜR bleibt unverändert. Jedes Konto bekommt einen Anfangsbestand; stimmt er nicht, storniere die Buchung im Journal und trag ihn neu ein.</p>
+      <dl className="facts">
+        {data?.map((o) => (
+          <div key={o.accountId} style={{ display: 'contents' }}>
+            <dt>{o.number} {o.name}</dt>
+            <dd>
+              {o.entry ? (
+                <>{euro(o.entry.amountCents)} am {formatDate(o.entry.date)} · <Link to={`/buchhaltung/${o.entry.id}?von=${o.entry.date}&bis=${o.entry.date}`}>Buchung Nr. {o.entry.number}</Link></>
+              ) : open === o.accountId ? (
+                <form className="inline-form" noValidate onSubmit={(e) => void post(e, o.accountId)} aria-label={`Anfangsbestand ${o.name}`} style={{ maxWidth: 560 }}>
+                  {error && !error.problem.errors && <div className="alert alert-error" role="alert">{[error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
+                  <div className="form-row">
+                    <Field label="Stand am" name="date" type="date" error={error?.fieldError('date')} />
+                    <Field label="Betrag in €" name="amount" inputMode="decimal" hint="Bei überzogenem Konto mit Minus" error={error?.fieldError('amountCents') ?? error?.fieldError('accountId')} />
+                  </div>
+                  <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Buchen</button><button type="button" className="btn btn-ghost" onClick={() => setOpen(undefined)}>Abbrechen</button></div>
+                </form>
+              ) : canWrite ? (
+                <button className="btn" onClick={() => { setError(undefined); setOpen(o.accountId); }}>Anfangsbestand eintragen</button>
+              ) : (
+                'noch keiner'
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export function LedgerSettings({ me }: { me: Me }) {
   useTitle('Buchhaltung · Einstellungen');
   const qc = useQueryClient();
@@ -563,6 +628,7 @@ export function LedgerSettings({ me }: { me: Me }) {
           ))}
         </dl>
       </section>
+      <OpeningBalances canWrite={canWrite} />
       <section className="section" aria-labelledby="fy">
         <h2 id="fy" style={{ marginBottom: 'var(--s-2)' }}>Wirtschaftsjahr</h2>
         <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Nach ihm richten sich Kassenbericht, Haushaltsplan, die Jahresauswahl der Berichte, der DATEV-Export und das Paket für die Betriebsprüfung. Zuwendungsbestätigungen gelten immer für das Kalenderjahr. Stell es bei der Einrichtung ein und ändere es danach nur, wenn sich das Geschäftsjahr laut Satzung ändert.</p>

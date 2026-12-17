@@ -2,13 +2,12 @@ import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Me } from '../../../shared/auth.ts';
-import { BRAND_INK, contrast, PORTAL_FEATURE_DEFAULTS, PORTAL_FEATURE_KEYS, PORTAL_FEATURES, type Organization } from '../../../shared/organization.ts';
+import { BRAND_INK, tooLight as isTooLight, PORTAL_FEATURE_DEFAULTS, PORTAL_FEATURE_KEYS, PORTAL_FEATURES, type Organization } from '../../../shared/organization.ts';
 import { INVOICE_TEXT_PLACEHOLDERS } from '../../../shared/invoices.ts';
 import { InlineEdit } from '../../components/InlineEdit.tsx';
 import { PaypalSettings } from './PaypalSettings.tsx';
 import { api, ApiError, uploadFile } from '../../lib/api.ts';
 import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES } from '../../../shared/profiles.ts';
-import { useBranding } from '../../lib/branding.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
 const EXIT_AT = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende' } as const;
@@ -33,7 +32,6 @@ export function ClubSettings({ me }: { me: Me }) {
     await qc.invalidateQueries({ queryKey: ['branding'] });
   }
 
-  const branding = useBranding();
   const [logoError, setLogoError] = useState<string>();
   async function logo(change: () => Promise<Organization>) {
     setLogoError(undefined);
@@ -71,7 +69,7 @@ export function ClubSettings({ me }: { me: Me }) {
           <dt>Logo</dt>
           <dd>
             <div className="logo-row">
-              {org.hasLogo && branding?.logoUrl && <img className="logo-preview" src={branding.logoUrl} alt="Aktuelles Logo" />}
+              {org.logoUrl && <img className="logo-preview" src={org.logoUrl} alt="Aktuelles Logo" />}
               {canWrite && (
                 <>
                   <label className="btn">
@@ -92,7 +90,7 @@ export function ClubSettings({ me }: { me: Me }) {
           <dd>
             <BrandColor label="Hauptfarbe" hint="Navigationsleiste" value={org.brandPrimary} fallback="#12355b" /* --rail in tokens.css */ ink={BRAND_INK.primary} disabled={!canWrite} onSave={(brandPrimary) => save({ brandPrimary })} />
             <BrandColor label="Akzentfarbe" hint="Buttons, Auswahl, Fokus" value={org.brandSecondary} fallback="#bf3a13" /* --accent in tokens.css */ ink={BRAND_INK.secondary} disabled={!canWrite} onSave={(brandSecondary) => save({ brandSecondary })} />
-            <p className="meta">Gilt für alle, die OpenVerein für Deinen Verein nutzen. Helle Schrift muss darauf lesbar bleiben.</p>
+            <p className="meta">Gilt für alle, die OpenVerein für Deinen Verein nutzen. Auf den Farben steht helle Schrift; bei sehr hellen Farben weisen wir Dich darauf hin.</p>
           </dd>
         </dl>
       </section>
@@ -221,7 +219,7 @@ export function ClubSettings({ me }: { me: Me }) {
 function BrandColor({ label, hint, value, fallback, ink, disabled, onSave }: { label: string; hint: string; value: string | null; fallback: string; ink: string; disabled: boolean; onSave: (v: string | null) => Promise<void> }) {
   const [draft, setDraft] = useState(value ?? fallback);
   const [error, setError] = useState<string | null>(null);
-  const tooLight = contrast(draft, ink) < 4.5;
+  const tooLight = isTooLight(draft, ink);
   const run = (v: string | null) => {
     setError(null);
     onSave(v).then(() => setDraft(v ?? fallback), (e: unknown) => setError(e instanceof ApiError ? e.message : 'Speichern fehlgeschlagen.'));
@@ -230,9 +228,10 @@ function BrandColor({ label, hint, value, fallback, ink, disabled, onSave }: { l
     <div className="brand-color">
       <input type="color" className="color-input" aria-label={label} disabled={disabled} value={draft} onChange={(e) => setDraft(e.target.value)} />
       <span className="brand-color-label">{label}<span className="meta">{hint} · <code>{draft}</code></span></span>
-      {!disabled && draft !== (value ?? fallback) && <button className="btn" disabled={tooLight} onClick={() => run(draft)}>Übernehmen</button>}
+      {!disabled && draft !== (value ?? fallback) && <button className="btn" onClick={() => run(draft)}>Übernehmen</button>}
       {!disabled && value && <button className="btn btn-ghost" onClick={() => run(null)}>Zurücksetzen</button>}
-      {(tooLight || error) && <span className="field-error" role="alert" style={{ flexBasis: '100%' }}>{error ?? 'Zu hell: Helle Schrift darauf wäre schlecht lesbar.'}</span>}
+      {error && <span className="field-error" role="alert" style={{ flexBasis: '100%' }}>{error}</span>}
+      {!error && tooLight && <span className="field-warn" role="status" style={{ flexBasis: '100%' }}>Sehr hell: Die helle Schrift darauf ist schwer lesbar. Du kannst die Farbe trotzdem nehmen.</span>}
     </div>
   );
 }

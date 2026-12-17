@@ -14,7 +14,7 @@ test('demo start: without demo mode a signed-out visitor goes straight to the si
 });
 
 test('demo start: in demo mode a signed-out visitor chooses how to look around', async ({ page }) => {
-  await page.route('**/api/v1/config', (r) => r.fulfill({ json: { demo: true, demoLogin: { email: 'demo@openverein.example', password: 'verein-demo-2026' }, demoResetHours: 24 } }));
+  await page.route('**/api/v1/config', (r) => r.fulfill({ json: { demo: true, demoLogin: { email: 'demo@openverein.example', password: 'verein-demo-2026' }, demoResetHours: 24, githubStars: 1234 } }));
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'OpenVerein ausprobieren' })).toBeVisible();
   const origin = new URL(page.url()).origin;
@@ -23,7 +23,9 @@ test('demo start: in demo mode a signed-out visitor chooses how to look around',
   await expect(page.getByText(`curl -fsSLO ${origin}/ov.mjs`)).toBeVisible();
   await expect(page.getByText('/plugin install openverein@openverein')).toBeVisible();
   await expect(page.getByText(/alle 24 Stunden von vorn/)).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Quellcode auf GitHub' })).toHaveAttribute('href', 'https://github.com/KI-Klub-Werder-e-V/openverein');
+  const github = page.getByRole('link', { name: /Quellcode auf GitHub/ });
+  await expect(github).toHaveAttribute('href', 'https://github.com/KI-Klub-Werder-e-V/openverein');
+  await expect(github).toContainText('1.234');
   await expect(page.getByRole('link', { name: /Als Mitglied ansehen/ })).toHaveAttribute('href', '/portal');
   await page.getByRole('link', { name: /Als Vorstand ansehen/ }).click();
   await expect(page).toHaveURL(/\/anmelden$/);

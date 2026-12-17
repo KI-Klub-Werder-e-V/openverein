@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { Assembly } from '../../shared/assemblies.ts';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
@@ -49,27 +49,106 @@ const AGENDA = {
   board: [{ title: 'Protokoll der letzten Sitzung', isVote: true }, { title: 'Berichte aus den Abteilungen', isVote: false }, { title: 'Finanzen', isVote: false }, { title: 'Beschlüsse', isVote: true }, { title: 'Verschiedenes', isVote: false }],
 };
 
+/** `key` keeps a row's identity (and the focus on its buttons) while points move. */
+type AgendaPoint = { key: string; id?: string; title: string; description?: string | null; isVote: boolean };
+const points = (xs: { id?: string; title: string; description?: string | null; isVote: boolean }[]): AgendaPoint[] => xs.map((x) => ({ ...x, key: crypto.randomUUID() }));
+
+/** Agenda points: title, vote or not, order, add and remove. */
+function AgendaEditor({ items, onChange }: { items: AgendaPoint[]; onChange: (next: AgendaPoint[]) => void }) {
+  const add = useRef<HTMLButtonElement>(null);
+  const set = (i: number, patch: Partial<AgendaPoint>) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const move = (i: number, to: number) => {
+    if (to < 0 || to >= items.length) return;
+    const next = [...items];
+    next.splice(to, 0, ...next.splice(i, 1));
+    onChange(next);
+  };
+  return (
+    <fieldset className="agenda-edit">
+      <legend>Tagesordnung</legend>
+      <ol>
+        {items.map((it, i) => {
+          const name = it.title.trim() || `Punkt ${i + 1}`;
+          return (
+            <li key={it.key}>
+              <input className="input" aria-label={`Punkt ${i + 1}`} maxLength={200} value={it.title} onChange={(e) => set(i, { title: e.target.value })} />
+              <span className="agenda-tools">
+                <label className="check"><input type="checkbox" aria-label={`Abstimmung zu ${name}`} checked={it.isVote} onChange={(e) => set(i, { isVote: e.target.checked })} /> Abstimmung</label>
+                {/* aria-disabled instead of disabled: the button keeps the focus when the point reaches the end. */}
+                <button type="button" className="icon-btn" aria-label={`${name} nach oben`} title="Nach oben" aria-disabled={i === 0} onClick={() => move(i, i - 1)}><ArrowUp size={16} aria-hidden /></button>
+                <button type="button" className="icon-btn" aria-label={`${name} nach unten`} title="Nach unten" aria-disabled={i === items.length - 1} onClick={() => move(i, i + 1)}><ArrowDown size={16} aria-hidden /></button>
+                <button type="button" className="icon-btn" aria-label={`${name} entfernen`} title="Entfernen" onClick={() => { onChange(items.filter((_, j) => j !== i)); add.current?.focus(); }}><Trash2 size={16} aria-hidden /></button>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <button type="button" ref={add} className="btn btn-ghost" disabled={items.length >= 40} onClick={() => onChange([...items, ...points([{ title: '', isVote: false }])])}><Plus size={16} aria-hidden /> Punkt hinzufügen</button>
+    </fieldset>
+  );
+}
+
+/** Changes the agenda until the assembly is closed; once members are invited only after an explicit confirmation. */
+function EditAgenda({ assembly, onClose, onSaved }: { assembly: Assembly; onClose: () => void; onSaved: (a: Assembly) => void }) {
+  const [items, setItems] = useState(() => points(assembly.items));
+  const [confirmed, setConfirmed] = useState(false);
+  // Someone else may send the invitation while this sheet is open; the server then asks for the confirmation.
+  const [invited, setInvited] = useState(!!assembly.invitedAt);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    if (invited && !confirmed) return setError('Bestätige zuerst, dass Du die Tagesordnung trotz der Einladung ändern willst.');
+    setError(undefined);
+    setSaving(true);
+    try {
+      const body = { expectedItemIds: assembly.items.map((i) => i.id), items: items.filter((i) => i.id || i.title.trim()).map(({ id, title, description, isVote }) => ({ id, title, description, isVote })), confirmAfterInvitation: confirmed };
+      onSaved(await api<Assembly>(`/assemblies/${assembly.id}/items`, { method: 'PUT', body }));
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError && err.problem.type.endsWith('invited')) setInvited(true);
+      setError(problemText(err));
+      setSaving(false);
+    }
+  }
+  return (
+    <Sheet title="Tagesordnung ändern" open onClose={onClose}>
+      <form className="form" noValidate onSubmit={(e) => void submit(e)}>
+        {error && <div className="alert alert-error" role="alert">{error}</div>}
+        <AgendaEditor items={items} onChange={setItems} />
+        {invited && (
+          <div className="alert alert-warn">
+            <p><strong>Die Einladung ist schon verschickt.</strong> OpenVerein informiert die Eingeladenen nicht über die Änderung. Das machst Du selbst.</p>
+            <label className="check" style={{ marginTop: 'var(--s-3)', alignItems: 'flex-start' }}><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> Ich ändere die Tagesordnung trotzdem, und unsere Satzung erlaubt das.</label>
+          </div>
+        )}
+        <div className="actions-row"><button className="btn btn-primary" aria-busy={saving} disabled={saving}>Speichern</button><button type="button" className="btn btn-ghost" onClick={onClose}>Abbrechen</button></div>
+      </form>
+    </Sheet>
+  );
+}
+
 function CreateAssembly({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const groups = useGroups();
   const [kind, setKind] = useState<'general' | 'board'>('general');
-  const [items, setItems] = useState(AGENDA.general);
-  const switchKind = (k: 'general' | 'board') => { setKind(k); setItems(AGENDA[k]); };
+  const [items, setItems] = useState(() => points(AGENDA.general));
+  const switchKind = (k: 'general' | 'board') => { setKind(k); setItems(points(AGENDA[k])); };
   const [error, setError] = useState<ApiError>();
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     setError(undefined);
     try {
-      const a = await api<Assembly>('/assemblies', { method: 'POST', body: { kind, groupId: kind === 'board' ? f.get('groupId') : null, title: f.get('title'), heldOn: f.get('heldOn'), startsAt: f.get('startsAt'), place: f.get('place'), noticeDays: Number(f.get('noticeDays')), items: items.filter((i) => i.title.trim()) } });
+      const a = await api<Assembly>('/assemblies', { method: 'POST', body: { kind, groupId: kind === 'board' ? f.get('groupId') : null, title: f.get('title'), heldOn: f.get('heldOn'), startsAt: f.get('startsAt'), place: f.get('place'), noticeDays: Number(f.get('noticeDays')), items: items.filter((i) => i.title.trim()).map(({ title, isVote }) => ({ title, isVote })) } });
       await qc.invalidateQueries({ queryKey: ['assemblies'] });
       navigate(`/versammlungen/${a.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err : undefined);
     }
   }
-  const set = (i: number, patch: Partial<(typeof items)[number]>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   return (
     <Sheet title="Versammlung anlegen" open onClose={onClose}>
       <form className="form" noValidate onSubmit={(e) => void submit(e)}>
@@ -93,18 +172,7 @@ function CreateAssembly({ onClose }: { onClose: () => void }) {
         </div>
         <Field label="Ort" name="place" placeholder="z. B. Vereinsheim, Am Sportplatz 1" error={error?.fieldError('place')} />
         <Field key={`n-${kind}`} label="Einladungsfrist laut Satzung (Tage)" name="noticeDays" type="number" min={0} max={120} defaultValue={kind === 'board' ? 7 : 14} />
-        <fieldset className="agenda-edit">
-          <legend>Tagesordnung</legend>
-          <ol>
-            {items.map((it, i) => (
-              <li key={i}>
-                <input className="input" aria-label={`Punkt ${i + 1}`} value={it.title} onChange={(e) => set(i, { title: e.target.value })} />
-                <label className="check"><input type="checkbox" checked={it.isVote} onChange={(e) => set(i, { isVote: e.target.checked })} /> Abstimmung</label>
-              </li>
-            ))}
-          </ol>
-          <button type="button" className="btn btn-ghost" onClick={() => setItems((xs) => [...xs, { title: '', isVote: false }])}>Punkt hinzufügen</button>
-        </fieldset>
+        <AgendaEditor items={items} onChange={setItems} />
         <div className="actions-row"><button className="btn btn-primary">Anlegen</button><button type="button" className="btn btn-ghost" onClick={onClose}>Abbrechen</button></div>
       </form>
     </Sheet>
@@ -128,6 +196,7 @@ export function AssemblyPage({ me }: { me: Me }) {
   const qc = useQueryClient();
   const a = useQuery({ queryKey: ['assembly', id], queryFn: () => api<Assembly>(`/assemblies/${id}`) });
   useTitle(a.data?.title ?? 'Versammlung');
+  const [editing, setEditing] = useState(false);
   const [letters, setLetters] = useState<{ name: string; reason: string }[]>();
   const [error, setError] = useState<string>();
   const canWrite = me.permissions.members === 'write';
@@ -154,7 +223,7 @@ export function AssemblyPage({ me }: { me: Me }) {
           <p>Verschickt am {formatDate(d.invitedAt.slice(0, 10))}{d.messageId && <> (<Link to={`/kommunikation/${d.messageId}`}>Zustellung</Link>)</>}.</p>
         ) : (
           <>
-            <p className="muted" style={{ marginBottom: 'var(--s-3)', maxWidth: '72ch' }}>Frist {d.noticeDays} Tage: spätestens am {formatDate(d.inviteBy)} einladen. Die E-Mail geht mit der Tagesordnung an {d.kind === 'board' ? 'die eingeladene Gruppe' : 'alle aktuellen Mitglieder'}; danach stehen Termin und Tagesordnung fest.</p>
+            <p className="muted" style={{ marginBottom: 'var(--s-3)', maxWidth: '72ch' }}>Frist {d.noticeDays} Tage: spätestens am {formatDate(d.inviteBy)} einladen. Die E-Mail geht mit der Tagesordnung an {d.kind === 'board' ? 'die eingeladene Gruppe' : 'alle aktuellen Mitglieder'}; danach steht der Termin fest.</p>
             {canWrite && <button className="btn btn-primary" onClick={() => void run(async () => { const r = await api<{ sent: number; letters: { name: string; reason: string }[] }>(`/assemblies/${d.id}/invite`, { method: 'POST' }); setLetters(r.letters); await a.refetch(); })}>Einladung verschicken</button>}
           </>
         )}
@@ -162,10 +231,11 @@ export function AssemblyPage({ me }: { me: Me }) {
       </section>
 
       <section className="section" aria-labelledby="as-agenda">
-        <h2 id="as-agenda">Tagesordnung</h2>
+        <div className="section-head"><h2 id="as-agenda">Tagesordnung</h2>{canWrite && !closed && <button className="btn" onClick={() => setEditing(true)}>Tagesordnung ändern</button>}</div>
         <ol className="agenda-items">
           {d.items.map((i) => <AgendaItem key={i.id} assemblyId={d.id} item={i} editable={canWrite && !closed} onSaved={refresh} />)}
         </ol>
+        {editing && <EditAgenda assembly={d} onClose={() => setEditing(false)} onSaved={refresh} />}
       </section>
 
       <Attendance assembly={d} editable={canWrite && !closed} onSaved={refresh} />
