@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
@@ -48,11 +49,17 @@ export function PoliceChecks({ me }: { me: Me }) {
         {shown && shown.length === 0 ? (
           <div className="empty-state"><p>{EMPTY[status ?? 'all']}</p>{!status && me.permissions.groups !== 'none' && <Link className="btn" to="/gruppen">Zu den Gruppen</Link>}</div>
         ) : (
-          <table className="table" aria-label="Führungszeugnisse">
-            <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col" className="hide-sm">Nötig in</th><th scope="col" className="num hide-sm">Eingesehen</th><th scope="col" className="num">Fällig</th></tr></thead>
+          <SortTable className="table" aria-label="Führungszeugnisse">
+            <thead><tr><SortHead column="name">Name</SortHead><SortHead column="status">Status</SortHead><SortHead column="required" className="hide-sm">Nötig in</SortHead><SortHead column="inspectedOn" className="num hide-sm">Eingesehen</SortHead><SortHead column="validUntil" className="num">Fällig</SortHead></tr></thead>
             <tbody>
               {isPending && <tr><td colSpan={5}><div className="skeleton" style={{ width: '40%' }} /></td></tr>}
-              {shown?.map((r) => (
+              <SortedRows rows={shown} by={{
+                name: r => r.name,
+                status: r => CHECK_STATUS_LABEL[r.status],
+                required: r => r.requiredBy.join(', '),
+                inspectedOn: r => r.inspectedOn,
+                validUntil: r => r.validUntil,
+              }}>{(r) => (
                 <tr key={r.personId} data-href={r.memberId ? '' : undefined} tabIndex={r.memberId ? 0 : undefined} onClick={() => r.memberId && setOpenId(r.memberId)} onKeyDown={(e) => e.key === 'Enter' && r.memberId && setOpenId(r.memberId)}>
                   <td className="name">{r.name}</td>
                   <td><CheckStatusBadge status={r.status} /></td>
@@ -60,9 +67,9 @@ export function PoliceChecks({ me }: { me: Me }) {
                   <td className="num hide-sm">{formatDate(r.inspectedOn) || '—'}</td>
                   <td className="num">{formatDate(r.validUntil) || '—'}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       <MemberSheet id={openId} onClose={() => setOpenId(null)} canWrite={me.permissions.members === 'write'} permissions={me.permissions} />

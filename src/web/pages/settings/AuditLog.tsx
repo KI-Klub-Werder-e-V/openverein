@@ -1,3 +1,4 @@
+import { SortTable, SortHead, useTableSort } from '../../components/SortTable.tsx';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ACTION_LABEL } from '../../../shared/access.ts';
@@ -27,9 +28,10 @@ function describe(diff: unknown) {
 export function AuditLog() {
   useTitle('Protokoll');
   const [action, setAction] = useState('');
+  const sorting = useTableSort();
   const q = useInfiniteQuery({
-    queryKey: ['audit', action],
-    queryFn: ({ pageParam }) => api<{ items: Ev[]; nextCursor: number | null }>(`/audit-events?limit=50${action ? `&action=${action}` : ''}${pageParam ? `&cursor=${pageParam}` : ''}`),
+    queryKey: ['audit', action, sorting.query],
+    queryFn: ({ pageParam }) => api<{ items: Ev[]; nextCursor: number | null }>(`/audit-events?limit=50${sorting.query}${action ? `&action=${action}` : ''}${pageParam ? `&cursor=${pageParam}` : ''}`),
     initialPageParam: 0,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -43,8 +45,8 @@ export function AuditLog() {
         </select>
       </div>
       <div className="table-wrap">
-        <table className="table" aria-label="Protokoll">
-          <thead><tr><th scope="col">Zeit</th><th scope="col">Wer</th><th scope="col">Was</th><th scope="col" className="hide-sm">Details</th></tr></thead>
+        <SortTable controller={sorting} className="table" aria-label="Protokoll">
+          <thead><tr><SortHead column="at">Zeit</SortHead><SortHead column="actor">Wer</SortHead><SortHead column="action">Was</SortHead><th scope="col" className="hide-sm">Details</th></tr></thead>
           <tbody>
             {rows.map((e) => (
               <tr key={e.id}>
@@ -55,9 +57,9 @@ export function AuditLog() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </SortTable>
       </div>
-      {q.hasNextPage && <div className="table-foot"><span /><button className="btn" onClick={() => void q.fetchNextPage()}>Ältere laden</button></div>}
+      {q.hasNextPage && <div className="table-foot"><span /><button className="btn" onClick={() => void q.fetchNextPage()}>{sorting.order ? 'Weitere laden' : 'Ältere laden'}</button></div>}
     </>
   );
 }

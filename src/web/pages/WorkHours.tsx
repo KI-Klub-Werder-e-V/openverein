@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
@@ -63,10 +64,16 @@ export function WorkHours({ me }: { me: Me }) {
       {result && <div className="alert alert-ok" role="status" style={{ marginBottom: 'var(--s-3)' }}>{result}</div>}
       {data.data && (
         <div className="table-wrap">
-          <table className="table" aria-label={`Arbeitsstunden ${year}`}>
-            <thead><tr><th scope="col">Name</th><th scope="col" className="num">Soll</th><th scope="col" className="num">Geleistet</th><th scope="col" className="num">Offen</th><th scope="col" className="num hide-sm">Ersatzgeld</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+          <SortTable className="table" aria-label={`Arbeitsstunden ${year}`}>
+            <thead><tr><SortHead column="name">Name</SortHead><SortHead column="required" className="num">Soll</SortHead><SortHead column="done" className="num">Geleistet</SortHead><SortHead column="missing" className="num">Offen</SortHead><SortHead column="fee" className="num hide-sm">Ersatzgeld</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
-              {data.data.members.map((m) => (
+              <SortedRows rows={data.data.members} by={{
+                name: m => m.name,
+                required: m => m.required || null,
+                done: m => m.done,
+                missing: m => m.missing || null,
+                fee: m => m.feeCents || null,
+              }}>{(m) => (
                 <tr key={m.memberId}>
                   <td><Link to={`/mitglieder/${m.memberId}`}>{m.name}</Link></td>
                   <td className="num">{m.required ? hours(m.required) : <span className="meta">befreit</span>}</td>
@@ -75,9 +82,9 @@ export function WorkHours({ me }: { me: Me }) {
                   <td className="num hide-sm">{m.invoiceId ? <Link to={`/rechnungen/${m.invoiceId}`}>{euro(m.feeCents)}</Link> : m.feeCents ? euro(m.feeCents) : '–'}</td>
                   <td>{canLog && <button className="btn btn-ghost" aria-label={`Stunden für ${m.name}`} onClick={() => setLogging(m)}>Stunden …</button>}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         </div>
       )}
       {logging && <LogSheet row={logging} year={year} onClose={() => setLogging(null)} />}

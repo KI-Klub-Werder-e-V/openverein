@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, CircleAlert, Download, Lock, Pencil, Plus } from 'lucide-react';
@@ -236,12 +237,18 @@ function DatevImport({ canWrite }: { canWrite: boolean }) {
             <details className="ledger-import-rows">
               <summary><ChevronRight size={16} aria-hidden /> {bookings.length} Buchungen ansehen</summary>
               <div className="table-wrap">
-                <table className="table" aria-label="Buchungen im Probelauf">
-                  <thead><tr><th scope="col" className="num">Datum</th><th scope="col">Text</th><th scope="col" className="num">Soll</th><th scope="col" className="num">Haben</th><th scope="col" className="num">Betrag</th></tr></thead>
+                <SortTable className="table" aria-label="Buchungen im Probelauf">
+                  <thead><tr><SortHead column="date" className="num">Datum</SortHead><SortHead column="text">Text</SortHead><SortHead column="debit" className="num">Soll</SortHead><SortHead column="credit" className="num">Haben</SortHead><SortHead column="amountCents" className="num">Betrag</SortHead></tr></thead>
                   <tbody>
-                    {bookings.map((r) => <tr key={r.line}><td className="num">{formatDate(r.date)}</td><td>{r.text}</td><td className="num">{r.debit}</td><td className="num">{r.credit}</td><td className="num">{euro(r.amountCents)}</td></tr>)}
+                    <SortedRows rows={bookings} by={{
+                      date: r => r.date,
+                      text: r => r.text,
+                      debit: r => r.debit,
+                      credit: r => r.credit,
+                      amountCents: r => r.amountCents,
+                    }}>{(r) => <tr key={r.line}><td className="num">{formatDate(r.date)}</td><td>{r.text}</td><td className="num">{r.debit}</td><td className="num">{r.credit}</td><td className="num">{euro(r.amountCents)}</td></tr>}</SortedRows>
                   </tbody>
-                </table>
+                </SortTable>
               </div>
             </details>
           )}

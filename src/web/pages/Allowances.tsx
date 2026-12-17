@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
@@ -39,10 +40,17 @@ export function Allowances({ me }: { me: Me }) {
       {warning && <div className="alert alert-warn" role="status" style={{ marginBottom: 'var(--s-3)' }}>{warning}</div>}
       <div className="table-wrap">
         {rows.data?.length === 0 ? <p className="empty">Keine Pauschalen in {year}.</p> : (
-          <table className="table" aria-label={`Pauschalen ${year}`}>
-            <thead><tr><th scope="col">Person</th><th scope="col">Art</th><th scope="col" className="num">Gezahlt</th><th scope="col" className="num hide-sm">Anderswo</th><th scope="col" className="num hide-sm">Grenze</th><th scope="col" className="num">Rest</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+          <SortTable className="table" aria-label={`Pauschalen ${year}`}>
+            <thead><tr><SortHead column="name">Person</SortHead><SortHead column="kind">Art</SortHead><SortHead column="paidCents" className="num">Gezahlt</SortHead><SortHead column="otherCents" className="num hide-sm">Anderswo</SortHead><SortHead column="limitCents" className="num hide-sm">Grenze</SortHead><SortHead column="remainingCents" className="num">Rest</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
-              {rows.data?.map((r) => (
+              <SortedRows rows={rows.data} by={{
+                name: r => r.name,
+                kind: r => r.kind === 'uebungsleiter' ? 'Übungsleiter' : 'Ehrenamt',
+                paidCents: r => r.paidCents,
+                otherCents: r => r.otherCents,
+                limitCents: r => r.limitCents,
+                remainingCents: r => r.remainingCents,
+              }}>{(r) => (
                 <tr key={`${r.personId}-${r.kind}`}>
                   <td>{r.name}</td>
                   <td>{r.kind === 'uebungsleiter' ? 'Übungsleiter' : 'Ehrenamt'}</td>
@@ -52,9 +60,9 @@ export function Allowances({ me }: { me: Me }) {
                   <td className="num" data-over={r.remainingCents < 0 || undefined}>{r.remainingCents < 0 ? `${euro(-r.remainingCents)} über` : euro(r.remainingCents)}</td>
                   <td><button className="btn btn-ghost" aria-label={`${ALLOWANCE_LABEL[r.kind]} von ${r.name}`} onClick={() => setOpen(r)}>Details …</button></td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {adding && <AddPayment onClose={() => setAdding(false)} onWarning={setWarning} />}

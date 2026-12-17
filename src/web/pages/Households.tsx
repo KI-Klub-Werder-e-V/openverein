@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -55,19 +56,24 @@ export function Households({ me }: { me: Me }) {
         {list.data?.length === 0 ? (
           <p className="empty">Noch keine Haushalte.</p>
         ) : (
-          <table className="table" aria-label="Haushalte">
-            <thead><tr><th scope="col">Haushalt</th><th scope="col">Zahlt</th><th scope="col" className="hide-sm">Mitglieder</th><th scope="col" className="hide-sm">Rabatt</th></tr></thead>
+          <SortTable className="table" aria-label="Haushalte">
+            <thead><tr><SortHead column="name">Haushalt</SortHead><SortHead column="payerName">Zahlt</SortHead><SortHead column="members" className="hide-sm">Mitglieder</SortHead><SortHead column="currentRule" className="hide-sm">Rabatt</SortHead></tr></thead>
             <tbody>
-              {list.data?.map((h) => (
+              <SortedRows rows={list.data} by={{
+                name: h => h.name,
+                payerName: h => h.payerName,
+                members: h => h.members.map(m => m.name).join(', '),
+                currentRule: h => h.currentRule,
+              }}>{(h) => (
                 <tr key={h.id} onClick={() => setOpen(h.id)} style={{ cursor: 'pointer' }}>
                   <td><button className="link-btn name" onClick={(e) => { e.stopPropagation(); setOpen(h.id); }}>{h.name}</button></td>
                   <td>{h.payerName}</td>
                   <td className="hide-sm">{h.members.map((m) => m.name).join(', ')}</td>
                   <td className="hide-sm">{h.currentRule}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {canWrite && <Suggestions onCreated={(id) => setOpen(id)} />}

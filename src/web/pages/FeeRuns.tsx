@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -69,10 +70,17 @@ export function FeeRuns({ me }: { me: Me }) {
         {runs.data?.length === 0 ? (
           <div className="empty-state"><h3>Noch kein Beitragslauf.</h3><p>Ordne Mitgliedern Beitragsarten zu, dann erstellst Du hier die erste Vorschau.</p></div>
         ) : (
-          <table className="table" aria-label="Beitragsläufe">
-            <thead><tr><th scope="col">Erstellt</th><th scope="col">Bis</th><th scope="col">Status</th><th scope="col" className="num">Mitglieder</th><th scope="col" className="num">Summe</th><th scope="col" className="num hide-sm">Rechnungen</th></tr></thead>
+          <SortTable className="table" aria-label="Beitragsläufe">
+            <thead><tr><SortHead column="createdAt">Erstellt</SortHead><SortHead column="until">Bis</SortHead><SortHead column="status">Status</SortHead><SortHead column="members" className="num">Mitglieder</SortHead><SortHead column="total" className="num">Summe</SortHead><SortHead column="invoiceCount" className="num hide-sm">Rechnungen</SortHead></tr></thead>
             <tbody>
-              {runs.data?.map((r) => (
+              <SortedRows rows={runs.data} by={{
+                createdAt: r => Date.parse(r.createdAt),
+                until: r => r.until,
+                status: r => STATUS[r.status],
+                members: r => r.totals.members,
+                total: r => r.totals.totalCents,
+                invoiceCount: r => r.invoiceCount,
+              }}>{(r) => (
                 <tr key={r.id} data-href tabIndex={0} onClick={() => navigate(`/beitraege/laeufe/${r.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/beitraege/laeufe/${r.id}`)}>
                   <td className="num">{new Date(r.createdAt).toLocaleDateString('de-DE')}</td>
                   <td className="num">{formatDate(r.until)}</td>
@@ -81,9 +89,9 @@ export function FeeRuns({ me }: { me: Me }) {
                   <td className="num">{euro(r.totals.totalCents)}</td>
                   <td className="num hide-sm">{r.invoiceCount}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
     </FeesLayout>
@@ -330,13 +338,19 @@ export function FeeRunDetail({ me }: { me: Me }) {
           <input className="input fr-search" type="search" aria-label="Positionen suchen" placeholder="Name oder Nummer" value={search} onChange={(e) => { setSearch(e.target.value); setLimit(PAGE); }} />
         </div>
         <div className="table-wrap">
-          <table className="table fr-table" aria-label="Vorschau">
+          <SortTable className="table fr-table" aria-label="Vorschau">
             <thead><tr>
               {editable && <th className="cb" scope="col"><span className="sr-only">Berechnen</span></th>}
-              <th scope="col">Mitglied</th><th scope="col" className="num hide-sm">Nr.</th><th scope="col">Position</th><th scope="col" className="hide-sm">Zahlung</th><th scope="col" className="num">Betrag</th>
+              <SortHead column="name">Mitglied</SortHead><SortHead column="membershipNumber" className="num hide-sm">Nr.</SortHead><SortHead column="position">Position</SortHead><SortHead column="payment" className="hide-sm">Zahlung</SortHead><SortHead column="amount" className="num">Betrag</SortHead>
             </tr></thead>
             <tbody>
-              {shown.slice(0, limit).map((m) => (
+              <SortedRows rows={shown} limit={limit} by={{
+                name: m => m.name,
+                membershipNumber: m => m.membershipNumber,
+                position: m => m.lines[0]?.text,
+                payment: m => PAYMENT_METHOD_LABEL[m.paymentMethod],
+                amount: m => m.lines.length ? m.lines.reduce((sum, l) => sum + l.amountCents, 0) : null,
+              }}>{(m) => (
                 m.lines.length === 0 ? (
                   <tr key={m.memberId}>
                     {editable && <td className="cb" />}
@@ -362,10 +376,10 @@ export function FeeRunDetail({ me }: { me: Me }) {
                     </tr>
                   );
                 })
-              ))}
+              )}</SortedRows>
               {shown.length === 0 && <tr><td colSpan={6} className="muted">Keine Positionen in dieser Ansicht.</td></tr>}
             </tbody>
-          </table>
+          </SortTable>
         </div>
         <div className="fr-table-foot">
           <span>{Math.min(limit, shown.length)} von {shown.length} Mitgliedern</span>

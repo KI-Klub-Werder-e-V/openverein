@@ -80,10 +80,12 @@ export const apiTokenCreate = z.object({
 
 export const auditEvent = z.object({ id: z.number(), at: z.string(), actor: z.string(), action: z.string(), entityType: z.string(), entityId: z.string().nullable(), diff: z.unknown() });
 export const auditQuery = z.object({
+  sort: z.enum(['at', 'actor', 'action']).optional(),
+  direction: z.enum(['asc', 'desc']).optional(),
   entityType: z.string().max(40).optional(),
   entityId: z.string().max(60).optional(),
   action: z.string().max(60).optional(),
-  cursor: z.coerce.number().int().optional(),
+  cursor: z.coerce.number().int().nonnegative().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 

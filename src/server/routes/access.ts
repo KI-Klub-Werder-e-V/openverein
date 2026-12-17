@@ -1,3 +1,4 @@
+import { germanText, ordered, translated } from '../tableSort.ts';
 import { randomBytes } from 'node:crypto';
 import { baseUrlFor } from '../tenant.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -8,6 +9,7 @@ import {
   apiTokenCreate,
   auditEvent,
   auditQuery,
+  ACTION_LABEL,
   effectivePermissions,
   grantInput,
   inviteResult,
@@ -433,13 +435,19 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!can(actor, 'proofs', 'read') || scopeOf(actor, 'proofs', 'read') !== null) q = q.where('entity_type', '!=', 'police_check');
     if (req.query.entityId) q = q.where('entity_id', '=', req.query.entityId);
     if (req.query.action) q = q.where('action', 'like', `${req.query.action.replace(/[%_]/g, '')}%`);
-    if (req.query.cursor) q = q.where('id', '<', req.query.cursor);
-    const rows = await q.orderBy('id', 'desc').limit(req.query.limit).execute();
+    const { sort, direction, cursor, limit } = req.query;
+    if (sort) {
+      // Sorted pages use an offset. Unsorted requests retain the existing ID cursor.
+      const key = { at: sql`at`, actor: germanText(sql`actor_label`), action: translated(sql`action`, ACTION_LABEL) }[sort];
+      q = q.orderBy(ordered(key, direction)).offset(cursor ?? 0);
+    } else if (cursor) q = q.where('id', '<', cursor);
+    const page = await q.orderBy('id', 'desc').limit(limit + 1).execute();
+    const rows = page.slice(0, limit);
     const hidden = restrictedFields(actor);
     const customKeys = await visibleDiffKeys(db, actor);
     return {
       items: rows.map((r) => ({ id: r.id, at: r.at.toISOString(), actor: r.actor_label, action: r.action, entityType: r.entity_type, entityId: r.entity_id, diff: maskCustom(maskDiff(r.diff, hidden), customKeys) })),
-      nextCursor: rows.length === req.query.limit ? rows[rows.length - 1]!.id : null,
+      nextCursor: page.length <= limit ? null : sort ? (cursor ?? 0) + limit : rows[limit - 1]!.id,
     };
   });
 

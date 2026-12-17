@@ -1,3 +1,4 @@
+import { germanText, numberedText, ordered, translated } from '../tableSort.ts';
 import { mergeLetters, postalCodeOf } from '../letters.ts';
 import { dunningLetterPdf } from '../invoices/dunning-pdf.ts';
 import { decryptBytes } from '../crypto.ts';
@@ -7,7 +8,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import { addDays } from '../../shared/dates.ts';
 import { parseEuro } from '../../shared/fees.ts';
-import { allocationDto, dunningProposal, invoiceCreate, invoiceDetail, invoiceListItem, invoicePatch, invoiceQuery, paymentInput, type InvoiceListItem } from '../../shared/invoices.ts';
+import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, allocationDto, dunningProposal, invoiceCreate, invoiceDetail, invoiceListItem, invoicePatch, invoiceQuery, paymentInput, type InvoiceListItem } from '../../shared/invoices.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db, DunningLevel, InvoiceKind, InvoiceStatus } from '../db.ts';
@@ -147,7 +148,26 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
     };
     const raw = f.cursor ? Buffer.from(f.cursor, 'base64url').toString() : '0';
     const offset = /^\d{1,9}$/.test(raw) ? Number(raw) : 0;
-    const rows = await filtered().select(listColumns).orderBy(sql`invoice.status = 'draft'`, 'desc').orderBy('invoice.issue_date', (ob) => ob.desc().nullsFirst()).orderBy('invoice.number', 'desc').limit(f.limit).offset(offset).execute();
+    let list = filtered().select(listColumns);
+    if (f.sort) {
+      const open = sql`case when invoice.status in ('open', 'partially_paid') then nullif(invoice.total_cents - invoice.paid_cents, 0) end`;
+      const status = sql`case when ${open} > 0 and invoice.kind in (${sql.join(RECEIVABLE_KINDS)}) and invoice.due_date < ${today}
+        then 'Überfällig' else ${translated(sql`invoice.status`, INVOICE_STATUS_LABEL)} end`;
+      const key = {
+        number: numberedText(sql`invoice.number`),
+        recipient: germanText(sql`coalesce(invoice.recipient #>> '{recipient,name}', case when person.kind = 'organisation'
+          then person.company_name else concat_ws(' ', person.first_name, person.last_name) end)`),
+        kind: translated(sql`invoice.kind`, INVOICE_KIND_LABEL),
+        due: sql`invoice.due_date`,
+        status,
+        amount: sql`case when invoice.kind = 'cancellation' then -invoice.total_cents else invoice.total_cents end`,
+        open,
+      }[f.sort];
+      list = list.orderBy(ordered(key, f.direction));
+    } else {
+      list = list.orderBy(sql`invoice.status = 'draft'`, 'desc').orderBy('invoice.issue_date', (ob) => ob.desc().nullsFirst()).orderBy('invoice.number', 'desc');
+    }
+    const rows = await list.orderBy('invoice.id').limit(f.limit).offset(offset).execute();
     const agg = await filtered()
       // Sums count receivables only: cancelled originals, cancellation documents and credit notes would distort them.
       .select([
