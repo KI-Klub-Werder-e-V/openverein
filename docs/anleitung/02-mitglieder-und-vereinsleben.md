@@ -1,6 +1,6 @@
 # 2. Mitglieder, Vereinsleben und Mitgliederportal
 
-Dieses Kapitel erklärt alles rund um Mitglieder: anlegen, finden, kündigen, Gruppen, Aufnahme, Termine, E-Mails, Dokumente, Versammlungen, das Mitgliederportal und den Datenschutz.
+Dieses Kapitel erklärt alles rund um Mitglieder: anlegen, finden, kündigen, Gruppen, Aufnahme, Termine, E-Mails, Dokumente, Versammlungen, Führungszeugnisse, das Mitgliederportal und den Datenschutz.
 
 Geld steht in anderen Kapiteln: Beiträge, Haushaltsrabatt und Rechnungen in **[Kapitel 3](03-beitraege-und-rechnungen.md)**, Bank, SEPA-Mandate und Lastschriften in **[Kapitel 4](04-bank-und-sepa.md)**.
 
@@ -194,6 +194,7 @@ In der Gruppe (Zeile anklicken) findest Du außerdem:
 - „Wechsel nach Alter“: z. B. „Mit 18 Jahren am Geburtstag wechseln nach“ Erwachsene. „Speichern“. Darunter stehen die Wechsel der nächsten 12 Monate.
 - „Im Portal“: Portalfunktionen für diese Gruppe (Abschnitt 8.4).
 - „Mitglieder am“: wer an einem Stichtag in der Gruppe war.
+- „Führungszeugnis“: Haken bei „Alle in dieser Gruppe brauchen ein erweitertes Führungszeugnis“ (Abschnitt 10).
 
 ### 2.2 Zugehörigkeit mit Datum
 
@@ -550,6 +551,68 @@ Alles zu Rollen, Gesamtexport und Protokoll steht in [Kapitel 1](01-erste-schrit
 
 ---
 
+## 10. Führungszeugnisse
+
+Wer im Verein mit Kindern und Jugendlichen arbeitet, legt ein **erweitertes Führungszeugnis** vor. Der Verein muss hineinsehen und darf sich merken, dass er es getan hat — aber fast nichts davon speichern (§ 72a SGB VIII).
+
+**Das speichert OpenVerein:** dass und wann Du eingesehen hast, wer eingesehen hat, ob ein Eintrag nach § 72a vorlag, und wann das nächste fällig ist. **Nie** eine Kopie, einen Scan oder den Inhalt des Zeugnisses. Das Formular sagt es auch so.
+
+### 10.1 Festlegen, wer eines braucht
+
+Die Pflicht hängt an der **Gruppe**, nicht an der Person:
+
+1. **Gruppen** → Gruppe anklicken → Abschnitt „Führungszeugnis“.
+2. Haken bei „Alle in dieser Gruppe brauchen ein erweitertes Führungszeugnis“.
+
+Damit gilt jede Person als pflichtig, solange eines ihrer Mitglieder eine laufende Zugehörigkeit in einer solchen, nicht archivierten Gruppe hat. Nimmst Du den Haken wieder weg oder archivierst die Gruppe, zählt sie nicht mehr.
+
+Leg dafür am besten eigene Gruppen an („Übungsleitung Jugend“, „Betreuung Zeltlager“) statt ganze Mannschaften zu markieren — sonst brauchen auch die Kinder selbst eines.
+
+### 10.2 Eine Einsicht festhalten
+
+Entweder über **Führungszeugnisse** → Zeile anklicken, oder direkt im Mitglied → Abschnitt „Führungszeugnis“ → „Einsicht festhalten“:
+
+| Feld | Hinweis |
+|---|---|
+| „Eingesehen am“ | Vorbelegt mit heute. Nicht in der Zukunft. |
+| „Ausgestellt am“ | Das Datum auf dem Zeugnis. Darf nicht nach der Einsicht liegen. |
+| „Eingesehen von“ | Dein Name oder der Name der einsehenden Person. Pflichtfeld. |
+| „Eintrag nach § 72a SGB VIII?“ | „Kein Eintrag“ oder „Eintrag vorhanden“. |
+| „Wieder fällig am (optional)“ | Leer lassen: Ausstellungsdatum plus die eingestellte Gültigkeit. |
+| „Notiz (optional)“ | Z. B. „Nachweis per Unbedenklichkeitsbescheinigung“. Steht nicht im Protokoll. |
+
+Dann „Einsicht speichern“. Frühere Einsichten stehen darüber als Verlauf, jede mit „löschen“.
+
+**Gültigkeitsdauer:** Oben auf der Seite „Führungszeugnisse“ steht „Gültig für … ab Ausstellung“, einstellbar von 1 bis 10 Jahren, Vorgabe 5. Die Einstellung gilt für **neue** Einsichten; schon erfasste behalten ihr Fälligkeitsdatum.
+
+### 10.3 Die Liste
+
+**Menü → Führungszeugnisse.** Die Spalten: Name, Status, „Nötig in“ (die Gruppen, aus denen die Pflicht kommt), „Eingesehen“, „Fällig“. Darüber filterst Du nach Status, jeder mit seiner Anzahl:
+
+| Status | Bedeutung |
+|---|---|
+| „Fehlt“ | Die Person braucht eines, es liegt keine Einsicht vor. |
+| „Abgelaufen“ | Das Fälligkeitsdatum ist vorbei. |
+| „Eintrag vorhanden“ | Bei der letzten Einsicht lag ein Eintrag nach § 72a vor. **Diese Personen dürfen nicht mit Kindern und Jugendlichen arbeiten.** |
+| „Bald fällig“ | Wird in den nächsten drei Monaten fällig. |
+| „Gültig“ | Alles in Ordnung. |
+
+Die Übersicht zeigt unter „Jetzt dran“ eine Zeile, sobald etwas fehlt, abgelaufen ist oder bald fällig wird, und eine eigene für Einträge nach § 72a. Diese Zeilen sehen nur Zugänge, die „Führungszeugnisse“ für den ganzen Verein lesen dürfen.
+
+### 10.4 Rechte
+
+Dafür gibt es das eigene Recht **„Führungszeugnisse“** (Modul `proofs`). Nur die eingebaute Rolle „Admin“ hat es; alle anderen bekommen es erst über eine eigene Rolle (Abschnitt 10.6 in [Kapitel 1](01-erste-schritte.md)) — zum Beispiel eine Jugendwartin, beschränkt auf die Jugendgruppen. Ohne dieses Recht ist der Menüpunkt nicht da, und im Mitglied erscheint weder der Abschnitt noch ein Hinweis.
+
+Im Änderungsprotokoll erscheinen Führungszeugnis-Ereignisse nur für Zugänge, die „Führungszeugnisse“ für den **ganzen Verein** lesen dürfen.
+
+### 10.5 Löschen
+
+OpenVerein löscht die Einsichten von selbst, wenn die Pflicht wegfällt: drei Monate nach dem Ende der letzten Zugehörigkeit in einer pflichtigen Gruppe (bzw. nach der Einsicht, wenn das später ist). Das läuft mit den stündlichen Aufgaben und steht im Protokoll — ohne Werte und ohne die Person zu nennen.
+
+Beim Anonymisieren einer Person (Abschnitt 9.3) verschwinden sie sofort. Im Datenblatt nach Art. 15 DSGVO stehen sie unter „Führungszeugnis-Einsichten“.
+
+---
+
 ## Kurz nachschlagen
 
 | Ich will … | Klickweg |
@@ -562,6 +625,8 @@ Alles zu Rollen, Gesamtexport und Protokoll steht in [Kapitel 1](01-erste-schrit
 | Neue Anträge prüfen | Übersicht → „neue Online-Anträge“ (oder `/antraege`) |
 | Mail an eine Gruppe | Gruppen → Gruppe → „E-Mail an die Gruppe“ |
 | Kalender-Abo | Termine → „Kalender“ → „Abo-Link“ |
+| Führungszeugnis-Pflicht setzen | Gruppen → Gruppe → „Führungszeugnis“ |
+| Einsicht festhalten | Führungszeugnisse → Zeile → „Einsicht festhalten“ |
 | Anwesenheitsliste | Termine → „Kalender“ → „Anwesenheit …“ |
 | Portal-Code für ein Mitglied | Mitglied → „Portal-Code ausgeben“ (nur Admin) |
 | Portalfunktionen | Einstellungen → „Verein“ → „Mitgliederportal“ |

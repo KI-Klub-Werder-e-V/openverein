@@ -12,7 +12,8 @@ OpenVerein rechnet, bucht und warnt. Es berät nicht steuerlich. Ob ein Vorgang 
 
 - **Rolle:** Du brauchst eine Rolle mit Schreibrecht für „Buchhaltung“ und „Spenden“, zum Beispiel „Kassenwart“. Wer nur lesen darf, sieht die Seiten, aber keine Knöpfe zum Buchen.
 - **Zweiter Faktor:** Wer in Finanzbereichen schreiben darf, muss die Anmeldung mit zweitem Faktor einrichten (Einstellungen → „Sicherheit“). Vorher bleiben Buchhaltung, Spenden und Bank gesperrt.
-- **Menü:** Alles in diesem Kapitel liegt unter „Buchhaltung“ und „Spenden“. Die Buchhaltung hat diese Reiter: „Journal“, „EÜR“, „Haushaltsplan“, „Belege“, „Kassenbuch“, „Pauschalen“, „Konten“, „Export“, „Einstellungen“.
+- **Menü:** Alles in diesem Kapitel liegt unter „Buchhaltung“ und „Spenden“. Die Buchhaltung hat diese Reiter: „Journal“, „EÜR“, „Haushaltsplan“, „Belege“, „Kassenbuch“, „Pauschalen“, „Konten“, „Export“, „Import“, „Einstellungen“.
+- **Umstieg:** Kommst Du aus DATEV oder einem anderen Programm, fängst Du mit 5.15 an: erst den Kontenplan, dann Saldenvortrag und Buchungen des laufenden Jahres.
 
 ## 5.2 Grundprinzip in drei Sätzen
 
@@ -514,7 +515,48 @@ Besser: Leg der Steuerberatung einen eigenen Zugang an. Einstellungen → „Zug
 
 Für die GoBD-Verfahrensdokumentation gibt es eine Vorlage: `docs/verfahrensdokumentation.md`.
 
-## 5.15 Häufige Fragen
+## 5.15 Daten aus DATEV übernehmen (Umstieg)
+
+**Buchhaltung → „Import“.** Für den Wechsel nach OpenVerein: erst der Kontenplan, dann Saldenvortrag und Buchungen des laufenden Jahres. Beide Importe laufen **zuerst als Probelauf**; gebucht wird nur, was Du danach bestätigst.
+
+### Kontenplan
+
+Eine CSV mit den Spalten Konto, Bezeichnung, Art, Sphäre, DATEV-Konto, aktiv und ausgeblendet. DATEV-Kontenbeschriftungen gehen auch. Den vorhandenen Stand holst Du mit „Kontenplan als CSV“ heraus, änderst ihn in der Tabellenkalkulation und lädst ihn wieder hoch — so hast Du die richtigen Spalten.
+
+1. „Kontenplan-Datei (CSV)“ wählen → „Probelauf“.
+2. Der Probelauf zählt „neu“, „geändert“, „unverändert“, „Konflikte“ und „mit Fehlern“, und listet unter „Das ändert sich“ jede Zeile mit altem und neuem Wert.
+3. „… Konten übernehmen“.
+
+Der Import **legt Konten an** und ändert Bezeichnung, Sphäre und DATEV-Nummer. Er **löscht nie ein Konto** und **ändert keine Kontoart**. Spalten, für die OpenVerein kein Feld hat, nennt der Probelauf unter „Nicht übernommen, weil OpenVerein dafür kein Feld hat“.
+
+### DATEV-Buchungsstapel
+
+Ein Buchungsstapel im Format **EXTF** — aus DATEV, von Deiner Steuerberatung oder aus dem alten Programm.
+
+**Vorher:** Trag die DATEV-Nummern im Kontenplan ein (5.3). Konten werden über diese Nummer gefunden; ohne sie scheitern die Zeilen.
+
+1. „Buchungsstapel (EXTF_….csv)“ wählen → „Probelauf“.
+2. Oben stehen Zeitraum, Berater und Mandant aus dem Dateikopf, dazu „zu buchen“, „Summe“, „schon importiert“ und „mit Fehlern“. Unter „… Buchungen ansehen“ kannst Du jede Zeile einzeln prüfen.
+3. „… Buchungen über … € importieren“.
+
+Was OpenVerein dabei tut:
+
+- Der **Saldenvortrag auf 9000** landet auf dem Konto „Saldenvorträge“ und zählt nicht zur EÜR. Fehlt es, zeigt der Probelauf es als „Neues Konto“; angelegt wird es erst beim Import.
+- **Zahlungen von Debitoren** landen auf der offenen Rechnung über genau diesen Betrag, sonst auf Geldtransit.
+- Die Buchungen stehen danach im Journal mit der Herkunft **„Import“**.
+
+Zwei Warnungen nimm ernst:
+
+- „Diese Datei wurde am … schon importiert.“ Schon gebuchte Zeilen werden übersprungen, aber prüf, ob Du wirklich dieselbe Datei meinst.
+- „… Buchungen fallen in einen Zeitraum, für den schon ein Kontoauszug eingelesen ist.“ Dann stünde alles doppelt im Journal. **Importiere nur Zeiträume, die Du nicht auch als Kontoauszug einliest** ([Kapitel 4](04-bank-und-sepa.md), 4.3).
+
+### Import zurücknehmen
+
+Unter „Bisherige Importe“ steht jeder Lauf mit Datum und Anzahl. „Zurücknehmen“ storniert alle Buchungen des Laufs auf ihr Datum; der Lauf bekommt die Marke „zurückgenommen“. Liegt auch nur eine Buchung im abgeschlossenen Zeitraum, steht dort „Zeitraum abgeschlossen“ und es geht nicht mehr (5.6).
+
+---
+
+## 5.16 Häufige Fragen
 
 **Ich habe eine Rechnung gebucht, aber sie steht nicht in der EÜR.**
 Ausgangsrechnungen stehen erst in der EÜR, wenn sie bezahlt sind (Zuflussprinzip). Eingangsbelege erst, wenn Du sie mit „Bezahlt …“ gebucht hast.
