@@ -40,8 +40,8 @@ test('Abnahmebericht: beide Dateien zählen, auch wenn eine langsamer gelesen wi
   await page.getByLabel('Mitglieder und Kontakte').setInputFiles('tests/fixtures/campai/mitglieder.xlsx');
   await page.getByLabel('Offene Posten').setInputFiles('tests/fixtures/campai/offene-posten.csv');
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  await page.waitForTimeout(1000); // dass eine Datei gelesen ist, sieht man dem Formular nicht an
 
+  // Der Knopf ist gesperrt, bis beide Dateien gelesen sind; der Klick wartet darauf.
   await page.getByRole('button', { name: 'Bericht erstellen' }).click();
   const table = page.getByRole('table', { name: 'Kontrollsummen' });
   // Beide Dateien müssen im Bericht ankommen: die langsame darf die schnelle nicht überschreiben.

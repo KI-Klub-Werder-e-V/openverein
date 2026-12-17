@@ -400,6 +400,7 @@ const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency
 /** M11 acceptance: Campai's control sums next to OpenVerein's, printable with signature lines. Writes nothing. */
 function CampaiReport({ me }: { me: Me }) {
   const [files, setFiles] = useState<Partial<Record<(typeof REPORT_FILES)[number][0], { fileName: string; content: string }>>>({});
+  const [reading, setReading] = useState(0);
   const [result, setResult] = useState<{ today: string; files: string[]; lines: ReportLine[] }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -429,10 +430,13 @@ function CampaiReport({ me }: { me: Me }) {
             <div className="field" key={key}>
               <label htmlFor={`rep-${key}`}>{label}</label>
               <input id={`rep-${key}`} type="file" accept=".csv,.xlsx,text/csv" className="input" onChange={async (e) => {
-                const f = e.target.files?.[0];
+                const input = e.currentTarget;
+                const f = input.files?.[0];
                 setResult(undefined);
+                setReading((n) => n + 1);
                 try {
                   const content = f ? await readImportFile(f) : null;
+                  if (input.files?.[0] !== f) return; // inzwischen steht eine andere Datei im Feld
                   // Vom aktuellen Stand aus, nicht vom eingefrorenen: Eine XLSX zu entpacken dauert länger,
                   // als eine kleine CSV zu lesen. Wer erst die große Datei wählt und gleich darauf die
                   // kleine, verlöre sonst die erste wieder — der langsamere Lauf schreibt zuletzt und
@@ -443,13 +447,13 @@ function CampaiReport({ me }: { me: Me }) {
                     else delete next[key];
                     return next;
                   });
-                } catch (err) { setError((err as Error).message); }
+                } catch (err) { setError((err as Error).message); } finally { setReading((n) => n - 1); }
               }} />
             </div>
           ))}
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}>
-          <button className="btn btn-primary" disabled={busy || !Object.keys(files).length} aria-busy={busy} onClick={() => void build()}>Bericht erstellen</button>
+          <button className="btn btn-primary" disabled={busy || reading > 0 || !Object.keys(files).length} aria-busy={busy || reading > 0} onClick={() => void build()}>Bericht erstellen</button>
         </div>
       </div>
       {result && (
