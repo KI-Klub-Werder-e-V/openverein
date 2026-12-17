@@ -101,6 +101,14 @@ export function restrictedFields(actor: Actor, module: Module = 'members'): Set<
   return hidden;
 }
 
+/** Money columns in lists and exports: read rights on the module, and TOTP set up where the role obliges it. */
+export const seesMoney = (actor: Actor, m: 'fees' | 'sepa' | 'invoices') => can(actor, m, 'read') && !(actor.mfa?.required && !actor.mfa.enrolled);
+/** IBANs in lists and exports: SEPA read rights, IBAN not restricted, and a second factor set up even where the role does not require one (#164). */
+// Fails closed: an actor without second-factor state (API key) sees no IBAN.
+// Per grant, not per actor: only grants that read SEPA and do not restrict the IBAN open it, each within its own scope.
+export const ibanActor = (actor: Actor): Actor => ({ ...actor, grants: actor.grants.filter((g) => g.permissions.sepa && g.permissions.sepa !== 'none' && !g.restricted.includes('iban')) });
+export const seesIban = (actor: Actor) => seesMoney(actor, 'sepa') && actor.mfa?.enrolled === true && ibanActor(actor).grants.length > 0;
+
 /** Account security (second factor, sessions), keys and accesses are for the person at the keyboard: never an API key or an agent's token. */
 export function requirePerson(actor: Actor) {
   if (actor.kind !== 'user' || actor.via === 'token') throw new Problem(403, 'person-required', 'Das geht nur angemeldet im Browser, nicht mit einem API-Schlüssel oder Agenten-Token.');

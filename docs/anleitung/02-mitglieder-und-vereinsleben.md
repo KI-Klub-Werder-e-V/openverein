@@ -152,6 +152,8 @@ Daten zusammenführen (z. B. Telefonnummer der einen, Gruppen der anderen) kann 
 
 Die zahlende Person verwaltet die Kinder auch im Portal (Abschnitt 8). Den „Familienrabatt“ und wie die Rechnung entsteht, erklärt [Kapitel 3](03-beitraege-und-rechnungen.md). Auflösen: Haushalt öffnen → „Haushalt auflösen …“.
 
+Unter der Liste schlägt OpenVerein im Abschnitt „Mögliche Haushalte“ Gruppen vor, die per Lastschrift von demselben Konto zahlen — meist Familien. Was dort steht und was „Zusammenfassen“ und „Nicht zusammen“ tun, erklärt [Kapitel 3](03-beitraege-und-rechnungen.md).
+
 ### 1.10 Kontaktverlauf und Dateien
 
 **Kontaktverlauf** (im Mitglied):

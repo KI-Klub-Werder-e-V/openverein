@@ -32,3 +32,25 @@ export const household = z.object({
   currentRule: z.string(),
 });
 export type Household = z.infer<typeof household>;
+
+/** Ein möglicher Haushalt: Mitglieder, die per Lastschrift von demselben Konto zahlen. */
+export const householdSuggestion = z.object({
+  /** Kennung der Gruppe für das Ablehnen; die sortierten Mitglieds-IDs. */
+  memberIds: z.array(z.uuid()).min(2),
+  accountHolder: z.string(),
+  /** Nur die letzten vier Stellen — die IBAN selbst gehört nicht in eine Vorschlagsliste. */
+  ibanLast4: z.string(),
+  /** Lautet auf das Konto schon ein Haushalt, sind die übrigen Mitglieder dort nachzutragen; sonst null. */
+  household: z.object({ id: z.uuid(), name: z.string(), memberIds: z.array(z.uuid()) }).nullable(),
+  members: z.array(z.object({
+    memberId: z.uuid(),
+    personId: z.uuid(),
+    name: z.string(),
+    membershipNumber: z.string(),
+    /** Die Person, auf deren Namen das Konto läuft: Vorschlag für die zahlende Person. */
+    isAccountHolder: z.boolean(),
+    /** Schon in dem Haushalt — steht nur zur Begründung dabei, nachzutragen sind die anderen. */
+    inHousehold: z.boolean(),
+  })),
+});
+export type HouseholdSuggestion = z.infer<typeof householdSuggestion>;
