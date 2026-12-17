@@ -103,9 +103,11 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
       select m.membership_number, p.last_name, p.first_name, p.gender, p.birth_date,
         string_agg(distinct g.blsv_sport, ',' order by g.blsv_sport) as sports
       ${censusFrom(actor, `${year}-01-01`, false)}
+        -- Anonymised people have no name or birth date left to report, and nobody can add them.
+        and p.anonymised_at is null
       group by m.id, p.id
       order by p.last_name, p.first_name, m.membership_number`.execute(db);
-    const file = blsvWorkbook(rows);
+    const file = blsvWorkbook(rows, year);
     await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { format: 'blsv.xlsx', year, rows: rows.length } });
     return reply.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .header('content-disposition', `attachment; filename="BLSV-${year}.xlsx"`).send(file);

@@ -52,7 +52,10 @@ describe('census (Bestandserhebung)', () => {
     const member = (await admin.post('/members', { lastName: 'Ohne', joinDate: '2020-01-01', groupIds: [group.id] })).body;
     const result = await admin.get('/reports/census/blsv.xlsx?year=2027');
     expect(result.status).toBe(422);
-    expect(result.body.errors).toEqual([{ field: member.membershipNumber, message: 'Vorname, Geschlecht, Geburtsdatum, Spartennummer' }]);
+    expect(result.body.errors).toEqual([{ field: member.membershipNumber, message: 'Vorname, Geschlecht, Geburtsdatum, Gruppe mit Spartennummer am 1.1.2027' }]);
+    // Anonymised: nothing left to add, so the person must not block the report for good.
+    await ctx.db.updateTable('person').set({ anonymised_at: new Date() }).where('id', '=', member.personId).execute();
+    expect((await admin.get('/reports/census/blsv.xlsx?year=2027')).status).toBe(200);
     expect((await admin.get('/reports/census/blsv.xlsx?year=abc')).status).toBe(400);
   });
 

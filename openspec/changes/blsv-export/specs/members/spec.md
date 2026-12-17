@@ -12,6 +12,10 @@ Die Bestandserhebung MUSS (SHALL) neben der bisherigen CSV die Meldestelle BLSV 
 - **WHEN** Name, Vorname, Geschlecht, Geburtsdatum oder jede Spartenzuordnung fehlt
 - **THEN** nennt die Oberfläche die Mitgliedsnummer und fehlenden Angaben und lädt keine Teildatei herunter
 
+#### Scenario: Anonymisierte Person
+- **WHEN** eine am Stichtag gemeldete Person inzwischen anonymisiert ist
+- **THEN** fehlt sie in der Datei und sperrt die Meldung nicht
+
 #### Scenario: Eingeschränkte Sicht
 - **WHEN** vereinsweites Leserecht oder Zugriff auf erforderliche personenbezogene Felder fehlt
 - **THEN** verweigert die API die Meldung

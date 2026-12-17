@@ -10,7 +10,7 @@ export type BlsvMember = Pick<PersonTable, 'first_name' | 'last_name' | 'gender'
 
 const genders = { male: 'm', female: 'w', diverse: 'd' };
 
-export function blsvWorkbook(members: BlsvMember[]) {
+export function blsvWorkbook(members: BlsvMember[], year: number) {
   const rows = [['Titel', 'Name', 'Vorname', 'Namenszusatz', 'Geschlecht', 'Geburtsdatum', 'Spartenkennzeichen']];
   const errors: { field: string; message: string }[] = [];
   for (const member of members) {
@@ -20,7 +20,7 @@ export function blsvWorkbook(members: BlsvMember[]) {
     if (!first_name?.trim()) missing.push('Vorname');
     if (!gender) missing.push('Geschlecht');
     if (!birth_date) missing.push('Geburtsdatum');
-    if (!sports) missing.push('Spartennummer');
+    if (!sports) missing.push(`Gruppe mit Spartennummer am 1.1.${year}`);
     if (missing.length) {
       errors.push({ field: member.membership_number, message: missing.join(', ') });
       continue;

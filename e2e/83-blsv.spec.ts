@@ -39,7 +39,7 @@ test('BLSV: fehlende Spartennummer ergänzen und Excel-Datei herunterladen', asy
   const excel = page.getByRole('button', { name: 'Excel (.xlsx)' });
   await excel.click();
   await page.getByText('Fehlende Angaben anzeigen', { exact: false }).click();
-  await expect(page.getByRole('alert')).toContainText(`Mitglied ${(await member.json()).membershipNumber} – Spartennummer`);
+  await expect(page.getByRole('alert')).toContainText(`Mitglied ${(await member.json()).membershipNumber} – Gruppe mit Spartennummer am 1.1.2000`);
 
   await page.goto(`/gruppen/${id}`);
   await page.getByRole('button', { name: /BLSV-Spartennummer bearbeiten/ }).click();

@@ -77,7 +77,7 @@ export function Census() {
         ) : <a className="btn" href={`/api/v1/reports/census.csv?year=${year}`} download><Download size={16} aria-hidden /> CSV</a>}
       </div>
       {blsv && (
-        <p>Die Excel-Datei enthält Namen, Geschlecht, Geburtsdatum und die Spartennummern aller am Stichtag gültigen <Link to="/gruppen">Gruppen</Link>. Hinterlege dort mindestens eine Spartennummer je Mitglied. Gleiche Nummern zählen nur einmal.</p>
+        <p>Die Excel-Datei enthält Namen, Geschlecht, Geburtsdatum und die Spartennummern aller am Stichtag gültigen <Link to="/gruppen">Gruppen</Link>. Hinterlege dort mindestens eine Spartennummer je Mitglied. Gleiche Nummern zählen nur einmal. Anonymisierte Personen fehlen in der Datei.</p>
       )}
       {blsv && download.isError && !problem && <div className="alert alert-error" role="alert">Der Download ist fehlgeschlagen. Bitte versuche es erneut.</div>}
       {blsv && problem && (
