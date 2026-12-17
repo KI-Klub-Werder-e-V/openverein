@@ -115,3 +115,17 @@ export async function lowerInvoiceHeldWhileWaiting(db: Db, ids: [string, string]
   });
   return { held: !lowFree, result: await pending };
 }
+
+/**
+ * Waits for something the server writes without awaiting it — the agent call log, say.
+ * Polls until `check` returns a truthy value, then hands it back; throws after `timeoutMs`.
+ */
+export async function eventually<T>(check: () => Promise<T>, timeoutMs = 2000): Promise<NonNullable<T>> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value) return value as NonNullable<T>;
+    if (Date.now() >= until) throw new Error(`Nach ${timeoutMs} ms immer noch nicht da.`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
