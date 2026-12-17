@@ -138,6 +138,7 @@ cmd_backup() {
   mkdir -p "$dir"
   chmod 700 "$BACKUP_DIR" "$dir"
   # Until it is complete, any failure removes the unfinished backup (and restarts the app).
+  # shellcheck disable=SC2064 # $dir is fixed now; the trap must remove this backup's folder
   trap "rm -rf $(printf %q "$dir"); dc start app >/dev/null 2>&1 || true" EXIT
   # Database and files from one quiet moment: the app (and its file sweep) pauses for the seconds this takes,
   # so no file is deleted or added between the two halves.
@@ -152,7 +153,13 @@ cmd_backup() {
     <(dc exec -T db psql -U openverein -d openverein -Atc 'select distinct sha256 from file' | sort) \
     <(tar -tzf "$dir/files.tar.gz" | sed -n 's#^\./files/[0-9a-f][0-9a-f]/\([0-9a-f]\{64\}\)$#\1#p' | sort))"
   dc start app
-  [ -z "$missing" ] || die "Sicherung unvollständig: $(echo "$missing" | wc -l) Dateien fehlen im Archiv; sie wurde verworfen. Bitte ./ovctl doctor ausführen."
+  if [ -n "$missing" ]; then
+    # Keep it: the database dump is intact and may be the newest one. Only the last incomplete backup stays.
+    rm -rf "$BACKUP_DIR"/openverein-*.unvollstaendig
+    mv -T "$dir" "$final.unvollstaendig"
+    trap - EXIT
+    die "Sicherung unvollständig: $(echo "$missing" | wc -l) Dateien fehlen im Archiv. Sie liegt als $final.unvollstaendig daneben und zählt nicht als Sicherung. Bitte ./ovctl doctor ausführen."
+  fi
   (cd "$dir" && sha256sum db.dump files.tar.gz > SHA256SUMS)
   mv -T "$dir" "$final"
   dir="$final"

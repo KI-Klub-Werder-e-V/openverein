@@ -521,7 +521,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       await db.transaction().execute(async (tx) => {
         const u = await tx
           .updateTable('app_user')
-          .set({ password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, password_changed_at: new Date(), updated_at: new Date() })
+          .set({ password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, password_changed_at: new Date(), failed_logins: 0, locked_until: null, updated_at: new Date() })
+          // Lifts a lock too: whoever has the mail link is the owner, and a stranger's wrong guesses must not keep them out.
           .where('reset_token_hash', '=', sha256(req.body.token))
           .where('reset_expires_at', '>', new Date())
           .where('status', '=', 'active')
@@ -539,8 +540,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/auth/password', { ...limited, schema: { tags: ['auth'], summary: 'Eigenes Passwort ändern (mit dem bisherigen); beendet alle anderen Anmeldungen', body: passwordChangeBody, response: { 200: okBody } } }, async (req) => {
     const actor = requireActor(req);
     requirePerson(actor);
-    const row = await db.selectFrom('app_user').select('password_hash').where('id', '=', actor.id).executeTakeFirstOrThrow();
-    if (!(await verifyPassword(row.password_hash, req.body.currentPassword))) throw invalidPassword('currentPassword', 'Das bisherige Passwort stimmt nicht.');
+    const row = await db.selectFrom('app_user').selectAll().where('id', '=', actor.id).executeTakeFirstOrThrow();
+    if (isLocked(row)) throw stillLocked();
+    if (!(await verifyPassword(row.password_hash, req.body.currentPassword))) {
+      // Counts like a wrong sign-in: a stolen session must not guess the password without limit.
+      const r = await db.transaction().execute(async (tx) => countFailure(tx, await tx.selectFrom('app_user').selectAll().where('id', '=', actor.id).forUpdate().executeTakeFirstOrThrow(), req));
+      if (r === 'locked') throw lockedOut();
+      throw invalidPassword('currentPassword', 'Das bisherige Passwort stimmt nicht.');
+    }
     const pwProblem = passwordProblem(req.body.newPassword);
     if (pwProblem) throw invalidPassword('newPassword', pwProblem);
     const passwordHash = await hashPassword(req.body.newPassword);

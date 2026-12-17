@@ -52,35 +52,6 @@ describe('Geld-Korrekturen', () => {
     expect(reversal.date ?? reversal.entryDate).toBe(addDays(today, 5));
   });
 
-  it('2: wendet den Familienhöchstbetrag je Zeitraum an, nicht je Lauf', async () => {
-    const plan = (await admin.post('/fee-plans', { name: 'Monat', version: { validFrom: '2020-01-01', amountCents: 3000, intervalMonths: 1 } })).body.id;
-    const a = await member('Anna', plan);
-    const b = await member('Ben', plan);
-    const c = await member('Cleo', plan);
-    const hh = (await admin.post('/households', { name: 'Geld', payerPersonId: a.personId, memberIds: [a.id, b.id, c.id] })).body;
-    await admin.post(`/households/${hh.id}/rules`, { validFrom: '2026-01-01', kind: 'cap', capCents: 6000 });
-    const run = await admin.post('/fee-runs', { until: '2026-03-31', issueDate: '2026-01-01' });
-    expect(run.status, JSON.stringify(run.body)).toBe(201);
-    expect(run.body.households[0].discountCents).toBe(3 * 3000);
-    expect(run.body.totals.totalCents).toBe(18000);
-    expect((await admin.post(`/fee-runs/${run.body.id}/post`, {})).status).toBe(200);
-    const inv = await ctx.db.selectFrom('invoice').select('total_cents').where('kind', '=', 'membership').executeTakeFirstOrThrow();
-    expect(inv.total_cents).toBe(18000);
-  });
-
-  it('2: nimmt einen durch eine Pause geteilten Jahreszeitraum als einen Zeitraum', async () => {
-    const plan = (await admin.post('/fee-plans', { name: 'Jahr', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } })).body.id;
-    const a = await member('Anna', plan);
-    const b = await member('Ben', plan);
-    const assignment = (await admin.get(`/members/${b.id}/fees`)).body.assignments[0].id;
-    expect((await admin.post(`/fee-assignments/${assignment}/adjustments`, { kind: 'pause', startsOn: '2026-04-01', endsOn: '2026-06-30', reason: 'Verletzt' })).status).toBe(201);
-    const hh = (await admin.post('/households', { name: 'Geld', payerPersonId: a.personId, memberIds: [a.id, b.id] })).body;
-    await admin.post(`/households/${hh.id}/rules`, { validFrom: '2026-01-01', kind: 'cap', capCents: 15000 });
-    const run = (await admin.post('/fee-runs', { until: '2026-12-31', issueDate: '2026-01-01' })).body;
-    expect(run.members.find((m: { memberId: string }) => m.memberId === b.id).lines.map((l: { amountCents: number }) => l.amountCents)).toEqual([3000, 6000]);
-    expect(run.totals.totalCents).toBe(15000);
-  });
-
   it('6: sperrt einen 0-€-Zeitraum nicht, wenn keine Rechnung entsteht', async () => {
     const plan = (await admin.post('/fee-plans', { name: 'Jahr', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } })).body.id;
     const m = await member('Ehren', plan, { overrideCents: 0, overrideReason: 'Ehrenmitglied' });

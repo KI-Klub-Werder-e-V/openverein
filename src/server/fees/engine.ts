@@ -67,8 +67,6 @@ export interface Line {
   kind: 'fee' | 'admission';
   periodStart: string;
   periodEnd: string;
-  /** start of the whole billing period the line belongs to (pauses and price changes split one period into lines) */
-  billingPeriodStart: string;
   amountCents: number;
   /** price of a full period (for the explanation) */
   fullCents: number;
@@ -192,7 +190,6 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
           kind: 'admission',
           periodStart: start,
           periodEnd: start,
-          billingPeriodStart: start,
           amountCents: first.admissionFeeCents,
           fullCents: first.admissionFeeCents,
           catchUp: false,
@@ -273,7 +270,7 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
           why += ', voller Beitrag (keine anteilige Berechnung)';
         }
         if (a.overrideCents !== null) why += ', individueller Betrag';
-        lines.push(line(a, slot, s, e, amount, base, why + '.', ps));
+        lines.push(line(a, slot, s, e, amount, base, why + '.'));
       }
       cursor = change ?? addDays(pe, 1);
     }
@@ -281,7 +278,7 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
 
   return { lines, skipped };
 
-  function line(a: Assignment, slot: string, s: string, e: string, amount: number, full: number, explanation: string, period = s): Line {
+  function line(a: Assignment, slot: string, s: string, e: string, amount: number, full: number, explanation: string): Line {
     return {
       key: `${a.id}:${s}`,
       assignmentId: a.id,
@@ -290,7 +287,6 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
       kind: 'fee',
       periodStart: s,
       periodEnd: e,
-      billingPeriodStart: period,
       amountCents: amount,
       fullCents: full,
       catchUp: e < input.today,

@@ -78,8 +78,8 @@ export interface PreviewHousehold {
   hash: string;
 }
 
-/** Groups previewed members by household and computes each family discount on the membership fees of each period of the run. */
-export async function previewHouseholds(db: import('../db.ts').Db, organizationId: string, members: { memberId: string; lines: { slot: string; amountCents: number; key: string; periodStart: string; billingPeriodStart?: string }[] }[], date: string, exclude: Set<string> = new Set()): Promise<PreviewHousehold[]> {
+/** Groups previewed members by household and computes each family discount on the membership fees of the run. */
+export async function previewHouseholds(db: import('../db.ts').Db, organizationId: string, members: { memberId: string; lines: { slot: string; amountCents: number; key: string }[] }[], date: string, exclude: Set<string> = new Set()): Promise<PreviewHousehold[]> {
   const ids = members.map((m) => m.memberId);
   if (!ids.length) return [];
   const rows = await db
@@ -104,22 +104,13 @@ export async function previewHouseholds(db: import('../db.ts').Db, organizationI
   for (const [householdId, hm] of byHousehold) {
     const rule = rules.get(householdId);
     const r = rule ? { kind: rule.kind, fromNth: rule.from_nth, percentBp: rule.percent_bp, capCents: rule.cap_cents === null ? null : Number(rule.cap_cents) } : null;
-    // A cap or percentage holds per billing period: a run over three months gets the discount of each month, and the
-    // lines a pause or price change cuts from one period count together.
-    const periodOf = (l: { periodStart: string; billingPeriodStart?: string }) => l.billingPeriodStart ?? l.periodStart;
-    const periods = [...new Set(hm.flatMap((m) => (linesOf.get(m.id) ?? []).map(periodOf)))];
-    const d = { discountCents: 0, label: householdDiscount(r, [], date).label, perMember: {} as Record<string, number> };
-    for (const period of periods) {
-      const inputs = hm.map((m) => ({
-        memberId: m.id,
-        name: nameOf(m),
-        birthDate: m.birth_date,
-        mainCents: (linesOf.get(m.id) ?? []).filter((l) => periodOf(l) === period).reduce((s, l) => s + l.amountCents, 0),
-      }));
-      const p = householdDiscount(r, inputs, date);
-      d.discountCents += p.discountCents;
-      for (const [id, c] of Object.entries(p.perMember)) d.perMember[id] = (d.perMember[id] ?? 0) + c;
-    }
+    const inputs = hm.map((m) => ({
+      memberId: m.id,
+      name: nameOf(m),
+      birthDate: m.birth_date,
+      mainCents: (linesOf.get(m.id) ?? []).reduce((s, l) => s + l.amountCents, 0),
+    }));
+    const d = householdDiscount(r, inputs, date);
     const sorted = [...hm].sort((a, b) => a.membership_number.localeCompare(b.membership_number));
     out.push({
       householdId,
