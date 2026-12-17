@@ -7,8 +7,10 @@ import { requireActor } from '../auth/session.ts';
 import { decrypt } from '../crypto.ts';
 import type { ChangeField } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
+import { lockFees } from '../fees/lock.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { applyScope, loadMemberRow, orgToday } from '../members/query.ts';
+import { endWithMembership } from '../members/termination.ts';
 import { type Actor, isClubAdmin, requirePermission, requireStepUp, restrictedFields, requirePerson } from '../policy.ts';
 import { issueLoginCode } from './portal.ts';
 import { amendMandateIban } from './sepa.ts';
@@ -90,6 +92,8 @@ export const changeRoutes: FastifyPluginAsyncZod = async (app) => {
       let needsNewMandate = false;
       let message = '';
       await db.transaction().execute(async (tx) => {
+        // A resignation ends fee assignments: fee lock first, in the order of the admin resignation and fee runs.
+        if (c.field === 'resignation') await lockFees(tx, actor.organizationId);
         const locked = await tx.selectFrom('change_request').select('status').where('id', '=', c.id).forUpdate().executeTakeFirstOrThrow();
         if (locked.status !== 'pending') throw new Problem(409, 'decided', 'Darüber ist schon entschieden.');
         if (c.field === 'resignation') {
@@ -98,8 +102,10 @@ export const changeRoutes: FastifyPluginAsyncZod = async (app) => {
           if (!['active', 'future'].includes(m.status)) throw new Problem(409, 'invalid-transition', 'Die Mitgliedschaft ist nicht mehr aktiv.');
           if (m.join_date && exit < m.join_date) throw new Problem(400, 'exit-before-join', 'Das Austrittsdatum liegt vor dem Eintritt.');
           await tx.updateTable('member').set({ status: exit < today ? 'former' : 'resigned', notice_date: c.old_value ?? today, exit_date: exit, exit_reason: 'Kündigung über das Mitgliederportal', updated_at: new Date() }).where('id', '=', c.member_id).execute();
-          await tx.updateTable('group_membership').set({ valid_to: exit }).where('member_id', '=', c.member_id).where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>', exit)])).where('valid_from', '<=', exit).execute();
-          await audit(tx, actor.organizationId, actor, { action: 'member.resigned', entityType: 'member', entityId: c.member_id, diff: { exitDate: [null, exit], source: [null, 'portal'] } });
+          // Same consequences as POST /members/:id/resign: all groups and fees end, recorded for an exact withdrawal.
+          const ended = await endWithMembership(tx, actor.organizationId, c.member_id, exit, {});
+          await tx.updateTable('member').set({ termination_ended: JSON.stringify(ended) }).where('id', '=', c.member_id).execute();
+          await audit(tx, actor.organizationId, actor, { action: 'member.resigned', entityType: 'member', entityId: c.member_id, diff: { exitDate: [null, exit], source: [null, 'portal'], endedGroups: ended.groups.length, endedFees: ended.fees.length } });
           message = `der Vorstand hat Deine Kündigung bestätigt. Deine Mitgliedschaft endet am ${formatDate(exit)}.`;
         } else if (c.field === 'iban') {
           const change = JSON.parse(decrypt(c.new_value)) as BankChange;

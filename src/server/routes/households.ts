@@ -11,6 +11,7 @@ import { orgToday } from '../members/query.ts';
 import { lockFees } from '../fees/lock.ts';
 import { ibanActor, requireClubWide, restrictedFields, scopeOf, seesIban, type Actor } from '../policy.ts';
 import { patchOf } from '../../shared/patch.ts';
+import { nameOf } from '../../shared/members.ts';
 
 const tags = ['members'];
 const idParam = z.object({ id: z.uuid() });
@@ -20,7 +21,6 @@ const sameName = (a: string, b: string) => {
   const [x, y] = [words(a), words(b)];
   return x.size > 0 && x.size === y.size && [...x].every((w) => y.has(w));
 };
-const nameOf = (p: { kind: string; first_name: string | null; last_name: string | null; company_name: string | null }) => (p.kind === 'organisation' ? (p.company_name ?? '') : [p.first_name, p.last_name].filter(Boolean).join(' '));
 
 export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;

@@ -7,8 +7,8 @@ test('portal directory: the club switches it on, a member finds the others under
   const h = () => ({ 'idempotency-key': randomUUID() });
   const stamp = Date.now();
   const email = `verzeichnis-${stamp}@example.org`;
-  await page.request.post('/api/v1/members', { headers: h(), data: { firstName: 'Vera', lastName: `Verzeichnis${stamp}`, email, joinDate: '2024-01-01' } });
-  await page.request.post('/api/v1/members', { headers: h(), data: { firstName: 'Otto', lastName: `Nachbar${stamp}`, joinDate: '2024-01-01' } });
+  await page.request.post('/api/v1/members', { headers: h(), data: { firstName: 'Vera', lastName: `Verzeichnis${stamp}`, email, birthDate: '1980-01-01', joinDate: '2024-01-01' } });
+  await page.request.post('/api/v1/members', { headers: h(), data: { firstName: 'Otto', lastName: `Nachbar${stamp}`, birthDate: '1980-01-01', joinDate: '2024-01-01' } });
 
   await page.goto('/einstellungen');
   const directory = page.getByRole('region', { name: 'Mitgliederportal' }).getByRole('checkbox', { name: 'Mitgliederverzeichnis' });

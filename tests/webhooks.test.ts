@@ -46,6 +46,29 @@ describe('webhooks', () => {
     expect(d.error).toContain('privaten Netz');
   });
 
+  it('backs off the rest of a webhook\'s queue after a failed delivery instead of hammering the receiver', async () => {
+    config.webhooksAllowPrivate = true;
+    let hits = 0;
+    const server = createServer((_req, res) => {
+      hits++;
+      res.writeHead(500).end();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
+      const hook = await ctx.db.insertInto('webhook').values({ organization_id: org, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`, topics: ['member'], secret_encrypted: encrypt('s'.repeat(32)), active: true }).returning('id').executeTakeFirstOrThrow();
+      for (let i = 0; i < 3; i++) await ctx.db.insertInto('webhook_delivery').values({ webhook_id: hook.id, organization_id: org, event: 'member.updated', entity_type: 'member', entity_id: null, occurred_at: new Date() }).execute();
+      expect(await processWebhooks(ctx.db)).toBe(1);
+      expect(hits).toBe(1);
+      const rows = await ctx.db.selectFrom('webhook_delivery').select(['status', 'attempts', 'next_attempt_at']).execute();
+      expect(rows.map((r) => r.status)).toEqual(['queued', 'queued', 'queued']);
+      expect(rows.filter((r) => r.attempts === 0)).toHaveLength(2);
+      for (const r of rows) expect(r.next_attempt_at.getTime()).toBeGreaterThan(Date.now() + 30_000);
+    } finally {
+      server.close();
+    }
+  });
+
   it('queues subscribed changes in the same transaction, signs them, retries failures, and is admin-only', async () => {
     config.webhooksAllowPrivate = true;
     const received: { headers: Record<string, string | string[] | undefined>; body: string }[] = [];

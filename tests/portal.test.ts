@@ -35,9 +35,12 @@ const text = async (id: string) => String((await (await fetch(`${MAILPIT}/api/v1
 const post = (url: string, payload: unknown, cookie?: string) => ctx.app.inject({ method: 'POST', url: `/api/v1${url}`, headers: cookie ? { cookie } : {}, payload: payload as object });
 const get = (url: string, cookie: string) => ctx.app.inject({ method: 'GET', url: `/api/v1${url}`, headers: { cookie } });
 
+let signIns = 0;
 /** Signs in through the mailed code and returns the portal cookie. */
 async function signIn(email: string) {
-  await post('/portal/auth/request-code', { email });
+  // Own client address per sign-in: the whole file signs in more often than the per-client limits of the two routes allow.
+  const remoteAddress = `10.9.${signIns >> 8}.${signIns++ & 255}`;
+  await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/auth/request-code', remoteAddress, payload: { email } });
   // The code goes out after the answer (same timing for members and strangers), so wait for it.
   let mail: { ID: string } | undefined;
   for (let i = 0; i < 40 && !mail; i++) {
@@ -45,7 +48,7 @@ async function signIn(email: string) {
     if (!mail) await new Promise((r) => setTimeout(r, 50));
   }
   const code = (await text(mail!.ID)).match(/\b(\d{6})\b/)![1]!;
-  const r = await post('/portal/auth/verify', { email, code });
+  const r = await ctx.app.inject({ method: 'POST', url: '/api/v1/portal/auth/verify', remoteAddress, payload: { email, code } });
   expect(r.statusCode, r.body).toBe(200);
   return String(r.headers['set-cookie']).split(';')[0]!;
 }
@@ -197,6 +200,28 @@ describe('member portal', () => {
     const docs = (await get('/portal/documents', cookie)).json();
     expect(docs.map((d: { name: string }) => d.name)).toEqual(['Satzung.pdf']);
     expect((await get(`/portal/documents/${docs[0].id}`, cookie)).body).toBe('%PDF satzung');
+  });
+
+  it('ends groups and fees on a portal resignation exactly like the admin resignation, so withdrawing restores them', async () => {
+    const m = (await admin.post('/members', { firstName: 'Fritz', lastName: 'Fort', email: 'fritz@example.org', joinDate: '2020-01-01' })).body.id;
+    const fb = (await admin.post('/groups', { name: 'Fußball', shortCode: 'FB' })).body.id;
+    await admin.post('/group-memberships', { memberId: m, groupId: fb, validFrom: '2020-01-01' });
+    const plan = await admin.post('/fee-plans', { name: 'Erwachsene', version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } });
+    await admin.post(`/members/${m}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2020-01-01' });
+    const cookie = await signIn('fritz@example.org');
+    expect((await post('/portal/resignation', { memberId: m }, cookie)).statusCode).toBe(200);
+    const req = (await admin.get('/change-requests')).body.find((c: { field: string }) => c.field === 'resignation');
+    const exit = '2030-12-31';
+    expect((await admin.post(`/change-requests/${req.id}/accept`, { exitDate: exit })).status).toBe(200);
+    const fee = () => ctx.db.selectFrom('fee_assignment').select('valid_to').where('member_id', '=', m).executeTakeFirstOrThrow();
+    const grp = () => ctx.db.selectFrom('group_membership').select('valid_to').where('member_id', '=', m).executeTakeFirstOrThrow();
+    expect((await fee()).valid_to).toBe(exit);
+    expect((await grp()).valid_to).toBe(exit);
+    expect((await ctx.db.selectFrom('member').select('termination_ended').where('id', '=', m).executeTakeFirstOrThrow()).termination_ended).not.toBeNull();
+
+    expect((await admin.post(`/members/${m}/withdraw-resignation`, {})).status).toBe(200);
+    expect((await fee()).valid_to).toBeNull();
+    expect((await grp()).valid_to).toBeNull();
   });
 
   it('members submit expense claims with a receipt; the treasurer approves into an open receipt or rejects', async () => {
@@ -393,7 +418,7 @@ describe('member directory (portal-verzeichnis)', () => {
     .then((m) => ctx.db.insertInto('member_profile').values({ organization_id: m.organization_id, member_id: memberId, type_key: 'profi', ...v }).returning('id').executeTakeFirstOrThrow());
 
   it('is off by default, lists what members share with members, and keeps out the hidden, the departed and denied groups', async () => {
-    const add = async (firstName: string, email?: string) => (await admin.post('/members', { firstName, lastName: 'Klub', ...(email ? { email } : {}), joinDate: '2020-01-01' })).body as { id: string; personId: string };
+    const add = async (firstName: string, email?: string) => (await admin.post('/members', { firstName, lastName: 'Klub', birthDate: '1990-01-01', ...(email ? { email } : {}), joinDate: '2020-01-01' })).body as { id: string; personId: string };
     const anna = await add('Anna', 'anna@example.org');
     const bert = await add('Bert', 'bert@example.org');
     const cora = await add('Cora', 'cora@example.org');
@@ -443,5 +468,27 @@ describe('member directory (portal-verzeichnis)', () => {
     expect((await get('/portal/me', paula)).json().members.map((m: { name: string }) => m.name)).toEqual(['Kim Klub']);
     expect((await get('/portal/me', paula)).json().directory).toBe(false);
     expect((await get('/portal/directory', paula)).statusCode).toBe(403);
+  });
+
+  it('keeps out natural persons without a birth date (they may be children), but not organisations', async () => {
+    await admin.patch('/organization', { portalFeatures: { directory: true } });
+    await admin.post('/members', { firstName: 'Anna', lastName: 'Klub', birthDate: '1990-01-01', email: 'anna@example.org', joinDate: '2020-01-01' });
+    await admin.post('/members', { firstName: 'Ohne', lastName: 'Datum', joinDate: '2020-01-01' });
+    await admin.post('/members', { kind: 'organisation', companyName: 'Firma GmbH', joinDate: '2020-01-01' });
+    const list = (await get('/portal/directory', await sessionFor('anna@example.org'))).json() as { name: string }[];
+    expect(list.map((d) => d.name)).toEqual(['Anna Klub', 'Firma GmbH']);
+  });
+
+  it('refuses agent tokens: other members\' data does not go to an outside AI', async () => {
+    await admin.patch('/organization', { portalFeatures: { directory: true, agents: true } });
+    await admin.post('/members', { firstName: 'Anna', lastName: 'Klub', birthDate: '1990-01-01', email: 'anna@example.org', joinDate: '2020-01-01' });
+    const cookie = await sessionFor('anna@example.org');
+    expect((await get('/portal/directory', cookie)).statusCode).toBe(200);
+    const token = (await post('/portal/tokens', { name: 'Agent', access: 'read', expiresInDays: 30 }, cookie)).json().token as string;
+    const viaToken = (url: string) => ctx.app.inject({ method: 'GET', url: `/api/v1${url}`, headers: { authorization: `Bearer ${token}` } });
+    const r = await viaToken('/portal/directory');
+    expect(r.statusCode).toBe(403);
+    expect(r.json().type).toMatch(/person-required$/);
+    expect((await viaToken('/portal/me')).json().directory).toBe(false);
   });
 });

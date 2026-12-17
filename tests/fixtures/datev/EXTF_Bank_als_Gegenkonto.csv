@@ -1,0 +1,4 @@
+"EXTF";700;21;"Buchungsstapel";13;;;;;;1;1;20260101;4;20260101;20261231
+Umsatz;Soll/Haben-Kennzeichen;WKZ Umsatz;Konto;Gegenkonto;BU-Schlüssel;Belegdatum;Buchungstext
+119,00;H;EUR;4300;1800;3;1501;Kursgebühr, Bank als Gegenkonto
+238,00;S;EUR;6200;1800;9;2001;Hallenmiete mit Vorsteuer, Bank als Gegenkonto

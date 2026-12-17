@@ -84,6 +84,7 @@ OpenVerein läuft danach weiter als Docker-Container. `ovctl` ruft nur `docker c
 Erzwingt der Identitätsanbieter des Vereins (zum Beispiel Rauthy, Keycloak, Authentik) schon Passkey oder MFA, kann eine OIDC-Anmeldung den TOTP-Code ersetzen. Trage dazu in `deploy/.env` ein und starte mit `./ovctl update` neu:
 
 - `OIDC_TRUST_MFA=true` schaltet es ein (Standard: aus).
+- `OIDC_TRUST_MFA_ISSUER` nennt den Issuer Deines Anbieters, genau so, wie er im ID-Token unter `iss` steht (zum Beispiel `https://login.verein.de/auth/v1`). Nur die MFA dieses Anbieters zählt. Ohne den Wert startet der Server mit `OIDC_TRUST_MFA=true` nicht. Grund: Ein Admin des Vereins kann die Anmeldung auf einen eigenen Anbieter umstellen; dessen MFA-Angabe darf den zweiten Faktor anderer Zugänge nicht ersetzen. Meldet sich jemand über einen anderen Issuer an, fragt OpenVerein wie gewohnt TOTP oder Passkey ab. In den Vereinseinstellungen muss dafür derselbe Issuer stehen, keine `/.well-known/openid-configuration`-Adresse. Wechselst Du den Wert, enden beim Neustart alle Sitzungen, die sich auf die MFA des früheren Issuers gestützt haben.
 - `OIDC_MFA_AMR` nennt die Werte im `amr` des ID-Tokens, die als MFA gelten (Standard `mfa`, mehrere durch Komma getrennt). Nur ein genannter Wert zählt, nie eine Kombination: `amr` nennt Methoden, keine Anzahl von Faktoren (RFC 8176), und eine passwortlose Anmeldung per SMS-Code meldet etwa `otp` und `sms`. Nimm einen Wert wie `hwk` nur auf, wenn Dein Anbieter ihn ausschließlich nach MFA setzt. Mit `MULTI_TENANT` lässt sich `OIDC_TRUST_MFA` nicht einschalten.
 - `OIDC_MFA_ACR` nennt optional `acr`-Werte, die als MFA gelten.
 
@@ -162,7 +163,7 @@ Als Betreiber verarbeitest Du die Daten der Vereine in deren Auftrag: Schließe 
    curl -o tsv-musterstadt.zip https://<any-host>/api/v1/operator/tenants/<id>/export.zip -H "X-Operator-Token: $OPERATOR_TOKEN"
    ```
 
-   Das Archiv ist der vollständige Export aus `export-schema.md`, mit allen Dateien (nie zwischengespeichert: `Cache-Control: private, no-store`). Es entsteht im Arbeitsspeicher: Bei Vereinen mit vielen Hundert Megabyte an Dateien sorge für genug Speicher auf dem Server, oder lass den Verein seinen Export selbst herunterladen. Es enthält die Bankdaten der Mitglieder: Bewahre es auf und verschicke es wie alle anderen personenbezogenen Daten.
+   Das Archiv ist der vollständige Export aus `export-schema.md`, mit allen Dateien (nie zwischengespeichert: `Cache-Control: private, no-store`). Es entsteht im Arbeitsspeicher. Deshalb bricht jeder Gesamtexport (auch der, den der Verein selbst herunterlädt) mit „Der Export ist für diese Version zu groß“ ab, wenn die Dateien des Vereins zusammen mehr als `FULL_EXPORT_MAX_MB` Megabyte haben (Standard 500). Für einen größeren Verein setze den Wert in `deploy/.env` höher, sorge für entsprechend Speicher auf dem Server und starte neu. Es enthält die Bankdaten der Mitglieder: Bewahre es auf und verschicke es wie alle anderen personenbezogenen Daten.
 2. Lösche den Verein mit allem, was ihm gehört. Zur Bestätigung gibst Du den Hostnamen des Vereins an:
 
    ```sh

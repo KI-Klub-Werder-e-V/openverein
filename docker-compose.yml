@@ -24,6 +24,8 @@ services:
       SMTP_URL: smtp://mail:1025
       PUBLIC_URL: http://localhost:3300
       COOKIE_SECURE: "false"
+      # The image runs with NODE_ENV=production, which needs a key; this is the development key from src/server/config.ts.
+      DATA_KEY: ${DATA_KEY:-b3BlbnZlcmVpbi1kZXZlbG9wbWVudC1rZXktbm90LXNlY3JldA==}
       DEMO_MODE: ${DEMO_MODE:-false}
       DEMO_RESET_HOURS: ${DEMO_RESET_HOURS:-24}
     ports: ["3300:3300"]

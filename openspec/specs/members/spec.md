@@ -96,7 +96,7 @@ Das System MUSS (SHALL) Admins benutzerdefinierte Felder an Personen oder Mitgli
 - **THEN** wird der Wert der jeweiligen Empfänger:in eingesetzt, sofern die absendende Person dieses Feld sehen darf
 
 ### Requirement: Haushalte mit zahlender Person und Familienrabatt
-Das System MUSS (SHALL) Haushalte abbilden mit Name, einer zahlenden Person, die kein Mitglied sein muss, optional abweichender Rechnungsadresse und einer zeitlich gültigen Rabattregel (keine, Prozentnachlass ab dem 2. oder 3. Mitglied, fester Familienhöchstbetrag je Zeitraum, Kinder frei ab dem n-ten Kind); Haushaltsmitglieder MÜSSEN auf einer Rechnung an die zahlende Person abgerechnet werden, mit einer Position je Mitglied und Beitrag, eingezogen mit deren Mandat; die Vorschau des Beitragslaufs MUSS den Rabatt als eigene Position mit Regelnamen zeigen; vor dem Entfernen der zahlenden Person MUSS eine neue gewählt werden.
+Das System MUSS (SHALL) Haushalte abbilden mit Name, einer zahlenden Person, die kein Mitglied sein muss, optional abweichender Rechnungsadresse und einer zeitlich gültigen Rabattregel (keine, Prozentnachlass ab dem 2. oder 3. Mitglied, fester Familienhöchstbetrag je Beitragslauf, Kinder frei ab dem n-ten Kind); Haushaltsmitglieder MÜSSEN auf einer Rechnung an die zahlende Person abgerechnet werden, mit einer Position je Mitglied und Beitrag, eingezogen mit deren Mandat; die Vorschau des Beitragslaufs MUSS den Rabatt als eigene Position mit Regelnamen zeigen; vor dem Entfernen der zahlenden Person MUSS eine neue gewählt werden.
 
 #### Scenario: Eine Rechnung pro Haushalt
 - **WHEN** ein Beitragslauf einen Haushalt mit drei Mitgliedern abrechnet

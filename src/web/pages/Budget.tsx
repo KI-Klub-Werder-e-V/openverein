@@ -8,9 +8,9 @@ import { todayLocal } from '../lib/hooks.ts';
 import { euroInput, parseEuro } from '../lib/money.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import { LedgerLayout, useFiscalMonth } from './Ledger.tsx';
+import { euro } from '../../shared/fees.ts';
 
 interface Row { accountId: string; number: string; name: string; kind: 'income' | 'expense'; plannedCents: number | null; actualCents: number }
-const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 
 /** Budget per income/expense account and fiscal year against the books, with the variance. */
 export function Budget({ me }: { me: Me }) {
