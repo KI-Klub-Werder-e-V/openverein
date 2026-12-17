@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Keine Verbindung</title>
+    <!-- Inline: Android shows this page in place of the club's server and then serves it no further files (fonts fall back). -->
+    <style>@import './style.css';</style>
+  </head>
+  <body>
+    <header>
+      <svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" fill="none" stroke-width="2.5" aria-hidden="true">
+        <g stroke="var(--rail-ink)" stroke-opacity="0.16"><path d="M250 -20V140" /><circle cx="250" cy="60" r="44" /></g>
+        <path d="M400 -30A90 90 0 0 0 400 150" stroke="var(--court-orange)" stroke-opacity="0.55" />
+        <path d="M-20 104H420" stroke="var(--court-gruen)" stroke-opacity="0.5" />
+      </svg>
+      <strong>OpenVerein</strong>
+    </header>
+    <main>
+      <h1>Keine Verbindung</h1>
+      <p>Der Server Deines Vereins antwortet gerade nicht. Prüfe Deine Internetverbindung und versuch es noch einmal.</p>
+      <a class="button primary" href="openverein://neu-laden">Noch einmal versuchen</a>
+      <a class="button" href="openverein://wechseln">Anderen Verein wählen</a>
+    </main>
+  </body>
+</html>

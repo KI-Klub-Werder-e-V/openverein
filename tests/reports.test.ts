@@ -84,6 +84,25 @@ describe('census (Bestandserhebung)', () => {
 });
 
 describe('honours (Ehrungen)', () => {
+  it('combines anniversary years with the calendar year and filters only anniversaries', async () => {
+    const members = [];
+    for (const years of [10, 25, 50, 75]) {
+      const { body } = await admin.post('/members', { lastName: `Jubiläum ${years}`, birthDate: '1977-05-01', joinDate: `${2027 - years}-05-01` });
+      members.push(body);
+    }
+    await admin.post(`/members/${members[0].id}/honours`, { title: 'Ehrennadel', awardedOn: '2027-06-01' });
+    const all = await admin.get('/reports/honours?year=2027');
+    expect(all.body.anniversaries.map((h: { years: number }) => h.years)).toEqual([10, 25, 50, 75]);
+    const filtered = await admin.get('/reports/honours?year=2027&anniversaryYears=75,25,50,25');
+    expect(filtered.status).toBe(200);
+    expect(filtered.body).toEqual({ ...all.body, anniversaries: all.body.anniversaries.slice(1) });
+    expect((await admin.get('/reports/honours?year=2026&anniversaryYears=25,50,75')).body.anniversaries).toEqual([]);
+    for (const invalid of ['15.5', '12', '105', '25,,75', '']) {
+      expect((await admin.get(`/reports/honours?year=2027&anniversaryYears=${invalid}`)).status).toBe(400);
+    }
+    expect((await admin.get('/reports/honours?year=2027&anniversaryYears=25&anniversaryYears=50')).status).toBe(400);
+  });
+
   it('lists membership anniversaries every 5 years from 10 and round birthdays, hiding birthdays without the right', async () => {
     await admin.post('/members', { lastName: 'Treu', birthDate: '1952-02-29', joinDate: '2002-05-01' });
     await admin.post('/members', { lastName: 'Neu', birthDate: '1990-06-01', joinDate: '2024-01-01' });

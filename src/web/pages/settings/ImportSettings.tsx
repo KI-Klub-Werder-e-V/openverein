@@ -400,6 +400,7 @@ const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency
 /** M11 acceptance: Campai's control sums next to OpenVerein's, printable with signature lines. Writes nothing. */
 function CampaiReport({ me }: { me: Me }) {
   const [files, setFiles] = useState<Partial<Record<(typeof REPORT_FILES)[number][0], { fileName: string; content: string }>>>({});
+  const [reading, setReading] = useState(0);
   const [result, setResult] = useState<{ today: string; files: string[]; lines: ReportLine[] }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -429,20 +430,30 @@ function CampaiReport({ me }: { me: Me }) {
             <div className="field" key={key}>
               <label htmlFor={`rep-${key}`}>{label}</label>
               <input id={`rep-${key}`} type="file" accept=".csv,.xlsx,text/csv" className="input" onChange={async (e) => {
-                const f = e.target.files?.[0];
+                const input = e.currentTarget;
+                const f = input.files?.[0];
                 setResult(undefined);
+                setError(undefined);
+                // Die bisherige Datei gilt ab jetzt nicht mehr, auch wenn sich die neue nicht lesen lässt.
+                setFiles((prev) => ({ ...prev, [key]: undefined }));
+                if (!f) return;
+                setReading((n) => n + 1);
                 try {
-                  const next = { ...files };
-                  if (f) next[key] = { fileName: f.name, content: await readImportFile(f) };
-                  else delete next[key];
-                  setFiles(next);
-                } catch (err) { setError((err as Error).message); }
+                  const content = await readImportFile(f);
+                  // Vom aktuellen Stand aus: Eine große XLSX ist oft später gelesen als die kleine CSV daneben.
+                  // Steht inzwischen eine andere Datei im Feld, zählt diese hier nicht mehr.
+                  if (input.files?.[0] === f) setFiles((prev) => ({ ...prev, [key]: { fileName: f.name, content } }));
+                } catch (err) {
+                  if (input.files?.[0] !== f) return;
+                  input.value = ''; // sonst stünde der Name einer Datei im Formular, die im Bericht fehlt
+                  setError((err as Error).message);
+                } finally { setReading((n) => n - 1); }
               }} />
             </div>
           ))}
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}>
-          <button className="btn btn-primary" disabled={busy || !Object.keys(files).length} aria-busy={busy} onClick={() => void build()}>Bericht erstellen</button>
+          <button className="btn btn-primary" disabled={busy || reading > 0 || !Object.values(files).some(Boolean)} aria-busy={busy || reading > 0} onClick={() => void build()}>Bericht erstellen</button>
         </div>
       </div>
       {result && (

@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { blindIndex, encrypt } from '../src/server/crypto.ts';
+import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -111,5 +112,168 @@ describe('households', () => {
     const clerk = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Mitgliederpflege') });
     expect((await clerk.del(`/households/${hh.id}`)).status).toBe(403);
     expect((await admin.del(`/households/${hh.id}`)).status).toBe(204);
+  });
+});
+
+describe('household suggestions', () => {
+  const IBAN = 'DE02120300000000202051';
+  const OTHER = 'DE75512108001245126199';
+
+  /** Member with a direct-debit mandate on the given account. */
+  async function withMandate(firstName: string, iban: string, holder: string) {
+    const m = (await admin.post('/members', { firstName, lastName: 'Konto', street: 'Weg 1', postalCode: '12345', city: 'Musterstadt', joinDate: '2026-01-01' })).body;
+    await admin.patch(`/members/${m.id}/payment-method`, { paymentMethod: 'direct_debit' });
+    const r = await admin.post(`/members/${m.id}/mandates`, { signedOn: '2026-01-15', accountHolder: holder, iban });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    return m;
+  }
+
+  it('groups members paying from one account, names the holder, and shows only the last four digits', async () => {
+    const mum = await withMandate('Mara', IBAN, 'Mara Konto');
+    const kid1 = await withMandate('Kim', IBAN, 'Mara Konto');
+    const kid2 = await withMandate('Kai', IBAN, 'Mara Konto');
+    await withMandate('Solo', OTHER, 'Solo Konto');
+
+    const list = (await admin.get('/households/suggestions')).body;
+    expect(list).toHaveLength(1);
+    const [s] = list;
+    expect(s.memberIds.sort()).toEqual([mum.id, kid1.id, kid2.id].sort());
+    expect(s.accountHolder).toBe('Mara Konto');
+    expect(s.ibanLast4).toBe('2051');
+    expect(s.household).toBeNull();
+    // The full IBAN has no business in a suggestion list.
+    expect(JSON.stringify(s)).not.toContain(IBAN);
+    expect(s.members.filter((m: { isAccountHolder: boolean }) => m.isAccountHolder).map((m: { memberId: string }) => m.memberId)).toEqual([mum.id]);
+  });
+
+  it('matches the holder whichever way round the name was typed', async () => {
+    const a = await withMandate('Max', IBAN, 'Mustermann, Max');
+    await withMandate('Moritz', IBAN, 'Mustermann, Max');
+    const [s] = (await admin.get('/households/suggestions')).body;
+    // The member is called "Max Mustermann", the holder was typed "Mustermann, Max".
+    await admin.patch(`/members/${a.id}`, { lastName: 'Mustermann' });
+    const after = (await admin.get('/households/suggestions')).body[0];
+    expect(s.members.every((m: { isAccountHolder: boolean }) => !m.isAccountHolder)).toBe(true);
+    expect(after.members.filter((m: { isAccountHolder: boolean }) => m.isAccountHolder)).toHaveLength(1);
+  });
+
+  it('points at the household the account already has, instead of a second one beside it', async () => {
+    const mum = await withMandate('Mara', IBAN, 'Mara Konto');
+    const kid = await withMandate('Kim', IBAN, 'Mara Konto');
+    const hh = await admin.post('/households', { name: 'Familie Konto', payerPersonId: mum.personId, memberIds: [mum.id] });
+    expect(hh.status, JSON.stringify(hh.body)).toBe(201);
+    const [s] = (await admin.get('/households/suggestions')).body;
+    expect(s.household).toMatchObject({ id: hh.body.id, name: 'Familie Konto', memberIds: [mum.id] });
+    // Nachzutragen ist nur Kim; Mara steht zur Begründung dabei.
+    expect(s.members.filter((m: { inHousehold: boolean }) => !m.inHousehold).map((m: { memberId: string }) => m.memberId)).toEqual([kid.id]);
+    expect(s.memberIds.sort()).toEqual([mum.id, kid.id].sort());
+  });
+
+  it('stays quiet when everyone on the account is already in that household', async () => {
+    const mum = await withMandate('Mara', IBAN, 'Mara Konto');
+    const kid = await withMandate('Kim', IBAN, 'Mara Konto');
+    expect((await admin.post('/households', { name: 'Familie Konto', payerPersonId: mum.personId, memberIds: [mum.id, kid.id] })).status).toBe(201);
+    expect((await admin.get('/households/suggestions')).body).toEqual([]);
+  });
+
+  it('stays quiet when the account leads into two different households', async () => {
+    const a = await withMandate('Mara', IBAN, 'Mara Konto');
+    const b = await withMandate('Kim', IBAN, 'Mara Konto');
+    await withMandate('Kai', IBAN, 'Mara Konto');
+    expect((await admin.post('/households', { name: 'Haushalt A', payerPersonId: a.personId, memberIds: [a.id] })).status).toBe(201);
+    expect((await admin.post('/households', { name: 'Haushalt B', payerPersonId: b.personId, memberIds: [b.id] })).status).toBe(201);
+    // Wohin Kai gehört, ist nicht zu entscheiden: lieber schweigen als raten.
+    expect((await admin.get('/households/suggestions')).body).toEqual([]);
+  });
+
+  it('forgets a dismissed group, but suggests it again once another sibling joins', async () => {
+    const a = await withMandate('Mara', IBAN, 'Mara Konto');
+    const b = await withMandate('Kim', IBAN, 'Mara Konto');
+    expect((await admin.post('/households/suggestions/dismiss', { memberIds: [b.id, a.id] })).status).toBe(204);
+    expect((await admin.get('/households/suggestions')).body).toEqual([]);
+    // A third mandate on the same account is a different group, so the question is asked afresh.
+    await withMandate('Kai', IBAN, 'Mara Konto');
+    expect((await admin.get('/households/suggestions')).body).toHaveLength(1);
+  });
+
+  it('picks the holder who is in the group, not whoever sorts first', async () => {
+    // Two mandates on one account, the holder typed differently on each.
+    // Mara first: her id sorts first, so „whoever comes first“ would pick her own abbreviated spelling.
+    const mum = await withMandate('Mara', IBAN, 'M. Konto');
+    await withMandate('Kim', IBAN, 'Mara Konto');
+    const [s] = (await admin.get('/households/suggestions')).body;
+    expect(s.memberIds).toHaveLength(2);
+    // Mara is a member of the group, so her spelling wins — whichever id happens to sort first.
+    expect(s.accountHolder).toBe('Mara Konto');
+    expect(s.members.filter((m: { isAccountHolder: boolean }) => m.isAccountHolder).map((m: { memberId: string }) => m.memberId)).toEqual([mum.id]);
+  });
+
+  it('keeps clubs apart: the same account in another club does not join the group', async () => {
+    const mum = await withMandate('Mara', IBAN, 'Mara Konto');
+    const kid = await withMandate('Kim', IBAN, 'Mara Konto');
+    // A second club on the very same account, written directly (the test instance runs single-tenant).
+    const org = await ctx.db.insertInto('organization').values({ name: 'Anderer Verein' } as never).returning('id').executeTakeFirstOrThrow();
+    for (const nr of ['1', '2']) {
+      const person = await ctx.db.insertInto('person').values({ organization_id: org.id, first_name: 'Fremd', last_name: `Konto${nr}` } as never).returning('id').executeTakeFirstOrThrow();
+      await ctx.db.insertInto('member').values({ organization_id: org.id, person_id: person.id, membership_number: nr, status: 'active', join_date: '2024-01-01' }).execute();
+      await ctx.db.insertInto('sepa_mandate').values({ organization_id: org.id, person_id: person.id, reference: `FREMD-${nr}`, signed_on: '2024-02-01', account_holder: 'Mara Konto', iban_encrypted: encrypt(IBAN), iban_hash: blindIndex(IBAN), iban_last4: IBAN.slice(-4), status: 'active' } as never).execute();
+    }
+    const list = (await admin.get('/households/suggestions')).body;
+    expect(list).toHaveLength(1);
+    expect(list[0].memberIds.sort()).toEqual([mum.id, kid.id].sort());
+  });
+
+  /**
+   * A user with the given roles, each either club-wide or scoped to a group, with a second factor set up:
+   * without one nobody sees an IBAN at all (#164), and every test here would pass for the wrong reason.
+   */
+  async function userWith(label: string, roles: { permissions: Record<string, string>; restrictedFields?: string[]; scopeGroupIds?: string[] | null }[]) {
+    const keys = Object.keys(((await admin.get('/roles')).body as { permissions: Record<string, string> }[])[0]!.permissions);
+    const none = Object.fromEntries(keys.map((k) => [k, 'none']));
+    const grants = [];
+    for (const [i, r] of roles.entries()) {
+      const role = await admin.post('/roles', { name: `${label} ${i + 1}`, permissions: { ...none, ...r.permissions }, restrictedFields: r.restrictedFields ?? [] });
+      expect(role.status, JSON.stringify(role.body)).toBe(201);
+      grants.push({ roleId: role.body.id, scopeGroupIds: r.scopeGroupIds ?? null });
+    }
+    const invited = await admin.post('/users', { name: label, email: `${label.replace(/\W+/g, '-').toLowerCase()}@example.org`, grants });
+    expect(invited.status, JSON.stringify(invited.body)).toBe(201);
+    const accepted = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token: invited.body.inviteToken, password: 'ein-sehr-langes-passwort' } });
+    const cookie = `ov_session=${accepted.cookies.find((c) => c.name === 'ov_session')!.value}`;
+    await enrollTotp(ctx.app, cookie);
+    return client(ctx.app, { cookie });
+  }
+
+  it('refuses the search to a role that may not see the IBAN', async () => {
+    await withMandate('Mara', IBAN, 'Mara Konto');
+    await withMandate('Kim', IBAN, 'Mara Konto');
+    const user = await userWith('Ohne IBAN', [{ permissions: { members: 'read', sepa: 'read' }, restrictedFields: ['iban'] }]);
+    const r = await user.get('/households/suggestions');
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(r.body)).toContain('IBAN');
+  });
+
+  it('refuses the search without SEPA rights: the hits are bank data', async () => {
+    await withMandate('Mara', IBAN, 'Mara Konto');
+    await withMandate('Kim', IBAN, 'Mara Konto');
+    const user = await userWith('Ohne SEPA', [{ permissions: { members: 'write' } }]);
+    expect((await user.get('/households/suggestions')).status).toBe(403);
+    // Wegräumen darf sie auch nicht, wer sie nicht sieht.
+    expect((await user.post('/households/suggestions/dismiss', { memberIds: [crypto.randomUUID(), crypto.randomUUID()] })).status).toBe(403);
+  });
+
+  it('refuses the search when only a group-scoped role opens the IBAN', async () => {
+    const group = (await admin.post('/groups', { name: 'Turnen', shortCode: 'TU', kind: 'division', color: 'gruen' })).body.id;
+    await withMandate('Mara', IBAN, 'Mara Konto');
+    await withMandate('Kim', IBAN, 'Mara Konto');
+    // Vereinsweit mit gesperrter IBAN, dazu eine Abteilungsrolle ohne Sperre: zusammengefasst ergäbe das
+    // „IBAN nicht gesperrt“ — die Vorschläge gelten aber für den ganzen Verein.
+    const user = await userWith('Gemischt', [
+      { permissions: { members: 'read', sepa: 'read' }, restrictedFields: ['iban'] },
+      { permissions: { members: 'read', sepa: 'read' }, scopeGroupIds: [group] },
+    ]);
+    const r = await user.get('/households/suggestions');
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(r.body)).toContain('IBAN');
   });
 });

@@ -608,6 +608,21 @@ Wer keinen zweiten Faktor eingerichtet hat, kann diese Aktionen gar nicht ausfü
 
 Hat Euer Verein Konten bei Google Workspace, Microsoft oder Nextcloud, können sich Zugänge damit anmelden. Admins richten das unter **Einstellungen → Sicherheit → „Anmeldung über das Vereins-Konto“** ein: „Issuer“, „Client-ID“, „Client-Secret“, „Bezeichnung auf der Anmeldeseite“, Haken bei „Eingeschaltet“, dann „Speichern“. Die angezeigte Weiterleitungsadresse trägst Du beim Anbieter ein. Neue Zugänge entstehen so nicht. Nur eingeladene Personen melden sich an.
 
+### 10.10 Das Änderungsprotokoll
+
+**Einstellungen → „Protokoll“**: Wer hat wann was geändert. Einträge lassen sich **nicht ändern und nicht löschen**, auch nicht von Admins.
+
+Die Tabelle zeigt „Zeit“, „Wer“, „Was“ und „Details“ (die geänderten Felder mit altem und neuem Wert, soweit sie sich kurz darstellen lassen). Oben rechts filterst Du nach Bereich: „Alles“, „Mitglieder“, „Gruppen“, „Anmeldungen“, „Zugänge“, „Rollen“, „API-Schlüssel“. Es werden 50 Einträge geladen, weitere mit „Ältere laden“.
+
+Gut zu wissen:
+
+- Dafür braucht es das Recht **„Protokoll“**. Die Rolle, die es hat, sieht das Protokoll des ganzen Vereins.
+- Hat eine KI oder ein Skript etwas geändert, steht hinter dem Namen „(Agent: …)“ (siehe [Kapitel 6](06-ki-api-und-automatisierung.md)).
+- Führungszeugnis-Ereignisse erscheinen nur für Zugänge, die „Führungszeugnisse“ für den ganzen Verein lesen dürfen.
+- Inhalte werden nicht mitgeschrieben: keine Notizen zu Führungszeugnissen, keine Dateiinhalte, keine Passwörter.
+- Buchungen stehen zusätzlich im Journal, mit Namen in der Buchung ([Kapitel 5](05-buchhaltung-und-spenden.md), 5.5).
+- Einzeln herunterladen lässt sich das Protokoll in der Oberfläche nicht. Der Gesamtexport **enthält es vollständig** (`data/audit_event.csv` und `.jsonl`); denk daran, bevor Du ihn weitergibst. Über die API geht es auch (`/api/v1/audit-events`). Die Einträge zu **einer Person** stehen in deren Datenblatt nach Art. 15 DSGVO ([Kapitel 2](02-mitglieder-und-vereinsleben.md), 9.2).
+
 ---
 
 ## 11. Für KI-Assistenten und Skripte
