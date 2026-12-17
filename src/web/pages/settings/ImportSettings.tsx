@@ -443,7 +443,11 @@ function CampaiReport({ me }: { me: Me }) {
                   // Vom aktuellen Stand aus: Eine große XLSX ist oft später gelesen als die kleine CSV daneben.
                   // Steht inzwischen eine andere Datei im Feld, zählt diese hier nicht mehr.
                   if (input.files?.[0] === f) setFiles((prev) => ({ ...prev, [key]: { fileName: f.name, content } }));
-                } catch (err) { if (input.files?.[0] === f) setError((err as Error).message); } finally { setReading((n) => n - 1); }
+                } catch (err) {
+                  if (input.files?.[0] !== f) return;
+                  input.value = ''; // sonst stünde der Name einer Datei im Formular, die im Bericht fehlt
+                  setError((err as Error).message);
+                } finally { setReading((n) => n - 1); }
               }} />
             </div>
           ))}
