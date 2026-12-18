@@ -14,23 +14,23 @@ const ROUTES = [
 
 /** Serious and critical WCAG 2.2 A/AA findings on the page as it is now. */
 async function audit(page: Page, route: string) {
-  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  const builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']);
+  // The mail preview is deliberately an opaque sandboxed iframe. axe's recursive frame transport can stall on it;
+  // legacy mode still checks the communication page and keeps axe's built-in same-origin frame handling.
+  if (route === '/kommunikation') builder.setLegacyMode();
+  const { violations } = await builder.analyze();
   return violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${route} ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
 }
 
-for (const colorScheme of ['light', 'dark'] as const) test(`accessibility: no serious or critical axe findings on any admin route (${colorScheme})`, async ({ page }) => {
-  test.setTimeout(180_000);
-  await page.emulateMedia({ colorScheme });
-  await signIn(page);
-  const found: string[] = [];
-  for (const route of ROUTES) {
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const route of ROUTES) test(`accessibility: no serious or critical axe findings on ${route} (${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await signIn(page);
     await page.goto(route);
-    await page.waitForLoadState('networkidle');
     await expect(page.locator('main h1, main h2').first()).toBeVisible();
-    found.push(...(await audit(page, route)));
-  }
-  expect(found).toEqual([]);
-});
+    expect(await audit(page, route)).toEqual([]);
+  });
+}
 
 for (const colorScheme of ['light', 'dark'] as const) test(`accessibility: sign-in page, portal sign-in and an open member sheet (${colorScheme})`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
