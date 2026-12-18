@@ -349,4 +349,16 @@ describe('confirmation letter for the certificate', () => {
     expect(r.body).toMatchObject({ sent: 0, toPrint: [expect.objectContaining({ reason: 'außerhalb Deines Bereichs für Kommunikation' })] });
   });
 
+  it('refuses a letter without an activity for someone no group asks for, instead of inventing one', async () => {
+    const { admin } = await club();
+    const plain = (await admin.post('/members', { lastName: 'Ohnegruppe', firstName: 'Mira', joinDate: '2020-01-01', birthDate: '1990-04-17', street: 'Seeweg 3', postalCode: '14542', city: 'Werder' })).body as { id: string };
+    const batch = await admin.post('/police-checks/letters.pdf', { memberIds: [plain.id], taetigkeit: '' });
+    expect(batch.status).toBe(400);
+    expect(batch.body).toMatchObject({ type: expect.stringContaining('activity-missing') });
+    const sent = await admin.post('/police-checks/letters/send', { memberIds: [plain.id], taetigkeit: '' });
+    expect(sent.status).toBe(400);
+    const typed = await admin.post('/police-checks/letters.pdf', { memberIds: [plain.id], taetigkeit: 'Kassenprüfung' });
+    expect(typed.status).toBe(200);
+  });
+
 });

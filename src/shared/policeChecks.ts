@@ -118,9 +118,16 @@ export const policeCheckSettingsInput = z.object({
   letterSignature: z.boolean().optional(),
 });
 
-/** Suggestion for the activity, so the board rarely has to type it: the groups that ask for a certificate. */
+/**
+ * Suggestion for the activity, so the board rarely has to type it: the groups that ask for a certificate.
+ * Empty when no group asks: then nothing may be invented, the wording has to come from the person writing.
+ */
 export const activityOf = (requiredBy: string[]) =>
-  requiredBy.length ? `Mitarbeit in der Gruppe ${requiredBy.join(', ')}` : 'ehrenamtliche Mitarbeit in der Kinder- und Jugendarbeit';
+  requiredBy.length ? `Mitarbeit in der Gruppe ${requiredBy.join(', ')}` : '';
+
+/** The people for whom a letter would name an activity nobody gave: no group asks for them and no wording is set. */
+export const missingActivity = (people: { name: string; requiredBy: string[] }[], taetigkeit: string) =>
+  taetigkeit.trim() ? [] : people.filter((p) => p.requiredBy.length === 0).map((p) => p.name);
 
 /** The letter is written from the person, the club and this: nothing about it is stored. */
 export const letterInput = z.object({

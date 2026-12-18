@@ -174,10 +174,13 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
     const f = d.recipient_filter as { taetigkeit?: string; signature?: boolean } | null;
     const [person] = d.member_id ? await letterPeople(db, d.organization_id, [d.member_id]) : [];
     if (!person) return done({ status: 'skipped', error: 'Mitglied nicht mehr vorhanden' });
+    // Without a wording and without a group that asks, there is no activity to write: the mail is not sent with an invented one.
+    const activity = f?.taetigkeit?.trim() || activityOf(person.requiredBy);
+    if (!activity) return done({ status: 'skipped', error: 'Keine Tätigkeit angegeben' });
     const org = await letterOrg(db, d.organization_id, f?.signature !== false);
     attachments.push({
       filename: 'Bestaetigung-Fuehrungszeugnis.pdf',
-      content: await renderLetter(org, person, f?.taetigkeit?.trim() || activityOf(person.requiredBy)),
+      content: await renderLetter(org, person, activity),
       contentType: 'application/pdf',
     });
   }

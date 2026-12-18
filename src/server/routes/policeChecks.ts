@@ -2,7 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { addMonthsKeepDay } from '../../shared/dates.ts';
-import { activityOf, CHECK_STATUSES, LETTER_TEMPLATE, letterInput, memberPoliceChecks, policeCheck, policeCheckInput, policeCheckRow, policeCheckSettings, policeCheckSettingsInput } from '../../shared/policeChecks.ts';
+import { activityOf, CHECK_STATUSES, LETTER_TEMPLATE, letterInput, memberPoliceChecks, missingActivity, policeCheck, policeCheckInput, policeCheckRow, policeCheckSettings, policeCheckSettingsInput } from '../../shared/policeChecks.ts';
 import { audit } from '../audit.ts';
 import type { Db } from '../db.ts';
 import { emailHash } from '../mail/worker.ts';
@@ -126,6 +126,12 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
    * The log says that letters were written and how many, never for whom: everywhere else in this module the
    * audit trail avoids naming a person, so that reading it does not reveal who was asked for a certificate.
    */
+  /** No letter names an activity that nobody gave: without a group that asks, the wording has to be typed. */
+  const rejectMissingActivity = (people: { name: string; requiredBy: string[] }[], taetigkeit: string) => {
+    const missing = missingActivity(people, taetigkeit);
+    if (missing.length) throw new Problem(400, 'activity-missing', `Für ${missing.join(', ')} fehlt die Tätigkeit.`, 'Keine Gruppe verlangt hier ein Führungszeugnis. Schreib die Tätigkeit ins Feld „Tätigkeit“.');
+  };
+
   const logLetters = (actor: Actor, count: number, conn: Db = db) =>
     audit(conn, actor.organizationId, actor, { action: 'police_check.letters_printed', entityType: 'organization', entityId: actor.organizationId, diff: { anzahl: [null, count] } });
 
@@ -150,6 +156,7 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
     for (const id of new Set(req.body.memberIds)) await memberFor(actor, id, 'write'); // scope check per member
     const [org, people] = await Promise.all([letterOrg(db, actor.organizationId, req.body.signature), letterPeople(db, actor.organizationId, [...new Set(req.body.memberIds)])]);
     if (!people.length) throw notFound('Mitglied');
+    rejectMissingActivity(people, req.body.taetigkeit);
     const letters = [];
     for (const p of people) letters.push({ pdf: await renderLetter(org, p, req.body.taetigkeit || activityOf(p.requiredBy)), postalCode: p.postalCode ?? '', sortKey: p.name });
     const merged = await mergeLetters(letters);
@@ -176,6 +183,7 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
       await sql`select pg_advisory_xact_lock(hashtext(${`police-check-letters:${actor.organizationId}`}))`.execute(tx);
       const people = await letterPeople(tx, actor.organizationId, ids);
       if (!people.length) throw notFound('Mitglied');
+      rejectMissingActivity(people, req.body.taetigkeit);
       // Writing to someone is a second thing from handling their certificate: a youth officer may well look
       // after the whole club's police checks and still only be allowed to mail her own groups.
       const today = await orgToday(tx, actor.organizationId);
