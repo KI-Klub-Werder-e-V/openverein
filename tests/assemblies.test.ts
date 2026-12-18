@@ -54,6 +54,19 @@ describe('general assembly', () => {
     expect((await trainer.post('/assemblies', input)).status).toBe(403);
   });
 
+  it('keeps the eligible count of a closed assembly when the membership changes later', async () => {
+    await admin.post('/members', { firstName: 'Anna', lastName: 'Anwesend', joinDate: '2020-01-01' });
+    const input = { title: 'Mitgliederversammlung', heldOn: addDays(today(), 30), startsAt: '19:30', place: 'Vereinsheim', noticeDays: 14, items: [] };
+    const created = (await admin.post('/assemblies', input)).body;
+    expect(created.eligible).toBe(1);
+    await admin.post(`/assemblies/${created.id}/close`, { chair: 'Erika Mustermann', minutesBy: 'Max Muster' });
+    // A member who joins before the day would count now, but not in the closed minutes.
+    await admin.post('/members', { lastName: 'Nachzuegler', joinDate: '2020-06-01' });
+    expect((await admin.get(`/assemblies/${created.id}`)).body.eligible).toBe(1);
+    const pdf = await ctx.app.inject({ url: `/api/v1/assemblies/${created.id}/minutes.pdf`, headers: { cookie } });
+    expect(pdf.statusCode).toBe(200);
+  });
+
   it('invites a board meeting to its group only and counts that group', async () => {
     const board = (await admin.post('/groups', { name: 'Vorstand', shortCode: 'VS', kind: 'board' })).body.id;
     await admin.post('/members', { firstName: 'Vera', lastName: 'Vorsitz', email: 'vera@example.org', joinDate: '2020-01-01', groupIds: [board] });

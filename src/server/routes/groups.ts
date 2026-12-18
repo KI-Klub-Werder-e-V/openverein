@@ -245,8 +245,10 @@ export const groupRoutes: FastifyPluginAsyncZod = async (app) => {
     if (validTo && validTo < validFrom) throw new Problem(400, 'validation', 'Das Ende liegt vor dem Beginn.', undefined, { errors: [{ field: 'validTo', message: 'Liegt vor dem Beginn.' }] });
     const m = await db.transaction().execute(async (tx) => {
       const m = await tx.updateTable('group_membership').set({ valid_from: validFrom, valid_to: validTo }).where('id', '=', before.id).returningAll().executeTakeFirstOrThrow();
-      // Ein geänderter Beginn ist eine Korrektur des Zeitraums; sonst bleibt es beim Beenden wie bisher.
-      const action = req.body.validFrom !== undefined && req.body.validFrom !== before.valid_from ? 'member.group_changed' : 'member.group_ended';
+      // „Beendet“ nur, wenn ein Ende neu gesetzt wird. Alles andere (Beginn ändern, Ende verschieben, Ende
+      // entfernen und die Zugehörigkeit wieder öffnen) ist eine Korrektur des Zeitraums.
+      const endedNow = validTo !== null && before.valid_to === null;
+      const action = endedNow ? 'member.group_ended' : 'member.group_changed';
       await audit(tx, actor.organizationId, actor, { action, entityType: 'member', entityId: m.member_id, diff: { groupId: [m.group_id, m.group_id], validFrom: [before.valid_from, m.valid_from], validTo: [before.valid_to, m.valid_to] } });
       return m;
     });
