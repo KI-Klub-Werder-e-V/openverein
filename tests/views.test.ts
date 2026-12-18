@@ -118,4 +118,97 @@ describe('member facets and saved views', () => {
     expect(restricted.status).toBe(200);
     expect(restricted.body.anniversaries.map((h: { memberId: string }) => h.memberId)).toEqual([inScope.body.id]);
   });
+
+  it('updates only the owner’s filters and preserves the view and its role sharing', async () => {
+    const roles = (await admin.get('/roles')).body as { id: string; name: string }[];
+    const trainerRole = roles.find((r) => r.name === 'Trainer:in')!;
+    const saved = await admin.post('/member-views?scope=honours', { name: 'Ehrungen', params: 'jubilaeen=25', sharedRoleId: trainerRole.id });
+    expect(saved.status).toBe(201);
+    const path = `/member-views/${saved.body.id}`;
+    const honoursPath = `${path}?scope=honours`;
+    const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Trainer:in') });
+    expect((await trainer.patch(honoursPath, { params: 'jubilaeen=50' })).status).toBe(404);
+    const own = await trainer.post('/member-views', { name: 'Traineransicht', params: 'alter_bis=18' });
+    expect(own.status).toBe(201);
+    expect((await admin.patch(`/member-views/${own.body.id}`, { params: 'alter_bis=20' })).status).toBe(404);
+    expect((await admin.patch(path, { params: 'jubilaeen=50' })).status).toBe(404);
+    expect((await admin.patch(honoursPath, { params: 'jubilaeen=19' })).status).toBe(400);
+    expect((await admin.patch(honoursPath, { params: 'jubilaeen=25&jubilaeen=50' })).status).toBe(400);
+    expect((await admin.patch(honoursPath, { params: 'jubilaeen=50', sharedRoleId: null })).status).toBe(400);
+
+    const updated = await admin.patch(honoursPath, { params: 'jahr=2028&jubilaeen=75,50,50' });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toEqual({ ...saved.body, params: 'jubilaeen=50%2C75' });
+    expect((await trainer.get('/member-views?scope=honours')).body).toEqual([{ ...updated.body, mine: false }]);
+    expect((await admin.patch(honoursPath, { params: 'jubilaeen=50,75' })).status).toBe(200);
+    expect(await ctx.db.selectFrom('audit_event').select('diff').where('action', '=', 'member_view.updated').where('entity_id', '=', saved.body.id).execute()).toEqual([{ diff: null }]);
+  });
+
+  it('rejects case-insensitive duplicates across concurrent creates within one scope and owner', async () => {
+    const [first, second] = await Promise.all([
+      admin.post('/member-views', { name: 'Übungsgruppe', params: '' }),
+      admin.post('/member-views', { name: '  ÜBUNGSGRUPPE  ', params: '' }),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([201, 409]);
+    const saved = first.status === 201 ? first : second;
+    const conflict = first.status === 409 ? first : second;
+    expect(conflict.headers['content-type']).toContain('application/problem+json');
+    expect(conflict.body).toMatchObject({ type: 'https://openverein.org/problems/member-view-name-exists', existingViewIds: [saved.body.id] });
+    expect((await admin.get('/member-views')).body).toEqual([saved.body]);
+    expect((await admin.post('/member-views?scope=honours', { name: 'übungsgruppe', params: '' })).status).toBe(201);
+    const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Trainer:in') });
+    expect((await trainer.post('/member-views', { name: 'übungsgruppe', params: '' })).status).toBe(201);
+  });
+
+  it('rejects concurrent creates that match stored names with surrounding whitespace', async () => {
+    const saved = await admin.post('/member-views', { name: 'Jugendgruppe', params: 'alter_bis=18' });
+    expect(saved.status).toBe(201);
+    const owner = await ctx.db.selectFrom('saved_view').select(['organization_id', 'owner_id'])
+      .where('id', '=', saved.body.id).executeTakeFirstOrThrow();
+    const paddedName = '  Jugendgruppe  ';
+    const legacyName = '\tJUGENDGRUPPE\u00a0';
+    await ctx.db.updateTable('saved_view').set({ name: paddedName }).where('id', '=', saved.body.id).execute();
+    const legacy = await ctx.db.insertInto('saved_view')
+      .values({ ...owner, name: legacyName, params: 'alter_bis=20', shared_role_id: null })
+      .returning('id').executeTakeFirstOrThrow();
+
+    const conflicts = await Promise.all([
+      admin.post('/member-views', { name: 'jugendgruppe', params: '' }),
+      admin.post('/member-views', { name: '\tJugendGruppe\u00a0', params: 'alter_bis=21' }),
+    ]);
+    for (const conflict of conflicts) {
+      expect(conflict.status).toBe(409);
+      expect(conflict.body.existingViewIds).toHaveLength(2);
+      expect(conflict.body.existingViewIds).toEqual(expect.arrayContaining([saved.body.id, legacy.id]));
+    }
+
+    const remaining = await admin.get('/member-views');
+    expect(remaining.status).toBe(200);
+    expect(remaining.body).toHaveLength(2);
+    expect(remaining.body).toEqual(expect.arrayContaining([
+      { ...saved.body, name: paddedName },
+      expect.objectContaining({ id: legacy.id, name: legacyName, params: 'alter_bis=20' }),
+    ]));
+  });
+
+  it('leaves legacy duplicates editable by id and keeps names and updates within the current club', async () => {
+    const saved = await admin.post('/member-views', { name: 'Jugend', params: 'alter_bis=18' });
+    expect(saved.status).toBe(201);
+    const owner = await ctx.db.selectFrom('saved_view').select(['organization_id', 'owner_id']).where('id', '=', saved.body.id).executeTakeFirstOrThrow();
+    const legacy = await ctx.db.insertInto('saved_view').values({ ...owner, name: 'JUGEND', params: 'alter_bis=20', shared_role_id: null }).returning('id').executeTakeFirstOrThrow();
+    const otherOrg = await ctx.db.insertInto('organization').values({ name: 'Anderer Verein' }).returning('id').executeTakeFirstOrThrow();
+    const other = await ctx.db.insertInto('saved_view').values({ ...owner, organization_id: otherOrg.id, name: 'Verein', params: '', shared_role_id: null }).returning('id').executeTakeFirstOrThrow();
+    expect((await admin.patch(`/member-views/${other.id}`, { params: 'alter_bis=16' })).status).toBe(404);
+    expect((await admin.post('/member-views', { name: 'VEREIN', params: '' })).status).toBe(201);
+
+    const conflict = await admin.post('/member-views', { name: 'jugend', params: 'alter_bis=21' });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.existingViewIds).toHaveLength(2);
+    expect(conflict.body.existingViewIds).toEqual(expect.arrayContaining([saved.body.id, legacy.id]));
+    expect((await admin.patch(`/member-views/${legacy.id}`, { params: 'alter_bis=21' })).status).toBe(200);
+    expect((await admin.get('/member-views')).body).toEqual(expect.arrayContaining([
+      saved.body,
+      expect.objectContaining({ id: legacy.id, name: 'JUGEND', params: 'alter_bis=21' }),
+    ]));
+  });
 });

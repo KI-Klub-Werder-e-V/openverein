@@ -5,6 +5,7 @@ export interface ApiProblem {
   status: number;
   detail?: string;
   errors?: { field: string; message: string }[];
+  existingViewIds?: string[];
 }
 
 export class ApiError extends Error {

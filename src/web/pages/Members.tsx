@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowRight, ChevronDown, Coins, Download, Landmark, Mail, Plus, Search, Shapes, Wallet, X } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
@@ -63,6 +63,9 @@ export function Members({ me }: { me: Me }) {
   const navigate = useNavigate();
   const { id: openId } = useParams();
   const [params, setParams] = useSearchParams();
+  // Keep the explicit selection on reload without putting a private view ID in shared URLs.
+  const { state } = useLocation();
+  const memberViewId: string | undefined = state?.memberViewId;
   const q = params.get('q') ?? '';
   const view = params.get('ansicht') ?? 'current';
   const groupId = params.get('gruppe') ?? '';
@@ -88,10 +91,10 @@ export function Members({ me }: { me: Me }) {
       const next = new URLSearchParams(params);
       if (search) next.set('q', search);
       else next.delete('q');
-      setParams(next, { replace: true });
+      setParams(next, { replace: true, state });
     }, 200);
     return () => clearTimeout(t);
-  }, [search, q, params, setParams]);
+  }, [search, q, params, setParams, state]);
 
   // "/" focuses search, "n" opens the create sheet, Esc clears the selection.
   useEffect(() => {
@@ -126,15 +129,15 @@ export function Members({ me }: { me: Me }) {
   const total = list.data?.pages[0]?.total ?? 0;
   const openTotal = list.data?.pages[0]?.openTotalCents;
 
-  const apply = (next: URLSearchParams) => {
+  const apply = (next: URLSearchParams, viewId: string | null = memberViewId ?? null) => {
     setSearch(next.get('q') ?? '');
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, state: { ...state, memberViewId: viewId ?? undefined } });
     setSelected(new Set());
     setAllSample(undefined);
   };
 
-  const open = (id: string) => navigate({ pathname: `/mitglieder/${id}`, search: params.toString() });
-  const close = () => navigate({ pathname: '/mitglieder', search: params.toString() });
+  const open = (id: string) => navigate({ pathname: `/mitglieder/${id}`, search: params.toString() }, { state });
+  const close = () => navigate({ pathname: '/mitglieder', search: params.toString() }, { state });
 
   function rowKeys(e: KeyboardEvent<HTMLTableRowElement>, id: string) {
     const row = e.currentTarget;
@@ -183,7 +186,11 @@ export function Members({ me }: { me: Me }) {
           <input ref={searchRef} className="input" type="search" aria-label="Mitglieder suchen" placeholder="Name, Nummer, Ort, E-Mail" value={search} onChange={(e) => setSearch(e.target.value)} />
           {!search && <kbd aria-hidden>/</kbd>}
         </div>
-        <ViewPicker me={me} params={params} onApply={apply} />
+        <ViewPicker me={me} params={params} filtersPending={search !== q}
+          selectedId={memberViewId}
+          onSelect={(id) => setParams(params, { replace: true, state: { ...state, memberViewId: id } })}
+          onApply={(next, id) => apply(next, id ?? null)}
+        />
         <ColumnPicker columns={columns} />
       </div>
       <FilterChips me={me} params={params} onApply={apply} aside={current && <>Gespeichert, {sharedText(current)}</>} />
