@@ -10,6 +10,7 @@ import { Problem } from '../http/problem.ts';
 import { mandateFormOrg, mandateForms, mandateNotices, renderMandateForm } from '../sepa/mandateForm.ts';
 import { addDays, formatDate } from '../../shared/dates.ts';
 import { orgToday } from '../members/query.ts';
+import { claimNotifications, sendNotifications } from './notificationWorker.ts';
 import { mailer, senderOf } from './transport.ts';
 
 export const unsubscribeToken = (deliveryId: string) => `${deliveryId}.${blindIndex(`unsubscribe:${deliveryId}`).slice(0, 32)}`;
@@ -41,6 +42,8 @@ const isSetupError = (err: unknown) => {
  * crashed and is retried. Delivery is at-least-once: a crash between SMTP accept and the status update resends.
  */
 export async function processQueue(db: Db, opts: { baseUrl?: string; limit?: number } = {}) {
+  await sql`delete from notification_queue where created_at <= now() - interval '1 day'
+    or (finished and claimed_at <= now() - interval '1 minute')`.execute(db);
   // Each club with its own rate and pause switch (several clubs under managed hosting).
   const orgs = await db.selectFrom('organization').select(['id', 'mail_per_minute', 'hostname']).where('mail_paused_reason', 'is', null).orderBy('created_at').execute();
   let sent = 0;
@@ -49,7 +52,7 @@ export async function processQueue(db: Db, opts: { baseUrl?: string; limit?: num
 }
 
 async function processClub(db: Db, org: { id: string; mail_per_minute: number }, opts: { baseUrl?: string; limit?: number }) {
-  const claimed = await db.transaction().execute(async (tx) => {
+  const { claimed, notices } = await db.transaction().execute(async (tx) => {
     // The budget is counted under the club's row lock, including claims still in flight, so several instances
     // together stay within the per-minute rate (Codex review of #7).
     await tx.selectFrom('organization').select('id').where('id', '=', org.id).forUpdate().execute();
@@ -57,8 +60,12 @@ async function processClub(db: Db, org: { id: string; mail_per_minute: number },
       .where((eb) => eb.or([eb.and([eb('status', '=', 'sent'), eb('sent_at', '>', sql<Date>`now() - interval '1 minute'`)]), eb.and([eb('status', '=', 'sending'), eb('claimed_at', '>', sql<Date>`now() - interval '1 minute'`)])]))
       .executeTakeFirstOrThrow();
     const perMinute = config.multiTenant ? Math.min(org.mail_per_minute, config.mailPerMinuteMax) : org.mail_per_minute;
-    const budget = Math.min(opts.limit ?? 30, perMinute - used.n);
-    if (budget <= 0) return [];
+    const recent = await sql<{ n: number }>`select count(*)::int as n from notification_queue
+      where organization_id = ${org.id} and claimed_at > now() - interval '1 minute'`.execute(tx);
+    const budget = Math.min(opts.limit ?? 30, perMinute - used.n - recent.rows[0]!.n);
+    if (budget <= 0) return { claimed: [], notices: [] };
+    // Reserve a small share for personal notices even during long mailing campaigns.
+    const notices = await claimNotifications(tx, org.id, Math.min(5, Math.ceil(budget / 3)));
     // Rows that crashed past their last attempt are given up instead of retried forever.
     await tx.updateTable('delivery').set({ status: 'failed', error: 'Versand abgebrochen (zu viele Versuche).' }).where('status', '=', 'sending').where('attempts', '>=', MAX_ATTEMPTS).where('claimed_at', '<', sql<Date>`now() - interval '10 minutes'`).execute();
     const rows = await sql<{ id: string }>`
@@ -67,11 +74,11 @@ async function processClub(db: Db, org: { id: string; mail_per_minute: number },
         and ((d.status = 'queued' and d.next_attempt_at <= now())
          or (d.status = 'sending' and d.claimed_at < now() - interval '10 minutes'))
       order by d.next_attempt_at
-      limit ${budget}
+      limit ${budget - notices.length}
       for update skip locked`.execute(tx);
-    if (rows.rows.length === 0) return [];
+    if (rows.rows.length === 0) return { claimed: [], notices };
     await tx.updateTable('delivery').set((eb) => ({ status: 'sending', claimed_at: new Date(), attempts: eb('attempts', '+', 1) })).where('id', 'in', rows.rows.map((r) => r.id)).execute();
-    return rows.rows.map((r) => r.id);
+    return { claimed: rows.rows.map((r) => r.id), notices };
   });
 
   for (const id of claimed) {
@@ -83,7 +90,8 @@ async function processClub(db: Db, org: { id: string; mail_per_minute: number },
       if (row?.status === 'failed') await finishMessage(db, row.message_id);
     }
   }
-  return claimed.length;
+  await sendNotifications(db, org.id, notices);
+  return claimed.length + notices.length;
 }
 
 async function sendOne(db: Db, id: string, baseUrl: string | undefined) {

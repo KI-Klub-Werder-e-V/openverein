@@ -43,6 +43,7 @@ import { FullExport } from './pages/settings/FullExport.tsx';
 import { Webhooks } from './pages/settings/Webhooks.tsx';
 import { CustomFieldSettings } from './pages/settings/CustomFieldSettings.tsx';
 import { SecuritySettings } from './pages/settings/SecuritySettings.tsx';
+import { NotificationSettings } from './pages/settings/NotificationSettings.tsx';
 import { Applications } from './pages/Applications.tsx';
 import { BankAccounts, CollectionRunDetail, Collections } from './pages/Bank.tsx';
 import { BankRules, Reconciliation } from './pages/BankReconciliation.tsx';
@@ -177,6 +178,7 @@ function AdminApp() {
           <Route path="webhooks" element={<Webhooks me={me.data} />} />
           <Route path="felder" element={<CustomFieldSettings me={me.data} />} />
           <Route path="sicherheit" element={<SecuritySettings me={me.data} />} />
+          <Route path="benachrichtigungen" element={<NotificationSettings me={me.data} />} />
           <Route path="zugaenge" element={<Users me={me.data} />} />
           <Route path="rollen" element={<Roles me={me.data} />} />
           <Route path="api" element={<ApiTokens me={me.data} />} />
