@@ -1,8 +1,8 @@
 import { sql, type Expression } from 'kysely';
 
-/** PostgreSQL compares the visible German label; missing or blank values sort last. */
+/** Fold German umlauts and sharp S into a portable comparison key. Blank values sort last. */
 export function germanText(expr: Expression<unknown>) {
-  return sql`nullif(btrim((${expr})::text), '') collate "de-DE-x-icu"`;
+  return sql`lower(replace(replace(translate(nullif(btrim((${expr})::text), ''), 'ÄÖÜäöü', 'AOUaou'), 'ß', 'ss'), 'ẞ', 'ss') collate "C")`;
 }
 
 // Member and invoice numbers can have a prefix and an unpadded sequence (e.g. M-2, M-10).

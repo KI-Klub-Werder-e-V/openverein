@@ -58,11 +58,18 @@ describe('sorted API pages', () => {
       const issued = await admin.post(`/invoices/${res.body.id}/issue`, {});
       expect(issued.status, JSON.stringify(issued.body)).toBe(200);
     }
-    await admin.post('/members', { lastName: 'Leer', joinDate: '2021-01-01' });
-    for (const direction of ['asc', 'desc']) {
+    const empty = await admin.post('/members', { lastName: 'Leer', joinDate: '2021-01-01' });
+    const paid = await admin.post('/members', { lastName: 'Bezahlt', joinDate: '2021-01-01' });
+    const invoice = await admin.post('/invoices', { memberId: paid.body.id, lines: [{ text: 'Beitrag', unitCents: 500 }] });
+    expect((await admin.post(`/invoices/${invoice.body.id}/issue`, {})).status).toBe(200);
+    const payment = await admin.post(`/invoices/${invoice.body.id}/payments`, { amountCents: 500, bookedOn: new Date().toISOString().slice(0, 10), method: 'transfer' });
+    expect(payment.status, JSON.stringify(payment.body)).toBe(201);
+    for (const [direction, expected] of [['asc', [paid.body.id, memberId, empty.body.id]], ['desc', [memberId, paid.body.id, empty.body.id]]] as const) {
       const byOpen = await admin.get('/members?limit=1&sort=open&direction=' + direction);
-      expect(byOpen.body.items[0]).toMatchObject({ id: memberId, openCents: 1340 });
+      expect(byOpen.body.items[0]).toMatchObject({ id: expected[0], openCents: direction === 'asc' ? 0 : 1340 });
       expect(byOpen.body.openTotalCents).toBe(1340);
+      const all = await admin.get('/members?sort=open&direction=' + direction);
+      expect(all.body.items.map((row: { id: string }) => row.id)).toEqual(expected);
     }
     const query = '/invoices?status=open&limit=1&sort=amount&direction=desc';
     const first = (await admin.get(query)).body;

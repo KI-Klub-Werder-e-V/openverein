@@ -92,6 +92,19 @@ describe('full export', () => {
     expect((await ctx.app.inject({ url: link, headers: { cookie } })).statusCode).toBe(404);
   });
 
+  it('refuses an export whose stored files exceed FULL_EXPORT_MAX_MB before loading them', async () => {
+    const org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
+    // Only the row: the size check must come before any blob is read.
+    await ctx.db.insertInto('file').values({ organization_id: org, folder_id: null, member_id: null, purpose: 'document', sha256: 'a'.repeat(64), size_bytes: (config.fullExportMaxMb + 1) * 1024 * 1024, mime_type: 'application/pdf', name: 'gross.pdf', retention_class: 'temporary', retain_until: null, uploaded_by: null }).execute();
+    const started = await admin.post('/exports/full', {});
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    await processJobs(ctx.db);
+    const job = await ctx.db.selectFrom('job').select(['status', 'error']).where('id', '=', started.body.id).executeTakeFirstOrThrow();
+    expect(job.status).toBe('failed');
+    expect(job.error).toContain('zu groß');
+    expect(job.error).toContain(`${config.fullExportMaxMb} MB`);
+  });
+
   it('fails a queued export when the starting admin lost the role, and retries a crashed job once', async () => {
     const other = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Admin', null, 'zweit@example.org') });
     const started = await other.post('/exports/full', {});

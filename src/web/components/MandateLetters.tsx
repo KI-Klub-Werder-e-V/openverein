@@ -1,6 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { api, ApiError } from '../lib/api.ts';
+import { api, ApiError, downloadPdf } from '../lib/api.ts';
 
 /** request: the form to fill in and sign; notice: the data of the current mandate (reference, creditor ID, masked IBAN). */
 export type MandateLetterKind = 'request' | 'notice';
@@ -12,18 +12,6 @@ const MAIL: Record<MandateLetterKind, [one: string, many: string]> = {
 };
 
 interface Result { messageId: string | null; sent: number; alreadyQueued: number; toPrint: { memberId: string; name: string; reason: string }[]; withoutMandate: { memberId: string; name: string }[] }
-
-/** Fetches a PDF and saves it under the server's file name; a refusal comes back as an ApiError. */
-export async function downloadPdf(path: string, body?: unknown) {
-  const res = await fetch(path, body === undefined ? { credentials: 'same-origin' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
-  if (!res.ok) throw new ApiError(await res.json());
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'SEPA-Mandat.pdf';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
 
 export const problemText = (err: unknown) => (err instanceof ApiError ? [err.problem.title, err.problem.detail].filter(Boolean).join(' ') : 'Das hat nicht geklappt.');
 
@@ -55,7 +43,7 @@ export function MandateLetters({ kind, memberIds, prompt, canMail, onClose }: { 
     setPrinting(true);
     setError(undefined);
     try {
-      await downloadPdf(`/api/v1/${PATH[kind]}/letters.pdf`, { memberIds: ids });
+      await downloadPdf(`/${PATH[kind]}/letters.pdf`, { memberIds: ids });
     } catch (err) {
       setError(problemText(err));
     } finally {

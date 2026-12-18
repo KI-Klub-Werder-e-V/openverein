@@ -2,6 +2,7 @@ import { germanText, numberedText, ordered, translated } from '../tableSort.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { expressionBuilder, sql, type Expression } from 'kysely';
 import { z } from 'zod';
+import { csvCell } from '../../shared/csv.ts';
 import { proposeExitDate } from '../../shared/dates.ts';
 import {
   bulkBody,
@@ -316,7 +317,7 @@ function memberSortKey(sort: NonNullable<z.infer<typeof memberListQuery>['sort']
     case 'payment': return germanText(sql`case when ${fees} then case when member.payment_method = 'direct_debit'
       and ${seesMoney(actor, 'sepa')} and ${sepa} and not ${hasMandate} then 'Mandat fehlt'
       else ${translated(sql`member.payment_method`, PAYMENT_METHOD_LABEL)} end end`);
-    case 'open': return sql`case when ${invoices} then nullif(balances.cents, 0) end`;
+    case 'open': return sql`case when ${invoices} then balances.cents end`;
     default: {
       const custom = fields.find(f => sort === 'custom:' + f.id);
       if (!custom) throw forbidden('members.field.custom');
@@ -327,13 +328,6 @@ function memberSortKey(sort: NonNullable<z.infer<typeof memberListQuery>['sort']
     }
   }
 }
-
-export const csvCell = (v: unknown) => {
-  let s = v === null || v === undefined ? '' : String(v);
-  // Formula injection: spreadsheet software must show these as text.
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
-  return /[";\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-};
 
 export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
@@ -356,9 +350,10 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
         // Aggregate once, not once per candidate. An invoice can belong to both the
         // member and the household payer, but must count only once on each row.
         const balances = sql<{ mid: string; cents: number }>`(
-          select m.id as mid, sum(i.total_cents - i.paid_cents) as cents
+          select m.id as mid, coalesce(sum(i.total_cents - i.paid_cents)
+            filter (where i.status in ('open', 'partially_paid')), 0) as cents
           from invoice i join member m on m.id = i.member_id or m.person_id = i.recipient_person_id
-          where i.organization_id = ${actor.organizationId} and i.status in ('open', 'partially_paid')
+          where i.organization_id = ${actor.organizationId} and i.status in ('open', 'partially_paid', 'paid')
             and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)}
           group by m.id
         )`;

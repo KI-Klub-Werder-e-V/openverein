@@ -17,11 +17,13 @@ test('club colours: a very light colour is flagged but saved, and the logo can b
   await expect(page.getByRole('button', { name: 'Zurücksetzen' })).toBeVisible();
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/colours.png`, fullPage: true });
 
-  await page.locator('input[type=file]').setInputFiles({ name: 'rot.png', mimeType: 'image/png', buffer: RED });
+  // The settings hold a second file field since the club signature arrived; pick the logo one by its button text.
+  const logoUpload = page.getByLabel(/^(Logo hochladen|Anderes Logo)$/);
+  await logoUpload.setInputFiles({ name: 'rot.png', mimeType: 'image/png', buffer: RED });
   const preview = page.getByRole('img', { name: 'Aktuelles Logo' });
   await expect(preview).toBeVisible();
   const first = await preview.getAttribute('src');
-  await page.locator('input[type=file]').setInputFiles({ name: 'blau.png', mimeType: 'image/png', buffer: BLUE });
+  await logoUpload.setInputFiles({ name: 'blau.png', mimeType: 'image/png', buffer: BLUE });
   await expect(preview).not.toHaveAttribute('src', first!);
   await expect.poll(() => preview.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(1);
 

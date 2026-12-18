@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 import { decrypt, decryptBytes } from '../crypto.ts';
+import { config } from '../config.ts';
 import type { Db } from '../db.ts';
 import { getBlob } from '../files/store.ts';
 import { MIGRATIONS_TABLE } from '../migrate.ts';
 import { Problem } from '../http/problem.ts';
 import { zip } from './zip.ts';
+import { csvCell } from '../../shared/csv.ts';
 
 /** Bumped whenever the shape of the export changes; documented in docs/export-schema.md. */
 export const EXPORT_SCHEMA_VERSION = '2';
@@ -29,13 +31,6 @@ export const CHILDREN: Record<string, { parent: string; key: string }> = {
 };
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
-const csvCell = (v: unknown) => {
-  if (v === null || v === undefined) return '';
-  let s = typeof v === 'object' ? JSON.stringify(v) : String(v);
-  // Formula guard for text only: negative amounts stay numbers.
-  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
-  return /[";\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-};
 
 /**
  * Plain values for JSON: dates as ISO strings, bytes as base64, encrypted columns decrypted under their plain name.
@@ -91,6 +86,9 @@ export async function buildFullExport(db: Db, organizationId: string, onProgress
 }
 
 async function build(db: Db, organizationId: string, onProgress?: (share: number) => Promise<void>) {
+  // shortcut: refused above the limit instead of streaming; stream with ZIP64 once clubs need bigger exports.
+  const stored = await sql<{ mb: number }>`select coalesce(sum(size_bytes), 0)::float8 / 1048576 as mb from (select distinct on (sha256) size_bytes from file where organization_id = ${organizationId} and purpose <> 'export') f`.execute(db);
+  if (stored.rows[0]!.mb > config.fullExportMaxMb) throw new Problem(413, 'too-large', `Der Export ist für diese Version zu groß (über ${config.fullExportMaxMb} MB an Dateien).`);
   const columnsOf = new Map<string, string[]>();
   for (const c of (await sql<{ t: string; c: string }>`select table_name as t, column_name as c from information_schema.columns where table_schema = 'public' order by ordinal_position`.execute(db)).rows) columnsOf.set(c.t, [...(columnsOf.get(c.t) ?? []), c.c]);
   const failed: Record<string, number> = {};

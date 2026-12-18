@@ -28,6 +28,7 @@ const COLUMNS = {
   purpose: ['verwendungszweck', 'buchungstext verwendungszweck', 'vorgang/verwendungszweck', 'zweck', 'purpose', 'reference'],
   e2e: ['kundenreferenz (end-to-end)', 'end-to-end-referenz', 'end-to-end-id'],
   mandate: ['mandatsreferenz'],
+  side: ['soll/haben', 'soll/haben-kennzeichen', 's/h', 'soll-haben-kennzeichen'],
 };
 
 const parseDate = (s: string) => {
@@ -35,11 +36,15 @@ const parseDate = (s: string) => {
   if (m) return `${m[3]!.length === 2 ? '20' + m[3] : m[3]}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`;
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
 };
-/** German "1.234,56" and English "1,234.56": the last separator is the decimal point. */
+/**
+ * German "1.234,56" and English "1,234.56": the last separator is the decimal point, unless exactly three digits
+ * follow it ("1.234", "-2.500"): then it separates thousands.
+ */
 const parseAmount = (s: string) => {
   const t = s.replace(/\s|€|EUR/g, '');
-  const decimal = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'));
-  const normalized = decimal < 0 ? t : t.slice(0, decimal).replace(/[.,]/g, '') + '.' + t.slice(decimal + 1);
+  const last = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'));
+  const decimal = /^\d{3}$/.test(t.slice(last + 1)) ? -1 : last;
+  const normalized = decimal < 0 ? t.replace(/[.,]/g, '') : t.slice(0, decimal).replace(/[.,]/g, '') + '.' + t.slice(decimal + 1);
   const n = Number(normalized);
   return t && Number.isFinite(n) ? Math.round(n * 100) : null;
 };
@@ -63,7 +68,12 @@ export function parseBankCsv(content: string): { transactions: BankTx[]; skipped
   for (const line of lines.slice(headerIndex + 1)) {
     const c = splitLine(line, sep);
     const date = parseDate(c[idx.date] ?? '');
-    const amount = parseAmount(c[idx.amount] ?? '');
+    let amount = parseAmount(c[idx.amount] ?? '');
+    // An S/H column sets the sign: S (Soll) is money out, H (Haben) money in; any other value makes the row unreadable.
+    if (amount !== null && idx.side >= 0) {
+      const side = (c[idx.side] ?? '').toUpperCase();
+      amount = side === 'S' ? -Math.abs(amount) : side === 'H' ? Math.abs(amount) : null;
+    }
     if (!date || amount === null) { skipped++; continue; }
     const at = (i: number) => (i >= 0 ? c[i] || null : null);
     transactions.push({

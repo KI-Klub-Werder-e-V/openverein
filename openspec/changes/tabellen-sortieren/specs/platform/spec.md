@@ -14,3 +14,7 @@ Das System MUSS (SHALL) fachlich frei sortierbare Tabellen über beschriftete Sp
 #### Scenario: Gefilterte Seiten
 - **WHEN** die Person eine nachladbare Liste sortiert
 - **THEN** beginnt die Liste beim ersten Treffer der gesamten sortierten Filtermenge und berücksichtigt nur zugängliche Werte
+
+#### Scenario: Offenen Betrag sortieren
+- **WHEN** die Person die Mitgliederliste nach offenem Betrag sortiert
+- **THEN** zählt eine vollständig bezahlte Rechnung als 0 €, und Mitglieder ohne zugänglichen Rechnungswert stehen in beiden Richtungen zuletzt

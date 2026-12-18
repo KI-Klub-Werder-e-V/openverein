@@ -102,7 +102,10 @@ export async function processWebhooks(db: Db) {
       await db.updateTable('webhook_delivery').set({ status: 'sent', sent_at: new Date(), response_status: status, error: null }).where('id', '=', d.id).execute();
     } else {
       const last = d.attempts >= MAX_ATTEMPTS || !hook?.active;
-      await db.updateTable('webhook_delivery').set({ status: last ? 'failed' : 'queued', response_status: status, error, next_attempt_at: sql<Date>`now() + make_interval(mins => ${BACKOFF[Math.min(d.attempts, BACKOFF.length) - 1]!})` }).where('id', '=', d.id).execute();
+      const next = sql<Date>`now() + make_interval(mins => ${BACKOFF[Math.min(d.attempts, BACKOFF.length) - 1]!})`;
+      await db.updateTable('webhook_delivery').set({ status: last ? 'failed' : 'queued', response_status: status, error, next_attempt_at: next }).where('id', '=', d.id).execute();
+      // A receiver that just failed gets a break: the rest of its queue waits for the same backoff.
+      if (hook?.active) await sql`update webhook_delivery set next_attempt_at = greatest(next_attempt_at, ${next}) where webhook_id = ${d.webhook_id} and status = 'queued'`.execute(db);
     }
   }
 }

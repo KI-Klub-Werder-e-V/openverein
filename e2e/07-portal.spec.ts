@@ -32,15 +32,29 @@ test('portal: member signs in with a mailed code, changes the phone number and a
   await expect(page.getByRole('heading', { name: 'Rechnungen' })).toBeVisible();
 });
 
-test('portal: with "Anmeldung per Link" on, the mailed link signs in without typing the code', async ({ page, request }) => {
+test('portal: with "Anmeldung per Link" on, the link signs in by itself only on the device that asked for the code', async ({ page, request }) => {
   await signIn(page);
   const email = `portal-link-${Date.now()}@example.org`;
   await page.request.post('/api/v1/members', { data: { firstName: 'Lina', lastName: 'Link', email, joinDate: '2024-01-01' } });
   await page.request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: { portalMagicLink: true } });
   try {
+    // A link someone else asked for (login CSRF: an attacker's own link) only fills in the form.
     await page.request.post('/api/v1/portal/auth/request-code', { data: { email } });
-    const code = await mailedCode(request, email);
+    const foreign = await mailedCode(request, email);
     // The server-built link is checked in tests/portalMagicLink.test.ts; here the page's part of it.
+    await page.goto(`/portal/anmelden#${new URLSearchParams({ email, code: foreign, auto: '1' })}`);
+    await expect(page.getByLabel('Code')).toHaveValue(foreign);
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('button', { name: 'Anmelden' })).toBeVisible();
+    expect((await page.request.get('/api/v1/portal/me')).status()).toBe(401);
+
+    // Asked for on this device: the link signs in without a click.
+    await page.goto('/portal/anmelden');
+    await page.getByLabel('E-Mail').fill(email);
+    await page.getByRole('button', { name: 'Code schicken' }).click();
+    await expect(page.getByLabel('Code')).toBeVisible();
+    await page.goto('/');
+    const code = await mailedCode(request, email);
     await page.goto(`/portal/anmelden#${new URLSearchParams({ email, code, auto: '1' })}`);
     await expect(page.getByRole('heading', { name: 'Deine Mitgliedschaft' })).toBeVisible();
     expect(page.url()).not.toContain(code);

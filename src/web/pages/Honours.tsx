@@ -21,6 +21,7 @@ export function HonoursPage({ me }: { me: Me }) {
   useTitle('Ehrungen');
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const [selectedViewId, setSelectedViewId] = useState<string>();
   useCloseMenus();
   const thisYear = new Date().getFullYear();
   const year = Number(params.get('jahr') ?? thisYear);
@@ -121,7 +122,10 @@ export function HonoursPage({ me }: { me: Me }) {
             }}>Filter zurücksetzen</button>}
           </div>
         </details>
-        {!invalidFilter && <ViewPicker me={me} params={viewParams} onApply={applyView} scope="honours" />}
+        {!invalidFilter && <ViewPicker me={me} params={viewParams} scope="honours"
+          selectedId={selectedViewId} onSelect={setSelectedViewId}
+          onApply={(next, id) => { setSelectedViewId(id); applyView(next); }}
+        />}
       </div>
       {invalidFilter && <div className="alert alert-error" role="alert">Der Jubiläumsfilter im Link ist ungültig. Wähle unter „Mitgliedschaftsjubiläen“ gültige Stufen oder setze den Filter zurück.</div>}
       {!invalidFilter && data.error && <div className="alert alert-error" role="alert">{data.error instanceof ApiError ? data.error.problem.title : 'Nicht verfügbar.'}</div>}

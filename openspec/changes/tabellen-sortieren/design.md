@@ -26,3 +26,5 @@ Maskierte IBANs sind kein geeigneter Sortierschlüssel. Feste Ausschnitte ohne N
 Kontoauszug und Kassenbuch zeigen laufende Salden. Rechnungspositionen und Buchungszeilen folgen dem jeweiligen Beleg. Diese vier Tabellen behalten die fachliche Reihenfolge. Aktions- und Auswahlspalten, Eingabesteuerungen für die Importzuordnung, reine Fortschrittsgrafiken, maskierte IBANs, gesperrte Finanzfelder und die je nach Berechtigung gekürzten Protokolldetails erhalten keinen Sortierknopf.
 
 Für die Beitragsvorschau gelten die erste Position und die Summe der Positionen pro Mitglied als Schlüssel. Im Dokumentenbereich stehen Ordner weiterhin vor Dateien. Bei der Bestandserhebung bleibt die Vereinszeile an ihrer bisherigen Position.
+
+Die serverseitige Textsortierung verwendet einen Vergleichsschlüssel für deutsche Umlaute und ß ohne ICU. Gleichwertige Schlüssel lassen den stabilen ID-Tiebreaker greifen.

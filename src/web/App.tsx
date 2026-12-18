@@ -12,7 +12,7 @@ import { AcceptInvite } from './pages/AcceptInvite.tsx';
 import { ResetPassword } from './pages/ResetPassword.tsx';
 import { Unsubscribe } from './pages/Unsubscribe.tsx';
 import { Groups } from './pages/Groups.tsx';
-import { PoliceChecks } from './pages/PoliceChecks.tsx';
+import { PoliceChecks, PoliceCheckSettings } from './pages/PoliceChecks.tsx';
 import { FeePlans } from './pages/Fees.tsx';
 import { FeeRunDetail, FeeRuns } from './pages/FeeRuns.tsx';
 import { Articles, Dunning, Invoices, Offers } from './pages/Invoices.tsx';
@@ -60,6 +60,7 @@ import { DemoStart } from './pages/DemoStart.tsx';
 import { Profiles } from './pages/Profiles.tsx';
 import { ProfileTypes } from './pages/settings/ProfileTypes.tsx';
 import { AfterSignIn, ConnectChooser, ConnectConsent } from './components/ConnectAgent.tsx';
+import { Help } from './pages/Help.tsx';
 import { StepUpPrompt } from './components/StepUp.tsx';
 
 /** The member portal is its own small app with its own sign-in; everything else is the admin app. */
@@ -126,6 +127,7 @@ function AdminApp() {
         <Route path="/gruppen" element={<Groups me={me.data} />} />
         <Route path="/gruppen/:id" element={<Groups me={me.data} />} />
         <Route path="/fuehrungszeugnisse" element={<PoliceChecks me={me.data} />} />
+        <Route path="/fuehrungszeugnisse/einstellungen" element={<PoliceCheckSettings me={me.data} />} />
         <Route path="/termine" element={<Events me={me.data} />} />
         <Route path="/termine/:id/:date" element={<Events me={me.data} />} />
         <Route path="/buchhaltung" element={<Journal me={me.data} />} />
@@ -185,6 +187,8 @@ function AdminApp() {
           <Route path="protokoll" element={<AuditLog />} />
           <Route path="info" element={<InstanceInfo />} />
         </Route>
+        <Route path="/hilfe" element={<Help />} />
+        <Route path="/hilfe/:kapitel" element={<Help />} />
         {/* Right after signing in the app is still on /anmelden: go on to a pending consent or the overview. */}
         <Route path="/anmelden" element={<AfterSignIn />} />
         <Route path="*" element={<Navigate to="/" replace />} />

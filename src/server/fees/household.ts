@@ -1,3 +1,7 @@
+import { euro } from '../../shared/fees.ts';
+import { nameOf } from '../../shared/members.ts';
+import { ageOn } from '../../shared/applications.ts';
+
 export interface HouseholdRule {
   kind: 'none' | 'percent' | 'cap' | 'children_free';
   fromNth: number | null;
@@ -13,8 +17,6 @@ export interface HouseholdMember {
   mainCents: number;
 }
 
-const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
-const ageAt = (birth: string, date: string) => Number(date.slice(0, 4)) - Number(birth.slice(0, 4)) - (date.slice(5) < birth.slice(5) ? 1 : 0);
 
 export function ruleLabel(r: HouseholdRule) {
   switch (r.kind) {
@@ -54,7 +56,7 @@ export function householdDiscount(rule: HouseholdRule | null, members: Household
       over -= part;
     }
   } else {
-    const children = paying.filter((m) => m.birthDate && ageAt(m.birthDate, date) < 18).sort((a, b) => a.birthDate!.localeCompare(b.birthDate!));
+    const children = paying.filter((m) => m.birthDate && ageOn(m.birthDate, date) < 18).sort((a, b) => a.birthDate!.localeCompare(b.birthDate!));
     children.forEach((m, i) => {
       if (i + 1 >= rule.fromNth!) perMember[m.memberId] = m.mainCents;
     });
@@ -93,16 +95,20 @@ export async function previewHouseholds(db: import('../db.ts').Db, organizationI
   // Looked up apart from the billed members: a payer without a line in this run must not hand the invoice to a child.
   const payers = [...new Set(rows.map((r) => r.payer_person_id))];
   const payerMember = new Map((payers.length ? await db.selectFrom('member').select(['id', 'person_id']).where('organization_id', '=', organizationId).where('person_id', 'in', payers).execute() : []).map((m) => [m.person_id, m.id]));
+  // The rule valid on `date` of every household, in one query (newest first, the first per household wins).
+  const ruleRows = byHousehold.size ? await db.selectFrom('household_rule').selectAll().where('household_id', 'in', [...byHousehold.keys()]).where('valid_from', '<=', date).orderBy('valid_from', 'desc').execute() : [];
+  const rules = new Map<string, (typeof ruleRows)[number]>();
+  for (const rule of ruleRows) if (!rules.has(rule.household_id)) rules.set(rule.household_id, rule);
+  const linesOf = new Map(members.map((m) => [m.memberId, m.lines.filter((l) => l.slot === 'main' && !exclude.has(l.key))]));
   const out: PreviewHousehold[] = [];
   for (const [householdId, hm] of byHousehold) {
-    const rule = await db.selectFrom('household_rule').selectAll().where('household_id', '=', householdId).where('valid_from', '<=', date).orderBy('valid_from', 'desc').executeTakeFirst();
+    const rule = rules.get(householdId);
     const r = rule ? { kind: rule.kind, fromNth: rule.from_nth, percentBp: rule.percent_bp, capCents: rule.cap_cents === null ? null : Number(rule.cap_cents) } : null;
-    const nameOf = (p: { kind: string; first_name: string | null; last_name: string | null; company_name: string | null }) => (p.kind === 'organisation' ? (p.company_name ?? '') : [p.first_name, p.last_name].filter(Boolean).join(' '));
     const inputs = hm.map((m) => ({
       memberId: m.id,
       name: nameOf(m),
       birthDate: m.birth_date,
-      mainCents: (members.find((x) => x.memberId === m.id)?.lines ?? []).filter((l) => l.slot === 'main' && !exclude.has(l.key)).reduce((s, l) => s + l.amountCents, 0),
+      mainCents: (linesOf.get(m.id) ?? []).reduce((s, l) => s + l.amountCents, 0),
     }));
     const d = householdDiscount(r, inputs, date);
     const sorted = [...hm].sort((a, b) => a.membership_number.localeCompare(b.membership_number));

@@ -9,10 +9,10 @@ import { euro } from '../../shared/fees.ts';
 import { SPHERE_LABEL, SPHERES } from '../../shared/ledger.ts';
 import { READINESS_LABEL, RUN_STATUS_LABEL, type BankAccount, type BankTx, type Candidate, type Run } from '../../shared/sepa.ts';
 import { Field } from '../components/Field.tsx';
-import { downloadPdf, problemText } from '../components/MandateLetters.tsx';
+import { problemText } from '../components/MandateLetters.tsx';
 import { MoneyField } from '../components/MoneyField.tsx';
 import { PageHead } from '../components/PageHead.tsx';
-import { api, ApiError } from '../lib/api.ts';
+import { api, ApiError, downloadPdf } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { useTitle } from '../lib/useTitle.ts';
 
@@ -316,7 +316,7 @@ function CatchUpPrenotification({ invoiceIds, canMail }: { invoiceIds: string[];
       setBusy(false);
     }
   }
-  const print = (ids: string[]) => run(() => downloadPdf('/api/v1/prenotifications/letters.pdf', { invoiceIds: ids }));
+  const print = (ids: string[]) => run(() => downloadPdf('/prenotifications/letters.pdf', { invoiceIds: ids }));
   const send = () => run(async () => setResult(await api<CatchUpResult>('/prenotifications/send', { method: 'POST', body: { invoiceIds } })));
 
   return (

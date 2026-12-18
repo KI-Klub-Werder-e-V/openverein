@@ -4,9 +4,9 @@ import type { Db } from '../db.ts';
 import { orgToday } from '../members/query.ts';
 import { FONT, FONT_BOLD, formatIban } from './pdf.ts';
 import type { IssueSnapshot } from './service.ts';
+import { euro } from '../../shared/fees.ts';
 
 const mm = (v: number) => (v * 72) / 25.4;
-const euro = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 
 /**
  * A printed reminder for an open invoice at its latest dunning level: address in the DIN 5008 window, the open

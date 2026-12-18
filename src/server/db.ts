@@ -81,6 +81,10 @@ export interface OrganizationTable {
   anniversary_greetings: Generated<boolean>;
   portal_magic_link: Generated<boolean>;
   police_check_valid_years: Generated<number>;
+  police_check_letter_template: string | null;
+  police_check_letter_activity: Generated<string>;
+  police_check_letter_signature: Generated<boolean>;
+  signature_file_id: string | null;
   hostname: string | null;
   oidc_enabled: Generated<boolean>;
   oidc_issuer: string | null;
@@ -150,6 +154,8 @@ export interface SessionTable {
   user_agent: string | null;
   mfa_at: Date | null;
   mfa_oidc: Generated<boolean>;
+  /** The trusted issuer (OIDC_TRUST_MFA_ISSUER) a provider-MFA session rests on. */
+  mfa_oidc_issuer: string | null;
 }
 
 export interface AuditEventTable {
@@ -478,6 +484,8 @@ export interface PaypalPaymentTable {
   allocation_id: string | null;
   created_at: Generated<Date>;
   paid_at: Date | null;
+  env: 'sandbox' | 'live' | null;
+  client_id: string | null;
 }
 
 export interface DunningEventTable {
@@ -728,7 +736,7 @@ export interface ParticipationTable {
 export interface MessageTable {
   id: Generated<string>;
   organization_id: string;
-  kind: Generated<'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications'>;
+  kind: Generated<'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications' | 'police_check_letters'>;
   category: Generated<'notice' | 'newsletter'>;
   subject: string;
   body: string;

@@ -1,11 +1,8 @@
-import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
 import { formatDate } from '../../shared/dates.ts';
 import { euroInWords } from '../../shared/words.ts';
+import { FONT, FONT_BOLD } from '../invoices/pdf.ts';
 
-const require = createRequire(import.meta.url);
-const FONT = require.resolve('source-sans/TTF/SourceSans3-Regular.ttf');
-const FONT_BOLD = require.resolve('source-sans/TTF/SourceSans3-Semibold.ttf');
 
 /** Wording follows the BMF templates for money donations to § 5 Abs. 1 Nr. 9 KStG bodies; bump when it changes. */
 export const RECEIPT_TEMPLATE = 'BMF-Muster Geldzuwendung (Stand 2023)';

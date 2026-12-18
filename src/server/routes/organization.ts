@@ -7,7 +7,7 @@ import { requirePermission, type Actor } from '../policy.ts';
 import type { Database, Db } from '../db.ts';
 import type { Selectable } from 'kysely';
 import { z } from 'zod';
-import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES } from '../../shared/profiles.ts';
+import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, SIGNATURE_TYPES } from '../../shared/profiles.ts';
 import { imageTypeOf, stripPhotoMetadata } from '../profiles/service.ts';
 import { dropFile, getBlob, putBlob } from '../files/store.ts';
 import { tenantForRequest } from '../tenant.ts';
@@ -63,6 +63,7 @@ const toDto = (o: Selectable<Database['organization']>) => ({
   portalName: o.portal_name,
   hasLogo: o.logo_file_id !== null,
   logoUrl: o.logo_file_id ? `/api/v1/public/logo?v=${o.logo_file_id}` : null,
+  hasSignature: o.signature_file_id !== null,
 });
 
 /** API field → column; only fields present in the body are written. */
@@ -190,6 +191,54 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
     return setLogo(actor);
+  });
+
+  /**
+   * The board's signature for the letters the club issues. Stored like the logo, but never public: it is
+   * printed onto documents, and a signature anyone could fetch is a signature anyone could paste.
+   */
+  const setSignature = (actor: Actor, create?: (tx: Db) => Promise<string>) =>
+    db.transaction().execute(async (tx) => {
+      const organizationId = actor.organizationId;
+      const before = await tx.selectFrom('organization').selectAll().where('id', '=', organizationId).forUpdate().executeTakeFirstOrThrow();
+      if (!create && !before.signature_file_id) return toDto(before);
+      const id = create ? await create(tx) : null;
+      const after = await tx.updateTable('organization').set({ signature_file_id: id, updated_at: new Date() }).where('id', '=', organizationId).returningAll().executeTakeFirstOrThrow();
+      const kept = before.signature_file_id ? !(await dropFile(tx, before.signature_file_id)) : false;
+      await audit(tx, organizationId, actor, { action: id ? 'organization.signature_set' : 'organization.signature_deleted', entityType: 'file', entityId: id ?? before.signature_file_id!, ...(kept ? { diff: { previousKept: [null, true] } } : {}) });
+      return toDto(after);
+    });
+
+  app.post('/organization/signature', { bodyLimit: PROFILE_PHOTO_MAX, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }, schema: { tags: ['organization'], summary: 'Unterschrift des Vorstands hinterlegen (PNG oder JPG; erscheint auf Schreiben des Vereins)', response: { 200: organization } } }, async (req) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'settings', 'write');
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');
+    const type = imageTypeOf(req.body);
+    // No WebP, unlike the logo: the signature is printed into PDFs, and pdfkit's doc.image() reads PNG and JPEG
+    // only. Accepting it here would move the failure to the moment a letter is printed or sent.
+    if (!type || !(SIGNATURE_TYPES as readonly string[]).includes(type)) throw new Problem(415, 'file-type', 'Bitte die Unterschrift als PNG oder JPG hochladen.');
+    const bytes = stripPhotoMetadata(req.body, type);
+    if (!bytes) throw new Problem(415, 'file-type', 'Das Bild lässt sich nicht lesen. Bitte als PNG oder JPG neu speichern.');
+    const sha = await putBlob(bytes);
+    return setSignature(actor, async (tx) =>
+      (await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: null, purpose: 'signature', sha256: sha, size_bytes: bytes.length, mime_type: type, name: `Unterschrift.${type.split('/')[1]}`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow()).id,
+    );
+  });
+
+  app.delete('/organization/signature', { schema: { tags: ['organization'], summary: 'Hinterlegte Unterschrift entfernen', response: { 200: organization } } }, async (req) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'settings', 'write');
+    return setSignature(actor);
+  });
+
+  app.get('/organization/signature', { schema: { tags: ['organization'], summary: 'Die hinterlegte Unterschrift als Bild (nur für Angemeldete mit settings:read)' } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'settings', 'read');
+    const f = await db.selectFrom('organization').innerJoin('file', 'file.id', 'organization.signature_file_id')
+      .select(['file.sha256', 'file.mime_type']).where('organization.id', '=', actor.organizationId).executeTakeFirst();
+    if (!f) throw notFound('Unterschrift');
+    return reply.header('content-type', f.mime_type).header('cache-control', 'private, no-store')
+      .header('content-security-policy', "default-src 'none'").header('x-content-type-options', 'nosniff').send(await getBlob(f.sha256));
   });
 
   /** The club with its logo file, only of a type we accepted (a stored type outside the list is not trusted). */

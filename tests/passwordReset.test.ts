@@ -97,6 +97,22 @@ describe('password change', () => {
     expect((await login('ein-ganz-neues-passwort')).json().totpRequired).toBe(true);
     expect(await audits()).toContain('auth.password_changed');
   });
+
+  it('counts wrong current passwords like wrong sign-ins, and the mail link lifts the lock', async () => {
+    const { cookie } = await setupClub(ctx.app);
+    const me = client(ctx.app, { cookie });
+    for (let i = 0; i < 4; i++) expect((await me.post('/auth/password', { currentPassword: 'falsch', newPassword: 'ein-ganz-neues-passwort' })).status).toBe(400);
+    const fifth = await me.post('/auth/password', { currentPassword: 'falsch', newPassword: 'ein-ganz-neues-passwort' });
+    expect(fifth.status).toBe(401);
+    expect(fifth.body.type ?? fifth.body.code ?? JSON.stringify(fifth.body)).toContain('locked');
+    expect((await me.get('/auth/me')).status).toBe(401);
+    expect((await login('korrekt-pferd-batterie')).statusCode).toBe(401);
+
+    await post('/auth/password/forgot', { email: 'erika@example.org' });
+    const token = (await waitForMail())[0]!.text.match(/\/passwort-neu#([\w-]+)/)![1]!;
+    expect((await post('/auth/password/reset', { token, password: 'ein-ganz-neues-passwort' })).statusCode).toBe(200);
+    expect((await login('ein-ganz-neues-passwort')).json().totpRequired).toBe(true);
+  });
 });
 
 describe('first admin without second factor', () => {

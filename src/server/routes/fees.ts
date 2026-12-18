@@ -491,7 +491,18 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---------- Fee runs ----------
 
-  type Stored = { members: PreviewMember[]; households?: PreviewHousehold[] };
+  type Stored = { members: PreviewMember[]; households?: PreviewHousehold[]; totals?: Totals };
+  type Totals = ReturnType<typeof totalsOf>;
+
+  function totalsOf(members: PreviewMember[], households: { discountCents: number }[]) {
+    return {
+      members: members.filter((m) => m.lines.length > 0).length,
+      lines: members.reduce((s, m) => s + m.lines.length, 0),
+      totalCents: members.reduce((s, m) => s + m.totalCents, 0) - households.reduce((s, h) => s + h.discountCents, 0),
+      catchUpLines: members.reduce((s, m) => s + m.lines.filter((l) => l.catchUp).length, 0),
+      warnings: members.filter((m) => m.warnings.length > 0).length,
+    };
+  }
 
   async function runDto(actor: Actor, r: Selectable<FeeRunTable>) {
     let members = (r.preview as Stored).members;
@@ -504,9 +515,19 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       const visible = new Set((await db.selectFrom('member').select('id').where('organization_id', '=', actor.organizationId).where(scopePredicate(scope, today, 'read')).execute()).map((m) => m.id));
       members = members.filter((m) => visible.has(m.memberId));
     }
-    const invoiceCount = await db.selectFrom('invoice').select(sql<number>`count(*)::int`.as('n')).where('fee_run_id', '=', r.id).where('kind', '=', 'membership').executeTakeFirstOrThrow();
     // Previews stored before warning codes existed: one generic cause per warning.
     members = members.map((m) => (m.warningCodes ? m : { ...m, warningCodes: m.warnings.map(() => 'other' as const) }));
+    return {
+      ...(await runHead(r)),
+      members,
+      households: households.map(({ householdId, name, payerName, memberIds, discountCents, label }) => ({ householdId, name, payerName, memberIds, discountCents, label })),
+      totals: totalsOf(members, households),
+    };
+  }
+
+  /** A run without its preview: the list of runs reads only this and the stored totals. */
+  async function runHead(r: Omit<Selectable<FeeRunTable>, 'preview' | 'input_hash'>) {
+    const invoiceCount = await db.selectFrom('invoice').select(sql<number>`count(*)::int`.as('n')).where('fee_run_id', '=', r.id).where('kind', '=', 'membership').executeTakeFirstOrThrow();
     return {
       id: r.id,
       until: r.until,
@@ -516,15 +537,6 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       status: r.status,
       createdAt: r.created_at.toISOString(),
       postedAt: r.posted_at?.toISOString() ?? null,
-      members,
-      households: households.map(({ householdId, name, payerName, memberIds, discountCents, label }) => ({ householdId, name, payerName, memberIds, discountCents, label })),
-      totals: {
-        members: members.filter((m) => m.lines.length > 0).length,
-        lines: members.reduce((s, m) => s + m.lines.length, 0),
-        totalCents: members.reduce((s, m) => s + m.totalCents, 0) - households.reduce((s, h) => s + h.discountCents, 0),
-        catchUpLines: members.reduce((s, m) => s + m.lines.filter((l) => l.catchUp).length, 0),
-        warnings: members.filter((m) => m.warnings.length > 0).length,
-      },
       invoiceCount: invoiceCount.n,
       collectedInvoices: r.status === 'posted' ? await collectedInvoices(db, r.id) : 0,
     };
@@ -583,9 +595,14 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/fee-runs', { schema: { tags, summary: 'Beitragsläufe', response: { 200: z.array(feeRunSummary) } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'fees', 'read');
-    const rows = await db.selectFrom('fee_run').selectAll().where('organization_id', '=', actor.organizationId).orderBy('created_at', 'desc').limit(50).execute();
-    return Promise.all(rows.map(async (r) => {
-      const { members: _members, ...rest } = await runDto(actor, r);
+    // The stored totals, not the whole preview; a scoped reader sees totals of their groups only, and runs stored
+    // before totals were kept are computed from their preview.
+    const scoped = scopeOf(actor, 'fees', 'read') !== null;
+    const rows = await db.selectFrom('fee_run').select(['id', 'organization_id', 'until', 'issue_date', 'due_date', 'group_id', 'status', 'created_by', 'created_at', 'posted_at', 'cancelled_at', sql<Totals | null>`preview->'totals'`.as('totals')])
+      .where('organization_id', '=', actor.organizationId).orderBy('created_at', 'desc').limit(50).execute();
+    return Promise.all(rows.map(async ({ totals, ...r }) => {
+      if (totals && !scoped) return { ...(await runHead(r)), totals };
+      const { members: _members, ...rest } = await runDto(actor, await loadRun(actor, r.id));
       return rest;
     }));
   });
@@ -607,7 +624,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         await lockFees(tx, actor.organizationId);
       const r = await tx
         .insertInto('fee_run')
-        .values({ organization_id: actor.organizationId, until: body.until, issue_date: issueDate, due_date: dueDate, group_id: body.groupId ?? null, preview: JSON.stringify({ members, households }), input_hash: members.map((m) => m.hash).join(','), created_by: actor.userId })
+        .values({ organization_id: actor.organizationId, until: body.until, issue_date: issueDate, due_date: dueDate, group_id: body.groupId ?? null, preview: JSON.stringify({ members, households, totals: totalsOf(members, households) }), input_hash: members.map((m) => m.hash).join(','), created_by: actor.userId })
         .returningAll()
         .executeTakeFirstOrThrow();
       await audit(tx, actor.organizationId, actor, { action: 'fee_run.previewed', entityType: 'fee_run', entityId: r.id, diff: { until: [null, r.until], members: [null, members.length] } });
@@ -694,36 +711,46 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         );
         let invoices = 0;
         type Created = InvoiceLineInput & { unitCents: number; assessmentId?: string };
-        const perHousehold = new Map<string, Created[]>();
+        type Pending = Created & { bills?: { memberId: string; line: PreviewMember['lines'][number] } };
+        // Assessments only for lines that go on an invoice: a 0 € period without one stays open for a later run.
+        const withAssessments = async (pending: Pending[]) => {
+          const out: Created[] = [];
+          for (const { bills, ...c } of pending) {
+            if (bills) {
+              const l = bills.line;
+              const a = await tx
+                .insertInto('assessment')
+                .values({
+                  organization_id: actor.organizationId,
+                  member_id: bills.memberId,
+                  assignment_id: l.assignmentId,
+                  fee_run_id: run.id,
+                  charge_slot: l.slot,
+                  period_start: l.periodStart,
+                  period_end: l.periodEnd,
+                  amount_cents: l.amountCents,
+                  snapshot: JSON.stringify(l),
+                })
+                .returning('id')
+                .executeTakeFirstOrThrow();
+              c.assessmentId = a.id;
+            }
+            out.push(c);
+          }
+          return out;
+        };
+        const perHousehold = new Map<string, Pending[]>();
         for (const m of current) {
           const lines = m.lines.filter((l) => !exclude.has(l.key));
           if (lines.length === 0) continue;
           const hh = householdOf.get(m.memberId);
-          const created: Created[] = [];
-          for (const l of lines) {
-            const a = await tx
-              .insertInto('assessment')
-              .values({
-                organization_id: actor.organizationId,
-                member_id: m.memberId,
-                assignment_id: l.assignmentId,
-                fee_run_id: run.id,
-                charge_slot: l.slot,
-                period_start: l.periodStart,
-                period_end: l.periodEnd,
-                amount_cents: l.amountCents,
-                snapshot: JSON.stringify(l),
-              })
-              .returning('id')
-              .executeTakeFirstOrThrow();
-            created.push({ text: hh ? `${m.name}: ${l.text}` : l.text, quantity: 1, unitCents: l.amountCents, taxRate: 0, assessmentId: a.id, ...revenueOf.get(l.assignmentId) });
-          }
+          const created: Pending[] = lines.map((l) => ({ text: hh ? `${m.name}: ${l.text}` : l.text, quantity: 1, unitCents: l.amountCents, taxRate: 0, bills: { memberId: m.memberId, line: l }, ...revenueOf.get(l.assignmentId) }));
           if (hh) {
             perHousehold.set(hh.householdId, [...(perHousehold.get(hh.householdId) ?? []), ...created]);
             continue;
           }
           if (created.reduce((s, c) => s + c.unitCents, 0) === 0) continue;
-          const invId = await createDraft(tx, { organizationId: actor.organizationId, kind: 'membership', personId: persons.get(m.memberId)!, memberId: m.memberId, dueDate: run.due_date, feeRunId: run.id, createdBy: actor.userId }, created);
+          const invId = await createDraft(tx, { organizationId: actor.organizationId, kind: 'membership', personId: persons.get(m.memberId)!, memberId: m.memberId, dueDate: run.due_date, feeRunId: run.id, createdBy: actor.userId }, await withAssessments(created));
           await issueInvoice(tx, actor.organizationId, invId, run.issue_date, run.due_date);
           invoices++;
         }
@@ -734,7 +761,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
           // shortcut: the discount reduces the revenue account of the first line; split it per account if households mix accounts.
           if (h.discountCents > 0) created.push({ text: h.label, quantity: 1, unitCents: -h.discountCents, taxRate: 0, discount: true, accountId: created[0]!.accountId, sphere: created[0]!.sphere, costCenterId: created[0]!.costCenterId });
           if (created.reduce((s, c) => s + c.unitCents, 0) <= 0) continue;
-          const invId = await createDraft(tx, { organizationId: actor.organizationId, kind: 'membership', personId: h.payerPersonId, memberId: h.anchorMemberId, dueDate: run.due_date, feeRunId: run.id, coverText: `Beiträge für den Haushalt ${h.name}`, createdBy: actor.userId }, created);
+          const invId = await createDraft(tx, { organizationId: actor.organizationId, kind: 'membership', personId: h.payerPersonId, memberId: h.anchorMemberId, dueDate: run.due_date, feeRunId: run.id, coverText: `Beiträge für den Haushalt ${h.name}`, createdBy: actor.userId }, await withAssessments(created));
           // The payer's active mandate makes it a direct debit (pre-notified on the invoice); without one the payer pays
           // as their own membership says, and a payer who is no member transfers. Never a child's method.
           const payerMandate = await tx.selectFrom('sepa_mandate').select('id').where('person_id', '=', h.payerPersonId).where('status', '=', 'active').executeTakeFirst();
