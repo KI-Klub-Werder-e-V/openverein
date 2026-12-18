@@ -8,6 +8,8 @@ playwright-report
 .impeccable/live
 *.log
 android/app/build
+android/app/src/main/assets/public
+ios/App/App/public
 ios/App/Pods
 design-qa/
 data/

@@ -3,6 +3,7 @@ import PDFDocument from 'pdfkit';
 import { correction, generate } from 'lean-qr';
 import { formatDate } from '../../shared/dates.ts';
 import { taxNote } from './tax.ts';
+import { vatGroup } from './xrechnung.ts';
 
 const require = createRequire(import.meta.url);
 // Source Sans 3 (SIL OFL) covers Latin Extended, so names like "Yılmaz" render correctly.
@@ -41,6 +42,12 @@ export const formatIban = (iban: string) => iban.replace(/\s+/g, '').replace(/(.
  */
 export function epcPayload(o: { name: string; iban: string; bic?: string | null; amountCents: number; remittance: string }) {
   return ['BCD', '002', '1', 'SCT', o.bic ?? '', o.name.slice(0, 70), o.iban.replace(/\s+/g, ''), `EUR${(o.amountCents / 100).toFixed(2)}`, '', '', o.remittance.slice(0, 140)].join('\n');
+}
+
+/** Tax per rate as printed: computed on the rate's whole group, exactly as in the XRechnung. */
+export function pdfTaxes(lines: { totalCents: number; taxRate: number }[]) {
+  const rates = [...new Set(lines.map((l) => l.taxRate).filter((r) => r > 0))];
+  return new Map(rates.map((r) => [r, vatGroup(lines.filter((l) => l.taxRate === r).map((l) => ({ grossCents: l.totalCents })), r).tax]));
 }
 
 /** Renders an invoice-like document on a DIN 5008 letter layout (window envelope, form B). */
@@ -117,8 +124,7 @@ export function renderInvoicePdf(d: PdfInvoice): Promise<Buffer> {
   y += 6;
   doc.font('bold').fontSize(10.5).fillColor(ink).text('Gesamt', cols.unit - 60, y, { width: 120, align: 'right' }).text(money(d.totalCents, d.negative), cols.total, y, { width: 70, align: 'right' });
   y += 16;
-  const taxes = new Map<number, number>();
-  for (const l of d.lines) if (l.taxRate > 0) taxes.set(l.taxRate, (taxes.get(l.taxRate) ?? 0) + Math.round((l.totalCents * l.taxRate) / (100 + l.taxRate)));
+  const taxes = pdfTaxes(d.lines);
   doc.font('text').fontSize(8.5).fillColor(muted);
   if (taxes.size === 0) {
     doc.text(taxNote({ memberFee: !!d.memberFee, smallBusiness: !!d.org.smallBusiness }), left, y, { width });

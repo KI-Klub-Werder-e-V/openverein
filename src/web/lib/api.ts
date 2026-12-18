@@ -5,6 +5,7 @@ export interface ApiProblem {
   status: number;
   detail?: string;
   errors?: { field: string; message: string }[];
+  existingViewIds?: string[];
 }
 
 export class ApiError extends Error {
@@ -87,4 +88,19 @@ export async function uploadAll(files: FileList | File[], query: Record<string, 
     }
   }
   return undefined;
+}
+
+/**
+ * Fetches a PDF and saves it under the file name the server sends. Without a body it is a GET. These routes
+ * answer with the file itself, not JSON, so they go past `api()`; a refusal still arrives as a problem.
+ */
+export async function downloadPdf(path: string, body?: unknown) {
+  const res = await fetch(`/api/v1${path}`, body === undefined ? { credentials: 'same-origin' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
+  if (!res.ok) throw new ApiError(await res.json());
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'Dokument.pdf';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

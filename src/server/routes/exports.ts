@@ -9,6 +9,7 @@ import { cp1252, zip } from '../exports/zip.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { syncAllocations } from '../ledger/service.ts';
 import { requireClubWide } from '../policy.ts';
+import { csvQuoted } from '../../shared/csv.ts';
 import { fiscalYear, fiscalYearOf } from '../../shared/ledger.ts';
 
 const tags = ['ledger'];
@@ -16,8 +17,6 @@ const tags = ['ledger'];
 const datevSettings = z.object({ consultant: z.number().int().min(1001).max(9_999_999).nullable(), client: z.number().int().min(1).max(99_999).nullable(), accountLength: z.number().int().min(4).max(8), fiscalYearStartMonth: z.number().int().min(1).max(12) });
 const exportDto = z.object({ id: z.uuid(), mode: z.enum(['delta', 'full']), from: z.string(), to: z.string(), entryCount: z.number(), sha256: z.string(), createdAt: z.string() });
 
-// Line breaks inside text would split records for readers that cut on CRLF.
-const csvCell = (v: string | number | null) => (typeof v === 'number' ? String(v) : `"${(v ?? '').replace(/[\r\n]+/g, ' ').replace(/"/g, '""')}"`);
 const money = (c: number) => (c / 100).toFixed(2).replace('.', ',');
 const de = (d: string) => d.split('-').reverse().join('.');
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -153,7 +152,7 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
         { file: 'rechnungen.csv', name: 'Rechnungen', desc: 'Ausgangsrechnungen des Jahres', key: 'Nummer', columns: [['Nummer', 'text'], ['Art', 'text'], ['Datum', 'date'], ['Debitor', 'text'], ['Betrag', 'money'], ['Bezahlt', 'money'], ['Status', 'text']], rows: invoices.map((i) => [i.number, i.kind, i.issue_date ? de(i.issue_date) : null, i.person, money(Number(i.total_cents)), money(Number(i.paid_cents)), i.status]) },
         { file: 'debitoren.csv', name: 'Debitoren', desc: 'Rechnungsempfänger', key: 'Id', columns: [['Id', 'text'], ['Name', 'text']], rows: debtors },
       ];
-      const files = tables.map((t) => ({ name: t.file, data: cp1252(t.rows.map((r) => r.map((c, i) => (t.columns[i]![1] === 'num' || t.columns[i]![1] === 'money' ? (c === null ? '' : String(c)) : csvCell(c as string | null))).join(';')).join('\r\n') + '\r\n') }));
+      const files = tables.map((t) => ({ name: t.file, data: cp1252(t.rows.map((r) => r.map((c, i) => (t.columns[i]![1] === 'num' || t.columns[i]![1] === 'money' ? (c === null ? '' : String(c)) : csvQuoted(typeof c === 'string' ? c.replace(/[\r\n]+/g, ' ') : c))).join(';')).join('\r\n') + '\r\n') }));
       const col = ([n, type]: [string, string], primary: boolean) => {
         const tag = primary ? 'VariablePrimaryKey' : 'VariableColumn';
         const kind = type === 'num' ? '<Numeric/>' : type === 'money' ? '<Numeric><Accuracy>2</Accuracy></Numeric>' : type === 'date' ? '<Date><Format>DD.MM.YYYY</Format></Date>' : '<AlphaNumeric/>';

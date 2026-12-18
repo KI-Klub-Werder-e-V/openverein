@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { LayoutGrid, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, UserPlus, Users, Wallet } from 'lucide-react';
+import { CircleHelp, LayoutGrid, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, UserPlus, Users, Wallet } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api.ts';
 import { useBrandColors } from '../lib/branding.ts';
@@ -8,6 +8,7 @@ import { useMenuFlip } from '../lib/hooks.ts';
 import { nav, NAV_GROUPS, navCount, type NavItem } from '../lib/nav.ts';
 import { useTheme } from '../lib/theme.ts';
 import { waitingRows } from '../lib/waiting.ts';
+import { helpFor } from '../lib/help.ts';
 import type { Command } from '../lib/commands.ts';
 import type { Me, OverviewCounts } from '../../shared/auth.ts';
 import { CommandPalette } from './CommandPalette.tsx';
@@ -85,9 +86,10 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
     () => [
       ...items.map((n) => ({ id: `nav-${n.path}`, label: n.label, hint: 'Gehe zu', icon: n.icon, keywords: n.keywords, run: () => navigate(n.path) })),
       ...(me.permissions.members === 'write' ? [{ id: 'new-member', label: 'Mitglied anlegen', icon: UserPlus, keywords: 'neu hinzufügen', run: () => navigate('/mitglieder?neu=1') }] : []),
+      { id: 'help', label: 'Hilfe zu dieser Seite', icon: CircleHelp, keywords: 'anleitung handbuch dokumentation erklärung', run: () => navigate(helpFor(location.pathname)) },
       { id: 'logout', label: 'Abmelden', icon: LogOut, keywords: 'logout ausloggen', run: () => void logout() },
     ],
-    [items, navigate, logout, me.permissions.members],
+    [items, navigate, logout, me.permissions.members, location.pathname],
   );
 
   return (
@@ -122,6 +124,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
         </nav>
         <div className="rail-foot">
           {inGroup('foot').map((n) => <NavLink key={n.path} to={n.path} title={collapsed ? n.label : undefined}><n.icon size={16} aria-hidden /> <span className="rail-label">{n.label}</span></NavLink>)}
+          <NavLink to={helpFor(location.pathname)} title={collapsed ? 'Hilfe' : undefined}><CircleHelp size={16} aria-hidden /> <span className="rail-label">Hilfe</span></NavLink>
           <button title={collapsed ? 'Abmelden' : undefined} onClick={() => void logout()}><LogOut size={16} aria-hidden className="rail-icon-collapsed" /><span className="rail-label">Abmelden</span></button>
         </div>
       </aside>
@@ -129,6 +132,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
         <header className="topbar">
           <strong>{me.organization.name}</strong>
           <button className="icon-btn" aria-label="Suchen" onClick={() => setPaletteOpen(true)}><Search size={20} /></button>
+          <Link className="icon-btn" aria-label="Hilfe zu dieser Seite" to={helpFor(location.pathname)}><CircleHelp size={20} /></Link>
         </header>
         {me.mfa.required && !me.mfa.enrolled && (
           <div className="mfa-banner" role="note">

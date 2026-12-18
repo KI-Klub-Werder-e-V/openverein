@@ -117,3 +117,72 @@ test('honours: invalid filter links block results and bulk email until corrected
   await expect(list).toContainText('LinkfilterZehn');
   await expect(page.getByRole('region', { name: 'Vereinsjubiläen' }).getByRole('button', { name: /E-Mail an alle/ })).toBeVisible();
 });
+
+test('honours: resolve a case-insensitive name conflict by updating the existing view', async ({ page }) => {
+  await signIn(page);
+  const year = new Date().getFullYear() + 1;
+  const apiPath = '/api/v1/member-views?scope=honours';
+  const saved = await page.request.post(apiPath, { data: { name: 'Goldene Ehrung', params: 'jubilaeen=25' } });
+  expect(saved.status()).toBe(201);
+  const original = await saved.json();
+
+  await page.goto(`/mitglieder/ehrungen?jahr=${year}&jubilaeen=50`);
+  await page.getByText('Ansicht', { exact: true }).click();
+  await page.getByRole('button', { name: 'Aktuelle Filter als Ansicht speichern' }).click();
+  const name = page.getByRole('textbox', { name: 'Name der Ansicht' });
+  await name.fill('GOLDENE EHRUNG');
+  const save = page.getByRole('button', { name: 'Speichern', exact: true });
+  await save.click();
+  const confirmation = page.getByRole('form', { name: 'Aktualisierung bestätigen' });
+  await expect(confirmation).toContainText('Eine Ansicht mit diesem Namen existiert bereits. Möchtest du die bestehende Ansicht aktualisieren?');
+  await confirmation.getByRole('button', { name: 'Anderen Namen vergeben' }).click();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('GOLDENE EHRUNG');
+  await save.click();
+  await confirmation.getByRole('button', { name: 'Ansicht aktualisieren', exact: true }).click();
+
+  await expect(page.getByRole('status').filter({ hasText: 'Ansicht „Goldene Ehrung“ wurde aktualisiert.' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Jahr', exact: true })).toHaveValue(String(year));
+  const matches = (await (await page.request.get(apiPath)).json() as { name: string }[]).filter((v) => v.name.toLowerCase() === 'goldene ehrung');
+  expect(matches).toEqual([{ ...original, params: 'jubilaeen=50' }]);
+});
+
+test('honours: show update only for a selected own view with changed filters', async ({ page }) => {
+  await signIn(page);
+  const apiPath = '/api/v1/member-views?scope=honours';
+  const name = 'Direkte Aktualisierung';
+  const saved = await page.request.post(apiPath, { data: { name, params: 'jubilaeen=25' } });
+  await expect(saved).toBeOK();
+  const original = await saved.json();
+  await page.goto('/mitglieder/ehrungen?jubilaeen=85');
+  const picker = page.getByText('Ansicht', { exact: true });
+  const update = page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true });
+  await picker.click();
+  const choose = page.getByRole('button', { name: /^Direkte Aktualisierung/ });
+  await expect(choose).toBeVisible();
+  await expect(update).toHaveCount(0);
+  await choose.click();
+  await expect(page).toHaveURL(/jubilaeen=25/);
+  await picker.click();
+  await expect(update).toHaveCount(0);
+
+  const toggle = async () => {
+    await page.getByText(/^Mitgliedschaftsjubiläen/).first().click();
+    const milestone = page.getByRole('checkbox', { name: '85 Jahre', exact: true });
+    await milestone.click();
+    await milestone.press('Escape');
+    await picker.click();
+  };
+  await toggle();
+  await expect(update).toBeEnabled();
+  await toggle();
+  await expect(page).toHaveURL(/jubilaeen=25$/);
+  await expect(update).toHaveCount(0);
+  await toggle();
+  await update.click();
+  await expect(page.getByRole('form', { name: 'Aktualisierung bestätigen' })).toContainText(`„${name}“`);
+  await update.click();
+  await expect(page.getByRole('status').filter({ hasText: name })).toBeVisible();
+  await expect(update).toHaveCount(0);
+  expect(await (await page.request.get(apiPath)).json()).toContainEqual({ ...original, params: 'jubilaeen=25%2C85' });
+});

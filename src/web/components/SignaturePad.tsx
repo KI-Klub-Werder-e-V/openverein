@@ -11,11 +11,16 @@ const HINT = {
  * `pointer` says which devices may draw. The default takes every pointer, which an officer signing the club's own
  * letterhead at a desk needs. A signature of an applicant passes 'touch-pen': a mouse scribble is worth little there.
  */
-export function SignaturePad({ label, required, error, pointer = 'any', onChange }: {
+export function SignaturePad({ label, labelHidden, hint, pointer = 'any', required, error, onChange }: {
   label: string;
+  /** The surroundings already name the field (a definition list, say): then the label is for screen readers only. */
+  labelHidden?: boolean;
+  /** Replaces the wording below the field; the default is written for the mandate in the online application. */
+  hint?: string;
+  pointer?: keyof typeof HINT;
   required?: boolean;
   error?: string;
-  pointer?: keyof typeof HINT;
+  /** Called after every stroke with the whole drawing so far, and with null after clearing. */
   onChange: (png: string | null) => void;
 }) {
   const id = useId();
@@ -66,7 +71,7 @@ export function SignaturePad({ label, required, error, pointer = 'any', onChange
 
   return (
     <div className="field">
-      <span className="label" id={`${id}-label`}>{label}{required ? '' : ' (freiwillig)'}</span>
+      <span className={labelHidden ? 'sr-only' : 'label'} id={`${id}-label`}>{label}{required || labelHidden ? '' : ' (freiwillig)'}</span>
       <div className="sig-pad" data-invalid={error ? true : undefined}>
         <canvas
           ref={canvas}
@@ -87,7 +92,7 @@ export function SignaturePad({ label, required, error, pointer = 'any', onChange
         />
       </div>
       <div className="sig-actions">
-        <span id={`${id}-hint`} className="hint">{HINT[pointer]}</span>
+        <span id={`${id}-hint`} className="hint">{hint ?? HINT[pointer]}</span>
         <button type="button" className="btn btn-ghost" onClick={clear}>Unterschrift löschen</button>
       </div>
       {error && <span id={`${id}-error`} className="error" role="alert">{error}</span>}

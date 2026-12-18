@@ -442,6 +442,7 @@ dialog::backdrop { background: var(--scrim); }
 .color-input:disabled { cursor: default; }
 .logo-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding-block: var(--s-1); }
 .logo-preview { height: 48px; width: auto; max-width: 200px; object-fit: contain; border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s-1); background: var(--surface); }
+.signature-preview { max-height: 3.5rem; max-width: 18rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s-2); }
 .brand-color { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding-block: var(--s-1); }
 .brand-color-label { display: flex; flex-direction: column; min-width: 14rem; }
 .inline-edit .placeholder { color: var(--ink-3); font-style: normal; }
@@ -1440,3 +1441,36 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
 .shell[data-rail='collapsed'] .rail-tools .rail-toggle { width: auto; }
 .portal-tools { display: flex; align-items: center; gap: var(--s-2); }
 .portal-tools .theme-toggle { width: 44px; justify-content: center; }
+
+/* ---------- Hilfe (die mitgelieferte Anleitung) ---------- */
+.help-toc { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); max-width: 70ch; }
+.help-toc a { display: block; padding: var(--s-3) var(--s-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); text-decoration: none; font-weight: 600; }
+.help-toc a:hover { border-color: var(--line-strong); }
+
+.help-layout { display: grid; gap: var(--s-6); align-items: start; }
+@media (min-width: 1024px) { .help-layout { grid-template-columns: 16rem minmax(0, 1fr); } }
+
+.help-sections { font-size: var(--text-sm); }
+.help-sections h2 { font-size: var(--text-lg); margin-bottom: var(--s-3); }
+.help-sections ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
+.help-sections a { color: var(--ink-2); text-decoration: none; display: block; padding: var(--s-1) 0; }
+.help-sections a:hover { color: var(--ink); text-decoration: underline; }
+@media (min-width: 1024px) { .help-sections { position: sticky; top: var(--s-5); max-height: calc(100vh - var(--s-8)); overflow-y: auto; } }
+
+/* The chapter text is plain HTML, so it carries no classes of ours. */
+.help-body { max-width: 74ch; }
+.help-body > :first-child { margin-top: 0; }
+.help-body h2 { margin: var(--s-7) 0 var(--s-3); scroll-margin-top: var(--s-5); }
+.help-body h3 { margin: var(--s-5) 0 var(--s-2); scroll-margin-top: var(--s-5); }
+.help-body h4 { font-size: var(--text-md); font-weight: 600; margin: var(--s-4) 0 var(--s-2); }
+.help-body p { margin: var(--s-3) 0; }
+.help-body ul, .help-body ol { margin: var(--s-3) 0; padding-left: var(--s-5); display: grid; gap: var(--s-2); }
+.help-body li > ul, .help-body li > ol { margin: var(--s-2) 0 0; }
+.help-body a { color: var(--accent-text); }
+.help-body hr { border: 0; border-top: 1px solid var(--line); margin: var(--s-6) 0; }
+.help-body code { background: var(--surface-sunk); border-radius: 3px; padding: 1px 5px; font-size: 0.9em; }
+.help-body pre { background: var(--surface-sunk); border-radius: var(--radius); padding: var(--s-3) var(--s-4); overflow-x: auto; }
+.help-body pre code { background: none; padding: 0; }
+.help-body table { width: 100%; border-collapse: collapse; margin: var(--s-4) 0; font-size: var(--text-sm); display: block; overflow-x: auto; }
+.help-body th, .help-body td { border-bottom: 1px solid var(--line); padding: var(--s-2) var(--s-3); text-align: left; vertical-align: top; }
+.help-body th { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2); }

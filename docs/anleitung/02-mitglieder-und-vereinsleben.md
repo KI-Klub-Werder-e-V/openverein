@@ -585,11 +585,48 @@ Entweder über **Führungszeugnisse** → Zeile anklicken, oder direkt im Mitgli
 
 Dann „Einsicht speichern“. Frühere Einsichten stehen darüber als Verlauf, jede mit „löschen“.
 
-**Gültigkeitsdauer:** Oben auf der Seite „Führungszeugnisse“ steht „Gültig für … ab Ausstellung“, einstellbar von 1 bis 10 Jahren, Vorgabe 5. Die Einstellung gilt für **neue** Einsichten; schon erfasste behalten ihr Fälligkeitsdatum.
+**Gültigkeitsdauer:** Führungszeugnisse → Reiter „Einstellungen“ → „Gültigkeit“, einstellbar von 1 bis 10 Jahren, Vorgabe 5. Die Einstellung gilt für **neue** Einsichten; schon erfasste behalten ihr Fälligkeitsdatum.
 
-### 10.3 Die Liste
+### 10.3 Das Bestätigungsschreiben
 
-**Menü → Führungszeugnisse.** Die Spalten: Name, Status, „Nötig in“ (die Gruppen, aus denen die Pflicht kommt), „Eingesehen“, „Fällig“. Darüber filterst Du nach Status, jeder mit seiner Anzahl:
+Ein erweitertes Führungszeugnis bekommt man nicht einfach so: Die Behörde stellt es nur aus, wenn die anfordernde Stelle **schriftlich bestätigt**, dass die Voraussetzungen vorliegen (§ 30a Abs. 2 BZRG). Und kostenlos ist es nur, wenn das Schreiben die ehrenamtliche Tätigkeit für einen gemeinnützigen Verein belegt — dann wird die Gebühr von 13 € gar nicht erst erhoben (Vorbemerkung 1.1.3 des Kostenverzeichnisses, Anlage zu § 4 Abs. 1 JVKostG). OpenVerein schreibt beides in **ein** Blatt.
+
+**Für eine Person:** Mitglied → Abschnitt „Führungszeugnis“ → „Bestätigungsschreiben“. Trag die **Tätigkeit** ein — vorbelegt aus den Gruppen, die ein Zeugnis verlangen. Schreib sie so, wie die Behörde sie lesen soll („Übungsleitung Kinderturnen“), nicht als Euer Gruppenkürzel. Dann „Schreiben erstellen“; das PDF lädt sofort herunter.
+
+Den Knopf gibt es nur bei Personen, die in einer Gruppe mit Pflicht sind — bei allen anderen wüsste OpenVerein nicht, welche Tätigkeit es hinschreiben soll. Aus der Liste heraus geht es trotzdem, wenn Du die Tätigkeit selbst eintippst (gleich unten).
+
+**Für viele auf einmal:** Führungszeugnisse → nach „Fehlt“ filtern → die Personen anhaken (das Kästchen in der Kopfzeile nimmt alle sichtbaren) → „Bestätigungsschreiben“. Im Dialog stehen zwei Angaben und zwei Wege:
+
+- **Tätigkeit.** Lässt Du das Feld leer, nennt jedes Schreiben die Gruppen, die bei *dieser* Person ein Zeugnis verlangen. Schreibst Du etwas hinein, gilt derselbe Wortlaut für alle. Hast Du jemanden angehakt, der in keiner solchen Gruppe ist, lässt sich nichts ableiten — dann verlangt der Dialog einen Wortlaut, statt stillschweigend etwas zu behaupten.
+- **Unterschrift.** Der Haken „Hinterlegte Unterschrift einsetzen“ ist vorbelegt mit dem, was unter „Einstellungen“ steht, und für diesen Stapel abwählbar.
+- **„PDF erzeugen“** legt alle Briefe in ein PDF, nach Postleitzahl sortiert und auf gerade Seitenzahlen aufgefüllt, damit im Duplexdruck jeder Brief auf einer Vorderseite beginnt.
+- **„Per E-Mail schicken“** schickt jeder Person ihr eigenes Schreiben als Anhang. Wer Briefe bevorzugt, keine E-Mail-Adresse hat oder als unzustellbar vermerkt ist, wird Dir danach mit Namen und Grund aufgezählt — für die nimmst Du denselben Dialog und drückst „PDF erzeugen“.
+
+Nach dem Erzeugen ist die Auswahl leer, damit ein zweiter Klick nicht dieselben Briefe noch einmal auswirft. Beim Versand verhindert das zusätzlich eine Sperre: zwei Klicks hintereinander schicken einmal, und was schon in der Warteschlange steht, wird gemeldet statt doppelt verschickt.
+
+**Was drin steht:** Briefkopf des Vereins, die Person im Anschriftenfeld (passt in einen Fensterumschlag), Name, Geburtsdatum und Anschrift, die Tätigkeit, die Aufforderung nach § 30a Abs. 2 BZRG, der Satz zur Gemeinnützigkeit aus Eurem Freistellungs- oder Feststellungsbescheid (Einstellungen → Spenden) und die Bitte um Gebührenfreiheit. Unten links Ort und Datum, rechts eine breite Zeile „Unterschrift(en) des Vorstands, ggf. mit Vereinsstempel“ — breit genug für zwei, wo Eure Satzung zwei zeichnen lässt.
+
+**Ohne Geburtsdatum geht es nicht.** Fehlt es beim Mitglied, lehnt OpenVerein ab und sagt es Dir — die Meldebehörde braucht es, um zwei gleiche Namen auseinanderzuhalten.
+
+**Den Text und die Vorgaben ändern:** Führungszeugnisse → Reiter „Einstellungen“. Dort stehen die Gültigkeitsdauer, eine Vorgabe für die Tätigkeit, der Unterschrift-Schalter und der Text des Schreibens. Die Vorgaben greifen jedes Mal, lassen sich im Dialog aber übergehen. Manche Jugendämter geben in ihrer Vereinbarung eine eigene Formulierung vor; dann schreib sie hier hinein. Platzhalter wie `{{name}}` oder `{{taetigkeit}}` werden beim Erzeugen ersetzt; unbekannte bleiben stehen, damit Du den Tippfehler siehst. Fehlt die Aufforderung nach § 30a Abs. 2 BZRG oder der Hinweis auf die Vorbemerkung 1.1.3, warnt die Seite — sie hindert Dich aber nicht, denn der Verein entscheidet, was er schreibt. „Auf Standard zurücksetzen“ holt den mitgelieferten Text zurück. Den **Text** darf nur ändern, wer auch die Vereinseinstellungen bearbeiten darf — das Schreiben geht mit Briefkopf und Unterschrift des Vereins hinaus. Gültigkeit, Tätigkeit und Unterschrift-Schalter genügen die Rechte für Führungszeugnisse.
+
+Briefkopf, Anschriftenfeld, Datum, Überschrift und die Unterschriftenzeilen stehen fest; änderbar ist der Fließtext dazwischen.
+
+**In der Fußzeile** stehen Anschrift, Vereinsregister, Telefon und E-Mail des Vereins — aus Einstellungen → Verein. Vorgeschrieben ist das nicht: § 30a Abs. 2 BZRG verlangt überhaupt keine Form, und die Pflichtangaben für Geschäftsbriefe binden Kapitalgesellschaften, nicht einen Verein. Die Meldebehörde muss aber glauben, dass es Euch gibt, und genau daran prüft sie es. Was Ihr nicht ausgefüllt habt, bleibt weg.
+
+**Unterschrift hinterlegen:** Einstellungen → Verein → „Unterschrift“. Entweder ein Bild hochladen — am besten auf weißes Papier unterschreiben und abfotografieren — oder mit „Zeichnen“ direkt auf dem Bildschirm unterschreiben, mit Maus, Finger oder Stift. OpenVerein druckt sie dann auf die Unterschriftenzeile. Verzichten kannst Du jedes Mal: der Haken „Hinterlegte Unterschrift einsetzen“ steht beim einzelnen Schreiben wie beim Stapel und lässt die Zeile frei, wenn Du lieber selbst unterschreibst. Was voreingestellt ist, legst Du unter „Einstellungen“ fest.
+
+Die hinterlegte Unterschrift ist nicht öffentlich abrufbar: nur wer im Verein die Einstellungen sehen darf, bekommt das Bild zu Gesicht. Zum Ändern einfach ein neues Bild hochladen, zum Löschen „Unterschrift entfernen“.
+
+**Reicht eine gedruckte Unterschrift?** Für dieses Schreiben schreibt das Gesetz überhaupt keine Form vor: § 30a Abs. 2 BZRG verlangt nur eine „schriftliche Aufforderung“. In der Praxis wollen Meldebehörden trotzdem etwas sehen, das nach Verein aussieht — Briefkopf, Unterschrift, oft einen Stempel. Fragt im Zweifel bei der Behörde nach, bei der Eure Leute das Zeugnis beantragen. Für den Antrag über [fuehrungszeugnis.bund.de](https://www.fuehrungszeugnis.bund.de/) wird das Schreiben hochgeladen; eine eingescannte oder gedruckte Unterschrift ist dort das Übliche.
+
+**Gespeichert wird kein Schreiben** — auch beim Versand nicht. An der Nachricht hängt nur, was Du getippt hast; das PDF entsteht erst beim Verschicken und trägt deshalb das Datum, an dem es rausgeht. Eine buchstabengleiche Kopie habt Ihr später also nicht, aufheben muss sie aber auch niemand: § 72a SGB VIII verlangt die Dokumentation der **Einsicht**, nicht die des Schreibens.
+
+**Ein Unterschied zwischen Drucken und Verschicken:** Beim Drucken steht im Protokoll nur, dass Schreiben erzeugt wurden und wie viele — nie für wen. Beim Versand legt OpenVerein dagegen im Kommunikationsprotokoll je Empfänger einen Eintrag an, so wie bei jeder anderen E-Mail auch; wer angeschrieben wurde, ist dort also namentlich zu sehen. Das Schreiben selbst sagt weiterhin nichts über ein Zeugnis aus, sondern nur über die Tätigkeit.
+
+### 10.4 Die Liste
+
+**Menü → Führungszeugnisse.** Die Seite hat zwei Reiter: „Liste“ und „Einstellungen“. In der Liste stehen Name, Status, „Nötig in“ (die Gruppen, aus denen die Pflicht kommt), „Eingesehen“ und „Fällig“, davor ein Kästchen zum Anhaken. Darüber filterst Du nach Status, jeder mit seiner Anzahl:
 
 | Status | Bedeutung |
 |---|---|
@@ -601,13 +638,13 @@ Dann „Einsicht speichern“. Frühere Einsichten stehen darüber als Verlauf, 
 
 Die Übersicht zeigt unter „Jetzt dran“ eine Zeile, sobald etwas fehlt, abgelaufen ist oder bald fällig wird, und eine eigene für Einträge nach § 72a. Diese Zeilen sehen nur Zugänge, die „Führungszeugnisse“ für den ganzen Verein lesen dürfen.
 
-### 10.4 Rechte
+### 10.5 Rechte
 
 Dafür gibt es das eigene Recht **„Führungszeugnisse“** (Modul `proofs`). Nur die eingebaute Rolle „Admin“ hat es; alle anderen bekommen es erst über eine eigene Rolle (Abschnitt 10.6 in [Kapitel 1](01-erste-schritte.md)) — zum Beispiel eine Jugendwartin, beschränkt auf die Jugendgruppen. Ohne dieses Recht ist der Menüpunkt nicht da, und im Mitglied erscheint weder der Abschnitt noch ein Hinweis.
 
 Im Änderungsprotokoll erscheinen Führungszeugnis-Ereignisse nur für Zugänge, die „Führungszeugnisse“ für den **ganzen Verein** lesen dürfen.
 
-### 10.5 Löschen
+### 10.6 Löschen
 
 OpenVerein löscht die Einsichten von selbst, wenn die Pflicht wegfällt: drei Monate nach dem Ende der letzten Zugehörigkeit in einer pflichtigen Gruppe (bzw. nach der Einsicht, wenn das später ist). Das läuft mit den stündlichen Aufgaben und steht im Protokoll — ohne Werte und ohne die Person zu nennen.
 
@@ -624,6 +661,7 @@ Beim Anonymisieren einer Person (Abschnitt 9.3) verschwinden sie sofort. Im Date
 | Liste drucken | Mitglieder → „Exportieren“ → „Liste zum Drucken (PDF)“ |
 | LSB-Meldung | Mitglieder → „Auswertungen“ → „Bestandserhebung“ → „CSV“ |
 | Online-Antrag einrichten | Einstellungen → „Aufnahme“ → „Formular anlegen“ |
+| Bestätigung fürs Führungszeugnis | Mitglied → „Führungszeugnis“ → „Bestätigungsschreiben“ |
 | Neue Anträge prüfen | Übersicht → „neue Online-Anträge“ (oder `/antraege`) |
 | Mail an eine Gruppe | Gruppen → Gruppe → „E-Mail an die Gruppe“ |
 | Kalender-Abo | Termine → „Kalender“ → „Abo-Link“ |

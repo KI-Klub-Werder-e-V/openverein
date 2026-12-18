@@ -4,10 +4,10 @@ import { Link } from 'react-router';
 import { formatDate } from '../../shared/dates.ts';
 import type { PayerSummary } from '../../shared/payers.ts';
 import { MANDATE_STATUS_LABEL, type Mandate } from '../../shared/sepa.ts';
-import { api, ApiError } from '../lib/api.ts';
+import { api, ApiError, downloadPdf } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { Field } from './Field.tsx';
-import { closeMenu, downloadPdf, MandateLetters, MandateMenu, problemText, type MandateLetterKind } from './MandateLetters.tsx';
+import { closeMenu, MandateLetters, MandateMenu, problemText, type MandateLetterKind } from './MandateLetters.tsx';
 
 const origin = (m: Mandate) => (m.importedFrom ? `Aus ${m.importedFrom} übernommen mit Referenz und Unterschriftsdatum` : null);
 
@@ -29,7 +29,7 @@ export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePay
 
   function pdf(file: string) {
     setFormError(undefined);
-    downloadPdf(`/api/v1/members/${memberId}/${file}`).catch((e: unknown) => setFormError(problemText(e)));
+    downloadPdf(`/members/${memberId}/${file}`).catch((e: unknown) => setFormError(problemText(e)));
   }
 
   async function call(path: string, body: unknown) {
