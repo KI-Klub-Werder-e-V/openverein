@@ -22,4 +22,4 @@ Nicht enthalten: eine Volltextsuche in der Hilfe (die Befehlspalette springt nur
 
 ## Impact
 
-Keine Migration, keine neue API-Route, keine neue Laufzeit-Abhängigkeit. Neu: `scripts/anleitung.ts` (Markdown → HTML), `src/web/pages/Help.tsx`, `src/web/lib/help.ts`, Abschnitt in `src/web/styles/app.css`, `e2e/74-hilfe.spec.ts`, `tests/anleitung.test.ts`. Geändert: `vite.config.ts` (Plugin), `src/web/App.tsx` (Route), `src/web/components/Shell.tsx` (drei Einstiege), `package.json` (`marked` als devDependency — nur beim Bauen, nie im Browser-Bündel).
+Keine Migration, keine neue API-Route, keine neue Laufzeit-Abhängigkeit. Neu: `scripts/anleitung.ts` (Markdown → HTML), `src/web/pages/Help.tsx`, `src/web/lib/help.ts`, Abschnitt in `src/web/styles/app.css`, `e2e/78-hilfe.spec.ts`, `tests/anleitung.test.ts`. Geändert: `vite.config.ts` (Plugin), `src/web/App.tsx` (Route), `src/web/components/Shell.tsx` (drei Einstiege), `package.json` (`marked` als devDependency — nur beim Bauen, nie im Browser-Bündel).

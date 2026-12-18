@@ -30,6 +30,8 @@ export function Help() {
     staleTime: Infinity,
   });
   useTitle(chapter.data ? `Hilfe · ${chapter.data.title}` : 'Hilfe');
+  // A chapter that does not exist (or a non-number in the address) gets a message, not an endless skeleton.
+  const unknown = !!kapitel && (!Number.isInteger(number) || number < 1 || (index.isSuccess && !index.data.some((c) => c.number === number)));
   const body = useRef<HTMLDivElement>(null);
   const zu = params.get('zu');
 
@@ -68,8 +70,16 @@ export function Help() {
         </ul>
       )}
 
-      {kapitel && chapter.isPending && <div className="skeleton" style={{ width: '60%' }} />}
-      {kapitel && chapter.data && (
+      {kapitel && unknown && (
+        <div className="alert alert-error" role="alert">
+          Dieses Kapitel gibt es nicht. <NavLink to="/hilfe">Zur Übersicht</NavLink>
+        </div>
+      )}
+      {kapitel && !unknown && chapter.isError && (
+        <div className="alert alert-error" role="alert">Dieses Kapitel konnte nicht geladen werden.</div>
+      )}
+      {kapitel && !unknown && chapter.isPending && !chapter.isError && <div className="skeleton" style={{ width: '60%' }} />}
+      {kapitel && !unknown && chapter.data && (
         <div className="help-layout">
           <nav className="help-sections" aria-label="Abschnitte">
             <h2>{chapter.data.number}. {chapter.data.title}</h2>

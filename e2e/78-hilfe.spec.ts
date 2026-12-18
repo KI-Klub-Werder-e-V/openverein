@@ -27,6 +27,12 @@ test('Hilfe: öffnet den Abschnitt zur aktuellen Seite, wechselt Kapitel und ste
   const toChapterThree = page.locator('.help-body a[href^="/hilfe/3"]').first();
   await expect(toChapterThree).toBeVisible();
 
+  // A chapter that does not exist says so instead of spinning forever or staying blank.
+  await page.goto('/hilfe/9');
+  await expect(page.getByRole('alert')).toContainText('Dieses Kapitel gibt es nicht');
+  await page.goto('/hilfe/abc');
+  await expect(page.getByRole('alert')).toContainText('Dieses Kapitel gibt es nicht');
+
   // Pages without their own section open the table of contents.
   await page.goto('/');
   await rail(page).getByRole('link', { name: 'Hilfe', exact: true }).click();

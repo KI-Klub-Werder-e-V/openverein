@@ -15,5 +15,5 @@
 ## 3. Tests
 
 - [ ] 3.1 `tests/anleitung.test.ts`: Anker aus Abschnittsnummern, umgeschriebene Links, jeder hinterlegte Anker kommt in seinem Kapitel wirklich vor
-- [ ] 3.2 `e2e/74-hilfe.spec.ts`: Hilfe aus dem Beitragslauf landet im richtigen Abschnitt; Kapitelwechsel; Befehlspalette
+- [ ] 3.2 `e2e/78-hilfe.spec.ts`: Hilfe aus dem Beitragslauf landet im richtigen Abschnitt; Kapitelwechsel; Befehlspalette
 - [ ] 3.3 `npm run typecheck`, `npm run lint`, `npm test`, Barrierefreiheit über `20-a11y`

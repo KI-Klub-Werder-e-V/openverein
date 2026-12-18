@@ -51,13 +51,25 @@ export function rewriteLink(href: string): { href: string; external: boolean } {
   return { href: `${REPO}/${path.startsWith('docs/') ? path : `docs/${path}`}`, external: true };
 }
 
+/** Like GitHub: a repeated heading gets "-1", "-2", … so every id in a chapter is unique. */
+function uniqueIds(): (id: string) => string {
+  const used = new Set<string>();
+  return (id) => {
+    let candidate = id;
+    for (let n = 1; used.has(candidate); n++) candidate = `${id}-${n}`;
+    used.add(candidate);
+    return candidate;
+  };
+}
+
 function renderer(sections: Section[]): Renderer {
   const r = new Renderer();
+  const unique = uniqueIds();
   r.heading = ({ tokens, depth }: Tokens.Heading) => {
     const text = r.parser.parseInline(tokens);
     const plain = tokens.map((t) => ('text' in t ? String(t.text) : '')).join('');
     const num = numberAnchor(plain);
-    const id = slug(plain);
+    const id = unique(slug(plain));
     if (depth === 2) sections.push({ number: num?.number ?? null, title: plain.replace(/^\d+(\.\d+)*\.?\s+/, ''), anchor: num?.anchor ?? id });
     // Two anchors: the GitHub slug for links already written in the manual, the section number for the app.
     const alias = num && num.anchor !== id ? `<a id="${num.anchor}" class="anker" aria-hidden="true"></a>` : '';

@@ -11,6 +11,13 @@ describe('Anker', () => {
     expect(slug('4.6 Eingangsrechnungen (Belege) und Zahlungsausgänge')).toBe('46-eingangsrechnungen-belege-und-zahlungsausgänge');
   });
 
+  it('vergibt in jedem Kapitel jede ID nur einmal', () => {
+    for (const c of all) {
+      const ids = [...c.html.matchAll(/<h[1-6] id="([^"]+)"/g)].map((m) => m[1]!);
+      expect(new Set(ids).size, `Kapitel ${c.number}`).toBe(ids.length);
+    }
+  });
+
   it('nimmt die Abschnittsnummer als zweiten Anker', () => {
     expect(numberAnchor('4.5 Bewegungen ohne Rechnung')).toEqual({ number: '4.5', anchor: '4-5' });
     expect(numberAnchor('1. Mitglieder')).toEqual({ number: '1', anchor: '1' });
