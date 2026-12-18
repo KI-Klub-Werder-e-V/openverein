@@ -126,3 +126,63 @@ describe('Migration 0150: Mandate zurückholen, die die alte Regel abgelaufen ha
     expect(logged).toEqual([{ actor_label: 'System', action: 'mandate.reactivated' }]);
   });
 });
+
+describe('Datum der letzten Lastschrift nachtragen (#229)', () => {
+  const idOf = async (ref: string) => (await ctx.db.selectFrom('sepa_mandate').select('id').where('reference', '=', ref).executeTakeFirstOrThrow()).id;
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
+  const yearsAgo = (n: number) => { const d = new Date(); d.setFullYear(d.getFullYear() - n); return d.toISOString().slice(0, 10); };
+
+  it('brings an expired mandate back when its last debit is within 36 months, and keeps the date as imported history', async () => {
+    const admin = await club();
+    await mandate(admin, 'R-EXP', { signedOn: '2019-02-01', lastCollected: '2022-05-01', used: true });
+    await refreshMemberStatuses(ctx.db);
+    expect(await statusOf('R-EXP')).toBe('expired');
+
+    const date = yearsAgo(1);
+    const res = await admin.post(`/mandates/${await idOf('R-EXP')}/last-collected`, { date });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ status: 'active', lastCollectedOn: date });
+    const row = await ctx.db.selectFrom('sepa_mandate').select(['imported_last_collected_on', 'imported_first_collected']).where('reference', '=', 'R-EXP').executeTakeFirstOrThrow();
+    expect(row).toEqual({ imported_last_collected_on: date, imported_first_collected: true });
+    await refreshMemberStatuses(ctx.db);
+    expect(await statusOf('R-EXP')).toBe('active');
+  });
+
+  it('keeps an expired mandate expired when the entered date is itself older than 36 months', async () => {
+    const admin = await club();
+    await mandate(admin, 'R-OLD', { signedOn: '2018-02-01', lastCollected: '2019-05-01', used: true });
+    await refreshMemberStatuses(ctx.db);
+    const res = await admin.post(`/mandates/${await idOf('R-OLD')}/last-collected`, { date: yearsAgo(5) });
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('expired');
+  });
+
+  it('adds the date to an active mandate that was taken over without one', async () => {
+    const admin = await club();
+    await mandate(admin, 'R-NODATE', { signedOn: '2020-02-01', lastCollected: null, used: true, createdAt: new Date() });
+    const date = yearsAgo(2);
+    const res = await admin.post(`/mandates/${await idOf('R-NODATE')}/last-collected`, { date });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: 'active', lastCollectedOn: date });
+  });
+
+  it('never moves the last use backwards past a debit OpenVerein already made', async () => {
+    const admin = await club();
+    await mandate(admin, 'R-LATER', { signedOn: '2020-02-01', lastCollected: '2026-03-01', used: true });
+    const res = await admin.post(`/mandates/${await idOf('R-LATER')}/last-collected`, { date: yearsAgo(2) });
+    expect(res.status).toBe(200);
+    expect(res.body.lastCollectedOn).toBe('2026-03-01');
+  });
+
+  it('refuses a date before the signature, a date in the future, and one-off mandates', async () => {
+    const admin = await club();
+    await mandate(admin, 'R-SIG', { signedOn: '2020-02-01', lastCollected: null, used: true });
+    const before = await admin.post(`/mandates/${await idOf('R-SIG')}/last-collected`, { date: '2019-12-31' });
+    expect(before.status).toBe(400);
+    const future = await admin.post(`/mandates/${await idOf('R-SIG')}/last-collected`, { date: '2999-01-01' });
+    expect(future.status).toBe(400);
+    await ctx.db.updateTable('sepa_mandate').set({ type: 'one_off' }).where('reference', '=', 'R-SIG').execute();
+    const oneOff = await admin.post(`/mandates/${await idOf('R-SIG')}/last-collected`, { date: today() });
+    expect(oneOff.status).toBe(409);
+  });
+});

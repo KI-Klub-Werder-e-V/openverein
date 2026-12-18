@@ -12,6 +12,13 @@
 - [x] 3.1 `tests/mandateExpiry.test.ts`: Fälle der Regel, Probelauf und Übernahme, Migration
 - [x] 3.2 Gegenprobe: mit der alten Regel schlägt der Fall „übernommen ohne Datum“ fehl
 
-## 4. Doku
+## 4. Nachtragen des Datums
 
-- [x] 4.1 `docs/anleitung/04-bank-und-sepa.md`: Zeile „Abgelaufen“
+- [x] 4.1 `POST /mandates/:id/last-collected` in `src/server/routes/sepa.ts`: Datum prüfen, als übernommene Historie speichern, abgelaufenes Mandat reaktivieren
+- [x] 4.2 Oberfläche in `MemberMandate.tsx`: „Letzte Lastschrift eintragen“ am aktiven Mandat ohne Datum und am abgelaufenen Mandat
+- [x] 4.3 Tests: Reaktivierung, Datum zu alt, Datum ohne Lastschrift, Rückschritt verhindert, Fehlerfälle, Einmal-Mandat
+- [x] 4.4 OpenAPI-Snapshot um `postMandatesIdLastCollected` ergänzt
+
+## 5. Doku
+
+- [x] 5.1 `docs/anleitung/04-bank-und-sepa.md`: Zeile „Abgelaufen“

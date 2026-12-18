@@ -15,6 +15,14 @@ Das System MUSS (SHALL) ein wiederkehrendes Mandat nach 36 Monaten ohne Lastschr
 - **WHEN** ein Mandat als Folgelastschrift importiert wird, die Datei aber kein Datum der letzten Lastschrift enthält
 - **THEN** zählt es 36 Monate ab dem Import, der Probelauf nennt das, und das erste Einziehen durch OpenVerein setzt das echte Datum
 
+#### Scenario: Datum nachtragen
+- **WHEN** ein übernommenes Mandat ohne Datum der letzten Lastschrift ein Datum erhält, das nicht vor der Unterschrift und nicht in der Zukunft liegt
+- **THEN** wird es als übernommene Historie gespeichert und bleibt beim Freigeben eines Einzugslaufs erhalten
+
+#### Scenario: Abgelaufenes Mandat nachtragen
+- **WHEN** ein abgelaufenes Mandat ein Datum der letzten Lastschrift innerhalb von 36 Monaten erhält
+- **THEN** wird es wieder `active`
+
 #### Scenario: Nie genutztes Mandat
 - **WHEN** ein Mandat nie eingezogen wurde und 36 Monate nach der Unterschrift vergangen sind
 - **THEN** setzt der nächtliche Job es auf `expired`
