@@ -60,6 +60,7 @@ import { DemoStart } from './pages/DemoStart.tsx';
 import { Profiles } from './pages/Profiles.tsx';
 import { ProfileTypes } from './pages/settings/ProfileTypes.tsx';
 import { AfterSignIn, ConnectChooser, ConnectConsent } from './components/ConnectAgent.tsx';
+import { Help } from './pages/Help.tsx';
 import { StepUpPrompt } from './components/StepUp.tsx';
 
 /** The member portal is its own small app with its own sign-in; everything else is the admin app. */
@@ -185,6 +186,8 @@ function AdminApp() {
           <Route path="protokoll" element={<AuditLog />} />
           <Route path="info" element={<InstanceInfo />} />
         </Route>
+        <Route path="/hilfe" element={<Help />} />
+        <Route path="/hilfe/:kapitel" element={<Help />} />
         {/* Right after signing in the app is still on /anmelden: go on to a pending consent or the overview. */}
         <Route path="/anmelden" element={<AfterSignIn />} />
         <Route path="*" element={<Navigate to="/" replace />} />
