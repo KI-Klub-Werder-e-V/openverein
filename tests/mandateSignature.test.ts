@@ -315,3 +315,15 @@ it('isolates phone and desktop capabilities, validates ink, consumes once and ex
     expect((await post('signature/phone', { writer: expired.writer })).statusCode).toBe(410);
   } finally { clock.mockRestore(); }
 });
+
+it('limits the live handovers per address, so one address cannot take the shared places', async () => {
+  const form = (await ctx.app.inject({ method: 'GET', url: '/api/v1/public/forms/mitmachen' })).json();
+  const mandate = MANDATE_TEXT(form.clubName, form.creditorId);
+  const start = (remoteAddress: string) => ctx.app.inject({ method: 'POST', url: '/api/v1/public/forms/mitmachen/signature', remoteAddress, payload: { token: form.token, mandate } });
+  const address = '198.51.100.77';
+  for (let i = 0; i < 16; i++) expect((await start(address)).statusCode).toBe(200);
+  const refused = await start(address);
+  expect(refused.statusCode).toBe(429);
+  expect(refused.json().title).toContain('zu viele');
+  expect((await start('198.51.100.78')).statusCode).toBe(200);
+});

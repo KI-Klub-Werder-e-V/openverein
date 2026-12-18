@@ -132,7 +132,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
       throw new Problem(409, 'mandate-changed', 'Das Mandat hat sich geändert. Bitte lade das Formular neu.');
     }
     reply.header('Cache-Control', 'no-store');
-    return handoffs.create(req.hostname, req.body.mandate);
+    return handoffs.create(req.hostname, req.body.mandate, ipKey(req.ip));
   });
 
   app.post('/public/signature/phone', { config: limit, schema: {

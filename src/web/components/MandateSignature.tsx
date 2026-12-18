@@ -72,7 +72,7 @@ export function MandateSignature(props: Props) {
     // A graphics tablet may report a pen only when it enters the signature area.
     if (!canDraw && !signature && (e.pointerType === 'pen' || e.pointerType === 'touch')) setCanDraw(true);
   }}>
-    {direct ? <SignaturePad label={signatureLabel} required={required} error={error} onChange={onChange} /> : <>
+    {direct ? <SignaturePad label={signatureLabel} required={required} error={error} pointer="touch-pen" onChange={onChange} /> : <>
       <strong>{signatureLabel}{required ? '' : ' (freiwillig)'}</strong>
       {signature ? <>
         <span role="status">Unterschrift erhalten. Prüfe sie vor dem Abschicken.</span>
@@ -123,7 +123,7 @@ export function PhoneSignature() {
     {done ? <p role="status">Unterschrift bestätigt. Prüfe sie am PC und schick dort Deinen Antrag ab.</p> : <>
       {mandate && <div className="form">
         <p className="apply-mandate">{mandate}</p>
-        <SignaturePad label={signatureLabel} required onChange={setSignature} />
+        <SignaturePad label={signatureLabel} required pointer="touch-pen" onChange={setSignature} />
         <button className="btn btn-primary" disabled={busy || !signature} onClick={confirm}>Unterschrift bestätigen</button>
       </div>}
       {error && <p className="error" role="alert">{error}</p>}

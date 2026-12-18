@@ -1,10 +1,23 @@
 import { useEffect, useId, useRef } from 'react';
 
+const HINT = {
+  any: 'Unterschreib mit Finger, Stift oder Maus über der Linie. Mit der Tastatur geht das nicht; frag dann den Verein nach dem Mandat auf Papier.',
+  'touch-pen': 'Unterschreib mit dem Finger oder Stift über der Linie. Maus, Touchpad und Tastatur funktionieren hier nicht. Bei Bedarf frag den Verein nach dem Mandat auf Papier.',
+} as const;
+
 /**
- * Signature field on a canvas: finger or stylus via pointer events. Reports a PNG data URL (transparent
- * background, so an empty field is fully transparent) or null after clearing.
+ * Signature field on a canvas via pointer events. Reports a PNG data URL (transparent background, so an empty
+ * field is fully transparent) or null after clearing.
+ * `pointer` says which devices may draw. The default takes every pointer, which an officer signing the club's own
+ * letterhead at a desk needs. A signature of an applicant passes 'touch-pen': a mouse scribble is worth little there.
  */
-export function SignaturePad({ label, required, error, onChange }: { label: string; required?: boolean; error?: string; onChange: (png: string | null) => void }) {
+export function SignaturePad({ label, required, error, pointer = 'any', onChange }: {
+  label: string;
+  required?: boolean;
+  error?: string;
+  pointer?: keyof typeof HINT;
+  onChange: (png: string | null) => void;
+}) {
   const id = useId();
   const canvas = useRef<HTMLCanvasElement>(null);
   const active = useRef<number | null>(null);
@@ -61,7 +74,7 @@ export function SignaturePad({ label, required, error, onChange }: { label: stri
           aria-labelledby={`${id}-label`}
           aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
           onPointerDown={(e) => {
-            if (active.current !== null || (e.pointerType !== 'touch' && e.pointerType !== 'pen')) return;
+            if (active.current !== null || (pointer === 'touch-pen' && e.pointerType !== 'touch' && e.pointerType !== 'pen')) return;
             active.current = e.pointerId;
             e.currentTarget.setPointerCapture(e.pointerId);
             last.current = null;
@@ -74,7 +87,7 @@ export function SignaturePad({ label, required, error, onChange }: { label: stri
         />
       </div>
       <div className="sig-actions">
-        <span id={`${id}-hint`} className="hint">Unterschreib mit dem Finger oder Stift über der Linie. Maus, Touchpad und Tastatur funktionieren hier nicht. Bei Bedarf frag den Verein nach dem Mandat auf Papier.</span>
+        <span id={`${id}-hint`} className="hint">{HINT[pointer]}</span>
         <button type="button" className="btn btn-ghost" onClick={clear}>Unterschrift löschen</button>
       </div>
       {error && <span id={`${id}-error`} className="error" role="alert">{error}</span>}
