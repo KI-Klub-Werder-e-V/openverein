@@ -1,3 +1,4 @@
+import { renderMail } from './render.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { baseUrlOf } from '../tenant.ts';
 import { config } from '../config.ts';
@@ -97,7 +98,7 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
     .leftJoin('member', 'member.id', 'delivery.member_id')
     .select([
       'delivery.id', 'delivery.email', 'delivery.attempts', 'delivery.invoice_id', 'delivery.donation_receipt_id', 'delivery.organization_id', 'delivery.message_id', 'delivery.member_id',
-      'message.kind as message_kind', 'message.subject', 'message.body', 'message.category', 'message.recipient_filter',
+      'message.kind as message_kind', 'message.subject', 'message.body', 'message.body_html', 'message.category', 'message.recipient_filter',
       'organization.name as org_name', 'organization.mail_from_name', 'organization.mail_from_address', 'organization.mail_reply_to',
       'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.custom', 'member.membership_number',
       'person.email as current_email', 'person.einvoice_format', 'person.einvoice_address',
@@ -206,9 +207,14 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
       values.unterschrieben = formatDate(notice.mandate.signedOn);
     }
   }
-  let text = fill(d.body, values);
+  const expense = d.recipient_filter as { expenseClaimId?: string } | null;
+  let { text, html } = renderMail(d.body, d.body_html, expense?.expenseClaimId && d.body_html ? {} : values);
   const unsubscribe = d.category === 'newsletter' && baseUrl ? `${baseUrl}/abmelden#${unsubscribeToken(d.id)}` : null;
-  if (unsubscribe) text += `\n\n--\nDu möchtest diese Rundschreiben nicht mehr bekommen? Abmelden: ${unsubscribe}`;
+  if (unsubscribe) {
+    const footer = `\n\n--\nDu möchtest diese Rundschreiben nicht mehr bekommen? Abmelden: ${unsubscribe}`;
+    text += footer;
+    html += textToHtml(footer.trimStart());
+  }
   const sender = senderOf({ name: d.org_name, mail_from_name: d.mail_from_name, mail_from_address: d.mail_from_address, mail_reply_to: d.mail_reply_to });
 
   let info: { messageId?: string };
@@ -219,7 +225,7 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
       to: d.email,
       subject: fill(d.subject, values),
       text,
-      html: textToHtml(text),
+      html,
       attachments,
       headers: unsubscribe ? { 'List-Unsubscribe': `<${baseUrl}/api/v1/unsubscribe/${unsubscribeToken(d.id)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined,
     });
