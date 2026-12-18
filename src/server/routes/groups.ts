@@ -236,14 +236,18 @@ export const groupRoutes: FastifyPluginAsyncZod = async (app) => {
     return m;
   }
 
-  app.patch('/group-memberships/:id', { config: { agent: { modules: ['members'] } }, schema: { tags, summary: 'Gruppenzugehörigkeit beenden oder Ende ändern', params: idParam, body: membershipPatch, response: { 200: membershipDto } } }, async (req) => {
+  app.patch('/group-memberships/:id', { config: { agent: { modules: ['members'] } }, schema: { tags, summary: 'Gruppenzugehörigkeit beginnen, beenden oder Zeitraum korrigieren', params: idParam, body: membershipPatch, response: { 200: membershipDto } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'write');
     const before = await loadMembership(actor, req.params.id);
-    if (req.body.validTo && req.body.validTo < before.valid_from) throw new Problem(400, 'validation', 'Das Ende liegt vor dem Beginn.', undefined, { errors: [{ field: 'validTo', message: 'Liegt vor dem Beginn.' }] });
+    const validFrom = req.body.validFrom ?? before.valid_from;
+    const validTo = req.body.validTo !== undefined ? req.body.validTo : before.valid_to;
+    if (validTo && validTo < validFrom) throw new Problem(400, 'validation', 'Das Ende liegt vor dem Beginn.', undefined, { errors: [{ field: 'validTo', message: 'Liegt vor dem Beginn.' }] });
     const m = await db.transaction().execute(async (tx) => {
-      const m = await tx.updateTable('group_membership').set({ valid_to: req.body.validTo }).where('id', '=', before.id).returningAll().executeTakeFirstOrThrow();
-      await audit(tx, actor.organizationId, actor, { action: 'member.group_ended', entityType: 'member', entityId: m.member_id, diff: { groupId: [m.group_id, m.group_id], validTo: [before.valid_to, m.valid_to] } });
+      const m = await tx.updateTable('group_membership').set({ valid_from: validFrom, valid_to: validTo }).where('id', '=', before.id).returningAll().executeTakeFirstOrThrow();
+      // Ein geänderter Beginn ist eine Korrektur des Zeitraums; sonst bleibt es beim Beenden wie bisher.
+      const action = req.body.validFrom !== undefined && req.body.validFrom !== before.valid_from ? 'member.group_changed' : 'member.group_ended';
+      await audit(tx, actor.organizationId, actor, { action, entityType: 'member', entityId: m.member_id, diff: { groupId: [m.group_id, m.group_id], validFrom: [before.valid_from, m.valid_from], validTo: [before.valid_to, m.valid_to] } });
       return m;
     });
     return { id: m.id, memberId: m.member_id, groupId: m.group_id, validFrom: m.valid_from, validTo: m.valid_to };
