@@ -12,7 +12,7 @@ import { AcceptInvite } from './pages/AcceptInvite.tsx';
 import { ResetPassword } from './pages/ResetPassword.tsx';
 import { Unsubscribe } from './pages/Unsubscribe.tsx';
 import { Groups } from './pages/Groups.tsx';
-import { PoliceChecks } from './pages/PoliceChecks.tsx';
+import { PoliceChecks, PoliceCheckSettings } from './pages/PoliceChecks.tsx';
 import { FeePlans } from './pages/Fees.tsx';
 import { FeeRunDetail, FeeRuns } from './pages/FeeRuns.tsx';
 import { Articles, Dunning, Invoices, Offers } from './pages/Invoices.tsx';
@@ -127,6 +127,7 @@ function AdminApp() {
         <Route path="/gruppen" element={<Groups me={me.data} />} />
         <Route path="/gruppen/:id" element={<Groups me={me.data} />} />
         <Route path="/fuehrungszeugnisse" element={<PoliceChecks me={me.data} />} />
+        <Route path="/fuehrungszeugnisse/einstellungen" element={<PoliceCheckSettings me={me.data} />} />
         <Route path="/termine" element={<Events me={me.data} />} />
         <Route path="/termine/:id/:date" element={<Events me={me.data} />} />
         <Route path="/buchhaltung" element={<Journal me={me.data} />} />

@@ -93,6 +93,8 @@ describe('demo mode', () => {
       const seen = await admin.get(logoUrl.replace('/api/v1', ''));
       expect(seen.status).toBe(200);
       expect((await admin.del('/organization/logo')).status).toBe(200);
+      // The signature is not one of them: a logo only shows, a signature gets printed onto documents the club issues.
+      expect((await ctx.app.inject({ method: 'POST', url: '/api/v1/organization/signature', headers: { 'content-type': 'application/octet-stream', cookie }, payload: png })).statusCode).toBe(403);
       expect((await ctx.app.inject({ method: 'POST', url: '/api/v1/files', headers: { 'content-type': 'application/octet-stream', cookie }, payload: png })).statusCode).toBe(403);
       expect((await admin.patch('/organization', { city: 'Werder' })).status).toBe(200);
       expect((await ctx.app.inject({ url: '/api/v1/config' })).json().demoMemberEmail).toBe('mia@example.org');

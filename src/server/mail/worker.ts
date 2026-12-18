@@ -8,6 +8,8 @@ import type { Db } from '../db.ts';
 import { storedPdf } from '../invoices/service.ts';
 import { Problem } from '../http/problem.ts';
 import { mandateFormOrg, mandateForms, mandateNotices, renderMandateForm } from '../sepa/mandateForm.ts';
+import { activityOf } from '../../shared/policeChecks.ts';
+import { letterOrg, letterPeople, renderLetter } from '../members/policeCheckLetter.ts';
 import { addDays, formatDate } from '../../shared/dates.ts';
 import { orgToday } from '../members/query.ts';
 import { mailer, senderOf } from './transport.ts';
@@ -166,6 +168,22 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
     values.bestaetigung = r.number;
     values.betrag = (Number(r.total_cents) / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
     attachments.push({ filename: `${r.number}.pdf`, content: r.pdf, contentType: 'application/pdf' });
+  }
+  if (d.message_kind === 'police_check_letters') {
+    // Rendered here, not when the send was asked for: no copy of the letter is kept anywhere. What the sender
+    // typed rides along on the message, and the sheet carries the date it actually went out.
+    const f = d.recipient_filter as { taetigkeit?: string; signature?: boolean } | null;
+    const [person] = d.member_id ? await letterPeople(db, d.organization_id, [d.member_id]) : [];
+    if (!person) return done({ status: 'skipped', error: 'Mitglied nicht mehr vorhanden' });
+    // Without a wording and without a group that asks, there is no activity to write: the mail is not sent with an invented one.
+    const activity = f?.taetigkeit?.trim() || activityOf(person.requiredBy);
+    if (!activity) return done({ status: 'skipped', error: 'Keine Tätigkeit angegeben' });
+    const org = await letterOrg(db, d.organization_id, f?.signature !== false);
+    attachments.push({
+      filename: 'Bestaetigung-Fuehrungszeugnis.pdf',
+      content: await renderLetter(org, person, activity),
+      contentType: 'application/pdf',
+    });
   }
   if (d.message_kind === 'mandate_forms' || d.message_kind === 'mandate_notices') {
     // Rendered right before sending, so form and text show today's address, club and mandate data.

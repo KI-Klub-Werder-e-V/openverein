@@ -442,6 +442,7 @@ dialog::backdrop { background: var(--scrim); }
 .color-input:disabled { cursor: default; }
 .logo-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding-block: var(--s-1); }
 .logo-preview { height: 48px; width: auto; max-width: 200px; object-fit: contain; border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s-1); background: var(--surface); }
+.signature-preview { max-height: 3.5rem; max-width: 18rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s-2); }
 .brand-color { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding-block: var(--s-1); }
 .brand-color-label { display: flex; flex-direction: column; min-width: 14rem; }
 .inline-edit .placeholder { color: var(--ink-3); font-style: normal; }

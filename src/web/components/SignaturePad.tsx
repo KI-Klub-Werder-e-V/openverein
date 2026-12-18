@@ -4,7 +4,17 @@ import { useEffect, useId, useRef } from 'react';
  * Signature field on a canvas: finger, stylus or mouse via pointer events. Reports a PNG data URL (transparent
  * background, so an empty field is fully transparent) or null after clearing.
  */
-export function SignaturePad({ label, required, error, onChange }: { label: string; required?: boolean; error?: string; onChange: (png: string | null) => void }) {
+export function SignaturePad({ label, labelHidden, hint, required, error, onChange }: {
+  label: string;
+  /** The surroundings already name the field (a definition list, say): then the label is for screen readers only. */
+  labelHidden?: boolean;
+  /** Replaces the wording below the field; the default is written for the mandate in the online application. */
+  hint?: string;
+  required?: boolean;
+  error?: string;
+  /** Called after every stroke with the whole drawing so far, and with null after clearing. */
+  onChange: (png: string | null) => void;
+}) {
   const id = useId();
   const canvas = useRef<HTMLCanvasElement>(null);
   const last = useRef<{ x: number; y: number } | null>(null);
@@ -49,7 +59,7 @@ export function SignaturePad({ label, required, error, onChange }: { label: stri
 
   return (
     <div className="field">
-      <span className="label" id={`${id}-label`}>{label}{required ? '' : ' (freiwillig)'}</span>
+      <span className={labelHidden ? 'sr-only' : 'label'} id={`${id}-label`}>{label}{required || labelHidden ? '' : ' (freiwillig)'}</span>
       <div className="sig-pad" data-invalid={error ? true : undefined}>
         <canvas
           ref={canvas}
@@ -67,7 +77,7 @@ export function SignaturePad({ label, required, error, onChange }: { label: stri
         />
       </div>
       <div className="sig-actions">
-        <span id={`${id}-hint`} className="hint">Unterschreib mit Finger, Stift oder Maus über der Linie. Mit der Tastatur geht das nicht; frag dann den Verein nach dem Mandat auf Papier.</span>
+        <span id={`${id}-hint`} className="hint">{hint ?? 'Unterschreib mit Finger, Stift oder Maus über der Linie. Mit der Tastatur geht das nicht; frag dann den Verein nach dem Mandat auf Papier.'}</span>
         <button type="button" className="btn btn-ghost" onClick={clear}>Unterschrift löschen</button>
       </div>
       {error && <span id={`${id}-error`} className="error" role="alert">{error}</span>}
