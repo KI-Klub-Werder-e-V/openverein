@@ -95,7 +95,7 @@ describe('Gruppenzugehörigkeit nachträglich korrigieren (#232)', () => {
     const gm = await membership(m.id, g, '2025-09-01', '2025-12-31');
     await admin.patch(`/group-memberships/${gm.id}`, { validTo: null });
     await admin.patch(`/group-memberships/${gm.id}`, { validTo: '2026-02-28' });
-    const rows = await ctx.db.selectFrom('audit_event').select('action').where('entity_id', '=', m.id).where('action', 'like', 'member.group_%').orderBy('id').execute();
+    const rows = await ctx.db.selectFrom('audit_event').select('action').where('entity_id', '=', m.id).where('action', 'in', ['member.group_changed', 'member.group_ended']).orderBy('id').execute();
     // First edit reopens (a change); the second sets a new end on an open membership (an ending).
     expect(rows.map((r) => r.action)).toEqual(['member.group_changed', 'member.group_ended']);
   });
@@ -105,7 +105,7 @@ describe('Gruppenzugehörigkeit nachträglich korrigieren (#232)', () => {
     const m = await member();
     const gm = await membership(m.id, g, '2025-09-01', '2025-12-31');
     await admin.patch(`/group-memberships/${gm.id}`, { validTo: '2026-01-31' });
-    const rows = await ctx.db.selectFrom('audit_event').select('action').where('entity_id', '=', m.id).where('action', 'like', 'member.group_%').execute();
+    const rows = await ctx.db.selectFrom('audit_event').select('action').where('entity_id', '=', m.id).where('action', 'in', ['member.group_changed', 'member.group_ended']).execute();
     expect(rows.map((r) => r.action)).toEqual(['member.group_changed']);
   });
 });

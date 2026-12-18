@@ -56,7 +56,7 @@ describe('general assembly', () => {
 
   it('keeps the eligible count of a closed assembly when the membership changes later', async () => {
     await admin.post('/members', { firstName: 'Anna', lastName: 'Anwesend', joinDate: '2020-01-01' });
-    const input = { title: 'Mitgliederversammlung', heldOn: addDays(today(), 30), startsAt: '19:30', place: 'Vereinsheim', noticeDays: 14, items: [] };
+    const input = { title: 'Mitgliederversammlung', heldOn: addDays(today(), 30), startsAt: '19:30', place: 'Vereinsheim', noticeDays: 14, items: [{ title: 'Bericht des Vorstands' }] };
     const created = (await admin.post('/assemblies', input)).body;
     expect(created.eligible).toBe(1);
     await admin.post(`/assemblies/${created.id}/close`, { chair: 'Erika Mustermann', minutesBy: 'Max Muster' });
