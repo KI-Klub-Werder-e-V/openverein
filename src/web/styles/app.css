@@ -635,6 +635,9 @@ li.agenda-item { display: flex; gap: var(--s-2); align-items: center; cursor: de
 .apply-consent .check input { flex: none; margin-top: 3px; }
 .apply-block .check { min-height: 40px; }
 /* Signature pad: a sheet of paper with the signature line drawn in, like the printed mandate. */
+.signature-qr, .signature-preview { max-width: 100%; color-scheme: light; background: var(--surface); border-radius: var(--radius); }
+.signature-qr { image-rendering: pixelated; }
+.signature-preview { max-height: 160px; object-fit: contain; }
 .sig-pad { position: relative; forced-color-adjust: none; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .sig-pad[data-invalid] { border-color: var(--danger); }
 .sig-pad::after { content: ''; position: absolute; left: var(--s-4); right: var(--s-4); bottom: var(--s-6); border-bottom: 1px solid var(--line-strong); pointer-events: none; }
