@@ -1,4 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { fiscalYear } from '../../shared/ledger.ts';
 import { anniversaryYearsFilter, isHonouredAnniversary, isRoundBirthday, sameDay } from '../../shared/honours.ts';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -9,7 +10,10 @@ import { applyScope, loadMemberRow, orgToday } from '../members/query.ts';
 import { audit } from '../audit.ts';
 import { blsvWorkbook, type BlsvMember } from '../exports/blsv.ts';
 import { forbidden, notFound } from '../http/problem.ts';
-import { requireClubWide, requirePermission, restrictedFields, type Actor } from '../policy.ts';
+import { can, level, requireClubWide, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
+import { PAYMENT_METHODS } from '../../shared/fees.ts';
+import { currentReduction, currentVersion, feeDueToday, reducedCents } from '../fees/liability.ts';
+import { dashboardFinance, dashboardMembership, dashboardTodos } from '../../shared/dashboard.ts';
 
 /** Age brackets of the DOSB/LSB census; the age is the year of the census minus the year of birth. */
 export const CENSUS_BRACKETS = [
@@ -183,5 +187,245 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
       await audit(tx, actor.organizationId, actor, { action: 'member.honour_removed', entityType: 'member', entityId: row.id, diff: { honour: [`${h.title} (${h.awarded_on})`, null] } });
     });
     return reply.status(204).send();
+  });
+
+  // ---------- Übersichts-Kennzahlen (Dashboard) ----------
+
+  /** Raw-SQL predicate limiting `member` to the actor's read scope (division leads see their division). */
+  function scopedMembers(actor: Actor, today: string) {
+    const scope = scopeOf(actor, 'members', 'read');
+    return scope === null
+      ? sql`true`
+      : sql`exists (select 1 from group_membership gm where gm.member_id = member.id and gm.group_id = any(${scope}::uuid[])
+          and gm.valid_from <= ${today}::date and (gm.valid_to is null or gm.valid_to >= ${today}::date - interval '12 months'))`;
+  }
+
+  /**
+   * Wer heute Mitglied ist: beigetreten, nicht ausgetreten, kein Antrag. Alle Abschnitte der Übersicht zählen
+   * dieselbe Menge — sonst stehen auf einem Schirm vier Zahlen, die alle „Mitglieder" heißen und sich
+   * unterscheiden. Gekündigte gehören dazu: sie sind Mitglied bis zum Austrittsdatum und zahlen weiter.
+   */
+  const memberToday = (today: string) => sql<boolean>`member.status not in ('applicant', 'rejected')
+    and member.join_date <= ${today}::date and (member.exit_date is null or member.exit_date >= ${today}::date)`;
+
+  const GENDER_KEYS = ['female', 'male', 'diverse', 'unknown'] as const;
+  const ageOn = (birth: string, on: string) => {
+    const by = Number(birth.slice(0, 4));
+    const y = Number(on.slice(0, 4)) - by;
+    return on.slice(5) >= birth.slice(5) ? y : y - 1;
+  };
+  const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
+
+  app.get('/reports/dashboard/membership', {
+    schema: {
+      tags: ['system'],
+      summary: 'Übersicht: Mitgliederentwicklung, Alters- und Abteilungsstruktur (im Sicht-Scope)',
+      querystring: z.object({ months: z.coerce.number().int().min(1).max(60).default(24) }),
+      response: { 200: dashboardMembership },
+    },
+  }, async (req) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'members', 'read');
+    const today = await orgToday(db, actor.organizationId);
+    const months = req.query.months;
+    const rows = await db
+      .selectFrom('member')
+      .innerJoin('person', 'person.id', 'member.person_id')
+      .select(['member.join_date', 'member.exit_date', 'member.status', 'person.birth_date', 'person.gender'])
+      .where('member.organization_id', '=', actor.organizationId)
+      .where(applyScope(actor, today, 'read'))
+      .execute();
+
+    const snapshot = { active: 0, future: 0, applicants: 0, resigned: 0 };
+    for (const r of rows) {
+      if (r.status === 'active') snapshot.active++;
+      else if (r.status === 'future') snapshot.future++;
+      else if (r.status === 'applicant') snapshot.applicants++;
+      else if (r.status === 'resigned') snapshot.resigned++;
+    }
+
+    // 24-month trend from join/exit dates; `active` is who was a member at month end.
+    const trend: { month: string; joined: number; left: number; active: number }[] = [];
+    const [cy, cm] = [Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1];
+    for (let i = months - 1; i >= 0; i--) {
+      const d = new Date(Date.UTC(cy, cm - i, 1));
+      const [y, m] = [d.getUTCFullYear(), d.getUTCMonth()];
+      const start = `${y}-${String(m + 1).padStart(2, '0')}-01`;
+      const end = i === 0 ? today : lastDay(y, m);
+      let joined = 0, left = 0, active = 0;
+      for (const r of rows) {
+        if (r.join_date && r.join_date >= start && r.join_date <= end) joined++;
+        if (r.exit_date && r.exit_date >= start && r.exit_date <= end) left++;
+        if (r.join_date && r.join_date <= end && (!r.exit_date || r.exit_date >= end)) active++;
+      }
+      trend.push({ month: `${y}-${String(m + 1).padStart(2, '0')}`, joined, left, active });
+    }
+
+    // Dieselbe Menge wie `memberToday` im SQL, nur hier in JS: beigetreten, nicht ausgetreten, kein Antrag.
+    const activeRows = rows.filter(
+      (r) => r.status !== 'applicant' && r.status !== 'rejected' && !!r.join_date && r.join_date <= today && (!r.exit_date || r.exit_date >= today),
+    );
+    const hidden = restrictedFields(actor);
+    let age = null as z.infer<typeof dashboardMembership>['age'];
+    if (!hidden.has('birth_date')) {
+      const groups = CENSUS_BRACKETS.map((b) => ({ label: b.label, count: 0 }));
+      let sum = 0, withDate = 0, noBirthDate = 0;
+      for (const r of activeRows) {
+        if (!r.birth_date) { noBirthDate++; continue; }
+        const a = ageOn(r.birth_date, today);
+        const b = CENSUS_BRACKETS.findIndex((x) => a >= x.from && a <= x.to);
+        groups[b < 0 ? 0 : b]!.count++;
+        sum += a; withDate++;
+      }
+      age = { groups, averageYears: withDate ? Math.round((sum / withDate) * 10) / 10 : null, noBirthDate };
+    }
+    let genders = null as z.infer<typeof dashboardMembership>['genders'];
+    if (!hidden.has('gender')) {
+      const g = { female: 0, male: 0, diverse: 0, unknown: 0 };
+      // Der rohe Wert entscheidet: `r.gender ?? 'unknown'` zu prüfen und dann doch `r.gender` zu zählen, ließ
+      // Mitglieder ohne Angabe in einer Eigenschaft `null` verschwinden, und `unknown` blieb 0.
+      for (const r of activeRows) {
+        const key = GENDER_KEYS.includes(r.gender as never) ? (r.gender as (typeof GENDER_KEYS)[number]) : 'unknown';
+        g[key]++;
+      }
+      genders = g;
+    }
+
+    const div = await db
+      .selectFrom('member')
+      .innerJoin('group_membership as gm', (j) => j.onRef('gm.member_id', '=', 'member.id').on('gm.valid_from', '<=', today).on((eb) => eb.or([eb('gm.valid_to', 'is', null), eb('gm.valid_to', '>=', today)])))
+      .innerJoin('club_group as g', (j) => j.onRef('g.id', '=', 'gm.group_id').on('g.kind', '=', 'division').on('g.archived_at', 'is', null))
+      .select(['g.id as groupId', 'g.name', (eb) => eb.fn.count<number>('member.id').distinct().as('count')])
+      .where('member.organization_id', '=', actor.organizationId)
+      .where(() => memberToday(today))
+      .where(applyScope(actor, today, 'read'))
+      .groupBy(['g.id', 'g.name'])
+      .orderBy('g.name')
+      .execute();
+    const inDivision = await db
+      .selectFrom('member')
+      .select((eb) => eb.fn.count<number>('member.id').as('n'))
+      .where('member.organization_id', '=', actor.organizationId)
+      .where(() => memberToday(today))
+      .where(applyScope(actor, today, 'read'))
+      .where((eb) => eb.exists(eb.selectFrom('group_membership as gm').innerJoin('club_group as g', 'g.id', 'gm.group_id').select('gm.id').whereRef('gm.member_id', '=', 'member.id').where('gm.valid_from', '<=', today).where((e) => e.or([e('gm.valid_to', 'is', null), e('gm.valid_to', '>=', today)])).where('g.kind', '=', 'division').where('g.archived_at', 'is', null)))
+      .executeTakeFirst();
+    const divisions: z.infer<typeof dashboardMembership>['divisions'] = div.map((d) => ({ groupId: d.groupId as string | null, name: d.name, count: Number(d.count) }));
+    // Gegen dieselbe Menge rechnen wie die Abteilungszahlen; `snapshot.active` zählt nur den Status und ließ
+    // „ohne Abteilung" um die Gekündigten danebenliegen.
+    const none = activeRows.length - Number(inDivision?.n ?? 0);
+    if (none > 0) divisions.push({ groupId: null, name: 'ohne Abteilung', count: none });
+
+    return { asOf: today, months, snapshot, trend, age, genders, divisions };
+  });
+
+  app.get('/reports/dashboard/finance', {
+    schema: {
+      tags: ['system'],
+      summary: 'Übersicht: Beitrags-Soll, Beitragspflicht, Außenstände, Zahlart, Spenden, EÜR-Kurzblick (nur mit Beitragsrecht)',
+      response: { 200: dashboardFinance },
+    },
+  }, async (req) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'fees', 'read');
+    const today = await orgToday(db, actor.organizationId);
+    // Zwei Perioden, mit Absicht: Spenden zählen im Kalenderjahr, weil der Spender im Veranlagungszeitraum abzieht
+    // und eine Sammelbestätigung für ein Kalenderjahr gilt. Das Ergebnis folgt dem Wirtschaftsjahr, wie Kassenbericht
+    // und EÜR; wer von April bis März rechnet, sähe sonst neun Monate der falschen Periode.
+    const startMonth = (await db.selectFrom('ledger_setting').select('fiscal_year_start_month').where('organization_id', '=', actor.organizationId).executeTakeFirst())?.fiscal_year_start_month ?? 1;
+    const fy = fiscalYear(today, startMonth);
+    const year = Number(today.slice(0, 4));
+    const scoped = scopedMembers(actor, today);
+
+    // Fee target (annualised, after a running reduction) over members who can be billed; the liability counts use
+    // the same predicate as the member list's Beitragspflicht filter, so both numbers agree (see fees/liability.ts).
+    const fee = await sql<{ target: number; liable: number; free: number }>`
+      select
+        coalesce(sum(coalesce(f.annual, 0)), 0)::bigint as target,
+        count(*) filter (where ${memberToday(today)} and ${feeDueToday(today)})::int as liable,
+        count(*) filter (where ${memberToday(today)} and not ${feeDueToday(today)})::int as free
+      from member join person on person.id = member.person_id
+      left join lateral (
+        select round(${reducedCents(today)} * 12.0 / nullif(v.interval_months, 0)) as annual
+        from fee_assignment fa ${currentVersion(today)} ${currentReduction(today)}
+        where fa.member_id = member.id and fa.is_main
+          and fa.valid_from <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date)
+        limit 1
+      ) f on true
+      where member.organization_id = ${actor.organizationId} and ${scoped} and ${memberToday(today)}`.execute(db);
+
+    const mix = await sql<{ method: string; n: number }>`
+      select member.payment_method as method, count(*)::int as n
+      from member where member.organization_id = ${actor.organizationId} and ${scoped} and ${memberToday(today)}
+      group by member.payment_method`.execute(db);
+    const byMethod = new Map(mix.rows.map((r) => [r.method, r.n]));
+    const paymentMix = PAYMENT_METHODS.map((m) => ({ method: m, count: byMethod.get(m) ?? 0 })).filter((x) => x.count > 0);
+
+    let receivables = null as z.infer<typeof dashboardFinance>['receivables'];
+    if (can(actor, 'invoices', 'read')) {
+      const r = await sql<{ open: number; members: number }>`
+        select coalesce(sum(i.total_cents - i.paid_cents), 0)::bigint as open, count(distinct member.id)::int as members
+        from member join person on person.id = member.person_id
+        join invoice i on (i.member_id = member.id or i.recipient_person_id = person.id)
+        where member.organization_id = ${actor.organizationId} and ${scoped}
+          and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee')`.execute(db);
+      receivables = { openCents: Number(r.rows[0]!.open), members: r.rows[0]!.members };
+    }
+
+    let donations = null as z.infer<typeof dashboardFinance>['donations'];
+    if (can(actor, 'donations', 'read')) {
+      const d = await sql<{ total: number; donors: number }>`
+        select coalesce(sum(amount_cents), 0)::bigint as total, count(distinct person_id)::int as donors
+        from donation where organization_id = ${actor.organizationId} and voided_at is null
+          and donated_on between ${`${year}-01-01`}::date and ${`${year}-12-31`}::date`.execute(db);
+      donations = { year, totalCents: Number(d.rows[0]!.total), donors: d.rows[0]!.donors };
+    }
+
+    let euer = null as z.infer<typeof dashboardFinance>['euer'];
+    if (level(actor, 'ledger') !== 'none' && scopeOf(actor, 'ledger', 'read') === null) {
+      const e = await sql<{ kind: string; net: number }>`
+        select a.kind, sum(case when a.kind = 'income' then l.credit_cents - l.debit_cents else l.debit_cents - l.credit_cents end)::bigint as net
+        from journal_line l join journal_entry e on e.id = l.entry_id join ledger_account a on a.id = l.account_id
+        where l.organization_id = ${actor.organizationId} and a.kind in ('income', 'expense')
+          and e.entry_date between ${fy.start}::date and ${fy.end}::date
+        group by a.kind`.execute(db);
+      const income = Number(e.rows.find((r) => r.kind === 'income')?.net ?? 0);
+      const expense = Number(e.rows.find((r) => r.kind === 'expense')?.net ?? 0);
+      euer = { period: fy.label, incomeCents: income, expenseCents: expense, resultCents: income - expense };
+    }
+
+    const r = fee.rows[0]!;
+    return { asOf: today, feeTargetCentsPerYear: Number(r.target), liability: { liable: r.liable, free: r.free }, paymentMix, receivables, donations, euer };
+  });
+
+  app.get('/reports/dashboard/todos', {
+    schema: { tags: ['system'], summary: 'Übersicht: Aufgaben-Kacheln (offene Anträge, säumige Beiträge, fehlende Mandate, ohne E-Mail)', response: { 200: dashboardTodos } },
+  }, async (req) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'members', 'read');
+    const today = await orgToday(db, actor.organizationId);
+    const scoped = scopedMembers(actor, today);
+    const tiles: z.infer<typeof dashboardTodos> = [];
+    const count = async (where: ReturnType<typeof sql>) =>
+      Number((await sql<{ n: number }>`select count(*)::int as n from member join person on person.id = member.person_id
+        where member.organization_id = ${actor.organizationId} and ${scoped} and ${where}`.execute(db)).rows[0]!.n);
+
+    // Applications (open and online) are deliberately absent: "Jetzt dran" above already lists them, and the same
+    // number twice on one page reads like two separate piles of work. What stays here is data hygiene, which
+    // "Jetzt dran" does not cover.
+    const noEmail = await count(sql`nullif(trim(person.email), '') is null and ${memberToday(today)}`);
+    if (noEmail) tiles.push({ key: 'no-email', label: 'Mitglieder ohne E-Mail', count: noEmail, href: '/mitglieder?email=missing' });
+
+    if (can(actor, 'invoices', 'read')) {
+      const overdue = await count(sql`${memberToday(today)} and exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee'))`);
+      if (overdue) tiles.push({ key: 'open-balance', label: 'Mitglieder mit offenem Saldo', count: overdue, href: '/mitglieder?offen=1' });
+    }
+
+    if (can(actor, 'fees', 'read') && can(actor, 'sepa', 'read')) {
+      const noMandate = await count(sql`${memberToday(today)} and member.payment_method = 'direct_debit' and not exists (select 1 from sepa_mandate s where s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), person.id) and s.status = 'active')`);
+      if (noMandate) tiles.push({ key: 'no-mandate', label: 'Lastschrift ohne gültiges Mandat', count: noMandate, href: '/mitglieder?zahlweise=direct_debit&mandat=none' });
+    }
+
+    return tiles;
   });
 };
