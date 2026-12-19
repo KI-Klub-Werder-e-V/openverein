@@ -11,6 +11,7 @@ import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
 import { descriptionFits, RECEIPT_TEMPLATE, RECEIPT_TEMPLATE_IN_KIND, renderReceiptPdf } from '../donations/receipt-pdf.ts';
+import { getBlob } from '../files/store.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { lockJournal, postEntry, reverseEntry } from '../ledger/service.ts';
 import { nextNumber } from '../members/numbers.ts';
@@ -30,7 +31,7 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'donations', 'read');
     const o = await db.selectFrom('organization').selectAll().where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    return { kind: o.exemption_kind, office: o.exemption_office, taxNumber: o.exemption_tax_number, date: o.exemption_date, period: o.exemption_period, purposes: o.exemption_purposes, signer: o.receipt_signer };
+    return { kind: o.exemption_kind, office: o.exemption_office, taxNumber: o.exemption_tax_number, date: o.exemption_date, period: o.exemption_period, purposes: o.exemption_purposes, signer: o.receipt_signer, machineNotifiedOn: o.receipt_machine_notified_on };
   });
 
   app.put('/donations/settings', { schema: { tags, summary: 'Angaben zur Steuerbegünstigung speichern', body: donationSettings, response: { 200: donationSettings } } }, async (req) => {
@@ -38,8 +39,15 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'donations', 'write');
     const b = req.body;
     await db.transaction().execute(async (tx) => {
-      await tx.updateTable('organization').set({ exemption_kind: b.kind, exemption_office: b.office, exemption_tax_number: b.taxNumber, exemption_date: b.date, exemption_period: b.period, exemption_purposes: b.purposes, receipt_signer: b.signer, updated_at: new Date() }).where('id', '=', actor.organizationId).execute();
-      await audit(tx, actor.organizationId, actor, { action: 'donations.settings', entityType: 'organization', entityId: actor.organizationId, diff: { kind: [null, b.kind], date: [null, b.date] } });
+      // Jedes hinterlegte Datum schaltet den Aufdruck sofort frei. Ein Datum in der Zukunft hieße: angezeigt ist noch
+      // nicht, aber gedruckt wird schon — die Bestätigungen trügen eine Unterschrift ohne die Anzeige, die sie trägt.
+      if (b.machineNotifiedOn && b.machineNotifiedOn > (await orgToday(tx, actor.organizationId))) {
+        throw invalid('machineNotifiedOn', 'Die Anzeige ans Finanzamt kann nicht in der Zukunft liegen.');
+      }
+      const before = await tx.selectFrom('organization').select('receipt_machine_notified_on').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
+      await tx.updateTable('organization').set({ exemption_kind: b.kind, exemption_office: b.office, exemption_tax_number: b.taxNumber, exemption_date: b.date, exemption_period: b.period, exemption_purposes: b.purposes, receipt_signer: b.signer, receipt_machine_notified_on: b.machineNotifiedOn, updated_at: new Date() }).where('id', '=', actor.organizationId).execute();
+      // Das maschinelle Verfahren gehört ins Protokoll: Es entscheidet, ob Bestätigungen eine Unterschrift tragen.
+      await audit(tx, actor.organizationId, actor, { action: 'donations.settings', entityType: 'organization', entityId: actor.organizationId, diff: { kind: [null, b.kind], date: [null, b.date], machineNotifiedOn: [before.receipt_machine_notified_on, b.machineNotifiedOn] } });
     });
     return b;
   });
@@ -183,6 +191,10 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!inKind && items.some((i) => i.kind === 'in_kind')) throw invalid('donationIds', 'Sachspenden bekommen jede eine eigene Bestätigung.');
     const number = await nextNumber(tx, actor.organizationId, 'donation_receipt', 'ZB-{YYYY}-{seq:4}', today);
     const total = items.reduce((s, i) => s + Number(i.amount_cents), 0);
+    const sig = org.receipt_machine_notified_on && org.signature_file_id
+      ? await tx.selectFrom('file').select('sha256').where('id', '=', org.signature_file_id).where('organization_id', '=', actor.organizationId).executeTakeFirst()
+      : undefined;
+    const machine = sig ? { signature: await getBlob(sig.sha256) } : undefined;
     const pdf = await renderReceiptPdf({
       number,
       issuedOn: today,
@@ -191,6 +203,9 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
       org: { name: org.name, street: org.street, postalCode: org.postal_code, city: org.city },
       exemption: { kind: org.exemption_kind, office: org.exemption_office, taxNumber: org.exemption_tax_number, date: org.exemption_date, period: org.exemption_period, purposes: org.exemption_purposes },
       signer: org.receipt_signer,
+      // R 10b.1 Abs. 4 EStR allows the reproduced signature only once the tax office knows about the procedure,
+      // and only for money: Satz 3 keeps gifts in kind and waived expenses out, so those stay to be signed by hand.
+      ...(machine && !inKind && !items.some((i) => i.waiver) && { machine }),
       demo: org.is_demo,
       ...(inKind && { inKind: { description: inKind.in_kind_description!, source: inKind.in_kind_source!, valuationDocs: !!inKind.in_kind_valuation_docs } }),
     });

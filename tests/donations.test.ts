@@ -99,6 +99,48 @@ describe('donations', () => {
     ]);
   });
 
+  it('prints the signature only after the tax office was told, and never on gifts in kind', async () => {
+    await admin.put('/donations/settings', settings);
+    const png = (await import('./photos.ts')).PNG;
+    await ctx.app.inject({ method: 'POST', url: '/api/v1/organization/signature', headers: { cookie, 'content-type': 'application/octet-stream' }, payload: png });
+
+    // A stored signature alone changes nothing: without the notice the receipt stays as it was.
+    const plain = await admin.post('/donations', { donor, date: '2026-03-05', amountCents: 25000, moneyAccountId: acc('1100'), incomeAccountId: acc('4100') });
+    const before = await admin.post('/donation-receipts', { personId: plain.body.personId, donationIds: [plain.body.id] });
+    expect(before.status).toBe(201);
+    const sizeOf = async (id: string) => (await admin.get(`/donation-receipts/${id}/pdf`)).body.length;
+    const plainSize = await sizeOf(before.body.id);
+
+    await admin.put('/donations/settings', { ...settings, machineNotifiedOn: '2026-01-15' });
+    expect((await admin.get('/donations/settings')).body.machineNotifiedOn).toBe('2026-01-15');
+    const money = await admin.post('/donations', { donor, date: '2026-04-05', amountCents: 25000, moneyAccountId: acc('1100'), incomeAccountId: acc('4100') });
+    const signed = await admin.post('/donation-receipts', { personId: money.body.personId, donationIds: [money.body.id] });
+    expect(signed.status).toBe(201);
+    expect(await sizeOf(signed.body.id)).toBeGreaterThan(plainSize);
+
+    // R 10b.1 Abs. 4 Satz 3 keeps gifts in kind out of the procedure, so that receipt stays unsigned.
+    const goods = await admin.post('/donations', { donor, date: '2026-05-05', amountCents: 8000, inKind: { description: 'Zehn Bälle', source: 'private', valuationDocs: true } });
+    const kind = await admin.post('/donation-receipts', { personId: goods.body.personId, donationIds: [goods.body.id] });
+    expect(kind.status).toBe(201);
+    expect(await sizeOf(kind.body.id)).toBeLessThan(await sizeOf(signed.body.id));
+
+    // Satz 3 nennt Aufwandsspenden in einem Atemzug mit Sachspenden: auch sie bleiben ohne aufgedruckte Unterschrift.
+    const waived = await admin.post('/donations', { donor, date: '2026-06-05', amountCents: 25000, waiver: true, incomeAccountId: acc('4100'), expenseAccountId: acc('4200') });
+    expect(waived.status, JSON.stringify(waived.body)).toBe(201);
+    const effort = await admin.post('/donation-receipts', { personId: waived.body.personId, donationIds: [waived.body.id] });
+    expect(effort.status).toBe(201);
+    expect(await sizeOf(effort.body.id)).toBeLessThan(await sizeOf(signed.body.id));
+  });
+
+  it('nimmt kein Anzeigedatum aus der Zukunft an', async () => {
+    const future = new Date();
+    future.setUTCFullYear(future.getUTCFullYear() + 1);
+    const res = await admin.put('/donations/settings', { ...settings, machineNotifiedOn: future.toISOString().slice(0, 10) });
+    expect(res.status, JSON.stringify(res.body)).toBe(400);
+    // Nichts darf hängenbleiben: sonst stünde das Datum beim nächsten Druck doch auf der Bestätigung.
+    expect((await admin.get('/donations/settings')).body.machineNotifiedOn).toBeNull();
+  });
+
   it('sends receipts by e-mail with the PDF and collects the rest as one letter PDF', async () => {
     setMailer(null);
     await admin.put('/donations/settings', settings);

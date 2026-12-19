@@ -1,11 +1,12 @@
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { NavLink, useSearchParams } from 'react-router';
+import { Link, NavLink, useSearchParams } from 'react-router';
 import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import type { Donation, DonationSettings, Receipt } from '../../shared/donations.ts';
+import type { Organization } from '../../shared/organization.ts';
 import { euro } from '../../shared/fees.ts';
 import { Field } from '../components/Field.tsx';
 import { MoneyField } from '../components/MoneyField.tsx';
@@ -333,6 +334,8 @@ export function DonationSettingsPage({ me }: { me: Me }) {
   useTitle('Spenden · Einstellungen');
   const qc = useQueryClient();
   const settings = useQuery({ queryKey: ['donation-settings'], queryFn: () => api<DonationSettings>('/donations/settings') });
+  // Only to say whether a signature is there at all; the image itself never leaves the settings page.
+  const org = useQuery({ queryKey: ['organization'], queryFn: () => api<Organization>('/organization') }).data;
   const [error, setError] = useState<ApiError>();
   const [saved, setSaved] = useState(false);
   const [kind, setKind] = useState<'freistellung' | 'feststellung' | ''>('');
@@ -346,7 +349,7 @@ export function DonationSettingsPage({ me }: { me: Me }) {
     setError(undefined);
     setSaved(false);
     try {
-      qc.setQueryData(['donation-settings'], await api<DonationSettings>('/donations/settings', { method: 'PUT', body: { kind: k, office: v('office'), taxNumber: v('taxNumber'), date: v('date'), period: k === 'freistellung' ? v('period') : null, purposes: v('purposes'), signer: v('signer') } }));
+      qc.setQueryData(['donation-settings'], await api<DonationSettings>('/donations/settings', { method: 'PUT', body: { kind: k, office: v('office'), taxNumber: v('taxNumber'), date: v('date'), period: k === 'freistellung' ? v('period') : null, purposes: v('purposes'), signer: v('signer'), machineNotifiedOn: v('machineNotifiedOn') } }));
       setSaved(true);
     } catch (err) {
       setError(err instanceof ApiError ? err : undefined);
@@ -374,6 +377,10 @@ export function DonationSettingsPage({ me }: { me: Me }) {
           </div>
           <div className="field"><label htmlFor="purposes">Begünstigte Zwecke (wie im Bescheid)</label><textarea id="purposes" name="purposes" className="textarea" defaultValue={s.purposes ?? ''} placeholder="des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)" /></div>
           <Field label="Unterschrift: Name und Funktion" name="signer" defaultValue={s.signer ?? ''} hint="Wird gedruckt; unterschrieben wird von Hand, oder maschinell nach Anzeige beim Finanzamt." />
+          <Field label="Maschinelles Verfahren angezeigt am" name="machineNotifiedOn" type="date" defaultValue={s.machineNotifiedOn ?? ''} hint="Nur ausfüllen, wenn Du dem Finanzamt die Nutzung eines maschinellen Verfahrens angezeigt hast (R 10b.1 Abs. 4 EStR). Dann druckt OpenVerein die unter Einstellungen → Verein hinterlegte Unterschrift auf Geldzuwendungen und setzt den vorgeschriebenen Hinweis darunter. Hinterlegt sein muss die Unterschrift der Person, die oben als Unterzeichner steht. Sachzuwendungen und Aufwandsspenden bleiben davon ausgenommen und werden weiter von Hand unterschrieben." />
+          {s.machineNotifiedOn && !org?.hasSignature && (
+            <p className="field-error" role="alert">Es ist noch keine Unterschrift hinterlegt. Bis dahin bleibt die Zeile leer. <Link to="/einstellungen">Zu den Vereinseinstellungen</Link></p>
+          )}
           {me.permissions.donations === 'write' && <div className="actions-row"><button className="btn btn-primary">Speichern</button></div>}
         </form>
       )}
