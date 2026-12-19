@@ -188,7 +188,7 @@ function TodosSection() {
   if (!data?.length) return null;
   return (
     <section className="section" aria-labelledby="ov-todos">
-      <h2 id="ov-todos">Was ansteht</h2>
+      <h2 id="ov-todos">Zu pflegen</h2>
       <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 'var(--s-4)', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' }}>
         {data.map((t) => (
           <li key={t.key}>
@@ -214,7 +214,7 @@ function MembershipInsights() {
   const net = `${delta >= 0 ? '+' : ''}${delta}`;
   return (
     <section className="section" aria-labelledby="ov-insights">
-      <h2 id="ov-insights">Entwicklung und Struktur</h2>
+      <h2 id="ov-insights">Bestand und Entwicklung</h2>
       {/* Alle Zahlen hier zählen dieselbe Menge. „Aktive Mitglieder" rechts oben zählt nur den Status und
           liegt deshalb niedriger, solange jemand gekündigt hat und noch Mitglied ist. */}
       <p className="meta" style={{ marginTop: 0 }}>{last} Mitglieder: beigetreten und nicht ausgetreten, Gekündigte eingeschlossen.</p>
@@ -254,14 +254,14 @@ function FinanceSection() {
   if (!data) return null;
   return (
     <section className="section" aria-labelledby="ov-finance">
-      <h2 id="ov-finance">Finanzen</h2>
+      <h2 id="ov-finance">Beiträge und Kasse</h2>
       <dl className="figures">
         <div><dt>Beitrags-Soll / Jahr</dt><dd>{euro(data.feeTargetCentsPerYear)}</dd></div>
         <div><dt>beitragspflichtig</dt><dd>{data.liability.liable}</dd></div>
         <div><dt>beitragsfrei</dt><dd>{data.liability.free}</dd></div>
         {data.receivables && <div><dt>Außenstände</dt><dd><Link to="/mitglieder?offen=1">{euro(data.receivables.openCents)}</Link></dd></div>}
         {data.donations && <div><dt>Spenden {data.donations.year}</dt><dd>{euro(data.donations.totalCents)}</dd></div>}
-        {data.euer && <div><dt>Ergebnis {data.euer.year}</dt><dd>{euro(data.euer.resultCents)}</dd></div>}
+        {data.euer && <div><dt>Ergebnis {data.euer.period}</dt><dd>{euro(data.euer.resultCents)}</dd></div>}
       </dl>
       {data.paymentMix.length > 0 && (
         <div style={{ marginTop: 'var(--s-5)' }}>

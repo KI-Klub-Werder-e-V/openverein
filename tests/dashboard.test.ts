@@ -122,6 +122,19 @@ describe('Dashboard: Finanzen', () => {
     expect(d.euer).toMatchObject({ incomeCents: 0, expenseCents: 0, resultCents: 0 });
   });
 
+  it('rechnet das Ergebnis im Wirtschaftsjahr, die Spenden im Kalenderjahr', async () => {
+    expect((await admin.put('/ledger/datev-settings', { consultant: null, client: null, accountLength: 4, fiscalYearStartMonth: 4 })).status).toBe(200);
+
+    const d = (await admin.get('/reports/dashboard/finance')).body;
+    const now = new Date();
+    // Das Ergebnis folgt dem Wirtschaftsjahr, wie Kassenbericht und EÜR.
+    const startYear = now.getUTCMonth() + 1 < 4 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
+    expect(d.euer.period).toBe(`${startYear}/${String((startYear + 1) % 100).padStart(2, '0')}`);
+    // Spenden bleiben im Kalenderjahr: der Spender zieht im Veranlagungszeitraum ab, und eine Sammelbestätigung
+    // gilt für ein Kalenderjahr (siehe routes/donations.ts).
+    expect(d.donations.year).toBe(now.getUTCFullYear());
+  });
+
   it('verweigert den Finanzblock ohne Beitragsrecht', async () => {
     const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Trainer:in') });
     expect((await trainer.get('/reports/dashboard/finance')).status).toBe(403);

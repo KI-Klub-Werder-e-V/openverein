@@ -3,7 +3,7 @@
 ### Requirement: Kennzahlen in der Übersicht
 Das System MUSS (SHALL) in der Übersicht als pro Zugang ausblendbare Abschnitte bereitstellen: direkt unter den Mitgliederzahlen die Mitgliederentwicklung der letzten 24 Monate samt Alters-/Abteilungsstruktur, dazu Finanzkennzahlen und klickbare Aufgaben-Kacheln. Finanzkennzahlen DÜRFEN NUR Zugängen mit dem Recht `fees:read` erscheinen. Alle Mitgliederzahlen MÜSSEN im Sicht-Scope des Zugangs liegen; gezeigt werden NUR Aggregate, keine personenbezogenen Einzeldaten.
 
-#### Scenario: Entwicklung und Struktur unter den Mitgliederzahlen
+#### Scenario: Bestand und Entwicklung unter den Mitgliederzahlen
 - **WHEN** ein Zugang mit Mitglieder-Leserecht die Übersicht öffnet
 - **THEN** erscheint unter „Mitglieder in Zahlen“ ein Abschnitt mit der Entwicklungskurve der letzten 24 Monate und der Struktur (Alter, Geschlecht, Abteilungen)
 
@@ -24,7 +24,7 @@ Das System MUSS (SHALL) in der Übersicht als pro Zugang ausblendbare Abschnitte
 - **THEN** zählt es nur zum Stichtag gültige Haupt-Zuordnungen mit effektivem Betrag über 0 €, mit derselben Logik wie der Beitragspflicht-Filter
 
 #### Scenario: Übersicht-Abschnitt ausblendbar
-- **WHEN** ein Zugang den Übersicht-Abschnitt „Was ansteht“ ausblendet
+- **WHEN** ein Zugang den Übersicht-Abschnitt „Zu pflegen“ ausblendet
 - **THEN** bleibt er bei diesem Zugang dauerhaft verborgen, gemäß der gespeicherten Anordnung
 
 #### Scenario: Eine Definition von „Mitglied“ für alle Kennzahlen

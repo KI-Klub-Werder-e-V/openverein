@@ -1,4 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { fiscalYear } from '../../shared/ledger.ts';
 import { anniversaryYearsFilter, isHonouredAnniversary, isRoundBirthday, sameDay } from '../../shared/honours.ts';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -328,6 +329,11 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requirePermission(actor, 'fees', 'read');
     const today = await orgToday(db, actor.organizationId);
+    // Zwei Perioden, mit Absicht: Spenden zählen im Kalenderjahr, weil der Spender im Veranlagungszeitraum abzieht
+    // und eine Sammelbestätigung für ein Kalenderjahr gilt. Das Ergebnis folgt dem Wirtschaftsjahr, wie Kassenbericht
+    // und EÜR; wer von April bis März rechnet, sähe sonst neun Monate der falschen Periode.
+    const startMonth = (await db.selectFrom('ledger_setting').select('fiscal_year_start_month').where('organization_id', '=', actor.organizationId).executeTakeFirst())?.fiscal_year_start_month ?? 1;
+    const fy = fiscalYear(today, startMonth);
     const year = Number(today.slice(0, 4));
     const scoped = scopedMembers(actor, today);
 
@@ -381,11 +387,11 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
         select a.kind, sum(case when a.kind = 'income' then l.credit_cents - l.debit_cents else l.debit_cents - l.credit_cents end)::bigint as net
         from journal_line l join journal_entry e on e.id = l.entry_id join ledger_account a on a.id = l.account_id
         where l.organization_id = ${actor.organizationId} and a.kind in ('income', 'expense')
-          and e.entry_date between ${`${year}-01-01`}::date and ${`${year}-12-31`}::date
+          and e.entry_date between ${fy.start}::date and ${fy.end}::date
         group by a.kind`.execute(db);
       const income = Number(e.rows.find((r) => r.kind === 'income')?.net ?? 0);
       const expense = Number(e.rows.find((r) => r.kind === 'expense')?.net ?? 0);
-      euer = { year, incomeCents: income, expenseCents: expense, resultCents: income - expense };
+      euer = { period: fy.label, incomeCents: income, expenseCents: expense, resultCents: income - expense };
     }
 
     const r = fee.rows[0]!;

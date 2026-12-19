@@ -27,10 +27,10 @@ export const dashboardFinance = z.object({
   paymentMix: z.array(z.object({ method: z.string(), count: z.number() })),
   /** Open receivables (open or partly paid invoices); null without invoices:read. */
   receivables: z.object({ openCents: z.number(), members: z.number() }).nullable(),
-  /** Donations booked in the current year; null without donations:read. */
+  /** Donations booked in the current calendar year: that is the span a collective receipt covers. Null without donations:read. */
   donations: z.object({ year: z.number(), totalCents: z.number(), donors: z.number() }).nullable(),
   /** Quick income/expense/result for the current year (net of income/expense accounts); null without club-wide ledger:read. */
-  euer: z.object({ year: z.number(), incomeCents: z.number(), expenseCents: z.number(), resultCents: z.number() }).nullable(),
+  euer: z.object({ period: z.string(), incomeCents: z.number(), expenseCents: z.number(), resultCents: z.number() }).nullable(),
 });
 export type DashboardFinance = z.infer<typeof dashboardFinance>;
 

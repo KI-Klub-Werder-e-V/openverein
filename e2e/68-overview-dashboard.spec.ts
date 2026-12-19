@@ -12,7 +12,7 @@ test('overview: shows development + structure under the figures, and a linking t
   expect((await mk({ firstName: 'Enno', lastName: 'Email', joinDate: `${year - 1}-01-01` })).ok()).toBeTruthy(); // keine E-Mail
 
   await page.goto('/');
-  const insights = page.getByRole('region', { name: 'Entwicklung und Struktur' });
+  const insights = page.getByRole('region', { name: 'Bestand und Entwicklung' });
   await expect(insights).toBeVisible();
   await expect(insights.getByText(/Entwicklung · letzte \d+ Monate/)).toBeVisible();
   await expect(insights.getByText('Altersgruppen', { exact: false })).toBeVisible();

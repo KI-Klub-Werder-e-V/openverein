@@ -58,7 +58,7 @@ export type Me = z.infer<typeof me>;
  * Sections of the overview a user can order and hide. `steps` once held "Erste Schritte"; the key stays so saved
  * layouts remain valid. `figures` is last because it sits in the side column and does not move.
  */
-export const OVERVIEW_SECTIONS = { steps: 'Jetzt dran', insights: 'Entwicklung und Struktur', finance: 'Finanzen', todos: 'Was ansteht', changes: 'Änderungswünsche', tasks: 'Deine Aufgaben', figures: 'Stand heute' } as const;
+export const OVERVIEW_SECTIONS = { steps: 'Jetzt dran', insights: 'Bestand und Entwicklung', finance: 'Beiträge und Kasse', todos: 'Zu pflegen', changes: 'Änderungswünsche', tasks: 'Deine Aufgaben', figures: 'Stand heute' } as const;
 export type OverviewSection = keyof typeof OVERVIEW_SECTIONS;
 const sectionKey = z.enum(Object.keys(OVERVIEW_SECTIONS) as [OverviewSection, ...OverviewSection[]]);
 export const overviewLayout = z.object({ order: z.array(sectionKey).max(20), hidden: z.array(sectionKey).max(20) });
