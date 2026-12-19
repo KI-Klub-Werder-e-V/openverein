@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { Link, NavLink, useSearchParams } from 'react-router';
@@ -95,17 +96,22 @@ export function Census() {
       {census.error && <div className="alert alert-error" role="alert">{census.error instanceof ApiError ? [census.error.problem.title, census.error.problem.detail].filter(Boolean).join(' ') : 'Nicht verfügbar.'}</div>}
       {census.data && (
         <div className="table-wrap">
-          <table className="table census" aria-label={`Bestandserhebung ${year}`}>
+          <SortTable className="table census" aria-label={`Bestandserhebung ${year}`}>
             <thead>
               <tr>
-                <th scope="col">Bereich</th>
-                {census.data.brackets.map((b) => <th key={b} scope="col" className="num">{b}</th>)}
-                <th scope="col" className="num"><abbr title="ohne Geburtsdatum">o. Geb.</abbr></th>
-                <th scope="col" className="num">gesamt</th>
+                <SortHead column="name">Bereich</SortHead>
+                {census.data.brackets.map((b) => <SortHead column={b} key={b} className="num">{b}</SortHead>)}
+                <SortHead column="noBirthDate" className="num"><abbr title="ohne Geburtsdatum">o. Geb.</abbr></SortHead>
+                <SortHead column="total" className="num">gesamt</SortHead>
               </tr>
             </thead>
             <tbody>
-              {census.data.rows.map((r) => (
+              <SortedRows rows={census.data.rows} fixed={r => r.groupId === null} by={{
+                name: r => r.name,
+                ...Object.fromEntries(census.data.brackets.map(b => [b, (r: Row) => Object.values(r.counts[b]!).reduce((sum, count) => sum + count, 0)])),
+                noBirthDate: r => r.noBirthDate,
+                total: r => r.total,
+              }}>{(r) => (
                 <tr key={r.groupId ?? 'all'} data-total={r.groupId === null || undefined}>
                   <th scope="row">{r.name}</th>
                   {census.data.brackets.map((b) => {
@@ -121,9 +127,9 @@ export function Census() {
                   <td className="num">{r.noBirthDate}</td>
                   <td className="num"><strong>{r.total}</strong></td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         </div>
       )}
       {census.data && census.data.rows[0]!.noBirthDate > 0 && <p className="meta" style={{ marginTop: 'var(--s-3)' }}>Für Mitglieder ohne Geburtsdatum fehlt die Altersgruppe. Trag es im Mitglied nach, sonst zählen sie in der Meldung nicht richtig.</p>}

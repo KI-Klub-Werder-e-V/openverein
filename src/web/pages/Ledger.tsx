@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -80,10 +81,16 @@ export function Journal({ me }: { me: Me }) {
         {entries.data?.length === 0 ? (
           <div className="empty-state"><h3>Keine Buchungen im Zeitraum.</h3><p>Zahlungen auf Rechnungen erscheinen hier von selbst. Spenden, Zuschüsse und Ausgaben buchst Du mit „Buchen“.</p></div>
         ) : (
-          <table className="table" aria-label="Journal">
-            <thead><tr><th scope="col" className="num">Nr.</th><th scope="col" className="num">Datum</th><th scope="col">Text</th><th scope="col" className="hide-sm">Konten</th><th scope="col" className="num">Betrag</th></tr></thead>
+          <SortTable className="table" aria-label="Journal">
+            <thead><tr><SortHead column="number" className="num">Nr.</SortHead><SortHead column="date" className="num">Datum</SortHead><SortHead column="text">Text</SortHead><SortHead column="accounts" className="hide-sm">Konten</SortHead><SortHead column="amount" className="num">Betrag</SortHead></tr></thead>
             <tbody>
-              {entries.data?.map((e) => {
+              <SortedRows rows={entries.data} by={{
+                number: e => e.number,
+                date: e => e.date,
+                text: e => e.text,
+                accounts: e => e.lines.filter(l => l.debitCents).map(l => l.accountNumber).join(', '),
+                amount: e => e.lines.filter(l => !transit.has(l.accountId)).reduce((sum, l) => sum + l.debitCents, 0),
+              }}>{(e) => {
                 // Transfers go through Geldtransit (debited and credited once each): count money moved, not both legs.
                 const amount = e.lines.filter((l) => !transit.has(l.accountId)).reduce((s, l) => s + l.debitCents, 0);
                 const debit = e.lines.filter((l) => l.debitCents).map((l) => l.accountNumber);
@@ -97,9 +104,9 @@ export function Journal({ me }: { me: Me }) {
                     <td className="num">{euro(amount)}</td>
                   </tr>
                 );
-              })}
+              }}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {booking && <BookingSheet onClose={() => setBooking(false)} />}
@@ -317,28 +324,39 @@ export function EuerReport({ me }: { me: Me }) {
           <section className="section" aria-labelledby="spheres">
             <h2 id="spheres">Nach Sphären</h2>
             <div className="table-wrap">
-              <table className="table" aria-label="Ergebnis nach Sphären">
-                <thead><tr><th scope="col">Sphäre</th><th scope="col" className="num">Einnahmen</th><th scope="col" className="num">Ausgaben</th><th scope="col" className="num">Ergebnis</th></tr></thead>
+              <SortTable className="table" aria-label="Ergebnis nach Sphären">
+                <thead><tr><SortHead column="sphere">Sphäre</SortHead><SortHead column="incomeCents" className="num">Einnahmen</SortHead><SortHead column="expenseCents" className="num">Ausgaben</SortHead><SortHead column="resultCents" className="num">Ergebnis</SortHead></tr></thead>
                 <tbody>
-                  {data.spheres.map((s) => (
+                  <SortedRows rows={data.spheres} by={{
+                    sphere: s => SPHERE_LABEL[s.sphere],
+                    incomeCents: s => s.incomeCents,
+                    expenseCents: s => s.expenseCents,
+                    resultCents: s => s.resultCents,
+                  }}>{(s) => (
                     <tr key={s.sphere}><td>{SPHERE_LABEL[s.sphere]}</td><td className="num">{euro(s.incomeCents)}</td><td className="num">{euro(s.expenseCents)}</td><td className="num">{euro(s.resultCents)}</td></tr>
-                  ))}
+                  )}</SortedRows>
                 </tbody>
-              </table>
+              </SortTable>
             </div>
             {(data.vat.outputCents > 0 || data.vat.inputCents > 0) && <p className="meta" style={{ marginTop: 'var(--s-3)' }}>Umsatzsteuer eingenommen {euro(data.vat.outputCents)}, Vorsteuer bezahlt {euro(data.vat.inputCents)} (nicht in den Beträgen oben).</p>}
           </section>
           <section className="section" aria-labelledby="accts">
             <h2 id="accts">Nach Konten</h2>
             <div className="table-wrap">
-              <table className="table" aria-label="Ergebnis nach Konten">
-                <thead><tr><th scope="col" className="num">Konto</th><th scope="col">Name</th><th scope="col" className="hide-sm">Sphäre</th><th scope="col" className="num">Einnahmen</th><th scope="col" className="num">Ausgaben</th></tr></thead>
+              <SortTable className="table" aria-label="Ergebnis nach Konten">
+                <thead><tr><SortHead column="number" className="num">Konto</SortHead><SortHead column="name">Name</SortHead><SortHead column="sphere" className="hide-sm">Sphäre</SortHead><SortHead column="income" className="num">Einnahmen</SortHead><SortHead column="expense" className="num">Ausgaben</SortHead></tr></thead>
                 <tbody>
-                  {data.rows.map((r) => (
+                  <SortedRows rows={data.rows} by={{
+                    number: r => r.number,
+                    name: r => r.name,
+                    sphere: r => SPHERE_LABEL[r.sphere],
+                    income: r => r.kind === 'income' ? r.netCents : null,
+                    expense: r => r.kind === 'expense' ? r.netCents : null,
+                  }}>{(r) => (
                     <tr key={r.accountId + r.sphere}><td className="num"><Link to={`/buchhaltung?von=${from}&bis=${to}`}>{r.number}</Link></td><td>{r.name}</td><td className="hide-sm">{SPHERE_LABEL[r.sphere]}</td><td className="num">{r.kind === 'income' ? euro(r.netCents) : ''}</td><td className="num">{r.kind === 'expense' ? euro(r.netCents) : ''}</td></tr>
-                  ))}
+                  )}</SortedRows>
                 </tbody>
-              </table>
+              </SortTable>
             </div>
             <div className="actions-row"><a className="btn" href={csv} download={`EUER_${from}_${to}.csv`}>Als CSV</a></div>
           </section>
@@ -394,10 +412,16 @@ export function Accounts({ me }: { me: Me }) {
       {rowError && <div className="alert alert-error" role="alert">{rowError}</div>}
       {rowSaved && <div className="alert alert-ok" role="status">{rowSaved}</div>}
       <div className="table-wrap">
-        <table className="table" aria-label="Kontenplan">
-          <thead><tr><th scope="col" className="num">Nr.</th><th scope="col">Name</th><th scope="col" className="hide-sm">Art</th><th scope="col" className="hide-sm">Sphäre</th><th scope="col" className="num">DATEV</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+        <SortTable className="table" aria-label="Kontenplan">
+          <thead><tr><SortHead column="number" className="num">Nr.</SortHead><SortHead column="name">Name</SortHead><SortHead column="kind" className="hide-sm">Art</SortHead><SortHead column="sphere" className="hide-sm">Sphäre</SortHead><SortHead column="datevNumber" className="num">DATEV</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
           <tbody>
-            {data?.map((a) => (
+            <SortedRows rows={data} by={{
+              number: a => a.number,
+              name: a => a.name,
+              kind: a => ACCOUNT_KIND_LABEL[a.kind],
+              sphere: a => SPHERE_LABEL[a.defaultSphere],
+              datevNumber: a => a.datevNumber,
+            }}>{(a) => (
               <tr key={a.id} style={a.retired ? { opacity: 0.6 } : undefined}>
                 <td className="num">{canWrite && !a.used ? <InlineEdit label={`Nummer von ${a.name}`} value={a.number} field="number" onSave={(number) => patch(a.id, { number })} /> : a.number}</td>
                 <td>{canWrite ? <InlineEdit label={`Name von ${a.number}`} value={a.name} onSave={(name) => patch(a.id, { name })} /> : a.name}{a.retired && <span className="pill" style={{ marginLeft: 8 }}>stillgelegt</span>}{a.hidden && <span className="pill" style={{ marginLeft: 8 }}>ausgeblendet</span>}</td>
@@ -412,9 +436,9 @@ export function Accounts({ me }: { me: Me }) {
                 <td className="num">{canWrite ? <InlineEdit label={`DATEV-Konto für ${a.number}`} value={a.datevNumber ?? ''} onSave={(v) => patch(a.id, { datevNumber: v || null })} /> : (a.datevNumber ?? '—')}</td>
                 <td className="num">{canWrite && <button className="linklike" onClick={() => void patch(a.id, a.used ? { retired: !a.retired } : { hidden: !a.hidden })}>{a.used ? (a.retired ? 'reaktivieren' : 'stilllegen') : a.hidden ? 'einblenden' : 'ausblenden'}</button>}</td>
               </tr>
-            ))}
+            )}</SortedRows>
           </tbody>
-        </table>
+        </SortTable>
       </div>
       <TaxRates canWrite={canWrite} accounts={data ?? []} />
     </LedgerLayout>
@@ -479,10 +503,17 @@ function TaxRates({ canWrite, accounts }: { canWrite: boolean; accounts: Account
       )}
       {rowError && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{rowError}</div>}
       <div className="table-wrap">
-        <table className="table" aria-label="Steuersätze">
-          <thead><tr><th scope="col">Bezeichnung</th><th scope="col" className="num">Satz</th><th scope="col" className="num">ab</th><th scope="col" className="num">bis</th><th scope="col" className="hide-sm">Umsatzsteuer</th><th scope="col" className="hide-sm">Vorsteuer</th></tr></thead>
+        <SortTable className="table" aria-label="Steuersätze">
+          <thead><tr><SortHead column="label">Bezeichnung</SortHead><SortHead column="rateBp" className="num">Satz</SortHead><SortHead column="validFrom" className="num">ab</SortHead><SortHead column="validTo" className="num">bis</SortHead><SortHead column="output" className="hide-sm">Umsatzsteuer</SortHead><SortHead column="input" className="hide-sm">Vorsteuer</SortHead></tr></thead>
           <tbody>
-            {rates.data?.map((r) => (
+            <SortedRows rows={rates.data} by={{
+              label: r => r.label,
+              rateBp: r => r.rateBp,
+              validFrom: r => r.validFrom,
+              validTo: r => r.validTo,
+              output: r => r.outputAccountId ? name(r.outputAccountId) : null,
+              input: r => r.inputAccountId ? name(r.inputAccountId) : null,
+            }}>{(r) => (
               <tr key={r.id}>
                 <td>{r.label}</td>
                 <td className="num">{(r.rateBp / 100).toLocaleString('de-DE')} %</td>
@@ -491,9 +522,9 @@ function TaxRates({ canWrite, accounts }: { canWrite: boolean; accounts: Account
                 <td className="hide-sm">{name(r.outputAccountId)}</td>
                 <td className="hide-sm">{name(r.inputAccountId)}</td>
               </tr>
-            ))}
+            )}</SortedRows>
           </tbody>
-        </table>
+        </SortTable>
       </div>
     </section>
   );

@@ -1,3 +1,4 @@
+import { SortTable, SortHead, useTableSort } from '../components/SortTable.tsx';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -119,9 +120,12 @@ export function Members({ me }: { me: Me }) {
     return p.toString();
   }, [q, view, groupId, params]);
 
+  const moneyLocked = me.mfa.required && !me.mfa.enrolled;
+  const sortable = (key: ColumnKey) => key !== 'iban' && !(moneyLocked && ['fee', 'payment', 'open'].includes(key));
+  const sorting = useTableSort(['name', ...columns.ordered.filter(sortable)]);
   const list = useInfiniteQuery({
-    queryKey: ['members', query],
-    queryFn: ({ pageParam }) => api<List>(`/members?${query}&limit=50${pageParam ? `&cursor=${pageParam}` : ''}`),
+    queryKey: ['members', query, sorting.query],
+    queryFn: ({ pageParam }) => api<List>(`/members?${query}&limit=50${sorting.query}${pageParam ? `&cursor=${pageParam}` : ''}`),
     initialPageParam: '',
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -254,12 +258,16 @@ export function Members({ me }: { me: Me }) {
         </div>
       ) : (
         <div className="table-wrap">
-          <table className="table members-table" aria-label="Mitglieder" aria-rowcount={total}>
+          <SortTable controller={sorting} className="table members-table" aria-label="Mitglieder" aria-rowcount={total}>
             <thead>
               <tr>
                 {canSelect && <th className="cb"><input type="checkbox" aria-label="Alle sichtbaren auswählen" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
-                <th scope="col">Name</th>
-                {columns.ordered.map((k) => <th key={k} scope="col" className={NUMERIC.has(k) ? 'hide-sm num' : 'hide-sm'}>{columns.label(k)}</th>)}
+                <SortHead column="name">Name</SortHead>
+                {columns.ordered.map(k => {
+                  const className = k === 'open' ? 'num' : NUMERIC.has(k) ? 'hide-sm num' : 'hide-sm';
+                  if (!sortable(k)) return <th key={k} scope="col" className={className}>{columns.label(k)}</th>;
+                  return <SortHead key={k} column={k} className={className}>{columns.label(k)}</SortHead>;
+                })}
               </tr>
             </thead>
             <tbody>
@@ -279,7 +287,7 @@ export function Members({ me }: { me: Me }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </SortTable>
         </div>
       )}
       {list.data && rows.length > 0 && (

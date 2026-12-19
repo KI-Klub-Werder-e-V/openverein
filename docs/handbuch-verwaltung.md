@@ -6,6 +6,8 @@ Mit Strg+K (auf dem Mac ⌘K) öffnest Du überall die Suche. Sie findet Mitglie
 
 Brauchst Du mehr Platz, etwa für breite Tabellen, klappst Du die Leiste links mit dem Symbol neben dem Vereinsnamen ein. Dann zeigt sie nur noch Symbole, und der Name jedes Eintrags erscheint, wenn Du mit der Maus darüber fährst. Dieses Gerät merkt sich Deine Wahl.
 
+Spalten mit einem Doppelpfeil kannst Du sortieren. Klicke auf die Überschrift oder drücke dort die Eingabetaste oder Leertaste. Der erste Klick sortiert aufsteigend, der nächste absteigend. Der Pfeil zeigt die Richtung. Leere Felder stehen immer am Ende. Bei Listen mit „Weitere laden“ gilt die Reihenfolge für alle Treffer des Filters. Im Kassenbuch und auf Kontoauszügen bleibt die Buchungsfolge erhalten, damit die Salden nachvollziehbar bleiben.
+
 ## 1. Der Anfang
 
 1. **Einstellungen → Verein**: Name, Anschrift, E-Mail. Diese Angaben stehen auf Briefen, Bescheinigungen und im Mitgliederportal.
