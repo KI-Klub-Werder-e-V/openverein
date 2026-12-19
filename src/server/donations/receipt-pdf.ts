@@ -16,6 +16,11 @@ export interface ReceiptPdf {
   org: { name: string; street: string | null; postalCode: string | null; city: string | null };
   exemption: { kind: 'freistellung' | 'feststellung'; office: string; taxNumber: string; date: string; period: string | null; purposes: string };
   signer: string | null;
+  /**
+   * The reproduced signature and the day the tax office was told about the procedure (R 10b.1 Abs. 4 EStR).
+   * Both together, or neither: a printed signature without that notice makes the receipt formally wrong.
+   */
+  machine?: { signature: Buffer };
   demo: boolean;
   /** Sachzuwendung: always a single receipt. */
   inKind?: { description: string; source: 'business' | 'private' | 'unknown'; valuationDocs: boolean };
@@ -139,8 +144,14 @@ export function renderReceiptPdf(d: ReceiptPdf): Promise<Buffer> {
 
   y = doc.y + 30;
   doc.font('text').fontSize(10).fillColor(ink).text(`${d.org.city ?? ''}, ${formatDate(d.issuedOn)}${d.signer ? `    ${d.signer}` : ''}`, left, y, { width });
+  // The reproduced signature sits on the line next to place, date and name, where a hand would sign.
+  if (d.machine) doc.image(d.machine.signature, left + width * 0.38, y - 27, { fit: [width * 0.3, 25], valign: 'bottom' });
   doc.moveTo(left, doc.y + 2).lineTo(left + width * 0.7, doc.y + 2).lineWidth(0.5).strokeColor(ink).stroke();
   doc.font('text').fontSize(7.5).fillColor(muted).text('(Ort, Datum und Unterschrift des Zuwendungsempfängers)', left, doc.y + 5, { width });
+  // R 10b.1 Abs. 4 EStR Satz 2 Nr. 2 verlangt diese Angabe auf jeder Bestätigung, die das Verfahren schreibt; ohne
+  // sie zählt die aufgedruckte Unterschrift nicht. Das Datum der Anzeige fordert der Wortlaut nicht, es steht in den
+  // Einstellungen und im Protokoll.
+  if (d.machine) doc.font('text').fontSize(7.5).fillColor(ink).text('Die Nutzung eines maschinellen Verfahrens zur Erstellung von Zuwendungsbestätigungen wurde dem zuständigen Finanzamt angezeigt (R 10b.1 Abs. 4 EStR).', left, doc.y + 6, { width });
 
   doc.moveDown(1.4);
   doc.font('bold').fontSize(7.5).fillColor(ink).text('Hinweis:', { width });
