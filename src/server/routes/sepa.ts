@@ -17,7 +17,7 @@ import { createMessage } from './messages.ts';
 import { type Actor, can, requirePermission, requireStepUp, restrictedFields, scopeOf } from '../policy.ts';
 import { isValidCreditorId } from '../../shared/iban.ts';
 import { addBusinessDays, isTargetDay, pain001, pain008, sepaText, splitIntoFiles } from '../sepa/pain.ts';
-import { addDays, formatDate } from '../../shared/dates.ts';
+import { addDays, addMonthsKeepDay, formatDate } from '../../shared/dates.ts';
 import { fillRemittance } from '../../shared/organization.ts';
 import { validateSepa } from '../sepa/validate.ts';
 import { effectivePaymentMethod, personLines, type IssueSnapshot } from '../invoices/service.ts';
@@ -153,6 +153,22 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
       const after = await tx.selectFrom('sepa_mandate').selectAll().where('id', '=', m.id).executeTakeFirstOrThrow();
       return mandateDto(actor, after);
     });
+  });
+
+  // Issue #229: a mandate taken over without the date of its last debit gets that date later. It is stored as imported
+  // history, so the next release of a run keeps it. An expired mandate comes back when that date is within 36 months.
+  app.post('/mandates/:id/last-collected', { schema: { tags, summary: 'Datum der letzten Lastschrift eines übernommenen Mandats eintragen; ein abgelaufenes Mandat wird wieder aktiv, wenn dieses Datum innerhalb von 36 Monaten liegt', params: idParam, body: z.object({ date: z.iso.date() }), response: { 200: mandate } } }, async (req) => {
+    const actor = requireActor(req);
+    return changeMandate(actor, req.params.id, (m, today) => {
+      if (m.type !== 'recurrent') throw new Problem(409, 'one-off', 'Bei einem Einmal-Mandat gibt es keine Folgelastschrift.');
+      if (m.status !== 'active' && m.status !== 'expired') throw new Problem(409, 'not-usable', 'Nur ein aktives oder abgelaufenes Mandat bekommt ein Datum der letzten Lastschrift.');
+      const date = req.body.date;
+      if (date < m.signed_on) throw new Problem(400, 'validation', 'Die letzte Lastschrift liegt vor der Unterschrift.', undefined, { errors: [{ field: 'date', message: 'Das Datum liegt vor der Unterschrift des Mandats.' }] });
+      if (date > today) throw new Problem(400, 'validation', 'Die letzte Lastschrift liegt in der Zukunft.', undefined, { errors: [{ field: 'date', message: 'Das Datum darf nicht in der Zukunft liegen.' }] });
+      const lastUse = [m.last_collected_on, date].filter((d): d is string => !!d).sort().at(-1)!;
+      const revive = m.status === 'expired' && lastUse >= addMonthsKeepDay(today, -36);
+      return { imported_first_collected: true, first_collected: true, imported_last_collected_on: date, last_collected_on: lastUse, ...(revive ? { status: 'active' } : {}) };
+    }, 'mandate.last_collected_set');
   });
 
   // ---------- Asking for a mandate, telling a member its data (letter as PDF or by e-mail) ----------
