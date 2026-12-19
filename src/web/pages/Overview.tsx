@@ -61,7 +61,10 @@ export function Overview({ me }: { me: Me }) {
     changes: me.permissions.members !== 'none' && <ChangeInbox canWrite={me.permissions.members === 'write'} />,
     tasks: <MyTasks meId={me.id} />,
   };
-  const order = arrange(me.overviewLayout).filter((k): k is Exclude<OverviewSection, 'figures'> => k !== 'figures' && !hidden.includes(k));
+  // Ein Abschnitt ohne Recht wird zu `false`. Daraus wächst die Liste, die der Schalter anbieten darf: so können
+  // Anzeige und Schalter nicht auseinanderlaufen. „Stand heute" steht in der Seitenspalte und ist immer dabei.
+  const canSee = new Set<OverviewSection>(['figures', ...(Object.keys(sections) as Exclude<OverviewSection, 'figures'>[]).filter((k) => sections[k] !== false)]);
+  const order = arrange(me.overviewLayout).filter((k): k is Exclude<OverviewSection, 'figures'> => k !== 'figures' && !hidden.includes(k) && canSee.has(k));
   const ledger = [
     ...(m ? [
       { label: 'Aktive Mitglieder', value: String(m.active), sub: `${m.joinedThisYear} Eintritte, ${m.leftThisYear} Austritte in ${year}`, to: '/mitglieder?ansicht=active' },
@@ -74,7 +77,7 @@ export function Overview({ me }: { me: Me }) {
   return (
     <div className="page">
       <PageHead title={`${greeting()}, ${me.name.split(' ')[0]}.`} intro={intro} actions={<button className="btn btn-ghost" aria-expanded={arranging} onClick={() => setArranging(!arranging)}>Übersicht anpassen</button>} />
-      {arranging && <ArrangeOverview layout={me.overviewLayout} onDone={() => setArranging(false)} />}
+      {arranging && <ArrangeOverview layout={me.overviewLayout} canSee={canSee} onDone={() => setArranging(false)} />}
       <div className="cockpit">
         <div className="cockpit-main">
           {order.map((k) => <Fragment key={k}>{sections[k]}</Fragment>)}
@@ -116,9 +119,12 @@ function arrange(layout: { order: string[] }): OverviewSection[] {
 }
 
 /** Show, hide and move the overview's sections; saved per access right away. */
-function ArrangeOverview({ layout, onDone }: { layout: { order: string[]; hidden: string[] }; onDone: () => void }) {
+function ArrangeOverview({ layout, canSee, onDone }: { layout: { order: string[]; hidden: string[] }; canSee: Set<OverviewSection>; onDone: () => void }) {
   const qc = useQueryClient();
-  const order = arrange(layout);
+  // Angeboten wird nur, was dieser Zugang sehen kann; gespeichert wird die volle Reihenfolge, damit ein Abschnitt
+  // seinen Platz behält, falls das Recht später dazukommt.
+  const all = arrange(layout);
+  const order = all.filter((k) => canSee.has(k));
   // One save at a time, each from the layout the last one returned: quick clicks cannot undo each other.
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -134,8 +140,11 @@ function ArrangeOverview({ layout, onDone }: { layout: { order: string[]; hidden
     }
   }
   const move = (i: number, d: -1 | 1) => {
-    const next = [...order];
-    [next[i], next[i + d]] = [next[i + d]!, next[i]!];
+    // Über die Schlüssel tauschen, nicht über die angezeigten Plätze: zwischen zwei sichtbaren Abschnitten kann
+    // einer liegen, den dieser Zugang nicht sieht.
+    const next = [...all];
+    const [a, b] = [next.indexOf(order[i]!), next.indexOf(order[i + d]!)];
+    [next[a], next[b]] = [next[b]!, next[a]!];
     void save({ order: next, hidden: layout.hidden });
   };
   return (
