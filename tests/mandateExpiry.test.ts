@@ -33,6 +33,17 @@ async function mandate(admin: ReturnType<typeof client>, ref: string, dates: { s
   return ref;
 }
 
+/** A second mandate for a person who already has one: the case a club gets by importing its members twice. */
+async function secondMandate(ref: string, forRef: string, dates: { signedOn: string; lastCollected?: string | null; used: boolean }) {
+  const first = await ctx.db.selectFrom('sepa_mandate').select(['organization_id', 'person_id']).where('reference', '=', forRef).executeTakeFirstOrThrow();
+  await ctx.db.insertInto('sepa_mandate').values({
+    organization_id: first.organization_id, person_id: first.person_id, reference: ref, signed_on: dates.signedOn, account_holder: 'Mira Test',
+    iban_encrypted: encrypt(IBAN), iban_hash: blindIndex(IBAN), iban_last4: IBAN.slice(-4), type: 'recurrent', status: 'expired',
+    first_collected: dates.used, last_collected_on: dates.lastCollected ?? null,
+  }).execute();
+  return ref;
+}
+
 const statusOf = async (ref: string) => (await ctx.db.selectFrom('sepa_mandate').select('status').where('reference', '=', ref).executeTakeFirstOrThrow()).status;
 
 describe('36-Monats-Regel nach der letzten Lastschrift (#229)', () => {
@@ -102,18 +113,20 @@ describe('Probelauf und Übernahme alter Mandate (#229)', () => {
   });
 });
 
+/** What the old nightly rule did: expire on the signature date, logged as the system. */
+async function expireAsNightlyJob(ref: string) {
+  await ctx.db.updateTable('sepa_mandate').set({ status: 'expired' }).where('reference', '=', ref).execute();
+  const m = await ctx.db.selectFrom('sepa_mandate').select(['id', 'organization_id']).where('reference', '=', ref).executeTakeFirstOrThrow();
+  await ctx.db.insertInto('audit_event').values({ organization_id: m.organization_id, actor_label: 'System', action: 'mandate.expired', entity_type: 'sepa_mandate', entity_id: m.id, diff: null }).execute();
+}
+
 describe('Migration 0150: Mandate zurückholen, die die alte Regel abgelaufen hat', () => {
   it('restores only rule-expired mandates within 36 months of their last use, and logs it', async () => {
     const admin = await club();
     await mandate(admin, 'R-BACK', { signedOn: '2019-02-01', lastCollected: '2026-06-01', used: true });
     await mandate(admin, 'R-GONE', { signedOn: '2019-02-01', lastCollected: '2022-01-01', used: true });
     await mandate(admin, 'R-REVOKED', { signedOn: '2019-02-01', lastCollected: '2026-06-01', used: true });
-    // What the old nightly rule did: expire on the signature date, logged as the system.
-    for (const ref of ['R-BACK', 'R-GONE']) {
-      await ctx.db.updateTable('sepa_mandate').set({ status: 'expired' }).where('reference', '=', ref).execute();
-      const m = await ctx.db.selectFrom('sepa_mandate').select(['id', 'organization_id']).where('reference', '=', ref).executeTakeFirstOrThrow();
-      await ctx.db.insertInto('audit_event').values({ organization_id: m.organization_id, actor_label: 'System', action: 'mandate.expired', entity_type: 'sepa_mandate', entity_id: m.id, diff: null }).execute();
-    }
+    for (const ref of ['R-BACK', 'R-GONE']) await expireAsNightlyJob(ref);
     await ctx.db.updateTable('sepa_mandate').set({ status: 'revoked' }).where('reference', '=', 'R-REVOKED').execute();
 
     await sql.raw(readFileSync(new URL('../migrations/0150_mandate_expiry_by_last_use.sql', import.meta.url), 'utf8')).execute(ctx.db);
@@ -124,6 +137,35 @@ describe('Migration 0150: Mandate zurückholen, die die alte Regel abgelaufen ha
     const back = await ctx.db.selectFrom('sepa_mandate').select('id').where('reference', '=', 'R-BACK').executeTakeFirstOrThrow();
     const logged = await ctx.db.selectFrom('audit_event').select(['actor_label', 'action']).where('entity_id', '=', back.id).where('action', '=', 'mandate.reactivated').execute();
     expect(logged).toEqual([{ actor_label: 'System', action: 'mandate.reactivated' }]);
+  });
+
+  // Issue #242: a club that imported its members twice has several expired mandates per person. Restoring all
+  // of them breaks `sepa_mandate_one_active`, and a failed migration blocks every later one.
+  it('restores only the mandate last used when a person has several, and says so in the audit entry', async () => {
+    const admin = await club();
+    await mandate(admin, 'R-OLD', { signedOn: '2019-02-01', lastCollected: '2026-03-01', used: true });
+    await secondMandate('R-NEW', 'R-OLD', { signedOn: '2020-02-01', lastCollected: '2026-06-01', used: true });
+    for (const ref of ['R-OLD', 'R-NEW']) await expireAsNightlyJob(ref);
+
+    await sql.raw(readFileSync(new URL('../migrations/0150_mandate_expiry_by_last_use.sql', import.meta.url), 'utf8')).execute(ctx.db);
+
+    expect(await statusOf('R-NEW')).toBe('active');
+    expect(await statusOf('R-OLD')).toBe('expired');
+    const kept = await ctx.db.selectFrom('sepa_mandate').select('id').where('reference', '=', 'R-NEW').executeTakeFirstOrThrow();
+    const logged = await ctx.db.selectFrom('audit_event').select('diff').where('entity_id', '=', kept.id).where('action', '=', 'mandate.reactivated').executeTakeFirstOrThrow();
+    expect(JSON.stringify(logged.diff)).toContain('zuletzt benutzte');
+  });
+
+  it('leaves a person alone who already has an active mandate', async () => {
+    const admin = await club();
+    await mandate(admin, 'R-LIVE', { signedOn: '2024-02-01', lastCollected: '2026-06-01', used: true });
+    await secondMandate('R-PAST', 'R-LIVE', { signedOn: '2019-02-01', lastCollected: '2026-03-01', used: true });
+    await expireAsNightlyJob('R-PAST');
+
+    await sql.raw(readFileSync(new URL('../migrations/0150_mandate_expiry_by_last_use.sql', import.meta.url), 'utf8')).execute(ctx.db);
+
+    expect(await statusOf('R-LIVE')).toBe('active');
+    expect(await statusOf('R-PAST')).toBe('expired');
   });
 });
 
