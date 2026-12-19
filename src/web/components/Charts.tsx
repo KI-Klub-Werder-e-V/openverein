@@ -2,12 +2,16 @@
 // follow light and dark mode. Each chart is role="img" with a label, and the surrounding section also
 // shows the numbers as text, so nothing depends on seeing the drawing.
 
-const SEGMENT_COLORS = ['var(--accent)', 'var(--ok)', 'var(--warn)', 'var(--line-strong)'];
-
 /** A single line (with a soft area fill) over evenly spaced points — used for the membership trend. */
 export function TrendLine({ values, ariaLabel }: { values: number[]; ariaLabel: string }) {
   const w = 300, h = 72, pad = 6;
-  const max = Math.max(1, ...values), min = Math.min(0, ...values), span = max - min || 1;
+  // Die Skala folgt den Daten, nicht der Null: Mitgliederzahlen schwanken um einen hohen Sockel, und mit der Null
+  // als Boden klebt die Linie oben am Rand. Die Spanne steht als Text daneben, damit niemand die Steigung für mehr
+  // hält, als sie ist. Ein Fünftel Luft, mindestens aber 1, hält auch eine waagerechte Linie aus dem Rand.
+  if (values.length === 0) return null; // ohne Punkte gäbe es einen Pfad ohne Anfang
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const air = Math.max(1, (hi - lo) / 5);
+  const min = Math.max(0, lo - air), max = hi + air, span = max - min || 1;
   const x = (i: number) => pad + (i * (w - 2 * pad)) / Math.max(1, values.length - 1);
   const y = (v: number) => h - pad - ((v - min) * (h - 2 * pad)) / span;
   const line = values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
@@ -35,37 +39,5 @@ export function BarList({ items, ariaLabel, labelWidth = '8rem' }: { items: { la
         </li>
       ))}
     </ul>
-  );
-}
-
-/** A donut with a legend; segments keep their colour between the ring and the legend. */
-export function Donut({ segments, ariaLabel }: { segments: { label: string; value: number }[]; ariaLabel: string }) {
-  const shown = segments.filter((s) => s.value > 0);
-  const total = shown.reduce((a, s) => a + s.value, 0) || 1;
-  const r = 28, circ = 2 * Math.PI * r;
-  let offset = 0;
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-5)', flexWrap: 'wrap' }}>
-      <svg viewBox="0 0 72 72" width="72" height="72" role="img" aria-label={ariaLabel}>
-        <g transform="rotate(-90 36 36)">
-          <circle cx="36" cy="36" r={r} fill="none" stroke="var(--surface-sunk)" strokeWidth="10" />
-          {shown.map((s, i) => {
-            const len = (s.value / total) * circ;
-            const seg = <circle key={s.label} cx="36" cy="36" r={r} fill="none" stroke={SEGMENT_COLORS[i % SEGMENT_COLORS.length]} strokeWidth="10" strokeDasharray={`${len.toFixed(2)} ${(circ - len).toFixed(2)}`} strokeDashoffset={(-offset).toFixed(2)} />;
-            offset += len;
-            return seg;
-          })}
-        </g>
-      </svg>
-      <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '2px', fontSize: 'var(--text-sm)', minWidth: '7rem' }}>
-        {shown.map((s, i) => (
-          <li key={s.label} style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)' }}>
-            <span aria-hidden style={{ width: 10, height: 10, borderRadius: 2, background: SEGMENT_COLORS[i % SEGMENT_COLORS.length], flex: 'none' }} />
-            <span style={{ color: 'var(--ink-2)' }}>{s.label}</span>
-            <span style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{s.value}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

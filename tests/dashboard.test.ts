@@ -12,6 +12,12 @@ beforeEach(async () => {
   admin = client(ctx.app, { cookie: adminCookie });
 });
 
+const inMonths = (n: number) => {
+  const d = new Date();
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 10);
+};
+
 const monthsAgo = (n: number) => {
   const d = new Date();
   d.setUTCDate(1);
@@ -54,6 +60,32 @@ describe('Dashboard: Mitgliederentwicklung und Struktur', () => {
     const fb = d.divisions.find((x: { name: string }) => x.name === 'Fußball');
     expect(fb.count).toBe(1);
     expect(d.divisions.find((x: { groupId: string | null }) => x.groupId === null).count).toBe(2); // Ben, Cem
+  });
+
+  it('zählt Mitglieder ohne Geschlechtsangabe als „ohne Angabe“', async () => {
+    await member({ firstName: 'Anna', gender: 'female', joinDate: '2024-01-01' });
+    await member({ firstName: 'Ohne', joinDate: '2024-01-01' }); // keine Angabe
+
+    const d = (await admin.get('/reports/dashboard/membership')).body;
+    expect(d.genders).toEqual({ female: 1, male: 0, diverse: 0, unknown: 1 });
+    // Der Ring darf niemanden unterschlagen: die Summe ist die Menge, über der er steht.
+    const sum = d.genders.female + d.genders.male + d.genders.diverse + d.genders.unknown;
+    expect(sum).toBe(d.trend[d.trend.length - 1].active);
+  });
+
+  it('zählt Gekündigte überall mit, solange sie Mitglied sind', async () => {
+    const div = await admin.post('/groups', { name: 'Fußball', shortCode: 'FB', kind: 'division', color: 'gruen' });
+    await member({ firstName: 'Anna', gender: 'female', birthDate: '1980-01-01', joinDate: '2024-01-01', groupIds: [div.body.id] });
+    const q = await member({ firstName: 'Kuendigt', gender: 'male', birthDate: '1990-01-01', joinDate: '2024-01-01', groupIds: [div.body.id] });
+    expect((await admin.post(`/members/${q.id}/resign`, { noticeDate: inMonths(0), exitDate: inMonths(3) })).status).toBe(200);
+
+    const d = (await admin.get('/reports/dashboard/membership')).body;
+    expect(d.snapshot).toEqual({ active: 1, future: 0, applicants: 0, resigned: 1 });
+    expect(d.trend[d.trend.length - 1].active).toBe(2);
+    expect(d.genders).toEqual({ female: 1, male: 1, diverse: 0, unknown: 0 });
+    expect(d.age.groups.reduce((n: number, g: { count: number }) => n + g.count, 0)).toBe(2);
+    expect(d.divisions.find((x: { name: string }) => x.name === 'Fußball').count).toBe(2);
+    expect(d.divisions.find((x: { groupId: string | null }) => x.groupId === null)).toBeUndefined();
   });
 
   it('zählt im Scope einer Abteilungsleitung nur deren Abteilung', async () => {
@@ -106,5 +138,28 @@ describe('Dashboard: Aufgaben-Kacheln', () => {
     expect(noEmail.href).toBe('/mitglieder?email=missing');
     // Ohne offene Rechnungen keine Saldo-Kachel.
     expect(res.body.find((t: { key: string }) => t.key === 'open-balance')).toBeUndefined();
+  });
+
+  it('zeigt ohne Geldrechte keine Geld-Kacheln', async () => {
+    await member({ firstName: 'Ohnemail', joinDate: '2024-01-01' });
+    // Trainer:in darf Mitglieder lesen, aber kein Geld: Kacheln zur Datenpflege ja, Mandat und Saldo nein.
+    const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Trainer:in') });
+    expect((await trainer.get('/reports/dashboard/finance')).status).toBe(403);
+    expect((await trainer.get('/reports/dashboard/membership')).status).toBe(200);
+    const tiles = (await trainer.get('/reports/dashboard/todos')).body;
+    expect(tiles.find((t: { key: string }) => t.key === 'no-email')).toBeDefined();
+    expect(tiles.find((t: { key: string }) => t.key === 'no-mandate')).toBeUndefined();
+    expect(tiles.find((t: { key: string }) => t.key === 'open-balance')).toBeUndefined();
+  });
+
+  it('zählt in den Kacheln nur, wer heute Mitglied ist', async () => {
+    const here = await member({ firstName: 'Jetzt', joinDate: '2024-01-01' });
+    const gone = await member({ firstName: 'Weg', joinDate: '2024-01-01' });
+    for (const m of [here, gone]) expect((await admin.patch(`/members/${m.id}/payment-method`, { paymentMethod: 'direct_debit' })).status).toBe(200);
+    expect((await admin.post(`/members/${gone.id}/resign`, { noticeDate: '2024-01-01', exitDate: `${monthsAgo(2)}-15` })).status).toBe(200);
+
+    const tiles = (await admin.get('/reports/dashboard/todos')).body;
+    // Der Ausgetretene braucht kein Mandat mehr: die Kachel muss dieselbe Menge zählen wie der Link, den sie öffnet.
+    expect(tiles.find((t: { key: string }) => t.key === 'no-mandate').count).toBe(1);
   });
 });

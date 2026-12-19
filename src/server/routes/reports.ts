@@ -199,6 +199,14 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
           and gm.valid_from <= ${today}::date and (gm.valid_to is null or gm.valid_to >= ${today}::date - interval '12 months'))`;
   }
 
+  /**
+   * Wer heute Mitglied ist: beigetreten, nicht ausgetreten, kein Antrag. Alle Abschnitte der Übersicht zählen
+   * dieselbe Menge — sonst stehen auf einem Schirm vier Zahlen, die alle „Mitglieder" heißen und sich
+   * unterscheiden. Gekündigte gehören dazu: sie sind Mitglied bis zum Austrittsdatum und zahlen weiter.
+   */
+  const memberToday = (today: string) => sql<boolean>`member.status not in ('applicant', 'rejected')
+    and member.join_date <= ${today}::date and (member.exit_date is null or member.exit_date >= ${today}::date)`;
+
   const GENDER_KEYS = ['female', 'male', 'diverse', 'unknown'] as const;
   const ageOn = (birth: string, on: string) => {
     const by = Number(birth.slice(0, 4));
@@ -252,7 +260,10 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
       trend.push({ month: `${y}-${String(m + 1).padStart(2, '0')}`, joined, left, active });
     }
 
-    const activeRows = rows.filter((r) => r.status === 'active');
+    // Dieselbe Menge wie `memberToday` im SQL, nur hier in JS: beigetreten, nicht ausgetreten, kein Antrag.
+    const activeRows = rows.filter(
+      (r) => r.status !== 'applicant' && r.status !== 'rejected' && !!r.join_date && r.join_date <= today && (!r.exit_date || r.exit_date >= today),
+    );
     const hidden = restrictedFields(actor);
     let age = null as z.infer<typeof dashboardMembership>['age'];
     if (!hidden.has('birth_date')) {
@@ -270,7 +281,12 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
     let genders = null as z.infer<typeof dashboardMembership>['genders'];
     if (!hidden.has('gender')) {
       const g = { female: 0, male: 0, diverse: 0, unknown: 0 };
-      for (const r of activeRows) g[(GENDER_KEYS.includes((r.gender ?? 'unknown') as never) ? r.gender! : 'unknown') as (typeof GENDER_KEYS)[number]]++;
+      // Der rohe Wert entscheidet: `r.gender ?? 'unknown'` zu prüfen und dann doch `r.gender` zu zählen, ließ
+      // Mitglieder ohne Angabe in einer Eigenschaft `null` verschwinden, und `unknown` blieb 0.
+      for (const r of activeRows) {
+        const key = GENDER_KEYS.includes(r.gender as never) ? (r.gender as (typeof GENDER_KEYS)[number]) : 'unknown';
+        g[key]++;
+      }
       genders = g;
     }
 
@@ -280,7 +296,7 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
       .innerJoin('club_group as g', (j) => j.onRef('g.id', '=', 'gm.group_id').on('g.kind', '=', 'division').on('g.archived_at', 'is', null))
       .select(['g.id as groupId', 'g.name', (eb) => eb.fn.count<number>('member.id').distinct().as('count')])
       .where('member.organization_id', '=', actor.organizationId)
-      .where('member.status', '=', 'active')
+      .where(() => memberToday(today))
       .where(applyScope(actor, today, 'read'))
       .groupBy(['g.id', 'g.name'])
       .orderBy('g.name')
@@ -289,12 +305,14 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
       .selectFrom('member')
       .select((eb) => eb.fn.count<number>('member.id').as('n'))
       .where('member.organization_id', '=', actor.organizationId)
-      .where('member.status', '=', 'active')
+      .where(() => memberToday(today))
       .where(applyScope(actor, today, 'read'))
       .where((eb) => eb.exists(eb.selectFrom('group_membership as gm').innerJoin('club_group as g', 'g.id', 'gm.group_id').select('gm.id').whereRef('gm.member_id', '=', 'member.id').where('gm.valid_from', '<=', today).where((e) => e.or([e('gm.valid_to', 'is', null), e('gm.valid_to', '>=', today)])).where('g.kind', '=', 'division').where('g.archived_at', 'is', null)))
       .executeTakeFirst();
     const divisions: z.infer<typeof dashboardMembership>['divisions'] = div.map((d) => ({ groupId: d.groupId as string | null, name: d.name, count: Number(d.count) }));
-    const none = snapshot.active - Number(inDivision?.n ?? 0);
+    // Gegen dieselbe Menge rechnen wie die Abteilungszahlen; `snapshot.active` zählt nur den Status und ließ
+    // „ohne Abteilung" um die Gekündigten danebenliegen.
+    const none = activeRows.length - Number(inDivision?.n ?? 0);
     if (none > 0) divisions.push({ groupId: null, name: 'ohne Abteilung', count: none });
 
     return { asOf: today, months, snapshot, trend, age, genders, divisions };
@@ -318,8 +336,8 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
     const fee = await sql<{ target: number; liable: number; free: number }>`
       select
         coalesce(sum(coalesce(f.annual, 0)), 0)::bigint as target,
-        count(*) filter (where member.status = 'active' and ${feeDueToday(today)})::int as liable,
-        count(*) filter (where member.status = 'active' and not ${feeDueToday(today)})::int as free
+        count(*) filter (where ${memberToday(today)} and ${feeDueToday(today)})::int as liable,
+        count(*) filter (where ${memberToday(today)} and not ${feeDueToday(today)})::int as free
       from member join person on person.id = member.person_id
       left join lateral (
         select round(${reducedCents(today)} * 12.0 / nullif(v.interval_months, 0)) as annual
@@ -328,11 +346,11 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
           and fa.valid_from <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date)
         limit 1
       ) f on true
-      where member.organization_id = ${actor.organizationId} and ${scoped} and member.status in ('active', 'future', 'resigned')`.execute(db);
+      where member.organization_id = ${actor.organizationId} and ${scoped} and ${memberToday(today)}`.execute(db);
 
     const mix = await sql<{ method: string; n: number }>`
       select member.payment_method as method, count(*)::int as n
-      from member where member.organization_id = ${actor.organizationId} and ${scoped} and member.status = 'active'
+      from member where member.organization_id = ${actor.organizationId} and ${scoped} and ${memberToday(today)}
       group by member.payment_method`.execute(db);
     const byMethod = new Map(mix.rows.map((r) => [r.method, r.n]));
     const paymentMix = PAYMENT_METHODS.map((m) => ({ method: m, count: byMethod.get(m) ?? 0 })).filter((x) => x.count > 0);
@@ -389,16 +407,16 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
     // Applications (open and online) are deliberately absent: "Jetzt dran" above already lists them, and the same
     // number twice on one page reads like two separate piles of work. What stays here is data hygiene, which
     // "Jetzt dran" does not cover.
-    const noEmail = await count(sql`nullif(trim(person.email), '') is null and member.status in ('active', 'future', 'resigned')`);
+    const noEmail = await count(sql`nullif(trim(person.email), '') is null and ${memberToday(today)}`);
     if (noEmail) tiles.push({ key: 'no-email', label: 'Mitglieder ohne E-Mail', count: noEmail, href: '/mitglieder?email=missing' });
 
     if (can(actor, 'invoices', 'read')) {
-      const overdue = await count(sql`exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee'))`);
+      const overdue = await count(sql`${memberToday(today)} and exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee'))`);
       if (overdue) tiles.push({ key: 'open-balance', label: 'Mitglieder mit offenem Saldo', count: overdue, href: '/mitglieder?offen=1' });
     }
 
     if (can(actor, 'fees', 'read') && can(actor, 'sepa', 'read')) {
-      const noMandate = await count(sql`member.payment_method = 'direct_debit' and not exists (select 1 from sepa_mandate s where s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), person.id) and s.status = 'active')`);
+      const noMandate = await count(sql`${memberToday(today)} and member.payment_method = 'direct_debit' and not exists (select 1 from sepa_mandate s where s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), person.id) and s.status = 'active')`);
       if (noMandate) tiles.push({ key: 'no-mandate', label: 'Lastschrift ohne gültiges Mandat', count: noMandate, href: '/mitglieder?zahlweise=direct_debit&mandat=none' });
     }
 

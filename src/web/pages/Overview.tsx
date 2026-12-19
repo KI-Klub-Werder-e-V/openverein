@@ -12,7 +12,7 @@ import { waitingRows } from '../lib/waiting.ts';
 import type { Task } from '../../shared/tasks.ts';
 import { TaskRow } from './Tasks.tsx';
 import type { DashboardFinance, DashboardMembership, DashboardTodos } from '../../shared/dashboard.ts';
-import { BarList, Donut, TrendLine } from '../components/Charts.tsx';
+import { BarList, TrendLine } from '../components/Charts.tsx';
 
 interface OverviewData {
   members: { active: number; future: number; applicants: number; resigned: number; joinedThisYear: number; leftThisYear: number } | null;
@@ -200,26 +200,30 @@ const GENDER_LABEL = { female: 'weiblich', male: 'männlich', diverse: 'divers',
 function MembershipInsights() {
   const { data } = useQuery({ queryKey: ['dashboard', 'membership'], queryFn: () => api<DashboardMembership>('/reports/dashboard/membership') });
   if (!data || data.trend.length === 0) return null;
-  const delta = data.trend[data.trend.length - 1]!.active - data.trend[0]!.active;
+  const first = data.trend[0]!.active, last = data.trend[data.trend.length - 1]!.active;
+  const delta = last - first;
   const net = `${delta >= 0 ? '+' : ''}${delta}`;
   return (
     <section className="section" aria-labelledby="ov-insights">
       <h2 id="ov-insights">Entwicklung und Struktur</h2>
+      {/* Alle Zahlen hier zählen dieselbe Menge. „Aktive Mitglieder" rechts oben zählt nur den Status und
+          liegt deshalb niedriger, solange jemand gekündigt hat und noch Mitglied ist. */}
+      <p className="meta" style={{ marginTop: 0 }}>{last} Mitglieder: beigetreten und nicht ausgetreten, Gekündigte eingeschlossen.</p>
       <div style={{ display: 'grid', gap: 'var(--s-6)', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
         <div>
-          <h3 className="meta">Entwicklung · letzte {data.months} Monate · netto {net}</h3>
-          <TrendLine values={data.trend.map((p) => p.active)} ariaLabel={`Aktive Mitglieder über ${data.months} Monate, aktuell ${data.snapshot.active}, netto ${net}`} />
+          <h3 className="meta">Entwicklung · letzte {data.months} Monate · von {first} auf {last} ({net})</h3>
+          <TrendLine values={data.trend.map((p) => p.active)} ariaLabel={`Mitglieder über ${data.months} Monate, von ${first} auf ${last}, netto ${net}`} />
         </div>
         {data.age && (
           <div>
             <h3 className="meta">Altersgruppen{data.age.averageYears != null ? ` · ⌀ ${data.age.averageYears} Jahre` : ''}</h3>
-            <BarList ariaLabel="Aktive Mitglieder nach Altersgruppe" items={data.age.groups.map((g) => ({ label: g.label, value: g.count }))} />
+            <BarList ariaLabel="Mitglieder nach Altersgruppe" items={data.age.groups.map((g) => ({ label: g.label, value: g.count }))} />
           </div>
         )}
         {data.genders && (
           <div>
             <h3 className="meta">Geschlecht</h3>
-            <Donut ariaLabel="Aktive Mitglieder nach Geschlecht" segments={(['female', 'male', 'diverse', 'unknown'] as const).map((k) => ({ label: GENDER_LABEL[k], value: data.genders![k] }))} />
+            <BarList ariaLabel="Mitglieder nach Geschlecht" items={(['female', 'male', 'diverse', 'unknown'] as const).map((k) => ({ label: GENDER_LABEL[k], value: data.genders![k] })).filter((i) => i.value > 0)} />
           </div>
         )}
         {data.divisions.length > 0 && (
@@ -252,8 +256,8 @@ function FinanceSection() {
       </dl>
       {data.paymentMix.length > 0 && (
         <div style={{ marginTop: 'var(--s-5)' }}>
-          <h3 className="meta">Zahlungsart (aktive Mitglieder)</h3>
-          <Donut ariaLabel="Aktive Mitglieder nach Zahlungsart" segments={data.paymentMix.map((m) => ({ label: METHOD_LABEL[m.method] ?? m.method, value: m.count }))} />
+          <h3 className="meta">Zahlungsart</h3>
+          <BarList ariaLabel="Mitglieder nach Zahlungsart" items={data.paymentMix.map((m) => ({ label: METHOD_LABEL[m.method] ?? m.method, value: m.count }))} />
         </div>
       )}
     </section>
