@@ -54,4 +54,6 @@ export const membershipCreate = z.object({
   validFrom: z.iso.date(),
   validTo: z.iso.date().nullish(),
 });
-export const membershipPatch = z.object({ validTo: z.iso.date().nullable() });
+export const membershipPatch = z
+  .object({ validFrom: z.iso.date().optional(), validTo: z.iso.date().nullable().optional() })
+  .refine((b) => b.validFrom !== undefined || b.validTo !== undefined, { message: 'Gib mindestens Beginn oder Ende an.' });

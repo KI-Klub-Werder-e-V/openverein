@@ -113,6 +113,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'member.status_changed': 'Status automatisch geändert',
   'member.group_added': 'Gruppe hinzugefügt',
   'member.group_ended': 'Gruppe beendet',
+  'member.group_changed': 'Gruppenzeitraum geändert',
   'member.group_deleted': 'Gruppenzuordnung gelöscht',
   'member.export': 'Liste exportiert',
   'member.bulk.add_to_group': 'Sammelaktion: Gruppe hinzugefügt',

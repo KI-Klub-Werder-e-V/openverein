@@ -1364,6 +1364,7 @@ export interface AssemblyTable {
   invited_at: Date | null;
   message_id: string | null;
   closed_at: Date | null;
+  eligible_count: number | null;
   created_at: Generated<Date>;
   kind: Generated<'general' | 'board'>;
   group_id: string | null;
