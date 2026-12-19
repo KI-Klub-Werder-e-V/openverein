@@ -260,6 +260,28 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     return { name: o.name, portalName: o.portal_name, brandPrimary: o.brand_primary, brandSecondary: o.brand_secondary, logoUrl: o.sha256 ? `/api/v1/public/logo?v=${o.logo_file_id}` : null };
   });
 
+  // The portal's manifest, so the icon on the phone's home screen carries the club's name instead of a fixed
+  // "Verein". Android labels it with `short_name`. The icon stays the product's SVG: iOS shows no icon at all for
+  // an SVG (WebKit bug), and a club logo would have to be rasterised on the server — both belong to their own slice.
+  app.get('/public/portal.webmanifest', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags: ['public'], summary: 'Manifest des Mitgliederportals (Name und Farbe des Vereins)', security: [], response: { 200: z.looseObject({}) } } }, async (req, reply) => {
+    const org = await tenantForRequest(db, req);
+    const o = org && !config.demoMode ? await brandingOf(org.id) : null;
+    const name = o?.portal_name ?? o?.name ?? null;
+    reply.header('cache-control', 'no-cache').header('content-type', 'application/manifest+json');
+    return {
+      name: name ? `Mitgliederportal ${name}` : 'Mitgliederportal',
+      // Shown under the icon, where Android cuts off after about twelve characters: the club's own wording wins.
+      short_name: name ?? 'Verein',
+      start_url: '/portal',
+      scope: '/portal',
+      display: 'standalone',
+      background_color: o?.brand_primary ?? '#12355b',
+      theme_color: o?.brand_primary ?? '#12355b',
+      lang: 'de',
+      icons: [{ src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+    };
+  });
+
   app.get('/public/logo', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags: ['public'], summary: 'Logo des Vereins', security: [], querystring: z.object({ v: z.string().max(64).optional() }) } }, async (req, reply) => {
     // Demo visitors upload logos: only signed-in visitors see them, so the demo hosts no files for the public.
     if (config.demoMode) requireActor(req);

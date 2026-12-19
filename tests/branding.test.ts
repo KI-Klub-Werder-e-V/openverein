@@ -18,6 +18,21 @@ it('answers before setup with OpenVerein\'s own look', async () => {
   expect((await get('/public/logo')).statusCode).toBe(404);
 });
 
+it('names the club in the portal manifest, and falls back from portal name to club name', async () => {
+  const { cookie } = await setupClub(ctx.app);
+  const admin = client(ctx.app, { cookie });
+
+  // Without a portal name the club's own name carries the icon on the home screen.
+  const plain = await get('/public/portal.webmanifest');
+  expect(plain.statusCode).toBe(200);
+  expect(plain.headers['content-type']).toContain('application/manifest+json');
+  expect(plain.json()).toMatchObject({ name: 'Mitgliederportal TSV Musterstadt 1890 e.V.', short_name: 'TSV Musterstadt 1890 e.V.', start_url: '/portal', scope: '/portal' });
+
+  await admin.patch('/organization', { portalName: 'Klubraum', brandPrimary: '#0b3d2e' });
+  const named = (await get('/public/portal.webmanifest')).json();
+  expect(named).toMatchObject({ name: 'Mitgliederportal Klubraum', short_name: 'Klubraum', theme_color: '#0b3d2e', background_color: '#0b3d2e' });
+});
+
 it('sets portal name and logo, serves the logo cleaned and versioned, and replaces it without leftovers', async () => {
   const { cookie } = await setupClub(ctx.app);
   const admin = client(ctx.app, { cookie });
