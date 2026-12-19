@@ -734,6 +734,7 @@ export interface ParticipationTable {
 }
 
 export interface MessageTable {
+  body_html: string | null;
   id: Generated<string>;
   organization_id: string;
   kind: Generated<'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications' | 'police_check_letters'>;
@@ -768,6 +769,7 @@ export interface DeliveryTable {
 }
 
 export interface MailTemplateTable {
+  body_html: string | null;
   id: Generated<string>;
   organization_id: string;
   key: SystemTemplateKey | null;

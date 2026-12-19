@@ -31,7 +31,7 @@ export type PlaceholderValues = Partial<Record<keyof typeof PLACEHOLDERS, string
 
 /** Replaces {{vorname}}, {{custom.trikotgroesse}} etc.; unknown placeholders stay visible so the author notices them in the preview. */
 export function fill(template: string, values: PlaceholderValues | Record<string, string>) {
-  return template.replace(/\{\{\s*([a-z_]+(?:\.[a-z0-9_]+)?)\s*\}\}/g, (all, key: string) => (key in values ? ((values as Record<string, string | undefined>)[key] ?? '') : all));
+  return template.replace(/\{\{\s*([a-z_]+(?:\.[a-z0-9_]+)?)\s*\}\}/g, (all, key: string) => (Object.hasOwn(values, key) ? ((values as Record<string, string | undefined>)[key] ?? '') : all));
 }
 
 /** `custom.<key>` values of one person for mail placeholders; sensitive fields are never offered. */

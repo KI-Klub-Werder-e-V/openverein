@@ -1474,3 +1474,8 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
 .help-body table { width: 100%; border-collapse: collapse; margin: var(--s-4) 0; font-size: var(--text-sm); display: block; overflow-x: auto; }
 .help-body th, .help-body td { border-bottom: 1px solid var(--line); padding: var(--s-2) var(--s-3); text-align: left; vertical-align: top; }
 .help-body th { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2); }
+.mail-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin-block: var(--s-2); }
+.mail-tools [aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
+.mail-edit { min-height: 12rem; overflow-wrap: anywhere; }
+.mail-edit ul, .mail-edit ol { padding-inline-start: var(--s-6); }
+.mail-preview { border: 0; width: 100%; min-height: 16rem; background: var(--surface); }

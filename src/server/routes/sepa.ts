@@ -281,9 +281,9 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
           }
           let messageId: string | null = null;
           if (send.length) {
-            const own = await tx.selectFrom('mail_template').select(['subject', 'body']).where('organization_id', '=', actor.organizationId).where('key', '=', k.template).executeTakeFirst();
+            const own = await tx.selectFrom('mail_template').select(['subject', 'body', 'body_html']).where('organization_id', '=', actor.organizationId).where('key', '=', k.template).executeTakeFirst();
             const text = own ?? SYSTEM_TEMPLATES[k.template];
-            messageId = await createMessage(tx, actor, { kind: k.messageKind, category: 'notice', subject: text.subject, body: text.body, filter: { memberIds: send.map((x) => x.memberId) } }, send);
+            messageId = await createMessage(tx, actor, { kind: k.messageKind, category: 'notice', subject: text.subject, body: text.body, bodyHtml: own?.body_html, filter: { memberIds: send.map((x) => x.memberId) } }, send);
             await auditLetters(tx, actor, k.action, send.map((x) => x.memberId), 'email');
           }
           return { messageId, sent: send.length, alreadyQueued, toPrint, withoutMandate: await withoutMandate(tx, actor, ids, all) };
@@ -430,10 +430,10 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
         }
         const messageIds: string[] = [];
         if (send.length) {
-          const own = await tx.selectFrom('mail_template').select(['subject', 'body']).where('organization_id', '=', actor.organizationId).where('key', '=', 'prenotification').executeTakeFirst();
+          const own = await tx.selectFrom('mail_template').select(['subject', 'body', 'body_html']).where('organization_id', '=', actor.organizationId).where('key', '=', 'prenotification').executeTakeFirst();
           const text = own ?? SYSTEM_TEMPLATES.prenotification;
           for (const b of batches) {
-            const messageId = await createMessage(tx, actor, { kind: 'prenotifications', category: 'notice', subject: text.subject, body: text.body, filter: { invoiceIds: b.map((x) => x.invoiceId) } }, b.map((x) => ({ personId: x.personId, memberId: x.memberId, email: x.email!, invoiceId: x.invoiceId })));
+            const messageId = await createMessage(tx, actor, { kind: 'prenotifications', category: 'notice', subject: text.subject, body: text.body, bodyHtml: own?.body_html, filter: { invoiceIds: b.map((x) => x.invoiceId) } }, b.map((x) => ({ personId: x.personId, memberId: x.memberId, email: x.email!, invoiceId: x.invoiceId })));
             const deliveries = new Map((await tx.selectFrom('delivery').select(['id', 'invoice_id']).where('message_id', '=', messageId).execute()).map((d) => [d.invoice_id!, d.id]));
             await recordPrenotifications(tx, actor, b, 'email', deliveries);
             messageIds.push(messageId);

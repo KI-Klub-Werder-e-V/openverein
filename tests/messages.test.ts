@@ -219,3 +219,38 @@ describe('messages', () => {
     expect(del).toMatchObject({ status: 'skipped', error: 'Adresse inzwischen geändert' });
   });
 });
+
+it('renders sanitized, personalized HTML and plain text in preview and both mail paths', async () => {
+  const { sendSystemMail } = await import('../src/server/mail/system.ts');
+  const id = await member('Beispiel', 'rich@example.org');
+  const content = { subject: 'Vereinspost', body: 'Fallback', bodyHtml: '<h2>Einladung</h2><p><strong>{{vorname}}</strong></p><ol><li>Training</li></ol><p><a href="https://example.org/">Termine</a></p>' };
+  const draft = await admin.post('/messages/preview', { ...content, memberId: id });
+  expect(draft.body.html).toContain('<strong>Eva</strong>');
+  const m = await admin.post('/messages', { ...content, filter: { mode: 'members', memberIds: [id] } });
+  expect(m.status, JSON.stringify(m.body)).toBe(201);
+  expect(m.body.body).toContain('Training');
+  expect(await processQueue(ctx.db)).toBe(1);
+  const stored = await admin.put('/mail-templates/application_received', { ...content, name: 'Eingang' });
+  expect(stored.status).toBe(200);
+  expect(stored.body.bodyHtml).toContain('<ol>');
+  const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();
+  expect(await sendSystemMail(ctx.db, org.id, 'application_received', 'system@example.org', { vorname: '<Beispiel>' })).toBe(true);
+  for (const [email, name] of [['rich@example.org', 'Eva'], ['system@example.org', '&lt;Beispiel&gt;']] as const) {
+    const [item] = await inbox(email);
+    const mail = await (await fetch(`${MAILPIT}/api/v1/message/${item!.ID}`)).json();
+    expect(mail.HTML).toContain('<strong>' + name + '</strong>');
+    expect(mail.HTML).toContain('<ol>');
+    expect(mail.Text).toContain('Training');
+    expect(mail.Text).toContain('https://example.org/');
+    if (email === 'rich@example.org') expect(mail.HTML.trim()).toBe(draft.body.html);
+  }
+  expect((await admin.put('/mail-templates/application_received', { name: 'Standard', subject: 'Text', body: 'Hallo <Verein> {{vorname}}' })).body)
+    .toMatchObject({ body: 'Hallo <Verein> {{vorname}}', bodyHtml: null });
+});
+
+it('limits stored mail markup to the supported elements, attributes and absolute links', async () => {
+  const bodyHtml = '<section><p style="color:red" class="other"><em>Hallo</em> <a href="/extern">Info</a><img src="https://example.org/bild"></p></section>';
+  const template = await admin.post('/mail-templates', { name: 'Sicher', subject: 'Probe', body: 'Hallo', bodyHtml });
+  expect(template.body.bodyHtml).toBe('<p><em>Hallo</em> <a>Info</a></p>');
+  expect((await admin.post('/mail-templates', { name: 'Leer', subject: 'Probe', body: 'leer', bodyHtml: '<p></p>' })).status).toBe(400);
+});
