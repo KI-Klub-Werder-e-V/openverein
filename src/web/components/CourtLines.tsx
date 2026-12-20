@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { Pencil, X } from 'lucide-react';
 import { formatDate } from '../../shared/dates.ts';
 import type { Membership } from '../../shared/members.ts';
 import { courtVar } from '../lib/hooks.ts';
@@ -9,7 +9,7 @@ const day = (s: string) => Date.parse(`${s}T00:00:00Z`);
  * A member's group history as court lines on one time axis: each spell is a line in the group's
  * colour from its start to its end; open spells run to today with an arrow.
  */
-export function CourtLines({ memberships, today, onEnd }: { memberships: Membership[]; today: string; onEnd?: (m: Membership) => void }) {
+export function CourtLines({ memberships, today, onEnd, onEdit }: { memberships: Membership[]; today: string; onEnd?: (m: Membership) => void; onEdit?: (m: Membership) => void }) {
   if (memberships.length === 0) return <p className="muted">Noch in keiner Gruppe.</p>;
   const start = Math.min(...memberships.map((m) => day(m.validFrom)));
   const end = Math.max(day(today), ...memberships.map((m) => (m.validTo ? day(m.validTo) : day(today))));
@@ -28,6 +28,11 @@ export function CourtLines({ memberships, today, onEnd }: { memberships: Members
               <span>{m.groupName}</span>
               <span className="dates">
                 {formatDate(m.validFrom)} – {m.validTo ? formatDate(m.validTo) : 'heute'}
+                {onEdit && (
+                  <button className="icon-btn" style={{ width: 24, height: 24, marginLeft: 4, verticalAlign: 'middle' }} aria-label={`${m.groupName}: Zeitraum bearbeiten`} onClick={() => onEdit(m)}>
+                    <Pencil size={14} />
+                  </button>
+                )}
                 {open && onEnd && (
                   <button className="icon-btn" style={{ width: 24, height: 24, marginLeft: 4, verticalAlign: 'middle' }} aria-label={`${m.groupName}: Zugehörigkeit beenden`} onClick={() => onEnd(m)}>
                     <X size={14} />

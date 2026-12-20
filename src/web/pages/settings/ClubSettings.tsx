@@ -6,8 +6,9 @@ import { BRAND_INK, tooLight as isTooLight, PORTAL_FEATURE_DEFAULTS, PORTAL_FEAT
 import { INVOICE_TEXT_PLACEHOLDERS } from '../../../shared/invoices.ts';
 import { InlineEdit } from '../../components/InlineEdit.tsx';
 import { PaypalSettings } from './PaypalSettings.tsx';
+import { SignaturePad } from '../../components/SignaturePad.tsx';
 import { api, ApiError, uploadFile } from '../../lib/api.ts';
-import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES } from '../../../shared/profiles.ts';
+import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, SIGNATURE_TYPES } from '../../../shared/profiles.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
 const EXIT_AT = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende' } as const;
@@ -42,6 +43,31 @@ export function ClubSettings({ me }: { me: Me }) {
       setLogoError(err instanceof ApiError ? (err.problem.detail ?? err.problem.title) : 'Das hat nicht geklappt.');
     }
   }
+  const [sigError, setSigError] = useState<string>();
+  // null = pad closed. A string inside it is what has been drawn so far; '' means the pad is open and still empty.
+  const [drawn, setDrawn] = useState<string | null>(null);
+  async function signature(change: () => Promise<Organization>) {
+    setSigError(undefined);
+    try {
+      qc.setQueryData(['organization'], await change());
+      setDrawn(null);
+    } catch (err) {
+      setSigError(err instanceof ApiError ? (err.problem.detail ?? err.problem.title) : 'Das hat nicht geklappt.');
+    }
+  }
+  function pickSignature(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    if (file.size > PROFILE_PHOTO_MAX) return setSigError('Das Bild ist größer als 2 MB.');
+    void signature(() => uploadFile<Organization>('/organization/signature', file, {}));
+  }
+  /** The pad gives a PNG data URL; it goes up as bytes, the same way an uploaded file does. */
+  async function saveDrawn(png: string) {
+    const blob = await (await fetch(png)).blob();
+    await signature(() => uploadFile<Organization>('/organization/signature', new File([blob], 'Unterschrift.png', { type: 'image/png' }), {}));
+  }
+
   function pickLogo(e: ChangeEvent<HTMLInputElement>) {
     const file = e.currentTarget.files?.[0];
     // Cleared, so choosing the same file again uploads again; cancelling the dialog changes nothing.
@@ -83,6 +109,42 @@ export function ClubSettings({ me }: { me: Me }) {
             </div>
             {logoError && <p className="field-error" role="alert">{logoError}</p>}
             <p className="meta">PNG, JPG oder WebP, höchstens 2 MB. Erscheint auf den Anmeldeseiten und im Mitgliederportal.</p>
+          </dd>
+          <dt>Unterschrift</dt>
+          <dd>
+            <div className="logo-row">
+              {/* The address carries the club's version, so a new signature replaces the old one in the browser. */}
+              {org.hasSignature && <img className="signature-preview" src={`/api/v1/organization/signature?v=${org.version}`} alt="Hinterlegte Unterschrift" />}
+              {canWrite && drawn === null && (
+                <>
+                  <label className="btn">
+                    {org.hasSignature ? 'Andere Unterschrift' : 'Unterschrift hochladen'}
+                    <input type="file" accept={SIGNATURE_TYPES.join(',')} className="sr-only" onChange={pickSignature} />
+                  </label>
+                  <button type="button" className="btn" onClick={() => { setDrawn(''); setSigError(undefined); }}>Zeichnen</button>
+                  {org.hasSignature && <button type="button" className="btn btn-ghost" onClick={() => void signature(() => api<Organization>('/organization/signature', { method: 'DELETE' }))}>Unterschrift entfernen</button>}
+                </>
+              )}
+              {!org.hasSignature && !canWrite && '—'}
+            </div>
+            {drawn !== null && (
+              <div style={{ maxWidth: '36rem' }}>
+                {/* The row's own term names the field, and a signature takes more than one stroke: it is kept
+                    here until „Übernehmen", instead of going up after the first one and closing the pad. */}
+                <SignaturePad
+                  label="Unterschrift des Vorstands"
+                  labelHidden
+                  hint="Unterschreib mit Finger, Stift oder Maus über der Linie. Mehrere Striche sind möglich; erst „Übernehmen“ hinterlegt sie."
+                  onChange={(png) => setDrawn(png ?? '')}
+                />
+                <div className="actions-row">
+                  <button type="button" className="btn btn-primary" disabled={!drawn} onClick={() => void saveDrawn(drawn)}>Übernehmen</button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setDrawn(null)}>Abbrechen</button>
+                </div>
+              </div>
+            )}
+            {sigError && <p className="field-error" role="alert">{sigError}</p>}
+            <p className="meta">PNG oder JPG, höchstens 2 MB. Wird auf Schreiben des Vereins über die Unterschriftenzeile gedruckt, zum Beispiel auf dem Bestätigungsschreiben für das Führungszeugnis. Am besten auf weißem Papier unterschreiben und abfotografieren. Sie ist nicht öffentlich abrufbar.</p>
           </dd>
           <dt>Zeitzone</dt>
           <dd>{org.timeZone}</dd>

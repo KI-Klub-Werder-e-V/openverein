@@ -58,6 +58,7 @@ export const organization = z.object({
   hasLogo: z.boolean(),
   /** the current logo; a new logo gets a new address */
   logoUrl: z.string().nullable(),
+  hasSignature: z.boolean(),
 });
 export type Organization = z.infer<typeof organization>;
 

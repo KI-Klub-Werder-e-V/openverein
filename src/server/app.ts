@@ -121,7 +121,9 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
   });
   await app.register(swaggerUi, { routePrefix: '/api/docs' });
 
-  const DEMO_LOCKED = /^\/api\/v1\/(auth\/password|users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import|settings\/paypal)(\/|$)/;
+  // The signature is locked in the demo, the logo is not: a logo only shows, while a signature gets printed onto
+  // documents the club issues — nobody should be able to leave one in a demo anyone can sign into.
+  const DEMO_LOCKED = /^\/api\/v1\/(auth\/password|users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import|settings\/paypal|organization\/signature)(\/|$)/;
   // The uploads the demo takes: a portal receipt, whose bytes the route swaps for a stand-in PDF, and the club logo,
   // which the demo serves to signed-in visitors only (see /public/logo), so it cannot host files for the public.
   const DEMO_UPLOADS = ['/api/v1/portal/expenses/files', '/api/v1/organization/logo'];
@@ -155,7 +157,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !oneClick) {
       const type = (req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
       // File uploads send raw bytes; octet-stream is not CORS-simple either, so it needs the same preflight.
-      const upload = type === 'application/octet-stream' && /^\/api\/v1\/(files(\/[^/]+\/versions)?|receipts\/files|portal\/expenses\/files|portal\/profiles\/[^/]+\/photo|organization\/logo)(\?|$)/.test(req.url);
+      const upload = type === 'application/octet-stream' && /^\/api\/v1\/(files(\/[^/]+\/versions)?|receipts\/files|portal\/expenses\/files|portal\/profiles\/[^/]+\/photo|organization\/(logo|signature))(\?|$)/.test(req.url);
       if (type !== 'application/json' && !upload) throw new Problem(415, 'json-required', 'Schreibende Anfragen brauchen einen JSON-Body (Content-Type: application/json).');
       const origin = req.headers.origin;
       // Bearer-token clients carry no ambient credentials, so the origin check only guards cookies.

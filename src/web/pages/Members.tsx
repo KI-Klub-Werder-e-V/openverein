@@ -1,6 +1,7 @@
+import { SortTable, SortHead, useTableSort } from '../components/SortTable.tsx';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowRight, ChevronDown, Coins, Download, Landmark, Mail, Plus, Search, Shapes, Wallet, X } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
@@ -63,6 +64,9 @@ export function Members({ me }: { me: Me }) {
   const navigate = useNavigate();
   const { id: openId } = useParams();
   const [params, setParams] = useSearchParams();
+  // Keep the explicit selection on reload without putting a private view ID in shared URLs.
+  const { state } = useLocation();
+  const memberViewId: string | undefined = state?.memberViewId;
   const q = params.get('q') ?? '';
   const view = params.get('ansicht') ?? 'current';
   const groupId = params.get('gruppe') ?? '';
@@ -88,10 +92,10 @@ export function Members({ me }: { me: Me }) {
       const next = new URLSearchParams(params);
       if (search) next.set('q', search);
       else next.delete('q');
-      setParams(next, { replace: true });
+      setParams(next, { replace: true, state });
     }, 200);
     return () => clearTimeout(t);
-  }, [search, q, params, setParams]);
+  }, [search, q, params, setParams, state]);
 
   // "/" focuses search, "n" opens the create sheet, Esc clears the selection.
   useEffect(() => {
@@ -116,9 +120,12 @@ export function Members({ me }: { me: Me }) {
     return p.toString();
   }, [q, view, groupId, params]);
 
+  const moneyLocked = me.mfa.required && !me.mfa.enrolled;
+  const sortable = (key: ColumnKey) => key !== 'iban' && !(moneyLocked && ['fee', 'payment', 'open'].includes(key));
+  const sorting = useTableSort(['name', ...columns.ordered.filter(sortable)]);
   const list = useInfiniteQuery({
-    queryKey: ['members', query],
-    queryFn: ({ pageParam }) => api<List>(`/members?${query}&limit=50${pageParam ? `&cursor=${pageParam}` : ''}`),
+    queryKey: ['members', query, sorting.query],
+    queryFn: ({ pageParam }) => api<List>(`/members?${query}&limit=50${sorting.query}${pageParam ? `&cursor=${pageParam}` : ''}`),
     initialPageParam: '',
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -126,15 +133,15 @@ export function Members({ me }: { me: Me }) {
   const total = list.data?.pages[0]?.total ?? 0;
   const openTotal = list.data?.pages[0]?.openTotalCents;
 
-  const apply = (next: URLSearchParams) => {
+  const apply = (next: URLSearchParams, viewId: string | null = memberViewId ?? null) => {
     setSearch(next.get('q') ?? '');
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, state: { ...state, memberViewId: viewId ?? undefined } });
     setSelected(new Set());
     setAllSample(undefined);
   };
 
-  const open = (id: string) => navigate({ pathname: `/mitglieder/${id}`, search: params.toString() });
-  const close = () => navigate({ pathname: '/mitglieder', search: params.toString() });
+  const open = (id: string) => navigate({ pathname: `/mitglieder/${id}`, search: params.toString() }, { state });
+  const close = () => navigate({ pathname: '/mitglieder', search: params.toString() }, { state });
 
   function rowKeys(e: KeyboardEvent<HTMLTableRowElement>, id: string) {
     const row = e.currentTarget;
@@ -183,7 +190,11 @@ export function Members({ me }: { me: Me }) {
           <input ref={searchRef} className="input" type="search" aria-label="Mitglieder suchen" placeholder="Name, Nummer, Ort, E-Mail" value={search} onChange={(e) => setSearch(e.target.value)} />
           {!search && <kbd aria-hidden>/</kbd>}
         </div>
-        <ViewPicker me={me} params={params} onApply={apply} />
+        <ViewPicker me={me} params={params} filtersPending={search !== q}
+          selectedId={memberViewId}
+          onSelect={(id) => setParams(params, { replace: true, state: { ...state, memberViewId: id } })}
+          onApply={(next, id) => apply(next, id ?? null)}
+        />
         <ColumnPicker columns={columns} />
       </div>
       <FilterChips me={me} params={params} onApply={apply} aside={current && <>Gespeichert, {sharedText(current)}</>} />
@@ -247,12 +258,16 @@ export function Members({ me }: { me: Me }) {
         </div>
       ) : (
         <div className="table-wrap">
-          <table className="table members-table" aria-label="Mitglieder" aria-rowcount={total}>
+          <SortTable controller={sorting} className="table members-table" aria-label="Mitglieder" aria-rowcount={total}>
             <thead>
               <tr>
                 {canSelect && <th className="cb"><input type="checkbox" aria-label="Alle sichtbaren auswählen" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
-                <th scope="col">Name</th>
-                {columns.ordered.map((k) => <th key={k} scope="col" className={NUMERIC.has(k) ? 'hide-sm num' : 'hide-sm'}>{columns.label(k)}</th>)}
+                <SortHead column="name">Name</SortHead>
+                {columns.ordered.map(k => {
+                  const className = k === 'open' ? 'num' : NUMERIC.has(k) ? 'hide-sm num' : 'hide-sm';
+                  if (!sortable(k)) return <th key={k} scope="col" className={className}>{columns.label(k)}</th>;
+                  return <SortHead key={k} column={k} className={className}>{columns.label(k)}</SortHead>;
+                })}
               </tr>
             </thead>
             <tbody>
@@ -272,7 +287,7 @@ export function Members({ me }: { me: Me }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </SortTable>
         </div>
       )}
       {list.data && rows.length > 0 && (

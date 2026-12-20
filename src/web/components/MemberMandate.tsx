@@ -4,10 +4,10 @@ import { Link } from 'react-router';
 import { formatDate } from '../../shared/dates.ts';
 import type { PayerSummary } from '../../shared/payers.ts';
 import { MANDATE_STATUS_LABEL, type Mandate } from '../../shared/sepa.ts';
-import { api, ApiError } from '../lib/api.ts';
+import { api, ApiError, downloadPdf } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { Field } from './Field.tsx';
-import { closeMenu, downloadPdf, MandateLetters, MandateMenu, problemText, type MandateLetterKind } from './MandateLetters.tsx';
+import { closeMenu, MandateLetters, MandateMenu, problemText, type MandateLetterKind } from './MandateLetters.tsx';
 
 const origin = (m: Mandate) => (m.importedFrom ? `Aus ${m.importedFrom} übernommen mit Referenz und Unterschriftsdatum` : null);
 
@@ -21,6 +21,7 @@ export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePay
   const payer = useQuery({ queryKey: ['member-payer', memberId], queryFn: () => api<PayerSummary>(`/members/${memberId}/payer`), enabled: canSeePayer });
   const [form, setForm] = useState<'new' | 'account' | 'revoke' | MandateLetterKind | null>(ask && canWrite ? 'request' : null);
   const [signed, setSigned] = useState(true);
+  const [lastDebitFor, setLastDebitFor] = useState<string | null>(null);
   const [error, setError] = useState<ApiError>();
   const [formError, setFormError] = useState<string>();
   const current = mandates.data?.find((m) => m.status === 'active' || m.status === 'pending_evidence');
@@ -29,7 +30,7 @@ export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePay
 
   function pdf(file: string) {
     setFormError(undefined);
-    downloadPdf(`/api/v1/members/${memberId}/${file}`).catch((e: unknown) => setFormError(problemText(e)));
+    downloadPdf(`/members/${memberId}/${file}`).catch((e: unknown) => setFormError(problemText(e)));
   }
 
   async function call(path: string, body: unknown) {
@@ -42,6 +43,20 @@ export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePay
       setForm(null);
     } catch (e) {
       setError(e instanceof ApiError ? e : undefined);
+    }
+  }
+
+  async function recordLastDebit(id: string, e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const date = String(new FormData(e.currentTarget).get('date') ?? '');
+    setError(undefined);
+    try {
+      await api(`/mandates/${id}/last-collected`, { method: 'POST', body: { date } });
+      await qc.invalidateQueries({ queryKey: ['mandates', memberId] });
+      void qc.invalidateQueries({ queryKey: ['members'] });
+      setLastDebitFor(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : undefined);
     }
   }
 
@@ -80,6 +95,7 @@ export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePay
           <button className="btn" onClick={() => { setSigned(true); setForm('new'); }}>{current ? 'Neues Mandat' : 'Mandat erfassen'}</button>
           {current && <button className="btn" onClick={() => setForm('account')}>Neue Bankverbindung</button>}
           {current?.status === 'pending_evidence' && <button className="btn" onClick={() => void call(`/mandates/${current.id}/activate`, {})}>Unterschrift liegt vor</button>}
+          {current?.status === 'active' && current.type === 'recurrent' && !current.lastCollectedOn && <button className="btn" onClick={() => { setError(undefined); setLastDebitFor(current.id); }}>Letzte Lastschrift eintragen</button>}
           {current && <button className="btn btn-ghost btn-danger" onClick={() => setForm('revoke')}>Widerrufen</button>}
           <MandateMenu>
             {canMail && <button type="button" onClick={(e) => { closeMenu(e); setForm('request'); }}>Mandat per E-Mail anfordern …</button>}
@@ -90,6 +106,13 @@ export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePay
         </div>
       )}
       {formError && <div className="alert alert-error" role="alert">{formError}</div>}
+      {lastDebitFor && (
+        <form className="inline-form" noValidate aria-label="Letzte Lastschrift" onSubmit={(e) => void recordLastDebit(lastDebitFor, e)}>
+          <p className="meta" style={{ margin: 0 }}>Wann wurde dieses Mandat zuletzt für eine Lastschrift genutzt? Das Datum zählt für die 36-Monats-Regel. Ein abgelaufenes Mandat wird wieder aktiv, wenn es innerhalb der letzten 36 Monate liegt.</p>
+          <Field label="Datum der letzten Lastschrift" name="date" type="date" required error={error?.fieldError('date')} />
+          <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Speichern</button><button type="button" className="btn btn-ghost" onClick={() => setLastDebitFor(null)}>Abbrechen</button></div>
+        </form>
+      )}
       {(form === 'request' || form === 'notice') && (
         <MandateLetters kind={form} memberIds={[memberId]} prompt={form === 'request' ? 'Mandatsformular per E-Mail schicken?' : 'Mandatsreferenz, Gläubiger-ID und Bankverbindung (IBAN verdeckt) per E-Mail mitteilen?'} canMail={canMail} onClose={() => setForm(null)} />
       )}
@@ -137,6 +160,7 @@ export function MemberMandate({ memberId, holder, firstName, canWrite, canSeePay
                 <span><span className="num">{m.reference}</span> <span className="status" data-s="former">{MANDATE_STATUS_LABEL[m.status]}</span></span>
                 <span className="meta num">{formatDate(m.signedOn)}{m.revokedOn ? ` – ${formatDate(m.revokedOn)}` : ''}</span>
                 <span className="meta sub">{[origin(m), m.lastCollectedOn && `zuletzt eingezogen am ${formatDate(m.lastCollectedOn)}`, m.revokeReason].filter(Boolean).join(' · ')}</span>
+                {canWrite && m.type === 'recurrent' && m.status === 'expired' && <button className="btn btn-ghost" onClick={() => { setError(undefined); setLastDebitFor(m.id); }}>Letzte Lastschrift eintragen</button>}
               </li>
             ))}
           </ul>

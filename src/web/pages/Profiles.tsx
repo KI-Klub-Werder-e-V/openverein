@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -40,10 +41,15 @@ export function Profiles({ me }: { me: Me }) {
         {list.data?.length === 0 ? (
           <div className="empty-state"><h3>{status === 'waiting' ? 'Nichts wartet auf Freigabe.' : 'Hier ist nichts.'}</h3><p>Mitglieder schreiben ihr Profil im Mitgliederportal unter „Profil“.</p></div>
         ) : (
-          <table className="table" aria-label="Profile">
-            <thead><tr><th scope="col">Mitglied</th><th scope="col" className="hide-sm">Profilart</th><th scope="col">Stand</th><th scope="col" className="hide-sm">Geändert</th></tr></thead>
+          <SortTable className="table" aria-label="Profile">
+            <thead><tr><SortHead column="memberName">Mitglied</SortHead><SortHead column="typeLabel" className="hide-sm">Profilart</SortHead><SortHead column="state">Stand</SortHead><SortHead column="updatedAt" className="hide-sm">Geändert</SortHead></tr></thead>
             <tbody>
-              {list.data?.map((p) => {
+              <SortedRows rows={list.data} by={{
+                memberName: p => p.memberName,
+                typeLabel: p => p.typeLabel,
+                state: p => stateOf(p).text,
+                updatedAt: p => Date.parse(p.updatedAt),
+              }}>{(p) => {
                 const st = stateOf(p);
                 return (
                   <tr key={p.memberId} data-href tabIndex={0} aria-selected={p.memberId === id} onClick={() => open(p.memberId)} onKeyDown={(e) => e.key === 'Enter' && open(p.memberId)}>
@@ -53,9 +59,9 @@ export function Profiles({ me }: { me: Me }) {
                     <td className="hide-sm num">{new Date(p.updatedAt).toLocaleDateString('de-DE')}</td>
                   </tr>
                 );
-              })}
+              }}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       <ProfileSheet memberId={id ?? null} canWrite={me.permissions.members === 'write'} onClose={back} />

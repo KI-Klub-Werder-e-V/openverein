@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
@@ -41,10 +42,16 @@ export function Receipts({ me }: { me: Me }) {
         {list.data?.length === 0 ? (
           <p className="empty">{status === 'open' ? 'Keine offenen Belege. Erfasse Rechnungen von Lieferanten hier; gebucht wird, wenn Du bezahlst.' : 'Keine Belege.'}</p>
         ) : (
-          <table className="table" aria-label="Belege">
-            <thead><tr><th scope="col" className="num">Datum</th><th scope="col">Von</th><th scope="col" className="hide-sm">Konto</th><th scope="col" className="num">Betrag</th><th scope="col">Stand</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+          <SortTable className="table" aria-label="Belege">
+            <thead><tr><SortHead column="receiptDate" className="num">Datum</SortHead><SortHead column="supplier">Von</SortHead><SortHead column="account" className="hide-sm">Konto</SortHead><SortHead column="totalCents" className="num">Betrag</SortHead><SortHead column="status">Stand</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
-              {list.data?.map((r) => (
+              <SortedRows rows={list.data} by={{
+                receiptDate: r => r.receiptDate,
+                supplier: r => r.supplier,
+                account: r => r.lines.map(l => l.accountNumber).join(', '),
+                totalCents: r => r.totalCents,
+                status: r => r.status === 'paid' ? 'bezahlt' : r.status === 'void' ? 'ungültig' : r.dueDate ? 'fällig' : 'offen',
+              }}>{(r) => (
                 <tr key={r.id}>
                   <td className="num">{formatDate(r.receiptDate)}</td>
                   <td><span className="name">{r.supplier}</span>{r.number && <span className="meta"> · {r.number}</span>}{r.hasFile && <a href={`/api/v1/receipts/${r.id}/file`} target="_blank" rel="noreferrer" aria-label={`Beleg von ${r.supplier} öffnen`} style={{ marginLeft: 6 }}><FileText size={14} aria-hidden style={{ verticalAlign: '-2px' }} /></a>}</td>
@@ -60,9 +67,9 @@ export function Receipts({ me }: { me: Me }) {
                     )}
                   </td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {sheet === 'new' && <ReceiptSheet onClose={() => setSheet(null)} />}

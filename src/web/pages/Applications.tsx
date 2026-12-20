@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -56,10 +57,15 @@ export function Applications({ me }: { me: Me }) {
         {data?.length === 0 ? (
           <div className="empty-state"><h3>{status === 'new' ? 'Keine neuen Anträge.' : 'Hier ist nichts.'}</h3><p>{status === 'new' ? 'Neue Anträge aus dem Formular erscheinen hier.' : ''}</p></div>
         ) : (
-          <table className="table" aria-label="Anträge">
-            <thead><tr>{canWrite && (status === 'new' || status === 'spam') && <th scope="col" style={{ width: 40 }}><span className="sr-only">Auswahl</span></th>}<th scope="col">Name</th><th scope="col" className="hide-sm">Gruppen</th><th scope="col" className="hide-sm">Hinweise</th><th scope="col" className="num">Eingang</th></tr></thead>
+          <SortTable className="table" aria-label="Anträge">
+            <thead><tr>{canWrite && (status === 'new' || status === 'spam') && <th scope="col" style={{ width: 40 }}><span className="sr-only">Auswahl</span></th>}<SortHead column="name">Name</SortHead><SortHead column="groups" className="hide-sm">Gruppen</SortHead><SortHead column="notes" className="hide-sm">Hinweise</SortHead><SortHead column="createdAt" className="num">Eingang</SortHead></tr></thead>
             <tbody>
-              {data?.map((a) => (
+              <SortedRows rows={data} by={{
+                name: a => a.data.lastName + ', ' + a.data.firstName,
+                groups: a => a.groups.map(g => g.name).join(', '),
+                notes: a => [a.duplicates.length ? 'vielleicht schon Mitglied' : '', a.data.mandate ? 'Lastschrift' : ''].join(' '),
+                createdAt: a => Date.parse(a.createdAt),
+              }}>{(a) => (
                 <tr key={a.id} data-href tabIndex={0} aria-selected={a.id === id} onClick={() => navigate(`/antraege/${a.id}${status === 'new' ? '' : `?status=${status}`}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/antraege/${a.id}`)}>
                   {canWrite && (status === 'new' || status === 'spam') && (
                     <td onClick={(e) => e.stopPropagation()}>
@@ -71,9 +77,9 @@ export function Applications({ me }: { me: Me }) {
                   <td className="hide-sm">{a.duplicates.length > 0 && <span style={{ color: 'var(--warn)' }}>vielleicht schon Mitglied</span>}{a.data.mandate && <span className="muted">{a.duplicates.length ? ' · ' : ''}Lastschrift</span>}</td>
                   <td className="num">{new Date(a.createdAt).toLocaleDateString('de-DE')}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       <ApplicationSheet application={data?.find((a) => a.id === id) ?? null} canWrite={canWrite} onClose={() => navigate(status === 'new' ? '/antraege' : `/antraege?status=${status}`)} />

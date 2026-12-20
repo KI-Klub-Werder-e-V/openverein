@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate, useParams } from 'react-router';
@@ -8,13 +9,15 @@ import { euro } from '../../shared/fees.ts';
 import { SPHERE_LABEL, SPHERES } from '../../shared/ledger.ts';
 import { READINESS_LABEL, RUN_STATUS_LABEL, type BankAccount, type BankTx, type Candidate, type Run } from '../../shared/sepa.ts';
 import { Field } from '../components/Field.tsx';
-import { downloadPdf, problemText } from '../components/MandateLetters.tsx';
+import { problemText } from '../components/MandateLetters.tsx';
 import { MoneyField } from '../components/MoneyField.tsx';
 import { PageHead } from '../components/PageHead.tsx';
-import { api, ApiError } from '../lib/api.ts';
+import { api, ApiError, downloadPdf } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { useTitle } from '../lib/useTitle.ts';
 
+
+const ITEM_STATUS_LABEL = { included: 'Im Einzug', settled: 'Gutgeschrieben', returned: 'Zurückgegeben', withdrawn: 'Zurückgezogen' };
 
 export function BankLayout({ me, children }: { me: Me; children: React.ReactNode }) {
   return (
@@ -111,10 +114,16 @@ export function BankAccounts({ me }: { me: Me }) {
             <p>Leg das Vereinskonto mit Anfangssaldo an. Danach liest Du Kontoauszüge als CAMT-Datei (XML) oder CSV aus dem Online-Banking ein.</p>
           </div>
         ) : (
-          <table className="table" aria-label="Bankkonten">
-            <thead><tr><th scope="col">Konto</th><th scope="col" className="hide-sm">IBAN</th><th scope="col" className="num">Saldo</th><th scope="col" className="num hide-sm">Letzte Buchung</th><th scope="col" className="num">Offen</th><th scope="col" /></tr></thead>
+          <SortTable className="table" aria-label="Bankkonten">
+            <thead><tr><SortHead column="name">Konto</SortHead><SortHead column="iban" className="hide-sm">IBAN</SortHead><SortHead column="balanceCents" className="num">Saldo</SortHead><SortHead column="lastBookingDate" className="num hide-sm">Letzte Buchung</SortHead><SortHead column="unmatched" className="num">Offen</SortHead><th scope="col" /></tr></thead>
             <tbody>
-              {accounts.data?.map((a) => (
+              <SortedRows rows={accounts.data} by={{
+                name: a => a.name,
+                iban: a => a.iban,
+                balanceCents: a => a.balanceCents,
+                lastBookingDate: a => a.lastBookingDate,
+                unmatched: a => a.unmatched || null,
+              }}>{(a) => (
                 <tr key={a.id}>
                   <td className="name">{a.name}</td>
                   <td className="hide-sm num">{a.iban.replace(/(.{4})/g, '$1 ')}</td>
@@ -123,9 +132,9 @@ export function BankAccounts({ me }: { me: Me }) {
                   <td className="num">{a.unmatched > 0 ? <Link to="/bank/abgleich">{a.unmatched}</Link> : '—'}</td>
                   <td className="r">{canWrite && <button className="btn" aria-busy={busy && target === a.id} onClick={() => { setTarget(a.id); fileRef.current?.click(); }}><Upload size={16} aria-hidden /> Auszug einlesen</button>}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {canWrite && !adding && <div className="actions-row"><button className="btn" onClick={() => setAdding(true)}>Bankkonto anlegen</button></div>}
@@ -210,10 +219,16 @@ export function Collections({ me }: { me: Me }) {
         {candidates.data?.length === 0 ? (
           <div className="empty-state"><h3>Nichts offen.</h3><p>{kind === 'debit' ? 'Offene Rechnungen von Mitgliedern mit Zahlungsart Lastschrift erscheinen hier.' : 'Offene Gutschriften erscheinen hier.'}</p></div>
         ) : (
-          <table className="table" aria-label="Offene Posten">
-            <thead><tr><th scope="col" className="cb" /><th scope="col">Rechnung</th><th scope="col">Empfänger:in</th><th scope="col" className="num hide-sm">Fällig</th><th scope="col" className="num">Betrag</th><th scope="col">Bereit?</th></tr></thead>
+          <SortTable className="table" aria-label="Offene Posten">
+            <thead><tr><th scope="col" className="cb" /><SortHead column="number">Rechnung</SortHead><SortHead column="recipientName">Empfänger:in</SortHead><SortHead column="dueDate" className="num hide-sm">Fällig</SortHead><SortHead column="openCents" className="num">Betrag</SortHead><SortHead column="readiness">Bereit?</SortHead></tr></thead>
             <tbody>
-              {candidates.data?.map((c) => (
+              <SortedRows rows={candidates.data} by={{
+                number: c => c.number,
+                recipientName: c => c.recipientName,
+                dueDate: c => c.dueDate,
+                openCents: c => c.openCents,
+                readiness: c => READINESS_LABEL[c.readiness],
+              }}>{(c) => (
                 <tr key={c.invoiceId} aria-selected={c.readiness === 'ok' && !excluded.has(c.invoiceId)}>
                   <td className="cb">{c.readiness === 'ok' && canWrite && <input type="checkbox" aria-label={`${c.number} einziehen`} checked={!excluded.has(c.invoiceId)} onChange={() => setExcluded((s) => { const n = new Set(s); if (n.has(c.invoiceId)) n.delete(c.invoiceId); else n.add(c.invoiceId); return n; })} />}</td>
                   <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}><Link to={`/rechnungen/${c.invoiceId}`}>{c.number}</Link></td>
@@ -222,9 +237,9 @@ export function Collections({ me }: { me: Me }) {
                   <td className="num">{euro(c.openCents)}</td>
                   <td><span className="status" data-s={c.readiness === 'ok' ? 'active' : c.readiness === 'in_run' ? 'future' : 'applicant'}><span className="label-sm">{READINESS_LABEL[c.readiness]}</span></span></td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {canWrite && ready.length > 0 && (
@@ -249,10 +264,16 @@ export function Collections({ me }: { me: Me }) {
         <section className="section" aria-labelledby="runs">
           <h2 id="runs">Erzeugte Dateien</h2>
           <div className="table-wrap">
-            <table className="table" aria-label="Einzüge">
-              <thead><tr><th scope="col" className="num">Datum</th><th scope="col" className="hide-sm">Art</th><th scope="col">Status</th><th scope="col" className="num">Posten</th><th scope="col" className="num">Summe</th></tr></thead>
+            <SortTable className="table" aria-label="Einzüge">
+              <thead><tr><SortHead column="collectionDate" className="num">Datum</SortHead><SortHead column="kind" className="hide-sm">Art</SortHead><SortHead column="status">Status</SortHead><SortHead column="itemCount" className="num">Posten</SortHead><SortHead column="totalCents" className="num">Summe</SortHead></tr></thead>
               <tbody>
-                {runs.data.map((r) => (
+                <SortedRows rows={runs.data} by={{
+                  collectionDate: r => r.collectionDate,
+                  kind: r => r.kind === 'debit' ? 'Lastschrift' : 'Überweisung',
+                  status: r => RUN_STATUS_LABEL[r.status],
+                  itemCount: r => r.itemCount,
+                  totalCents: r => r.totalCents,
+                }}>{(r) => (
                   <tr key={r.id} data-href tabIndex={0} onClick={() => navigate(`/bank/lastschriften/${r.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/bank/lastschriften/${r.id}`)}>
                     <td className="num">{formatDate(r.collectionDate)}</td>
                     <td className="hide-sm">{r.kind === 'debit' ? 'Lastschrift' : 'Überweisung'}</td>
@@ -260,9 +281,9 @@ export function Collections({ me }: { me: Me }) {
                     <td className="num">{r.itemCount}</td>
                     <td className="num">{euro(r.totalCents)}</td>
                   </tr>
-                ))}
+                )}</SortedRows>
               </tbody>
-            </table>
+            </SortTable>
           </div>
         </section>
       )}
@@ -295,7 +316,7 @@ function CatchUpPrenotification({ invoiceIds, canMail }: { invoiceIds: string[];
       setBusy(false);
     }
   }
-  const print = (ids: string[]) => run(() => downloadPdf('/api/v1/prenotifications/letters.pdf', { invoiceIds: ids }));
+  const print = (ids: string[]) => run(() => downloadPdf('/prenotifications/letters.pdf', { invoiceIds: ids }));
   const send = () => run(async () => setResult(await api<CatchUpResult>('/prenotifications/send', { method: 'POST', body: { invoiceIds } })));
 
   return (
@@ -388,20 +409,26 @@ export function CollectionRunDetail({ me }: { me: Me }) {
             </form>
           )}
           <div className="table-wrap" style={{ marginTop: 'var(--s-5)' }}>
-            <table className="table" aria-label="Posten">
-              <thead><tr><th scope="col">Name</th><th scope="col" className="hide-sm">Rechnungen</th><th scope="col" className="hide-sm">Referenz</th><th scope="col" className="num">Betrag</th><th scope="col">Status</th></tr></thead>
+            <SortTable className="table" aria-label="Posten">
+              <thead><tr><SortHead column="name">Name</SortHead><SortHead column="invoices" className="hide-sm">Rechnungen</SortHead><SortHead column="endToEndId" className="hide-sm">Referenz</SortHead><SortHead column="amountCents" className="num">Betrag</SortHead><SortHead column="status">Status</SortHead></tr></thead>
               <tbody>
-                {r.items.map((i) => (
+                <SortedRows rows={r.items} by={{
+                  name: i => i.name,
+                  invoices: i => i.invoiceNumbers.join(', '),
+                  endToEndId: i => i.endToEndId,
+                  amountCents: i => i.amountCents,
+                  status: i => ITEM_STATUS_LABEL[i.status],
+                }}>{(i) => (
                   <tr key={i.id}>
                     <td className="name">{i.name}{i.mandateReference && <div className="meta">Mandat {i.mandateReference}</div>}</td>
                     <td className="hide-sm">{i.invoiceNumbers.join(', ')}</td>
                     <td className="hide-sm meta" style={{ fontVariantNumeric: 'tabular-nums' }}>{i.endToEndId}</td>
                     <td className="num">{euro(i.amountCents)}</td>
-                    <td><span className="status" data-s={{ included: 'future', settled: 'active', returned: 'rejected', withdrawn: 'former' }[i.status]}>{{ included: 'Im Einzug', settled: 'Gutgeschrieben', returned: 'Zurückgegeben', withdrawn: 'Zurückgezogen' }[i.status]}</span></td>
+                    <td><span className="status" data-s={{ included: 'future', settled: 'active', returned: 'rejected', withdrawn: 'former' }[i.status]}>{ITEM_STATUS_LABEL[i.status]}</span></td>
                   </tr>
-                ))}
+                )}</SortedRows>
               </tbody>
-            </table>
+            </SortTable>
           </div>
         </>
       )}

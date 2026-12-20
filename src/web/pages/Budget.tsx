@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
@@ -52,12 +53,17 @@ export function Budget({ me }: { me: Me }) {
     const sumPlan = rows.reduce((s, r) => s + (planned(r) ?? 0), 0);
     const sumIst = rows.reduce((s, r) => s + r.actualCents, 0);
     return (
-      <table className="table budget" aria-label={title}>
+      <SortTable className="table budget" aria-label={title}>
         {/* Same columns in both tables, so income and expenses line up. */}
         <colgroup><col /><col className="c-plan" /><col className="c-ist" /><col className="c-diff hide-sm" /><col className="c-bar hide-sm" /></colgroup>
-        <thead><tr><th scope="col">{title}</th><th scope="col" className="num">Plan</th><th scope="col" className="num">Ist</th><th scope="col" className="num hide-sm">Abweichung</th><th scope="col" className="hide-sm"><span className="sr-only">Stand</span></th></tr></thead>
+        <thead><tr><SortHead column="number">{title}</SortHead><SortHead column="plan" className="num">Plan</SortHead><SortHead column="actualCents" className="num">Ist</SortHead><SortHead column="diff" className="num hide-sm">Abweichung</SortHead><th scope="col" className="hide-sm"><span className="sr-only">Stand</span></th></tr></thead>
         <tbody>
-          {rows.map((r) => {
+          <SortedRows rows={rows} by={{
+            number: r => r.number,
+            plan: r => planned(r),
+            actualCents: r => r.actualCents,
+            diff: r => { const p = planned(r); return p === null ? null : r.actualCents - p; },
+          }}>{(r) => {
             const p = planned(r);
             // Spending more or earning less than planned is the side to watch.
             const diff = p === null ? null : r.actualCents - p;
@@ -72,10 +78,10 @@ export function Budget({ me }: { me: Me }) {
                 <td className="hide-sm">{p ? <span className="budget-line" data-over={bad || undefined} aria-hidden><span style={{ width: `${share}%` }} /></span> : null}</td>
               </tr>
             );
-          })}
+          }}</SortedRows>
         </tbody>
         <tfoot><tr><th scope="row">Summe</th><td className="num">{euro(sumPlan)}</td><td className="num">{euro(sumIst)}</td><td className="num hide-sm">{`${sumIst - sumPlan > 0 ? '+' : ''}${euro(sumIst - sumPlan)}`}</td><td className="hide-sm" /></tr></tfoot>
-      </table>
+      </SortTable>
     );
   };
 

@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Me } from '../../../shared/auth.ts';
@@ -52,10 +53,15 @@ export function CustomFieldSettings({ me }: { me: Me }) {
         {fields?.length === 0 ? (
           <p className="empty">Noch keine eigenen Felder.</p>
         ) : (
-          <table className="table" aria-label="Eigene Felder">
-            <thead><tr><th scope="col">Feld</th><th scope="col">Typ</th><th scope="col" className="hide-sm">Platzhalter</th><th scope="col" className="num">Werte</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+          <SortTable className="table" aria-label="Eigene Felder">
+            <thead><tr><SortHead column="label">Feld</SortHead><SortHead column="type">Typ</SortHead><SortHead column="key" className="hide-sm">Platzhalter</SortHead><SortHead column="valueCount" className="num">Werte</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
-              {fields?.map((f) => (
+              <SortedRows rows={fields} by={{
+                label: f => f.label,
+                type: f => CUSTOM_FIELD_TYPE_LABEL[f.type],
+                key: f => f.sensitive ? null : f.key,
+                valueCount: f => f.valueCount,
+              }}>{(f) => (
                 <tr key={f.id}>
                   <td><span className="name">{f.label}</span>{f.required && <span className="meta"> · Pflicht</span>}{f.sensitive && <span className="meta"> · sensibel</span>}{f.archived && <span className="pill" style={{ marginLeft: 8 }}>archiviert</span>}</td>
                   <td>{CUSTOM_FIELD_TYPE_LABEL[f.type]}{f.options.length > 0 && <div className="meta">{f.options.join(', ')}</div>}</td>
@@ -70,9 +76,9 @@ export function CustomFieldSettings({ me }: { me: Me }) {
                     )}
                   </td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {deleting && (

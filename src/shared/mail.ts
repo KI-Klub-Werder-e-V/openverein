@@ -30,8 +30,8 @@ export const PLACEHOLDERS = {
 export type PlaceholderValues = Partial<Record<keyof typeof PLACEHOLDERS, string>> & { [custom: `custom.${string}`]: string };
 
 /** Replaces {{vorname}}, {{custom.trikotgroesse}} etc.; unknown placeholders stay visible so the author notices them in the preview. */
-export function fill(template: string, values: PlaceholderValues) {
-  return template.replace(/\{\{\s*([a-z_]+(?:\.[a-z0-9_]+)?)\s*\}\}/g, (all, key: string) => (key in values ? (values[key as keyof PlaceholderValues] ?? '') : all));
+export function fill(template: string, values: PlaceholderValues | Record<string, string>) {
+  return template.replace(/\{\{\s*([a-z_]+(?:\.[a-z0-9_]+)?)\s*\}\}/g, (all, key: string) => (key in values ? ((values as Record<string, string | undefined>)[key] ?? '') : all));
 }
 
 /** `custom.<key>` values of one person for mail placeholders; sensitive fields are never offered. */
@@ -57,7 +57,7 @@ export function textToHtml(text: string) {
     .join('\n');
 }
 
-export type SystemTemplateKey = 'invoice' | 'dunning' | 'invitation' | 'login_code' | 'change_decided' | 'resignation_received' | 'application_received' | 'application_accepted' | 'application_rejected' | 'expense_decided' | 'donation_receipt' | 'birthday' | 'anniversary' | 'mandate_request' | 'mandate_notice' | 'password_reset' | 'prenotification';
+export type SystemTemplateKey = 'invoice' | 'dunning' | 'invitation' | 'login_code' | 'change_decided' | 'resignation_received' | 'application_received' | 'application_accepted' | 'application_rejected' | 'expense_decided' | 'donation_receipt' | 'birthday' | 'anniversary' | 'mandate_request' | 'mandate_notice' | 'password_reset' | 'prenotification' | 'police_check_letter';
 export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject: string; body: string }> = {
   invoice: {
     name: 'Rechnung',
@@ -98,6 +98,11 @@ export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject
     name: 'Aufnahme bestätigt',
     subject: 'Willkommen bei {{verein}}',
     body: 'Hallo {{vorname}},\n\nwillkommen im Verein! Deine Mitgliedsnummer ist {{mitgliedsnummer}}.{{entscheidung}}\n\nViele Grüße\n{{verein}}',
+  },
+  police_check_letter: {
+    name: 'Bestätigungsschreiben für das Führungszeugnis',
+    subject: 'Dein Bestätigungsschreiben für das erweiterte Führungszeugnis',
+    body: 'Hallo {{vorname}},\n\nanbei das Schreiben, mit dem Du Dein erweitertes Führungszeugnis beantragen kannst. Leg es bei der Meldebehörde vor oder lade es hoch, wenn Du online beantragst — damit entfällt die Gebühr.\n\nZeig uns das Zeugnis bitte anschließend einmal; wir vermerken nur, dass wir hineingesehen haben, und behalten keine Kopie.\n\nViele Grüße\n{{verein}}',
   },
   donation_receipt: {
     name: 'Zuwendungsbestätigung',
