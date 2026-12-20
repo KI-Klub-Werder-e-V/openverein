@@ -1091,6 +1091,7 @@ export interface TaskTable {
   note: string | null;
   due_on: string | null;
   assignee_user_id: string | null;
+  assignee_group_id: string | null;
   member_id: string | null;
   done_at: Date | null;
   done_by: string | null;

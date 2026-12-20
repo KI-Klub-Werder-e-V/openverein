@@ -26,6 +26,7 @@ import type { Db, Level } from '../db.ts';
 import { CONSTRAINT_MESSAGES, forbidden, notFound, Problem } from '../http/problem.ts';
 import { visibleDiffKeys } from '../members/custom.ts';
 import { maskCustom, maskDiff, orgToday } from '../members/query.ts';
+import { accessInGroup } from '../tasks/group.ts';
 import { policeCheckRows } from '../members/policeChecks.ts';
 import { overviewCounts } from '../../shared/auth.ts';
 import { RECEIVABLE_KINDS } from '../invoices/service.ts';
@@ -515,7 +516,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
           : null,
         sees('members') ? n(db.selectFrom('application').select(count).where('organization_id', '=', org).where('status', '=', 'new')) : null,
         sees('members') ? n(db.selectFrom('member').select(count).where('organization_id', '=', org).where('status', '=', 'applicant')) : null,
-        actor.userId ? n(db.selectFrom('task').select(count).where('organization_id', '=', org).where('assignee_user_id', '=', actor.userId).where('done_at', 'is', null)) : 0,
+        actor.userId ? n(db.selectFrom('task').select(count).where('organization_id', '=', org).where('done_at', 'is', null).where((eb) => eb.or([eb('assignee_user_id', '=', actor.userId!), eb.and([eb('assignee_group_id', 'is not', null), accessInGroup(sql`${actor.userId}::uuid`, sql.ref('task.assignee_group_id'), today)])]))) : 0,
         sees('members') ? n(db.selectFrom('club_group').select(count).where('organization_id', '=', org).where('archived_at', 'is', null)) : null,
         sees('members') ? n(db.selectFrom('member').select(count).where('organization_id', '=', org).where('status', 'in', ['active', 'future', 'resigned'])) : null,
         level(actor, 'settings') === 'write' ? n(db.selectFrom('app_user').select(count).where('organization_id', '=', org).where('status', '=', 'active')) : null,
