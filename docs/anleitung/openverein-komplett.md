@@ -3587,7 +3587,7 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 400 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 401 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -3643,6 +3643,7 @@ Dieses Kapitel listet alle 400 Operationen, die ein KI-Assistent über den MCP-S
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
 | `getPublicBranding` | `GET /public/branding` | Name, Portalname, Farben und Logo des Vereins (für die Anmeldeseiten) |  |  |
+| `getPublicPortalWebmanifest` | `GET /public/portal.webmanifest` | Manifest des Mitgliederportals (Name und Farbe des Vereins) |  |  |
 | `getPublicProfiles` | `GET /public/profiles` | Öffentliche Profile des Vereins (für die Website; nur freigegebene) |  |  |
 | `getPublicProfilesIdPhoto` | `GET /public/profiles/{id}/photo` | Foto eines öffentlichen Profils (nur mit Einwilligung „Fotos“) |  | `id` |
 
