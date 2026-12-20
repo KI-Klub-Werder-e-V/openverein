@@ -120,6 +120,8 @@ export interface AppUserTable {
   totp_enabled_at: Date | null;
   totp_last_step: number | null;
   passkey_count: Generated<number>;
+  notification_events: Generated<string[]>;
+  notifications_paused: Generated<boolean>;
   overview_layout: Generated<unknown>;
 }
 

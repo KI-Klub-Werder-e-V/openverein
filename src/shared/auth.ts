@@ -78,3 +78,13 @@ export const overviewCounts = z.object({
   missing: z.object({ bankAccount: z.boolean().nullable(), creditorId: z.boolean().nullable() }),
 });
 export type OverviewCounts = z.infer<typeof overviewCounts>;
+
+export const notificationPreference = z.strictObject({ action: z.string(), enabled: z.boolean() });
+export const notificationResponse = z.object({
+  paused: z.boolean(),
+  options: z.array(notificationPreference.extend({ category: z.string(), label: z.string() })),
+});
+
+export const notificationChange = z.union([notificationPreference, z.strictObject({ paused: z.boolean() })]);
+export type NotificationResponse = z.infer<typeof notificationResponse>;
+export type NotificationChange = z.infer<typeof notificationChange>;
