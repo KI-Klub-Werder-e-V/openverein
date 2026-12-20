@@ -92,13 +92,57 @@ export function scopeOf(actor: Actor, module: Module, need: Exclude<Level, 'none
   return [...groups];
 }
 
-/** A field is hidden only if every grant that can read the module hides it. */
+/**
+ * Where a role that does not restrict `field` lets the actor see it: the union of the scopes of exactly those
+ * grants. `null` means everywhere, an empty list nowhere. A grant opens a field only for the members of its own groups,
+ * so a role without a restriction for another group must not lift the restriction of this one.
+ */
+function fieldScope(actor: Actor, field: string, module: Module): string[] | null {
+  const groups = new Set<string>();
+  for (const g of actor.grants) {
+    if (rank[g.permissions[module] ?? 'none'] < 1 || g.restricted.includes(field)) continue;
+    if (g.scope === null) return null;
+    g.scope.forEach((id) => groups.add(id));
+  }
+  return [...groups];
+}
+
+/**
+ * How a field shows for the actor: `visible` for every member they may read, `hidden` for none, or `mixed` with the
+ * groups whose members show it (the actor holds roles that treat the field differently from group to group).
+ */
+export type FieldState = 'visible' | 'hidden' | { groups: string[] };
+
+export function fieldState(actor: Actor, field: string, module: Module = 'members'): FieldState {
+  const open = fieldScope(actor, field === 'einvoice_address' ? 'email' : field, module);
+  if (open === null) return 'visible';
+  if (open.length === 0) return 'hidden';
+  const readable = scopeOf(actor, module, 'read');
+  // Open in every group the actor may read at all: the field simply is not restricted for them.
+  if (readable !== null && readable.every((id) => open.includes(id))) return 'visible';
+  return { groups: open };
+}
+
+/**
+ * Fields that are not open for every member the actor may read. Strict on purpose: wherever there is no member at hand
+ * to ask about (a search, a sort, a bulk action), a field that shows only in some groups counts as hidden.
+ * Where a member is at hand, `fieldsMixed` and `openedFields` say which of them show for that member.
+ */
 export function restrictedFields(actor: Actor, module: Module = 'members'): Set<string> {
-  const readers = actor.grants.filter((g) => rank[g.permissions[module] ?? 'none'] >= 1);
-  const hidden = readers.length === 0 ? new Set<string>(RESTRICTABLE_FIELDS) : new Set<string>(RESTRICTABLE_FIELDS.filter((f) => readers.every((g) => g.restricted.includes(f))));
+  const hidden = new Set<string>(RESTRICTABLE_FIELDS.filter((f) => fieldState(actor, f, module) !== 'visible'));
   // Columns that hold the same kind of data go with their field: the e-invoice address is an e-mail address.
   if (hidden.has('email')) hidden.add('einvoice_address');
   return hidden;
+}
+
+/** The restricted fields that show in some groups: field → groups. Empty for an actor whose roles agree. */
+export function fieldsMixed(actor: Actor, module: Module = 'members'): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const f of RESTRICTABLE_FIELDS) {
+    const state = fieldState(actor, f, module);
+    if (typeof state === 'object') out.set(f, state.groups);
+  }
+  return out;
 }
 
 /** Money columns in lists and exports: read rights on the module, and TOTP set up where the role obliges it. */

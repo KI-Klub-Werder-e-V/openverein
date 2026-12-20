@@ -32,7 +32,7 @@ import { requireActor } from '../auth/session.ts';
 import type { Database, Db } from '../db.ts';
 import { forbidden, Problem } from '../http/problem.ts';
 import { nextNumber } from '../members/numbers.ts';
-import { applyScope, currentGroups, loadMemberRow, memberColumns, memberDetail, orgToday, toListItem } from '../members/query.ts';
+import { applyScope, currentGroups, fieldPredicate, hiddenFor, loadMemberRow, memberColumns, memberDetail, openedFields, orgToday, toListItem } from '../members/query.ts';
 import { feeDueToday } from '../fees/liability.ts';
 import { statusForJoin } from '../members/status.ts';
 import { endWithMembership, exitDates, restoreAfterRevoke, terminationPreview as terminationPreviewFor, type TerminationEnded } from '../members/termination.ts';
@@ -40,7 +40,7 @@ import { fieldsFor, seesSensitive, writeCustom } from '../members/custom.ts';
 import { assertIfMatch, setETag, versionOf } from '../http/concurrency.ts';
 import { customText } from '../../shared/customFields.ts';
 import { PAYMENT_METHOD_LABEL } from '../../shared/fees.ts';
-import { can, ibanActor, requirePermission, restrictedFields, scopeOf, seesIban, seesMoney, type Actor } from '../policy.ts';
+import { can, fieldState, ibanActor, requirePermission, restrictedFields, scopeOf, seesIban, seesMoney, type Actor } from '../policy.ts';
 import { decrypt, maskIban } from '../crypto.ts';
 
 const idParam = z.object({ id: z.uuid() });
@@ -75,8 +75,9 @@ function personValues(body: Record<string, unknown>) {
 }
 
 /** A user may not write a field their roles hide from them. */
-function assertWritable(actor: Actor, body: Record<string, unknown>) {
-  const hidden = restrictedFields(actor);
+function assertWritable(actor: Actor, body: Record<string, unknown>, opened?: Set<string>) {
+  // `opened`: the fields a role covering this member opens, although others of the actor's roles restrict them elsewhere.
+  const hidden = new Set([...restrictedFields(actor)].filter((f) => !opened?.has(f) && !(f === 'einvoice_address' && opened?.has('email'))));
   for (const [api, col] of Object.entries(PERSON_COLUMNS)) {
     if (body[api] !== undefined && hidden.has(col)) throw forbidden(`members.field.${col}`);
   }
@@ -92,7 +93,7 @@ async function undeliverablePeople(db: Db, organizationId: string) {
 
 const listFilter = async (db: Db, q: z.infer<typeof memberListQuery>, actor: Actor, today: string) => {
   // The e-mail facet reveals addresses (field right) and delivery problems (communication); see listQuery for the others.
-  if (q.email && restrictedFields(actor).has('email')) throw forbidden('members.field.email');
+  if (q.email && fieldPredicate(actor, 'email', today) === false) throw forbidden('members.field.email');
   if (q.email === 'undeliverable' && !can(actor, 'communication', 'read')) throw forbidden('communication:read');
   const undeliverable = q.email === 'present' || q.email === 'undeliverable' ? await undeliverablePeople(db, actor.organizationId) : [];
   return listQuery(q, actor, today, undeliverable)(db);
@@ -115,7 +116,12 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
     );
   }
   // Facets reveal what they filter on: each needs the right to see that data (403, never a silently wider list).
-  if ((q.ageFrom !== undefined || q.ageTo !== undefined) && restrictedFields(actor).has('birth_date')) throw forbidden('members.field.birth_date');
+  // A field that only some of the actor's roles open narrows the list to the members those roles cover.
+  const ageOpen = q.ageFrom !== undefined || q.ageTo !== undefined ? fieldPredicate(actor, 'birth_date', today) : null;
+  if (ageOpen === false) throw forbidden('members.field.birth_date');
+  if (ageOpen) query = query.where(ageOpen);
+  const emailOpen = q.email ? fieldPredicate(actor, 'email', today) : null;
+  if (emailOpen) query = query.where(emailOpen);
   // A money facet also narrows the list to that module's scope, so it never answers for members outside it.
   for (const [on, m] of [[q.mandate, 'sepa'], [q.openBalance, 'invoices'], [q.paymentMethod, 'fees'], [q.fee, 'fees']] as const) {
     if (!on) continue;
@@ -170,7 +176,8 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
     const plainLike = sql<string>`'%' || lower(unaccent(${escaped})) || '%'`;
     const name = sql<string>`lower(unaccent(coalesce(person.last_name, '') || ' ' || coalesce(person.first_name, '') || ' ' || coalesce(person.company_name, '')))`;
     const nameRev = sql<string>`lower(unaccent(coalesce(person.first_name, '') || ' ' || coalesce(person.last_name, '')))`;
-    const emailVisible = !restrictedFields(actor).has('email');
+    const emailOpenFor = fieldPredicate(actor, 'email', today);
+    const emailVisible = emailOpenFor !== false;
     query = query.where((eb) =>
       eb.or([
         eb(name, 'like', plainLike),
@@ -179,7 +186,7 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
         sql<boolean>`word_similarity(${plain}, ${name}) > 0.5`,
         eb(sql`lower(member.membership_number)`, 'like', like),
         eb(sql`lower(person.city)`, 'like', like),
-        ...(emailVisible ? [eb(sql`lower(person.email)`, 'like', like)] : []),
+        ...(emailVisible ? [emailOpenFor ? eb.and([emailOpenFor, eb(sql`lower(person.email)`, 'like', like)]) : eb(sql`lower(person.email)`, 'like', like)] : []),
       ]),
     );
   }
@@ -330,11 +337,12 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const total = Number(rows[0]?.total ?? (offset === 0 ? 0 : (await (await listFilter(db, req.query, actor, today)).select(sql<number>`count(*)`.as('n')).executeTakeFirstOrThrow()).n));
     const next = offset + rows.length < total ? Buffer.from(String(offset + rows.length)).toString('base64url') : null;
     const money = await listMoney(db, actor, rows.map((r) => r.id), today);
+    const opened = await openedFields(db, actor, today, rows.map((r) => r.id));
     const openTotalCents = offset === 0 && seesMoney(actor, 'invoices')
       ? await openTotal(db, actor, today, (await listFilter(db, req.query, actor, today)).where(applyScope(actor, today, 'read', 'invoices')).select(['member.id as mid', 'member.person_id as pid']))
       : undefined;
     const custom = (r: (typeof rows)[number]) => Object.fromEntries(fields.flatMap((f) => { const v = customText(f.type, (r.custom as Record<string, unknown>)[f.id]); return v ? [[f.id, String(v)]] : []; }));
-    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), custom: custom(r), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
+    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hiddenFor(hidden, opened, r.id)), custom: custom(r), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
   });
 
   app.get('/members/ids', { schema: { tags, summary: 'Alle Treffer eines Filters auswählen: IDs (höchstens 5.000) und die ersten fünf Namen zur Bestätigung', querystring: memberListQuery.omit({ cursor: true, limit: true }), response: { 200: z.object({ ids: z.array(z.uuid()), total: z.number(), sample: z.array(z.string()) }) } } }, async (req) => {
@@ -353,6 +361,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const hidden = restrictedFields(actor);
     const rows = await (await listFilter(db, { ...req.query, limit: 0 }, actor, today)).select(memberColumns).orderBy('person.last_name').orderBy('person.first_name').execute();
     const groups = await currentGroups(db, rows.map((r) => r.id), today);
+    const opened = await openedFields(db, actor, today, rows.map((r) => r.id));
     const chosen = req.query.columns?.split(',').filter(Boolean);
     // shortcut: one `in` list of all exported ids; page it if a club exports more than ~30k members at once.
     // Finance data only for finance columns, and IBANs decrypted only when asked for.
@@ -398,8 +407,11 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       ['Gruppen', '', (r) => (groups.get(r.id) ?? []).map((g) => g.name).join(', ')],
       ...(await fieldsFor(db, actor)).map((f): [string, string, (r: (typeof rows)[number]) => unknown] => [f.label, '', (r) => customText(f.type, (r.custom as Record<string, unknown>)[f.id])]),
     ];
-    const visible = columns.filter(([, field]) => !field || !hidden.has(field));
-    const lines = [visible.map(([h]) => csvCell(h)).join(';'), ...rows.map((r) => visible.map(([, , get]) => csvCell(get(r))).join(';'))];
+    // A column stays if some role opens it; each row shows it only if a role covering that member does. The IBAN is
+    // decided per row already (listMoney), so it keeps its value as it is.
+    const visible = columns.filter(([, field]) => !field || fieldState(actor, field) !== 'hidden');
+    const cell = ([, field, get]: Col, r: (typeof rows)[number]) => (field && field !== 'iban' && hiddenFor(hidden, opened, r.id).has(field) ? '' : get(r));
+    const lines = [visible.map(([h]) => csvCell(h)).join(';'), ...rows.map((r) => visible.map((c) => csvCell(cell(c, r))).join(';'))];
     await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { filter: req.query, columns: visible.map(([h]) => h), rows: rows.length } });
     reply.header('content-type', 'text/csv; charset=utf-8').header('cache-control', 'private, no-store').header('content-disposition', `attachment; filename="mitglieder-${today}.csv"`);
     return '﻿' + lines.join('\r\n') + '\r\n';
@@ -411,23 +423,25 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const rows = await (await listFilter(db, { ...query, limit: 0 }, actor, today)).select(memberColumns).orderBy('person.last_name').orderBy('person.first_name').execute();
     const groups = await currentGroups(db, rows.map((r) => r.id), today);
     const org = await db.selectFrom('organization').select('name').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    return { today, rows, groups, org: org.name, hidden: restrictedFields(actor) };
+    const strict = restrictedFields(actor);
+    const opened = await openedFields(db, actor, today, rows.map((r) => r.id));
+    return { today, rows, groups, org: org.name, hidden: strict, hiddenOf: (id: string) => hiddenFor(strict, opened, id) };
   }
 
   app.get('/members/export.pdf', { schema: { tags, summary: 'Gefilterte Mitgliederliste als PDF zum Drucken (gesperrte Felder fehlen)', querystring: exportQuery } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
-    const { today, rows, groups, org, hidden } = await exportRows(actor, req.query);
+    const { today, rows, groups, org, hiddenOf } = await exportRows(actor, req.query);
     const pdf = await memberListPdf(
       rows.map((r) => ({
         number: r.membership_number,
         name: displayName({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name }),
         groups: (groups.get(r.id) ?? []).map((g) => g.name).join(', '),
-        phone: hidden.has('phone') ? null : r.phone,
-        email: hidden.has('email') ? null : r.email,
+        phone: hiddenOf(r.id).has('phone') ? null : r.phone,
+        email: hiddenOf(r.id).has('email') ? null : r.email,
         address: [r.street, [r.postal_code, r.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
       })),
-      { club: org, title: 'Mitgliederliste', date: today.split('-').reverse().join('.'), showPhone: !hidden.has('phone'), showEmail: !hidden.has('email'), demo: (await db.selectFrom('organization').select('is_demo').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).is_demo },
+      { club: org, title: 'Mitgliederliste', date: today.split('-').reverse().join('.'), showPhone: fieldState(actor, 'phone') !== 'hidden', showEmail: fieldState(actor, 'email') !== 'hidden', demo: (await db.selectFrom('organization').select('is_demo').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).is_demo },
     );
     await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { format: 'pdf', filter: req.query, rows: rows.length } });
     return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="mitglieder-${today}.pdf"`).header('cache-control', 'private, no-store').send(pdf);
@@ -436,8 +450,8 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/members/export.vcf', { schema: { tags, summary: 'Gefilterte Mitglieder als vCard 4.0 (eine Datei, gesperrte Felder fehlen)', querystring: exportQuery } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
-    const { today, rows, org, hidden } = await exportRows(actor, req.query);
-    const cards = rows.map((r) => vcard({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name, email: hidden.has('email') ? null : r.email, phone: hidden.has('phone') ? null : r.phone, street: r.street, postalCode: r.postal_code, city: r.city, country: r.country, birthDate: hidden.has('birth_date') ? null : r.birth_date, org }));
+    const { today, rows, org, hiddenOf } = await exportRows(actor, req.query);
+    const cards = rows.map((r) => vcard({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name, email: hiddenOf(r.id).has('email') ? null : r.email, phone: hiddenOf(r.id).has('phone') ? null : r.phone, street: r.street, postalCode: r.postal_code, city: r.city, country: r.country, birthDate: hiddenOf(r.id).has('birth_date') ? null : r.birth_date, org }));
     await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { format: 'vcf', filter: req.query, rows: rows.length } });
     return reply.header('content-type', 'text/vcard; charset=utf-8').header('content-disposition', `attachment; filename="mitglieder-${today}.vcf"`).header('cache-control', 'private, no-store').send(cards.join('\r\n') + '\r\n');
   });
@@ -453,9 +467,10 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/members/:id/certificate.pdf', { schema: { tags, summary: 'Mitgliedsbescheinigung als PDF (Stand heute)', params: idParam } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
-    await loadMemberRow(db, actor, req.params.id, 'read');
-    // The birth date appears only for users who may see it.
-    const { pdf } = await membershipCertificate(db, actor.organizationId, req.params.id, { birthDate: !restrictedFields(actor).has('birth_date') });
+    const { row, today } = await loadMemberRow(db, actor, req.params.id, 'read');
+    // The birth date appears only for users who may see it, for this member.
+    const hidden = hiddenFor(restrictedFields(actor), await openedFields(db, actor, today, [row.id]), row.id);
+    const { pdf } = await membershipCertificate(db, actor.organizationId, req.params.id, { birthDate: !hidden.has('birth_date') });
     await audit(db, actor.organizationId, actor, { action: 'member.certificate', entityType: 'member', entityId: req.params.id });
     return reply.header('content-type', 'application/pdf').header('content-disposition', 'attachment; filename="Mitgliedsbescheinigung.pdf"').header('cache-control', 'private, no-store').send(pdf);
   });
@@ -490,8 +505,8 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       const actor = requireActor(req);
       requirePermission(actor, 'members', 'write');
       const body = req.body;
-      assertWritable(actor, body);
       const { row, today } = await loadMemberRow(db, actor, req.params.id, 'write');
+      assertWritable(actor, body, (await openedFields(db, actor, today, [row.id])).get(row.id));
       const postalProblem = postalCodeProblem(body.postalCode ?? row.postal_code, body.country ?? row.country);
       if ((body.postalCode !== undefined || body.country !== undefined) && postalProblem) {
         throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'postalCode', message: postalProblem }] });
