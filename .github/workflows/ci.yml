@@ -25,6 +25,7 @@ jobs:
       - run: shellcheck --severity=warning ovctl scripts/*.sh
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run docs:check
       - run: npm test
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '17' }
