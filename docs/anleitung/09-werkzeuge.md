@@ -1,6 +1,6 @@
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 401 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 402 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -513,7 +513,8 @@ Dieses Kapitel listet alle 401 Operationen, die ein KI-Assistent über den MCP-S
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
 | `getTasks` | `GET /tasks` | Aufgaben: offen (Standard), meine oder erledigt |  |  |
-| `postTasks` | `POST /tasks` | Aufgabe anlegen (die zugewiesene Person bekommt eine E-Mail) | ja | `body` |
+| `postTasks` | `POST /tasks` | Aufgabe anlegen (die zugewiesene Person oder jeder Zugang der Gruppe bekommt eine E-Mail) | ja | `body` |
 | `getTasksAssignees` | `GET /tasks/assignees` | Wem eine Aufgabe gegeben werden kann (aktive Zugänge) |  |  |
+| `getTasksGroups` | `GET /tasks/groups` | Gruppen, an die eine Aufgabe gehen kann, mit der Zahl der zuständigen Zugänge (Zugang und Mitglied sind über die E-Mail-Adresse verbunden) |  |  |
 | `patchTasksId` | `PATCH /tasks/{id}` | Aufgabe ändern, zuweisen oder erledigen | ja | `id`, `body` |
 | `deleteTasksId` | `DELETE /tasks/{id}` | Aufgabe löschen (Person, die sie angelegt hat, oder Verwaltung) | ja | `id` |
