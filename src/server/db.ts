@@ -329,6 +329,8 @@ export interface FeePlanTable {
   id: Generated<string>;
   organization_id: string;
   name: string;
+  household_min_members: Generated<number | null>;
+  household_max_members: Generated<number | null>;
   line_text: Generated<string>;
   status: Generated<'active' | 'retired'>;
   created_at: Timestamp;
@@ -357,6 +359,7 @@ export interface FeeAssignmentTable {
   organization_id: string;
   member_id: string;
   fee_plan_id: string;
+  tariff_household_id: Generated<string | null>;
   is_main: Generated<boolean>;
   valid_from: string;
   valid_to: string | null;
@@ -884,6 +887,7 @@ export interface ApplicationTable {
   id: Generated<string>;
   organization_id: string;
   form_id: string;
+  household_request: Generated<unknown>;
   payload: unknown;
   consent: unknown;
   application_date: string;

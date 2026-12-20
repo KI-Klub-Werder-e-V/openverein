@@ -1,15 +1,16 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { household, householdInput, householdRuleInput, householdSuggestion } from '../../shared/households.ts';
+import { household, householdInput, householdRuleInput, householdSuggestion, tariffChange, tariffPreview } from '../../shared/households.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
+import { changeHouseholdTariff } from '../fees/householdTariff.ts';
 import { ruleLabel } from '../fees/household.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { orgToday } from '../members/query.ts';
 import { lockFees } from '../fees/lock.ts';
-import { ibanActor, requireClubWide, restrictedFields, scopeOf, seesIban, type Actor } from '../policy.ts';
+import { can, ibanActor, requireClubWide, restrictedFields, scopeOf, seesIban, type Actor } from '../policy.ts';
 import { patchOf } from '../../shared/patch.ts';
 import { nameOf } from '../../shared/members.ts';
 
@@ -49,6 +50,11 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!rows.length) return [];
     const members = await db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.id', 'member.household_id', 'member.membership_number', 'member.status', 'person.id as person_id', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.birth_date']).where('member.household_id', 'in', rows.map((r) => r.id)).orderBy('member.membership_number').execute();
     const rules = await db.selectFrom('household_rule').selectAll().where('household_id', 'in', rows.map((r) => r.id)).orderBy('valid_from').execute();
+    const tariffs = can(actor, 'fees', 'read') && scopeOf(actor, 'fees', 'read') === null
+      ? await db.selectFrom('fee_assignment as a').innerJoin('fee_plan as p', 'p.id', 'a.fee_plan_id')
+        .select(['a.id', 'a.tariff_household_id', 'p.name', 'a.valid_from', 'a.valid_to'])
+        .where('a.tariff_household_id', 'in', rows.map((r) => r.id)).where('a.override_cents', 'is', null)
+        .orderBy('a.valid_from').execute() : null;
     return rows.map((h) => {
       const own = rules.filter((r) => r.household_id === h.id).map((r) => ({ id: r.id, validFrom: r.valid_from, kind: r.kind, fromNth: r.from_nth, percentBp: r.percent_bp, capCents: r.cap_cents === null ? null : Number(r.cap_cents), label: ruleLabel({ kind: r.kind, fromNth: r.from_nth, percentBp: r.percent_bp, capCents: r.cap_cents === null ? null : Number(r.cap_cents) }) }));
       const current = [...own].reverse().find((r) => r.validFrom <= today) ?? null;
@@ -60,6 +66,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         members: members.filter((m) => m.household_id === h.id).map((m) => ({ memberId: m.id, personId: m.person_id, name: nameOf(m), membershipNumber: m.membership_number, status: m.status, birthDate: hideBirth ? null : m.birth_date })),
         rules: own,
         currentRule: current?.label ?? 'Kein Familienrabatt',
+        ...(tariffs ? { tariffs: tariffs.filter((a) => a.tariff_household_id === h.id).map((a) => ({ id: a.id, name: a.name, validFrom: a.valid_from, validTo: a.valid_to })) } : {}),
       };
     });
   }
@@ -112,6 +119,12 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const payer = b.payerPersonId ?? h.payer_person_id;
       if (b.payerPersonId && !(await tx.selectFrom('person').select('id').where('id', '=', b.payerPersonId).where('organization_id', '=', actor.organizationId).where('anonymised_at', 'is', null).executeTakeFirst())) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'payerPersonId', message: 'Zahlende Person nicht gefunden.' }] });
       const current = await tx.selectFrom('member').select(['id', 'person_id']).where('household_id', '=', h.id).execute();
+      if ((payer !== h.payer_person_id || b.memberIds && (b.memberIds.length !== current.length || current.some((m) => !b.memberIds!.includes(m.id))))) {
+        const today = await orgToday(tx, actor.organizationId);
+        const tariff = await tx.selectFrom('fee_assignment').select('id').where('tariff_household_id', '=', h.id)
+          .where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>=', today)])).executeTakeFirst();
+        if (tariff) throw new Problem(409, 'active-household-tariff', 'Beende zuerst den Haushaltstarif.', 'Während eines laufenden oder geplanten Tarifs ändern sich die Zuordnungen gemeinsam.');
+      }
       if (b.memberIds) {
         await assertMembers(tx, actor, b.memberIds, h.id);
         const removed = current.filter((m) => !b.memberIds!.includes(m.id));
@@ -122,6 +135,29 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       await tx.updateTable('household').set({ ...(b.name ? { name: b.name } : {}), payer_person_id: payer, updated_at: new Date() }).where('id', '=', h.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'household.updated', entityType: 'household', entityId: h.id, diff: { name: [h.name, b.name ?? h.name], payer: [h.payer_person_id, payer], members: [current.map((m) => m.id), b.memberIds ?? current.map((m) => m.id)] } });
+    });
+    return (await dto(actor, [req.params.id]))[0]!;
+  });
+
+  app.post('/households/:id/tariff/preview', { schema: { tags, summary: 'Tarifwechsel prüfen und betroffene Hauptbeiträge anzeigen', params: idParam, body: tariffChange, response: { 200: tariffPreview } } }, async (req) => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'members', 'write');
+    requireClubWide(actor, 'fees', 'write');
+    const today = await orgToday(db, actor.organizationId);
+    return db.transaction().execute(async (tx) => {
+      await lockFees(tx, actor.organizationId);
+      return (await changeHouseholdTariff(tx, actor, req.params.id, req.body.feePlanId, req.body.validFrom, today, true))!;
+    });
+  });
+
+  app.put('/households/:id/tariff', { schema: { tags, summary: 'Haushaltstarif ab einem Stichtag zuordnen oder beenden', params: idParam, body: tariffChange, response: { 200: household } } }, async (req) => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'members', 'write');
+    requireClubWide(actor, 'fees', 'write');
+    const today = await orgToday(db, actor.organizationId);
+    await db.transaction().execute(async (tx) => {
+      await lockFees(tx, actor.organizationId);
+      await changeHouseholdTariff(tx, actor, req.params.id, req.body.feePlanId, req.body.validFrom, today);
     });
     return (await dto(actor, [req.params.id]))[0]!;
   });
@@ -156,6 +192,9 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       await lockFees(tx, actor.organizationId);
       const h = await tx.selectFrom('household').select(['id', 'name']).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
       if (!h) throw notFound('Haushalt');
+      if (await tx.selectFrom('fee_assignment').select('id').where('tariff_household_id', '=', h.id).executeTakeFirst()) {
+        throw new Problem(409, 'household-history', 'Dieser Haushalt hat eine Tarifhistorie und kann nicht aufgelöst werden.');
+      }
       await tx.updateTable('member').set({ household_id: null, updated_at: new Date() }).where('household_id', '=', h.id).execute();
       await tx.deleteFrom('household').where('id', '=', h.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'household.deleted', entityType: 'household', entityId: h.id, diff: { name: [h.name, null] } });

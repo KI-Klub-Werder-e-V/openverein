@@ -5,8 +5,8 @@ import { Link } from 'react-router';
 import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
-import { euro } from '../../shared/fees.ts';
-import { HOUSEHOLD_RULE_KINDS, HOUSEHOLD_RULE_LABEL, type Household, type HouseholdSuggestion } from '../../shared/households.ts';
+import { euro, householdSizeLabel } from '../../shared/fees.ts';
+import { HOUSEHOLD_RULE_KINDS, HOUSEHOLD_RULE_LABEL, type Household, type HouseholdSuggestion, type TariffPreview } from '../../shared/households.ts';
 import { displayName, type MemberListItem } from '../../shared/members.ts';
 import { MembersNav } from '../components/MemberFilters.tsx';
 import { PageHead } from '../components/PageHead.tsx';
@@ -19,7 +19,7 @@ import { useTitle } from '../lib/useTitle.ts';
 const problemText = (e: unknown) => (e instanceof ApiError ? (e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
 
 /** Member search used to add members or pick the payer. */
-function MemberPick({ label, onPick, exclude = [] }: { label: string; onPick: (m: MemberListItem) => void; exclude?: string[] }) {
+export function MemberPick({ label, onPick, exclude = [] }: { label: string; onPick: (m: MemberListItem) => void; exclude?: string[] }) {
   const [term, setTerm] = useState('');
   const found = useQuery({ queryKey: ['member-pick', term], queryFn: () => api<{ items: MemberListItem[] }>(`/members?q=${encodeURIComponent(term)}&limit=6`), enabled: term.trim().length >= 2 });
   const id = `pick-${label.replace(/\W/g, '')}`;
@@ -200,6 +200,22 @@ function HouseholdSheet({ h, canWrite, canRules, onClose }: { h: Household; canW
   const [kind, setKind] = useState<(typeof HOUSEHOLD_RULE_KINDS)[number]>('percent');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  const plans = useQuery({ queryKey: ['fee-plans', false],
+    queryFn: () => api<{ id: string; name: string; householdMinMembers: number | null; householdMaxMembers: number | null }[]>('/fee-plans'), enabled: canRules && canWrite });
+  const [tariff, setTariff] = useState<{ preview: TariffPreview; body: { feePlanId: FormDataEntryValue | null; validFrom: FormDataEntryValue | null } }>();
+  async function previewTariff(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const body = { feePlanId: f.get('plan') || null, validFrom: f.get('tariffFrom') };
+    setError(undefined);
+    try {
+      const preview = await api<TariffPreview>(`/households/${h.id}/tariff/preview`, { method: 'POST', body });
+      setTariff({ body, preview });
+    } catch (err) {
+      setError(problemText(err));
+    }
+  }
+
   async function run(fn: () => Promise<unknown>) {
     setError(undefined);
     try {
@@ -238,6 +254,38 @@ function HouseholdSheet({ h, canWrite, canRules, onClose }: { h: Household; canW
         </ul>
         {canWrite && <MemberPick label="Mitglied hinzufügen" exclude={h.members.map((m) => m.memberId)} onPick={(m) => void setMembers([...h.members.map((x) => x.memberId), m.id])} />}
       </section>
+
+      {h.tariffs && <section className="sheet-section" aria-labelledby="hh-tariff">
+        <h3 id="hh-tariff">Haushaltstarif</h3>
+        <ul className="timeline">
+          {h.tariffs.map((t) => <li key={t.id}><time dateTime={t.validFrom}>ab {formatDate(t.validFrom)}</time><span>{t.name}{t.validTo ? ` bis ${formatDate(t.validTo)}` : ''}</span></li>)}
+        </ul>
+        {canRules && canWrite && (tariff ? <div className="inline-form">
+          <p><strong>{tariff.preview.planName ?? 'Haushaltstarif beenden'}</strong> ab {formatDate(tariff.preview.validFrom)}</p>
+          {tariff.preview.planName && <p>{tariff.preview.memberCount} Mitglieder · es zahlt {tariff.preview.payerName}.</p>}
+          {tariff.preview.ending.length > 0 && <>
+            <p>Diese Hauptbeiträge enden vor dem Stichtag:</p>
+            <ul>{tariff.preview.ending.map((a, i) => <li key={i}>{a.memberName}: {a.planName} (seit {formatDate(a.validFrom)})</li>)}</ul>
+          </>}
+          <div className="actions-row">
+            <button type="button" className="btn btn-primary" onClick={() => void run(async () => {
+              await api(`/households/${h.id}/tariff`, { method: 'PUT', body: tariff.body });
+              setTariff(undefined);
+            })}>Tarifwechsel bestätigen</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setTariff(undefined)}>Abbrechen</button>
+          </div>
+        </div> : <form className="inline-form" onSubmit={(e) => void previewTariff(e)}>
+          <div className="form-row">
+            <div className="field"><label htmlFor="hh-plan">Tarif</label><select className="select" id="hh-plan" name="plan">
+              <option value="">Haushaltstarif beenden</option>
+              {plans.data?.filter((p) => p.householdMinMembers).map((p) => <option key={p.id} value={p.id}>{p.name} ({householdSizeLabel(p.householdMinMembers!, p.householdMaxMembers)})</option>)}
+            </select></div>
+            <div className="field"><label htmlFor="hh-tariff-from">Tarifwechsel ab</label><input id="hh-tariff-from" name="tariffFrom" type="date" className="input" min={todayLocal()} required /></div>
+          </div>
+          <p className="hint">Beim Wechsel enden die bisherigen Hauptbeiträge vor dem Stichtag. Zusatzbeiträge bleiben bestehen. Nach dem Beenden kannst Du wieder Einzelbeiträge zuordnen.</p>
+          <button className="btn">Tarifwechsel prüfen</button>
+        </form>)}
+      </section>}
 
       <section className="sheet-section" aria-labelledby="hh-rules">
         <h3 id="hh-rules">Familienrabatt</h3>

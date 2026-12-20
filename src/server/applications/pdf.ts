@@ -31,6 +31,11 @@ export function applicationPdf(o: { club: string; creditorId: string | null; sub
   row('Gruppen', o.groups.join(', '));
   row('Beitrag', o.feePlan);
   if (d.guardian) row('Erziehungsberechtigt', `${d.guardian.name}, ${d.guardian.email}${d.guardian.phone ? `, ${d.guardian.phone}` : ''}`);
+  if (d.household?.mode === 'join') row('Haushaltsanschluss', d.household.reference);
+  if (d.household?.mode === 'new') {
+    row('Zahlt für Haushalt', `${d.firstName} ${d.lastName}`);
+    for (const person of d.household.people) row('Weitere Person', `${person.firstName} ${person.lastName}, geb. ${formatDate(person.birthDate)}`);
+  }
   row('Anmerkung', d.note);
   doc.moveDown(0.8).font('bold').fontSize(11).text('Einwilligung', mm(25)).font('text').fontSize(9).text(o.consentText, { width: mm(160) });
   if (d.mandate) {

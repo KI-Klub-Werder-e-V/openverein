@@ -45,7 +45,7 @@ describe('applications', () => {
 
     const r = await ctx.app.inject({ url: '/api/v1/public/forms/mitmachen' });
     expect(r.statusCode, r.body).toBe(200);
-    expect(r.json().feePlans).toEqual([{ id: planId, name: 'Jugend', amountCents: 7500, interval: 'jährlich', ageBrackets, admissionFeeCents: 1000 }]);
+    expect(r.json().feePlans).toEqual([{ id: planId, name: 'Jugend', householdMinMembers: null, householdMaxMembers: null, amountCents: 7500, interval: 'jährlich', ageBrackets, admissionFeeCents: 1000 }]);
   });
 
   it('limits one client to 5 submissions an hour, so it cannot use up the club-wide cap', async () => {
