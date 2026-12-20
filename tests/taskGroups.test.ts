@@ -117,6 +117,19 @@ describe('a task for a group', () => {
     expect((await admin.patch(`/tasks/${t.id}`, { assigneeUserId: me, assigneeGroupId: board })).status).toBe(400);
   });
 
+  it('refuses a group without any access, but lets a task keep its group when the last one leaves', async () => {
+    const empty = (await admin.post('/groups', { name: 'Kasse', shortCode: 'KA', kind: 'team' })).body.id;
+    await member('Dora', 'Dahinten', 'dora@example.org', empty);
+    const refused = await admin.post('/tasks', { title: 'x', assigneeGroupId: empty });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).toContain('assigneeGroupId');
+    const t = (await admin.post('/tasks', { title: 'y', assigneeGroupId: board })).body;
+    expect((await admin.patch(`/tasks/${t.id}`, { assigneeGroupId: empty })).status).toBe(400);
+    // Everybody with an access leaves: the same group may be sent again, e.g. with a new title.
+    await ctx.db.updateTable('group_membership').set({ valid_to: '2025-01-31' }).where('group_id', '=', board).execute();
+    expect((await admin.patch(`/tasks/${t.id}`, { title: 'z', assigneeGroupId: board })).status).toBe(200);
+  });
+
   it('does not count former members or an archived group', async () => {
     await member('Frieda', 'Früher', 'frieda@example.org', board);
     await userWithRole(ctx.app, adminCookie, 'Trainer:in', null, 'frieda@example.org');

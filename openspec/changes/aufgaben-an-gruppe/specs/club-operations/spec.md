@@ -18,7 +18,7 @@ Das System MUSS (SHALL) erlauben, eine Aufgabe statt einer Person einer Vereinsg
 
 #### Scenario: Gruppe ohne Zugang
 - **WHEN** keine Person der Gruppe einen Zugang hat
-- **THEN** ist die Gruppe in der Auswahl nicht wählbar und mit „kein Zugang“ gekennzeichnet
+- **THEN** ist die Gruppe in der Auswahl nicht wählbar und mit „kein Zugang“ gekennzeichnet, und der Server lehnt sie beim Anlegen und Umhängen mit einer Eingabeprüfung ab; eine Aufgabe darf ihre Gruppe behalten, auch wenn inzwischen niemand mehr zuständig ist
 
 ### Requirement: Zuständige Zugänge bearbeiten und erfahren
 Das System MUSS (SHALL) einer Aufgabe an eine Gruppe alle zuständigen Zugänge unter „Meine“ und in der Zahl der Übersicht zeigen, ihnen das Ändern und Erledigen erlauben und beim Anlegen oder Umhängen jedem zuständigen Zugang außer der gebenden Person eine E-Mail schicken.

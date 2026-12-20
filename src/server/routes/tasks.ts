@@ -86,6 +86,12 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
     return g;
   }
 
+  /** A group nobody can act for would leave the task without anyone responsible; the form only greys it out, so the server says no as well. */
+  async function groupHasAccess(conn: Db, actor: Actor, groupId: string) {
+    const today = await orgToday(conn, actor.organizationId);
+    if ((await groupAccesses(conn, actor.organizationId, groupId, today)).length === 0) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'assigneeGroupId', message: 'In dieser Gruppe hat niemand einen Zugang zur Verwaltung.' }] });
+  }
+
   /** A task goes to a person or to a group, not to both. */
   function oneAssignee(b: { assigneeUserId?: string | null; assigneeGroupId?: string | null }) {
     if (b.assigneeUserId && b.assigneeGroupId) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'assigneeGroupId', message: 'Eine Aufgabe geht an eine Person oder an eine Gruppe, nicht an beide.' }] });
@@ -136,6 +142,7 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
     oneAssignee(b);
     const assignee = b.assigneeUserId ? await assigneeOf(db, actor, b.assigneeUserId) : null;
     const group = b.assigneeGroupId ? await groupOf(db, actor, b.assigneeGroupId) : null;
+    if (group) await groupHasAccess(db, actor, group.id);
     const id = await db.transaction().execute(async (tx) => {
       const t = await tx.insertInto('task').values({ organization_id: actor.organizationId, title: b.title, note: b.note ?? null, due_on: b.dueOn ?? null, assignee_user_id: assignee?.id ?? null, assignee_group_id: group?.id ?? null, member_id: b.memberId ?? null, created_by: userId }).returning('id').executeTakeFirstOrThrow();
       await audit(tx, actor.organizationId, actor, { action: 'task.created', entityType: 'task', entityId: t.id, diff: { title: [null, b.title] } });
@@ -167,6 +174,8 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
     const group = b.assigneeGroupId ? await groupOf(db, actor, b.assigneeGroupId) : null;
     const t = await db.transaction().execute(async (tx) => {
       const t = await editable(tx, actor, req.params.id);
+      // Keeping the group a task already has is fine even when everybody has left since.
+      if (group && group.id !== t.assignee_group_id) await groupHasAccess(tx, actor, group.id);
       await tx.updateTable('task').set({
         ...(b.title !== undefined ? { title: b.title } : {}),
         ...(b.note !== undefined ? { note: b.note } : {}),
