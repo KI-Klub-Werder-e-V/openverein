@@ -86,7 +86,7 @@ export function PortalApp() {
 function useOfflineServiceWorker() {
   useEffect(() => {
     // Only the portal is installable; the admin app stays a normal web page.
-    if (!document.querySelector('link[rel="manifest"]')) document.head.append(Object.assign(document.createElement('link'), { rel: 'manifest', href: '/portal.webmanifest' }));
+    if (!document.querySelector('link[rel="manifest"]')) document.head.append(Object.assign(document.createElement('link'), { rel: 'manifest', href: '/api/v1/public/portal.webmanifest' }));
     if ('serviceWorker' in navigator && location.protocol === 'https:') void navigator.serviceWorker.register('/portal-sw.js', { scope: '/portal' }).catch(() => undefined);
   }, []);
 }

@@ -134,8 +134,10 @@ describe('permission attacks', () => {
     // With a fresh second factor, so finance routes run up to their club filter instead of stopping at step-up.
     await enrollTotp(ctx.app, other);
     // Even an admin (all rights, no field restrictions) must not see any record of the first club.
-    // The sign-in branding is public and follows the host, not the session: it names the host's club to anyone.
-    const leaks = (await scan(other, [OUTSIDE.lastName, OUTSIDE.email, OUTSIDE.iban, 'Innen', 'innen@example.org', INSIDE_IBAN, 'TSV Musterstadt'])).filter((l) => !l.startsWith('/api/v1/public/branding'));
+    // Branding and the portal's manifest are public and follow the host, not the session: they name the host's club
+    // to anyone, as its sign-in page does. The manifest has to — the phone fetches it without the session.
+    const hostPublic = ['/api/v1/public/branding', '/api/v1/public/portal.webmanifest'];
+    const leaks = (await scan(other, [OUTSIDE.lastName, OUTSIDE.email, OUTSIDE.iban, 'Innen', 'innen@example.org', INSIDE_IBAN, 'TSV Musterstadt'])).filter((l) => !hostPublic.some((u) => l.startsWith(u)));
     expect(leaks).toEqual([]);
     // Nor change or delete anything of it, on any route that takes an id.
     const accepted: string[] = [];
