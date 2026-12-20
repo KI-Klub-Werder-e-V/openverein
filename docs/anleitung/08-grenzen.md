@@ -20,15 +20,17 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 | Grenze | Meldung | Was tun |
 |---|---|---|
-| Dokumente und Belege: höchstens 20 MB je Datei | Die Datei wird abgelehnt (413). | Datei verkleinern, etwa als PDF mit geringerer Auflösung. |
-| Auslage im Portal: höchstens 10 MB, nur PDF, JPG, PNG | „Die Datei ist größer als 10 MB.“ oder „Bitte ein PDF oder ein Foto (JPG, PNG) hochladen.“ | Foto verkleinern oder als PDF speichern. |
-| Logo, Profilfoto: höchstens 2 MB, JPG, PNG oder WebP | „Das Foto ist größer als 2 MB.“ oder „Bitte ein Foto als JPG, PNG oder WebP hochladen.“ | Bild verkleinern oder neu speichern. |
+| Dokumente und Belege: höchstens 20 MB je Datei | „Request body is too large“ (413, die Meldung kommt auf Englisch) | Datei verkleinern, etwa als PDF mit geringerer Auflösung. |
+| Auslage im Portal: höchstens 10 MB, nur PDF, JPG, PNG | Zu groß: „Request body is too large“ (413, die Meldung kommt auf Englisch). Falsche Art: „Bitte ein PDF oder ein Foto (JPG, PNG) hochladen.“ | Foto verkleinern oder als PDF speichern. |
+| Profilfoto und Logo: höchstens 2 MB, JPG, PNG oder WebP | Zu groß: „Request body is too large“ (413, die Meldung kommt auf Englisch). Falsche Art beim Profilfoto: „Bitte ein Foto als JPG, PNG oder WebP hochladen.“ Beim Logo: „Bitte das Logo als PNG, JPG oder WebP hochladen.“ | Bild verkleinern oder neu speichern. |
 | Unterschrift: PNG oder JPG | „Bitte die Unterschrift als PNG oder JPG hochladen.“ | Als PNG speichern. |
 | Kontoauszug (CAMT.053): höchstens 50 MB | „Die Datei ist größer als 50 MB.“ | Auszug für einen kürzeren Zeitraum exportieren. |
 | Mitglieder-Import: höchstens 5 MB und 10.000 Zeilen | „Die Datei ist größer als 5 MB.“ oder „Höchstens 10000 Zeilen pro Import.“ | Datei teilen und nacheinander importieren. |
-| Kontenplan- und DATEV-Import: höchstens 5 MB und 20.000 Zeilen | „Die Datei ist größer als 5 MB.“ oder „Höchstens 20000 Zeilen pro Import.“ | Datei teilen. |
+| Kontenplan-Import: höchstens 5 MB und 20.000 Zeilen | „Die Datei ist größer als 5 MB.“ oder „Höchstens 20000 Zeilen pro Import.“ | Datei teilen. |
+| DATEV-Import: höchstens 5 MB und 20.000 Buchungen | „Die Datei ist größer als 5 MB.“ oder „Höchstens 20000 Buchungen pro Datei.“ | Buchungsstapel teilen. |
 | Kalender-Import (ICS, CSV): höchstens 2 MB Text | Die Datei wird abgelehnt (400). | Datei teilen. |
-| Gesamtexport: höchstens 500 MB an Dateien (Betrieb: `FULL_EXPORT_MAX_MB`) und 65.535 Dateien | „Der Export ist für diese Version zu groß (über 500 MB an Dateien).“ | Betreuung der Installation fragen: Sie kann die Grenze erhöhen. |
+| Gesamtexport: höchstens 500 MB an hochgeladenen Dateien (Betrieb: `FULL_EXPORT_MAX_MB`) | „Der Export ist für diese Version zu groß (über 500 MB an Dateien).“ | Betreuung der Installation fragen: Sie kann die Grenze erhöhen. |
+| Gesamtexport: höchstens 65.535 Einträge im ZIP, alle Dateien und Tabellen zusammen | „Der Export ist für diese Version zu groß (über 65.535 Dateien).“ | Diese Grenze ist fest. Melde Dich bei der Betreuung der Installation. |
 
 ## 8.3 Ändern und Wiederholen
 
