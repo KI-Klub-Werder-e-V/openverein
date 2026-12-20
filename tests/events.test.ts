@@ -187,20 +187,26 @@ describe('events', () => {
   });
 
   it('charges children up to the age limit the reduced fee, free places without an invoice', async () => {
+    // Dates follow today, because answering closes once an event has started. The child turns 13 the day after the
+    // first event; the day after is never 29 February, so that the birth date exists in every year.
+    let offset = 14;
+    while (future(offset + 1).endsWith('-02-29')) offset++;
+    const [day, next] = [future(offset), future(offset + 1)];
+    const born = `${Number(next.slice(0, 4)) - 13}${next.slice(4)}`;
     await admin.patch('/organization', { street: 'Weg 1', postalCode: '12345', city: 'Musterstadt' });
-    const ev = (await admin.post('/events', { calendarId, title: 'Ferienfreizeit', startsAt: '2026-12-20T10:00', endsAt: '2026-12-20T16:00', priceCents: 3000, childPriceCents: 1000, childUpToAge: 13 })).body;
+    const ev = (await admin.post('/events', { calendarId, title: 'Ferienfreizeit', startsAt: `${day}T10:00`, endsAt: `${day}T16:00`, priceCents: 3000, childPriceCents: 1000, childUpToAge: 13 })).body;
     expect(ev.childPriceCents).toBe(1000);
-    expect((await admin.post('/events', { calendarId, title: 'x', startsAt: '2026-12-20T10:00', endsAt: '2026-12-20T11:00', priceCents: 3000, childPriceCents: 1000 })).status).toBe(409);
-    const kid = (await admin.post('/members', { firstName: 'Kai', lastName: 'Kind', birthDate: '2013-12-21', joinDate: '2020-01-01' })).body.id;
+    expect((await admin.post('/events', { calendarId, title: 'x', startsAt: `${day}T10:00`, endsAt: `${day}T11:00`, priceCents: 3000, childPriceCents: 1000 })).status).toBe(409);
+    const kid = (await admin.post('/members', { firstName: 'Kai', lastName: 'Kind', birthDate: born, joinDate: '2020-01-01' })).body.id;
     const adult = (await admin.post('/members', { firstName: 'Ada', lastName: 'Alt', birthDate: '1990-01-01', joinDate: '2020-01-01' })).body.id;
-    const k = await admin.put(`/events/${ev.eventId}/occurrences/2026-12-20/participants/${kid}`, { status: 'yes' });
-    const a = await admin.put(`/events/${ev.eventId}/occurrences/2026-12-20/participants/${adult}`, { status: 'yes' });
+    const k = await admin.put(`/events/${ev.eventId}/occurrences/${day}/participants/${kid}`, { status: 'yes' });
+    const a = await admin.put(`/events/${ev.eventId}/occurrences/${day}/participants/${adult}`, { status: 'yes' });
     const invoiceOf = (body: { participants: { memberId: string; invoiceId: string | null }[] }, m: string) => body.participants.find((p) => p.memberId === m)!.invoiceId!;
     // 12 years on the event day (13th birthday is the day after): reduced.
     expect((await admin.get(`/invoices/${invoiceOf(k.body, kid)}`)).body.totalCents).toBe(1000);
     expect((await admin.get(`/invoices/${invoiceOf(a.body, adult)}`)).body.totalCents).toBe(3000);
-    const free = (await admin.post('/events', { calendarId, title: 'Kinderfest', startsAt: '2026-12-21T10:00', endsAt: '2026-12-21T12:00', priceCents: 500, childPriceCents: 0, childUpToAge: 13 })).body;
-    const f = await admin.put(`/events/${free.eventId}/occurrences/2026-12-21/participants/${kid}`, { status: 'yes' });
+    const free = (await admin.post('/events', { calendarId, title: 'Kinderfest', startsAt: `${next}T10:00`, endsAt: `${next}T12:00`, priceCents: 500, childPriceCents: 0, childUpToAge: 13 })).body;
+    const f = await admin.put(`/events/${free.eventId}/occurrences/${next}/participants/${kid}`, { status: 'yes' });
     expect(f.body.participants.find((p: { memberId: string }) => p.memberId === kid).invoiceId).toBeNull();
   });
 
