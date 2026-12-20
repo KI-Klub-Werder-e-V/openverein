@@ -22,7 +22,8 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 |---|---|---|
 | Dokumente und Belege: höchstens 20 MB je Datei | „Request body is too large“ (413, die Meldung kommt auf Englisch) | Datei verkleinern, etwa als PDF mit geringerer Auflösung. |
 | Auslage im Portal: höchstens 10 MB, nur PDF, JPG, PNG | Zu groß: „Request body is too large“ (413, die Meldung kommt auf Englisch). Falsche Art: „Bitte ein PDF oder ein Foto (JPG, PNG) hochladen.“ | Foto verkleinern oder als PDF speichern. |
-| Profilfoto und Logo: höchstens 2 MB, JPG, PNG oder WebP | Zu groß: „Request body is too large“ (413, die Meldung kommt auf Englisch). Falsche Art beim Profilfoto: „Bitte ein Foto als JPG, PNG oder WebP hochladen.“ Beim Logo: „Bitte das Logo als PNG, JPG oder WebP hochladen.“ | Bild verkleinern oder neu speichern. |
+| Profilfoto: höchstens 2 MB, JPG, PNG oder WebP | Zu groß: „Request body is too large“ (413, die Meldung kommt auf Englisch). Falsche Art: „Bitte ein Foto als JPG, PNG oder WebP hochladen.“ | Bild verkleinern oder neu speichern. |
+| Logo: höchstens 2 MB, PNG, JPG oder WebP | Zu groß: „Das Logo ist größer als 2 MB.“ (über die API: „Request body is too large“ (413, die Meldung kommt auf Englisch)). Falsche Art: „Bitte das Logo als PNG, JPG oder WebP hochladen.“ | Bild verkleinern oder neu speichern. |
 | Unterschrift: PNG oder JPG | „Bitte die Unterschrift als PNG oder JPG hochladen.“ | Als PNG speichern. |
 | Kontoauszug (CAMT.053): höchstens 50 MB | „Die Datei ist größer als 50 MB.“ | Auszug für einen kürzeren Zeitraum exportieren. |
 | Mitglieder-Import: höchstens 5 MB und 10.000 Zeilen | „Die Datei ist größer als 5 MB.“ oder „Höchstens 10000 Zeilen pro Import.“ | Datei teilen und nacheinander importieren. |
