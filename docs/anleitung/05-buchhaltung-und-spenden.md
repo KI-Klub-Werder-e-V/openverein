@@ -381,8 +381,21 @@ Menü „Spenden“, mit den Reitern „Spenden“, „Bestätigungen“, „Ein
 2. Oben „Freistellungsbescheid“ oder „Feststellung nach § 60a AO“ wählen.
 3. „Finanzamt“, „Steuernummer“, „Datum des Bescheids“, bei Freistellung „Veranlagungszeitraum“.
 4. „Begünstigte Zwecke (wie im Bescheid)“ wörtlich abschreiben.
-5. „Unterschrift: Name und Funktion“.
+5. „Unterschrift: Name und Funktion“. Das gilt für Bestätigungen, die Ihr von Hand unterschreibt. Mit aufgedruckter Unterschrift steht der Name, der bei der Unterschrift hinterlegt ist.
 6. „Speichern“.
+
+**Muss jede Bestätigung von Hand unterschrieben werden?** Nein. R 10b.1 Abs. 4 EStR erlaubt eine maschinell erstellte Zuwendungsbestätigung ohne eigenhändige Unterschrift, wenn Ihr dem Finanzamt die Nutzung eines maschinellen Verfahrens **angezeigt** habt. Eine Genehmigung braucht es nicht, die Anzeige genügt. Mit ihr bestätigt Ihr unter anderem, dass die Bestätigungen dem amtlichen Vordruck entsprechen, den Hinweis auf die Anzeige tragen, das Verfahren gegen unbefugten Eingriff gesichert ist und Buchung und Bestätigung zusammenhängen und abstimmbar sind — all das trifft auf OpenVerein zu, weil Bestätigungen nur aus gebuchten Spenden entstehen, unveränderlich gespeichert werden und im Protokoll stehen.
+
+So schaltet Ihr es ein:
+
+1. Einstellungen → Verein → „Unterschrift“: ein Bild der Unterschrift hochladen oder auf dem Schirm zeichnen (siehe 2.10.3).
+2. Darunter „Name der Person, die unterschrieben hat“ eintragen, zum Beispiel „Erika Mustermann, Vorsitzende“. Dieser Name steht auf der Bestätigung neben der Unterschrift. Ohne ihn druckt OpenVerein keine Unterschrift, und ein neues Bild löscht den Namen, damit er nie zu einer fremden Unterschrift gehört.
+3. Spenden → „Einstellungen“ → „Maschinelles Verfahren angezeigt am“: das Datum Eurer Anzeige eintragen. Das Feld gehört bei jedem Speichern dazu; leer lassen heißt „nicht angezeigt“.
+4. „Speichern“.
+
+Ab dann trägt jede neue Bestätigung über **Geld**zuwendungen die Unterschrift und darunter den vorgeschriebenen Satz „Die Nutzung eines maschinellen Verfahrens … wurde dem zuständigen Finanzamt angezeigt“. Das Datum selbst steht nicht auf der Bestätigung; der Wortlaut der Richtlinie verlangt nur die Angabe, dass angezeigt wurde. Fehlt das Datum in den Einstellungen, passiert nichts — auch dann nicht, wenn eine Unterschrift hinterlegt ist. Das ist Absicht: eine aufgedruckte Unterschrift ohne die Anzeige macht die Bestätigung formell fehlerhaft.
+
+**Sachzuwendungen und Aufwandsspenden bleiben außen vor.** R 10b.1 Abs. 4 Satz 3 nimmt sie ausdrücklich aus; OpenVerein druckt auf diesen Bestätigungen keine Unterschrift, sie werden weiter von Hand unterschrieben. Schon ausgestellte Bestätigungen ändern sich nie — sie liegen als festes PDF im Verein.
 
 Außerdem braucht der Verein eine Anschrift unter Einstellungen → „Verein“.
 

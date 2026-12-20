@@ -2922,8 +2922,21 @@ Menü „Spenden“, mit den Reitern „Spenden“, „Bestätigungen“, „Ein
 2. Oben „Freistellungsbescheid“ oder „Feststellung nach § 60a AO“ wählen.
 3. „Finanzamt“, „Steuernummer“, „Datum des Bescheids“, bei Freistellung „Veranlagungszeitraum“.
 4. „Begünstigte Zwecke (wie im Bescheid)“ wörtlich abschreiben.
-5. „Unterschrift: Name und Funktion“.
+5. „Unterschrift: Name und Funktion“. Das gilt für Bestätigungen, die Ihr von Hand unterschreibt. Mit aufgedruckter Unterschrift steht der Name, der bei der Unterschrift hinterlegt ist.
 6. „Speichern“.
+
+**Muss jede Bestätigung von Hand unterschrieben werden?** Nein. R 10b.1 Abs. 4 EStR erlaubt eine maschinell erstellte Zuwendungsbestätigung ohne eigenhändige Unterschrift, wenn Ihr dem Finanzamt die Nutzung eines maschinellen Verfahrens **angezeigt** habt. Eine Genehmigung braucht es nicht, die Anzeige genügt. Mit ihr bestätigt Ihr unter anderem, dass die Bestätigungen dem amtlichen Vordruck entsprechen, den Hinweis auf die Anzeige tragen, das Verfahren gegen unbefugten Eingriff gesichert ist und Buchung und Bestätigung zusammenhängen und abstimmbar sind — all das trifft auf OpenVerein zu, weil Bestätigungen nur aus gebuchten Spenden entstehen, unveränderlich gespeichert werden und im Protokoll stehen.
+
+So schaltet Ihr es ein:
+
+1. Einstellungen → Verein → „Unterschrift“: ein Bild der Unterschrift hochladen oder auf dem Schirm zeichnen (siehe 2.10.3).
+2. Darunter „Name der Person, die unterschrieben hat“ eintragen, zum Beispiel „Erika Mustermann, Vorsitzende“. Dieser Name steht auf der Bestätigung neben der Unterschrift. Ohne ihn druckt OpenVerein keine Unterschrift, und ein neues Bild löscht den Namen, damit er nie zu einer fremden Unterschrift gehört.
+3. Spenden → „Einstellungen“ → „Maschinelles Verfahren angezeigt am“: das Datum Eurer Anzeige eintragen. Das Feld gehört bei jedem Speichern dazu; leer lassen heißt „nicht angezeigt“.
+4. „Speichern“.
+
+Ab dann trägt jede neue Bestätigung über **Geld**zuwendungen die Unterschrift und darunter den vorgeschriebenen Satz „Die Nutzung eines maschinellen Verfahrens … wurde dem zuständigen Finanzamt angezeigt“. Das Datum selbst steht nicht auf der Bestätigung; der Wortlaut der Richtlinie verlangt nur die Angabe, dass angezeigt wurde. Fehlt das Datum in den Einstellungen, passiert nichts — auch dann nicht, wenn eine Unterschrift hinterlegt ist. Das ist Absicht: eine aufgedruckte Unterschrift ohne die Anzeige macht die Bestätigung formell fehlerhaft.
+
+**Sachzuwendungen und Aufwandsspenden bleiben außen vor.** R 10b.1 Abs. 4 Satz 3 nimmt sie ausdrücklich aus; OpenVerein druckt auf diesen Bestätigungen keine Unterschrift, sie werden weiter von Hand unterschrieben. Schon ausgestellte Bestätigungen ändern sich nie — sie liegen als festes PDF im Verein.
 
 Außerdem braucht der Verein eine Anschrift unter Einstellungen → „Verein“.
 
@@ -3574,7 +3587,7 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 396 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 400 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -3595,6 +3608,9 @@ Dieses Kapitel listet alle 396 Operationen, die ein KI-Assistent über den MCP-S
 | `getExportsFullId` | `GET /exports/full/{id}` | Gesamtexport herunterladen, nur über einen frischen Download-Link (jeder Abruf wird protokolliert) |  | `exp`, `sig`, `id` |
 | `getJobs` | `GET /jobs` | Eigene Hintergrundaufgaben: laufende und die der letzten 24 Stunden |  |  |
 | `getJobsId` | `GET /jobs/{id}` | Eine Hintergrundaufgabe |  | `id` |
+| `getReportsDashboardMembership` | `GET /reports/dashboard/membership` | Übersicht: Mitgliederentwicklung, Alters- und Abteilungsstruktur (im Sicht-Scope) |  |  |
+| `getReportsDashboardFinance` | `GET /reports/dashboard/finance` | Übersicht: Beitrags-Soll, Beitragspflicht, Außenstände, Zahlart, Spenden, EÜR-Kurzblick (nur mit Beitragsrecht) |  |  |
+| `getReportsDashboardTodos` | `GET /reports/dashboard/todos` | Übersicht: Aufgaben-Kacheln (offene Anträge, säumige Beiträge, fehlende Mandate, ohne E-Mail) |  |  |
 | `getWebhooks` | `GET /webhooks` | Webhooks mit Zustellstatistik |  |  |
 | `postWebhooks` | `POST /webhooks` | Webhook anlegen; das Signatur-Geheimnis wird nur jetzt angezeigt. Nutzlast: id, event, entityType, entityId, occurredAt (Details über die API); Kopfzeilen X-OpenVerein-Signature (sha256=HMAC des Zeitstempels, Punkt und Body), X-OpenVerein-Timestamp | ja | `body` |
 | `patchWebhooksId` | `PATCH /webhooks/{id}` | Webhook ein- oder ausschalten, Themen ändern | ja | `id`, `body` |
@@ -3619,6 +3635,7 @@ Dieses Kapitel listet alle 396 Operationen, die ein KI-Assistent über den MCP-S
 | `postOrganizationSignature` | `POST /organization/signature` | Unterschrift des Vorstands hinterlegen (PNG oder JPG; erscheint auf Schreiben des Vereins) | ja |  |
 | `deleteOrganizationSignature` | `DELETE /organization/signature` | Hinterlegte Unterschrift entfernen | ja |  |
 | `getOrganizationSignature` | `GET /organization/signature` | Die hinterlegte Unterschrift als Bild (nur für Angemeldete mit settings:read) |  |  |
+| `putOrganizationSignatureSigner` | `PUT /organization/signature/signer` | Name der Person, der die hinterlegte Unterschrift gehört; er steht auf Bestätigungen neben ihr | ja | `body` |
 | `putProfileTypes` | `PUT /profile-types` | Profilarten festlegen; eine entfernte Art nimmt ihre Profile aus der Öffentlichkeit | ja | `body` |
 
 ## 9.4 Öffentlich (`public`)

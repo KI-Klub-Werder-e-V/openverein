@@ -64,6 +64,7 @@ const toDto = (o: Selectable<Database['organization']>) => ({
   hasLogo: o.logo_file_id !== null,
   logoUrl: o.logo_file_id ? `/api/v1/public/logo?v=${o.logo_file_id}` : null,
   hasSignature: o.signature_file_id !== null,
+  signatureSigner: o.signature_file_id ? o.signature_signer : null,
 });
 
 /** API field → column; only fields present in the body are written. */
@@ -203,7 +204,7 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
       const before = await tx.selectFrom('organization').selectAll().where('id', '=', organizationId).forUpdate().executeTakeFirstOrThrow();
       if (!create && !before.signature_file_id) return toDto(before);
       const id = create ? await create(tx) : null;
-      const after = await tx.updateTable('organization').set({ signature_file_id: id, updated_at: new Date() }).where('id', '=', organizationId).returningAll().executeTakeFirstOrThrow();
+      const after = await tx.updateTable('organization').set({ signature_file_id: id, signature_signer: null, updated_at: new Date() }).where('id', '=', organizationId).returningAll().executeTakeFirstOrThrow();
       const kept = before.signature_file_id ? !(await dropFile(tx, before.signature_file_id)) : false;
       await audit(tx, organizationId, actor, { action: id ? 'organization.signature_set' : 'organization.signature_deleted', entityType: 'file', entityId: id ?? before.signature_file_id!, ...(kept ? { diff: { previousKept: [null, true] } } : {}) });
       return toDto(after);
@@ -223,6 +224,18 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     return setSignature(actor, async (tx) =>
       (await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: null, purpose: 'signature', sha256: sha, size_bytes: bytes.length, mime_type: type, name: `Unterschrift.${type.split('/')[1]}`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow()).id,
     );
+  });
+
+  app.put('/organization/signature/signer', { schema: { tags: ['organization'], summary: 'Name der Person, der die hinterlegte Unterschrift gehört; er steht auf Bestätigungen neben ihr', body: z.object({ signer: z.string().trim().min(3).max(120) }), response: { 200: organization } } }, async (req) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'settings', 'write');
+    return db.transaction().execute(async (tx) => {
+      const before = await tx.selectFrom('organization').selectAll().where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
+      if (!before.signature_file_id) throw new Problem(409, 'no-signature', 'Es ist noch keine Unterschrift hinterlegt. Lade zuerst die Unterschrift hoch.');
+      const after = await tx.updateTable('organization').set({ signature_signer: req.body.signer, updated_at: new Date() }).where('id', '=', actor.organizationId).returningAll().executeTakeFirstOrThrow();
+      await audit(tx, actor.organizationId, actor, { action: 'organization.signature_signer_set', entityType: 'organization', entityId: actor.organizationId, diff: { signer: [before.signature_signer, req.body.signer] } });
+      return toDto(after);
+    });
   });
 
   app.delete('/organization/signature', { schema: { tags: ['organization'], summary: 'Hinterlegte Unterschrift entfernen', response: { 200: organization } } }, async (req) => {

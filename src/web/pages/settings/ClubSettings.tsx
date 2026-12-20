@@ -127,6 +127,15 @@ export function ClubSettings({ me }: { me: Me }) {
               )}
               {!org.hasSignature && !canWrite && '—'}
             </div>
+            {org.hasSignature && (
+              <div>
+                <span id="signature-signer">Name der Person, die unterschrieben hat</span>
+                {canWrite
+                  ? <InlineEdit label="Name der Person, die unterschrieben hat" field="signer" value={org.signatureSigner} onSave={async (signer) => { qc.setQueryData(['organization'], await api<Organization>('/organization/signature/signer', { method: 'PUT', body: { signer } })); }} />
+                  : <p>{org.signatureSigner ?? '—'}</p>}
+                {!org.signatureSigner && <p className="field-error" role="alert">Ohne Namen druckt OpenVerein die Unterschrift nicht auf Zuwendungsbestätigungen. Eine neue Unterschrift löscht den Namen, damit er nie zu einer fremden Unterschrift gehört.</p>}
+              </div>
+            )}
             {drawn !== null && (
               <div style={{ maxWidth: '36rem' }}>
                 {/* The row's own term names the field, and a signature takes more than one stroke: it is kept
