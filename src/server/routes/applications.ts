@@ -5,6 +5,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { ageOn, applicationDataOut, formInput, MANDATE_TEXT, publicForm, submission, type ApplicationData, type MandateSnapshot } from '../../shared/applications.ts';
+import { INTERVAL_LABEL, versionInput } from '../../shared/fees.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import { blindIndex, decrypt, encrypt } from '../crypto.ts';
@@ -92,7 +93,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
       ? await db
           .selectFrom('fee_plan')
           .innerJoin('fee_plan_version as v', 'v.fee_plan_id', 'fee_plan.id')
-          .select(['fee_plan.id', 'fee_plan.name', 'v.amount_cents', 'v.interval_months', 'v.valid_from'])
+          .select(['fee_plan.id', 'fee_plan.name', 'v.amount_cents', 'v.interval_months', 'v.age_brackets', 'v.admission_fee_cents', 'v.valid_from'])
           .where('fee_plan.organization_id', '=', organizationId)
           .where('fee_plan.id', 'in', planIds)
           .where('fee_plan.status', '=', 'active')
@@ -102,7 +103,14 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
           .execute()
       : [];
     const seen = new Set<string>();
-    const feePlans = plans.filter((p) => !seen.has(p.id) && seen.add(p.id)).map((p) => ({ id: p.id, name: p.name, amountCents: Number(p.amount_cents), interval: p.interval_months === 12 ? 'jährlich' : p.interval_months === 1 ? 'monatlich' : p.interval_months === 3 ? 'vierteljährlich' : p.interval_months === 6 ? 'halbjährlich' : p.interval_months ? `alle ${p.interval_months} Monate` : 'einmalig' }));
+    const feePlans = plans.filter((p) => !seen.has(p.id) && seen.add(p.id)).map((p) => ({
+      id: p.id,
+      name: p.name,
+      amountCents: Number(p.amount_cents),
+      interval: INTERVAL_LABEL(p.interval_months),
+      ageBrackets: versionInput.shape.ageBrackets.parse(p.age_brackets),
+      admissionFeeCents: Number(p.admission_fee_cents),
+    }));
     return { groups, feePlans };
   }
 

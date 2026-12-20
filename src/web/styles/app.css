@@ -639,6 +639,9 @@ li.agenda-item { display: flex; gap: var(--s-2); align-items: center; cursor: de
 .apply-block { border: 0; border-top: 1px solid var(--line); padding: var(--s-4) 0 0; margin: var(--s-4) 0 0; display: grid; gap: var(--s-3); min-width: 0; }
 .apply-block legend { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 600; padding: 0 var(--s-2) 0 0; }
 .apply-plan { display: grid; grid-template-columns: auto 1fr auto; gap: var(--s-2); align-items: baseline; }
+.apply-plan-prices { display: grid; gap: var(--s-2); margin: 0 0 var(--s-2) var(--s-5); font-size: var(--text-sm); }
+.apply-plan-prices > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2); align-items: baseline; }
+.apply-plan-prices dd { margin: 0; }
 .apply-mandate { line-height: 1.5; }
 .apply-consent { margin: var(--s-5) 0 var(--s-4); }
 .apply-consent .check { align-items: flex-start; }

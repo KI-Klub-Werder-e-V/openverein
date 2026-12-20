@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { ageOn, MANDATE_TEXT, submission } from '../../shared/applications.ts';
+import type { z } from 'zod';
+import { ageOn, MANDATE_TEXT, submission, type publicForm } from '../../shared/applications.ts';
 import { Field } from '../components/Field.tsx';
 import { MandateSignature } from '../components/MandateSignature.tsx';
 import { api, ApiError } from '../lib/api.ts';
@@ -9,19 +10,12 @@ import { euro } from '../../shared/fees.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { useTitle } from '../lib/useTitle.ts';
 
-interface PublicForm {
-  title: string;
-  intro: string | null;
-  clubName: string;
-  isDemo: boolean;
-  groups: { id: string; name: string }[];
-  feePlans: { id: string; name: string; amountCents: number; interval: string }[];
-  askMandate: boolean;
-  signature: 'off' | 'optional' | 'required';
-  creditorId: string | null;
-  consentText: string;
-  privacyUrl: string | null;
-  token: string;
+type PublicForm = z.infer<typeof publicForm>;
+
+function ageRange(from: number, to: number) {
+  if (from === 0) return `Bis ${to} ${to === 1 ? 'Jahr' : 'Jahre'}`;
+  if (from === to) return `${to} ${to === 1 ? 'Jahr' : 'Jahre'}`;
+  return `${from}–${to} Jahre`;
 }
 
 /** Public application form; also embedded by clubs in an iframe, so it carries no app chrome. */
@@ -160,9 +154,30 @@ export function ApplicationForm() {
         {f.feePlans.length > 0 && (
           <fieldset className="apply-block" aria-invalid={!!fe('feePlanId')}>
             <legend>Beitrag</legend>
-            {f.feePlans.map((p, i) => (
-              <label key={p.id} className="check apply-plan"><input type="radio" name="feePlanId" value={p.id} defaultChecked={i === 0 && f.feePlans.length === 1} /> <span>{p.name}</span> <span className="num">{euro(p.amountCents)} {p.interval}</span></label>
-            ))}
+            {f.feePlans.map((p, i) => {
+              const lastBracket = p.ageBrackets.at(-1);
+              const hasDetails = !!lastBracket || p.admissionFeeCents > 0;
+              const detailsId = `plan-details-${p.id}`;
+              const price = (amount: number) => `${euro(amount)} ${p.interval}`;
+              return <div key={p.id} className="apply-plan-option">
+                <label className="check apply-plan">
+                  <input type="radio" name="feePlanId" value={p.id} defaultChecked={i === 0 && f.feePlans.length === 1} aria-describedby={hasDetails ? detailsId : undefined} />
+                  <span>{p.name}</span>
+                  {!lastBracket && <span className="num">{price(p.amountCents)}</span>}
+                </label>
+                {hasDetails && <dl className="apply-plan-prices" id={detailsId}>
+                  {p.ageBrackets.map((bracket, index) => (
+                    <div key={bracket.upToAge}>
+                      <dt>{ageRange(index === 0 ? 0 : p.ageBrackets[index - 1]!.upToAge + 1, bracket.upToAge)}</dt>
+                      <dd className="num">{price(bracket.amountCents)}</dd>
+                    </div>
+                  ))}
+                  {lastBracket && <div><dt>Ab {lastBracket.upToAge + 1} Jahren</dt><dd className="num">{price(p.amountCents)}</dd></div>}
+                  {p.admissionFeeCents > 0 && <div><dt>Aufnahmegebühr</dt><dd className="num">{euro(p.admissionFeeCents)} einmalig</dd></div>}
+                </dl>}
+              </div>;
+            })}
+            {f.feePlans.some((p) => p.ageBrackets.length > 0) && <p className="hint">Für die Altersstufe zählt Dein Alter zu Beginn des Beitragszeitraums.</p>}
             {fe('feePlanId') && <p className="field-error">{fe('feePlanId')}</p>}
           </fieldset>
         )}

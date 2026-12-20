@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { versionInput } from './fees.ts';
 import { isValidIban, normalizeIban } from './iban.ts';
 
 const text = (max: number) => z.string().trim().max(max);
@@ -48,7 +49,12 @@ export const publicForm = z.object({
   /** set on the public demo: the form shows a fixed banner (no real data, please) */
   isDemo: z.boolean(),
   groups: z.array(z.object({ id: z.uuid(), name: z.string() })),
-  feePlans: z.array(z.object({ id: z.uuid(), name: z.string(), amountCents: z.number(), interval: z.string() })),
+  feePlans: z.array(z.object({
+    id: z.uuid(),
+    name: z.string(),
+    ...versionInput.pick({ amountCents: true, ageBrackets: true, admissionFeeCents: true }).shape,
+    interval: z.string(),
+  })),
   askMandate: z.boolean(),
   /** whether the form shows a signature pad with the mandate */
   signature: z.enum(['off', 'optional', 'required']),
