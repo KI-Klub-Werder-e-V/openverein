@@ -1,3 +1,4 @@
+import { formattedBody, renderMail, storedMail } from '../mail/render.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -13,7 +14,7 @@ import { mailer, senderOf } from '../mail/transport.ts';
 import { baseUrlOf } from '../tenant.ts';
 import { applyScope, orgToday, scopePredicate } from '../members/query.ts';
 import { fieldsFor } from '../members/custom.ts';
-import { requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
+import { can, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
 
 const tags = ['communication'];
 const idParam = z.object({ id: z.uuid() });
@@ -29,6 +30,7 @@ const excluded = z.object({ memberId: z.uuid(), name: z.string(), reason: z.stri
 const recipientsResult = z.object({ recipients: z.array(recipient), excluded: z.array(excluded) });
 
 const messageInput = z.object({
+  bodyHtml: formattedBody,
   subject: z.string().trim().min(1, 'Bitte einen Betreff angeben.').max(200),
   body: z.string().trim().min(1, 'Bitte einen Text schreiben.').max(50_000),
   category: z.enum(['notice', 'newsletter']).default('notice'),
@@ -36,6 +38,7 @@ const messageInput = z.object({
 });
 
 const messageDto = z.object({
+  bodyHtml: z.string().nullable(),
   id: z.uuid(),
   kind: z.enum(['free', 'invoices', 'donation_receipts', 'mandate_forms', 'mandate_notices', 'prenotifications', 'police_check_letters']),
   category: z.enum(['notice', 'newsletter']),
@@ -113,10 +116,10 @@ export async function resolveRecipients(db: Db, actor: Actor, f: z.infer<typeof 
 }
 
 
-export async function createMessage(tx: Db, actor: Actor, v: { kind: 'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications' | 'police_check_letters'; category: 'notice' | 'newsletter'; subject: string; body: string; filter: unknown }, recipients: { personId: string; memberId: string | null; email: string; invoiceId?: string; donationReceiptId?: string }[]) {
+export async function createMessage(tx: Db, actor: Actor, v: { kind: 'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications' | 'police_check_letters'; category: 'notice' | 'newsletter'; subject: string; body: string; bodyHtml?: string | null; filter: unknown }, recipients: { personId: string; memberId: string | null; email: string; invoiceId?: string; donationReceiptId?: string }[]) {
   const m = await tx
     .insertInto('message')
-    .values({ organization_id: actor.organizationId, kind: v.kind, category: v.category, subject: v.subject, body: v.body, recipient_filter: JSON.stringify(v.filter), created_by: actor.userId, created_by_label: actor.kind === 'token' ? `API: ${actor.name}` : actor.name })
+    .values({ organization_id: actor.organizationId, kind: v.kind, category: v.category, subject: v.subject, ...storedMail(v.body, v.bodyHtml), recipient_filter: JSON.stringify(v.filter), created_by: actor.userId, created_by_label: actor.kind === 'token' ? `API: ${actor.name}` : actor.name })
     .returning('id')
     .executeTakeFirstOrThrow();
   for (const r of recipients) {
@@ -137,16 +140,21 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
     return resolve(actor, req.body.filter, req.body.category);
   });
 
-  app.post('/messages/preview', { schema: { tags, summary: 'Betreff und Text für ein Mitglied einsetzen', body: z.object({ subject: z.string().max(200), body: z.string().max(50_000), memberId: z.uuid() }), response: { 200: z.object({ subject: z.string(), body: z.string() }) } } }, async (req) => {
+  app.post('/messages/preview', { schema: { tags, summary: 'Betreff und Text für ein Mitglied einsetzen', body: z.object({ subject: z.string().max(200), body: z.string().max(50_000), bodyHtml: z.string().max(100_000).nullish(), memberId: z.uuid().optional() }), response: { 200: z.object({ subject: z.string(), body: z.string(), html: z.string() }) } } }, async (req) => {
     const actor = requireActor(req);
-    requirePermission(actor, 'communication', 'write');
+    if (req.body.memberId || !can(actor, 'settings', 'write')) requirePermission(actor, 'communication', 'write');
+    const preview = (values: Parameters<typeof renderMail>[2]) => {
+      const { text, html } = renderMail(req.body.body, req.body.bodyHtml, values);
+      return { subject: fill(req.body.subject, values), body: text, html };
+    };
+    if (!req.body.memberId) return preview({ vorname: 'Mia', nachname: 'Muster', name: 'Mia Muster', verein: 'Beispielverein', mitgliedsnummer: '1001', betrag: '25,00 €', rechnungsnummer: 'R-1001', portal: 'https://example.org/portal', link: 'https://example.org/', code: '123456' });
     const today = await orgToday(db, actor.organizationId);
     const m = await db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').innerJoin('organization', 'organization.id', 'member.organization_id')
       .select(['person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.custom', 'member.membership_number', 'organization.name as org', 'organization.hostname as hostname'])
       .where('member.id', '=', req.body.memberId).where('member.organization_id', '=', actor.organizationId).where(applyScope(actor, today, 'read', 'communication')).executeTakeFirst();
     if (!m) throw notFound('Mitglied');
     const values = { vorname: m.first_name ?? m.company_name ?? '', nachname: m.last_name ?? '', name: m.kind === 'organisation' ? (m.company_name ?? '') : [m.first_name, m.last_name].filter(Boolean).join(' '), mitgliedsnummer: m.membership_number, verein: m.org, portal: `${baseUrlOf({ hostname: m.hostname })}/portal/anmelden`, rechnungsnummer: 'R-0000-00000', betrag: '0,00 €', ...customPlaceholders(await fieldsFor(db, actor), m.custom) };
-    return { subject: fill(req.body.subject, values), body: fill(req.body.body, values) };
+    return preview(values);
   });
 
 
@@ -173,6 +181,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
           template: z.enum(['invoice', 'dunning']).default('invoice'),
           subject: z.string().trim().min(1).max(200).optional(),
           body: z.string().trim().min(1).max(20_000).optional(),
+          bodyHtml: formattedBody,
           /** Without it, invoices that already went out by e-mail with this text (for dunning: at their current level) are left out. */
           resend: z.boolean().default(false),
         }),
@@ -237,7 +246,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
         }
         const ids: string[] = [];
         for (const b of batches) {
-          const id = await createMessage(tx, actor, { kind: 'invoices', category: 'notice', subject: req.body.subject ?? text.subject, body: req.body.body ?? text.body, filter: { template: req.body.template, invoiceIds: b.map((x) => x.invoiceId) } }, b);
+          const id = await createMessage(tx, actor, { kind: 'invoices', category: 'notice', subject: req.body.subject ?? text.subject, body: req.body.body ?? text.body, bodyHtml: req.body.bodyHtml ?? (req.body.body === undefined ? text.body_html : null), filter: { template: req.body.template, invoiceIds: b.map((x) => x.invoiceId) } }, b);
           ids.push(id);
         }
         return { ids, sent: send.length, alreadySent, toPrint };
@@ -248,12 +257,12 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   async function templateFor(organizationId: string, key: SystemTemplateKey) {
-    const t = await db.selectFrom('mail_template').select(['subject', 'body']).where('organization_id', '=', organizationId).where('key', '=', key).executeTakeFirst();
-    return t ?? SYSTEM_TEMPLATES[key];
+    const t = await db.selectFrom('mail_template').select(['subject', 'body', 'body_html']).where('organization_id', '=', organizationId).where('key', '=', key).executeTakeFirst();
+    return t ?? { ...SYSTEM_TEMPLATES[key], body_html: null };
   }
 
-  const templateDto = z.object({ id: z.string(), key: z.enum(TEMPLATE_KEYS).nullable(), name: z.string(), subject: z.string(), body: z.string(), category: z.enum(['notice', 'newsletter']), custom: z.boolean() });
-  const templateInput = z.object({ name: z.string().trim().min(1).max(100), subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(50_000), category: z.enum(['notice', 'newsletter']).default('notice') });
+  const templateDto = z.object({ bodyHtml: z.string().nullable(), id: z.string(), key: z.enum(TEMPLATE_KEYS).nullable(), name: z.string(), subject: z.string(), body: z.string(), category: z.enum(['notice', 'newsletter']), custom: z.boolean() });
+  const templateInput = z.object({ bodyHtml: formattedBody, name: z.string().trim().min(1).max(100), subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(50_000), category: z.enum(['notice', 'newsletter']).default('notice') });
   const templateId = z.object({ id: z.union([z.enum(TEMPLATE_KEYS), z.uuid()]) });
   const isKey = (id: string): id is SystemTemplateKey => id in SYSTEM_TEMPLATES;
 
@@ -263,21 +272,21 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
     const rows = await db.selectFrom('mail_template').selectAll().where('organization_id', '=', actor.organizationId).orderBy('name').execute();
     const system = (Object.keys(SYSTEM_TEMPLATES) as SystemTemplateKey[]).map((key) => {
       const own = rows.find((r) => r.key === key);
-      return { id: key, key, name: SYSTEM_TEMPLATES[key].name, subject: own?.subject ?? SYSTEM_TEMPLATES[key].subject, body: own?.body ?? SYSTEM_TEMPLATES[key].body, category: 'notice' as const, custom: !!own };
+      return { id: key, key, name: SYSTEM_TEMPLATES[key].name, subject: own?.subject ?? SYSTEM_TEMPLATES[key].subject, bodyHtml: own?.body_html ?? null, body: own?.body ?? SYSTEM_TEMPLATES[key].body, category: 'notice' as const, custom: !!own };
     });
-    return [...system, ...rows.filter((r) => !r.key).map((r) => ({ id: r.id, key: null, name: r.name, subject: r.subject, body: r.body, category: r.category, custom: true }))];
+    return [...system, ...rows.filter((r) => !r.key).map((r) => ({ id: r.id, key: null, name: r.name, subject: r.subject, bodyHtml: r.body_html, body: r.body, category: r.category, custom: true }))];
   });
 
   app.post('/mail-templates', { schema: { tags, summary: 'Eigene Vorlage anlegen', body: templateInput, response: { 201: templateDto } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'communication', 'write');
     const t = await db.transaction().execute(async (tx) => {
-      const t = await tx.insertInto('mail_template').values({ organization_id: actor.organizationId, ...req.body }).returningAll().executeTakeFirstOrThrow();
+      const t = await tx.insertInto('mail_template').values({ organization_id: actor.organizationId, name: req.body.name, subject: req.body.subject, category: req.body.category, ...storedMail(req.body.body, req.body.bodyHtml) }).returningAll().executeTakeFirstOrThrow();
       await audit(tx, actor.organizationId, actor, { action: 'mail_template.created', entityType: 'mail_template', entityId: t.id, diff: { name: [null, t.name] } });
       return t;
     });
     reply.status(201);
-    return { id: t.id, key: null, name: t.name, subject: t.subject, body: t.body, category: t.category, custom: true };
+    return { id: t.id, key: null, name: t.name, subject: t.subject, bodyHtml: t.body_html, body: t.body, category: t.category, custom: true };
   });
 
   /** System texts (id = 'invoice' | 'dunning' | 'invitation') belong to the club settings. */
@@ -286,7 +295,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
     requirePermission(actor, 'communication', 'write');
     const id = req.params.id;
     if (isKey(id)) requirePermission(actor, 'settings', 'write');
-    const v = { name: isKey(id) ? SYSTEM_TEMPLATES[id].name : req.body.name, subject: req.body.subject, body: req.body.body, category: isKey(id) ? ('notice' as const) : req.body.category, updated_at: new Date() };
+    const v = { name: isKey(id) ? SYSTEM_TEMPLATES[id].name : req.body.name, subject: req.body.subject, ...storedMail(req.body.body, req.body.bodyHtml), category: isKey(id) ? ('notice' as const) : req.body.category, updated_at: new Date() };
     const t = await db.transaction().execute(async (tx) => {
       const t = isKey(id)
         ? await tx.insertInto('mail_template').values({ organization_id: actor.organizationId, key: id, ...v }).onConflict((oc) => oc.columns(['organization_id', 'key']).doUpdateSet(v)).returningAll().executeTakeFirstOrThrow()
@@ -295,7 +304,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       await audit(tx, actor.organizationId, actor, { action: 'mail_template.updated', entityType: 'mail_template', entityId: t.id, diff: { name: [null, t.name] } });
       return t;
     });
-    return { id: isKey(id) ? id : t.id, key: isKey(id) ? id : null, name: t.name, subject: t.subject, body: t.body, category: t.category, custom: true };
+    return { id: isKey(id) ? id : t.id, key: isKey(id) ? id : null, name: t.name, subject: t.subject, bodyHtml: t.body_html, body: t.body, category: t.category, custom: true };
   });
 
   app.delete('/mail-templates/:id', { schema: { tags, summary: 'Vorlage löschen; bei System-Texten gilt danach wieder der Standardtext', params: templateId, response: { 204: z.null() } } }, async (req, reply) => {
@@ -352,7 +361,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       kind: m.kind,
       category: m.category,
       subject: m.subject,
-      body: m.body,
+      body: m.body, bodyHtml: m.body_html,
       status: m.status,
       createdBy: m.created_by_label,
       createdAt: m.created_at.toISOString(),

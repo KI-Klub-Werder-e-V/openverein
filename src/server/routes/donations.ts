@@ -233,7 +233,7 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
         if (reason) toPrint.push({ receiptId: r.id, number: r.number, name: nameOf(r), reason });
         else send.push({ personId: r.person_id, memberId: null, email: r.email!, donationReceiptId: r.id });
       }
-      const own = await tx.selectFrom('mail_template').select(['subject', 'body']).where('organization_id', '=', actor.organizationId).where('key', '=', 'donation_receipt').executeTakeFirst();
+      const own = await tx.selectFrom('mail_template').select(['subject', 'body', 'body_html']).where('organization_id', '=', actor.organizationId).where('key', '=', 'donation_receipt').executeTakeFirst();
       const text = own ?? SYSTEM_TEMPLATES.donation_receipt;
       // One delivery per person and message: several receipts for one person go out as separate messages.
       const batches: (typeof send)[] = [];
@@ -243,7 +243,7 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
         else batches.push([x]);
       }
       const messageIds: string[] = [];
-      for (const b of batches) messageIds.push(await createMessage(tx, actor, { kind: 'donation_receipts', category: 'notice', subject: text.subject, body: text.body, filter: { receiptIds: b.map((x) => x.donationReceiptId) } }, b));
+      for (const b of batches) messageIds.push(await createMessage(tx, actor, { kind: 'donation_receipts', category: 'notice', subject: text.subject, body: text.body, bodyHtml: own?.body_html, filter: { receiptIds: b.map((x) => x.donationReceiptId) } }, b));
       return { send, alreadySent, messageIds, toPrint };
     });
     reply.status(201);

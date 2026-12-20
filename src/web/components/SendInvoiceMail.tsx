@@ -1,6 +1,10 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../lib/api.ts';
+
+import type { MailTemplate } from '../pages/settings/MailSettings.tsx';
+import type { MailContent } from './MailEditor.tsx';
+const MailEditor = lazy(() => import('./MailEditor.tsx'));
 
 interface Result { messages: { id: string }[]; sent: number; alreadySent: number; toPrint: { invoiceId: string; number: string; name: string; reason: string }[] }
 
@@ -10,6 +14,17 @@ export function SendInvoiceMail({ invoiceIds, feeRunId, template = 'invoice', la
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<string>();
   const [confirming, setConfirming] = useState(false);
+  const [draft, setDraft] = useState<(MailContent & { subject: string }) | null>(null);
+  const [loadingDraft, setLoadingDraft] = useState(false);
+  async function editDraft() {
+    setLoadingDraft(true);
+    try {
+      const templates = await api<MailTemplate[]>('/mail-templates');
+      const initial = templates.find((t) => t.key === template);
+      if (initial) setDraft(initial);
+    } catch { setError('Die Vorlage konnte nicht geladen werden.'); }
+    finally { setLoadingDraft(false); }
+  }
   const [printing, setPrinting] = useState(false);
 
   // One PDF for all letters: the stored invoice PDFs, merged on the server.
@@ -36,7 +51,7 @@ export function SendInvoiceMail({ invoiceIds, feeRunId, template = 'invoice', la
     setBusy(true);
     setError(undefined);
     try {
-      setResult(await api<Result>('/invoices/send-mail', { method: 'POST', body: { invoiceIds, feeRunId, template } }));
+      setResult(await api<Result>('/invoices/send-mail', { method: 'POST', body: { invoiceIds, feeRunId, template, ...(draft && { subject: draft.subject, body: draft.body, bodyHtml: draft.bodyHtml }) } }));
     } catch (err) {
       setError(err instanceof ApiError ? [err.problem.title, err.problem.detail].filter(Boolean).join(' ') : 'Das hat nicht geklappt.');
     } finally {
@@ -68,11 +83,15 @@ export function SendInvoiceMail({ invoiceIds, feeRunId, template = 'invoice', la
   return (
     <>
       {confirming ? (
-        <span className="actions-inline">
+        <div className="actions-inline">
+          {draft ? <div className="field">
+            <label>Betreff<input className="input" value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} /></label>
+            <Suspense fallback={<p>Editor wird geladen …</p>}><MailEditor id={'mail-' + template} initial={draft} onChange={(content) => setDraft({ ...draft, ...content })} /></Suspense>
+          </div> : <button type="button" className="btn btn-ghost" disabled={loadingDraft} onClick={() => void editDraft()}>E-Mail anpassen</button>}
           <span>{feeRunId ? 'Alle Rechnungen dieses Laufs per E-Mail senden?' : 'Jetzt senden?'}</span>
-          <button className="btn btn-primary" aria-busy={busy} disabled={busy} onClick={() => void send()}>Ja, senden</button>
-          <button className="btn btn-ghost" onClick={() => setConfirming(false)}>Abbrechen</button>
-        </span>
+          <button className="btn btn-primary" aria-busy={busy} disabled={busy || loadingDraft || (!!draft && (!draft.body.trim() || !draft.subject.trim()))} onClick={() => void send()}>Ja, senden</button>
+          <button className="btn btn-ghost" onClick={() => { setConfirming(false); setDraft(null); }}>Abbrechen</button>
+        </div>
       ) : (
         <button className="btn" onClick={() => setConfirming(true)}>{label}</button>
       )}
