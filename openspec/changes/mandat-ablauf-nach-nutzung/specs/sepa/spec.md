@@ -26,3 +26,11 @@ Das System MUSS (SHALL) ein wiederkehrendes Mandat nach 36 Monaten ohne Lastschr
 #### Scenario: Nie genutztes Mandat
 - **WHEN** ein Mandat nie eingezogen wurde und 36 Monate nach der Unterschrift vergangen sind
 - **THEN** setzt der nächtliche Job es auf `expired`
+
+#### Scenario: Mehrere zurückholbare Mandate einer Person
+- **WHEN** die einmalige Rückholung mehrere abgelaufene Mandate derselben Person findet, die alle innerhalb von 36 Monaten benutzt wurden
+- **THEN** wird nur das zuletzt benutzte wieder `active`, die übrigen bleiben `expired`, und der Protokolleintrag hält fest, dass eine Auswahl nötig war
+
+#### Scenario: Person hat schon ein aktives Mandat
+- **WHEN** die Rückholung ein zurückholbares Mandat einer Person findet, die bereits ein aktives Mandat hat
+- **THEN** bleibt alles, wie es ist
