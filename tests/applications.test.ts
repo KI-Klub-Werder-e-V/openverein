@@ -36,6 +36,18 @@ async function submit(data: Record<string, unknown>, opts: { wait?: boolean; hon
 }
 
 describe('applications', () => {
+  it('shows only the current prices of the plans offered on the public form', async () => {
+    const ageBrackets = [{ upToAge: 13, amountCents: 0 }, { upToAge: 17, amountCents: 4500 }];
+    const current = { amountCents: 7500, intervalMonths: 12, admissionFeeCents: 1000, ageBrackets, validFrom: '2021-01-01' };
+    expect((await admin.post(`/fee-plans/${planId}/versions`, current)).status).toBe(201);
+    expect((await admin.post(`/fee-plans/${planId}/versions`, { ...current, amountCents: 9999, ageBrackets: [], validFrom: '2999-01-01' })).status).toBe(201);
+    expect((await admin.post('/fee-plans', { name: 'Nicht im Formular', version: current })).status).toBe(201);
+
+    const r = await ctx.app.inject({ url: '/api/v1/public/forms/mitmachen' });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json().feePlans).toEqual([{ id: planId, name: 'Jugend', amountCents: 7500, interval: 'jährlich', ageBrackets, admissionFeeCents: 1000 }]);
+  });
+
   it('limits one client to 5 submissions an hour, so it cannot use up the club-wide cap', async () => {
     for (let i = 0; i < 5; i++) expect((await submit({ ...person, ...withPlan() }, { wait: false, ip: '192.0.2.7' })).statusCode).toBe(201);
     const r = await submit({ ...person, ...withPlan() }, { wait: false, ip: '192.0.2.7' });
