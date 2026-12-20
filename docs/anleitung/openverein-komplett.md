@@ -1052,6 +1052,10 @@ Die Mitglieder bekommen keine E-Mail zur Umfrage. Schreib selbst eine (Abschnitt
 
 Ansichten: „Offen“, „Meine“, „Erledigt“. Deine Aufgaben stehen auch auf der Übersicht. Zuständig sein können nur Personen mit Zugang zur Verwaltung, nicht Mitglieder im Portal.
 
+**Aufgabe an eine Gruppe, zum Beispiel den Vorstand:** Bei „Zuständig“ stehen unter „Gruppen“ auch Deine Vereinsgruppen. Zuständig sind dann alle, die zur Gruppe gehören und einen Zugang zur Verwaltung haben. Die Verbindung läuft über die E-Mail-Adresse: Die Adresse des Zugangs muss dieselbe sein wie die im Mitgliedsdatensatz. Hinter dem Gruppennamen steht, wie viele Zugänge das sind. Eine Gruppe ohne Zugang kannst Du nicht wählen.
+
+Alle Zuständigen sehen die Aufgabe unter „Meine“, bekommen eine E-Mail (außer Du selbst) und dürfen sie ändern und abhaken. Abgehakt gilt sie für die ganze Gruppe. Wer später in die Gruppe kommt, sieht sie ab dann; wer die Gruppe verlässt, nicht mehr. Teilen sich zwei Personen eine E-Mail-Adresse, zählen beide.
+
 Aufgaben umbenennen oder neu zuweisen kann die Oberfläche noch nicht. Löschen und neu anlegen.
 
 ### 7.3 Versammlungen und Protokoll
@@ -4112,8 +4116,9 @@ Dieses Kapitel listet alle 403 Operationen, die ein KI-Assistent über den MCP-S
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
 | `getTasks` | `GET /tasks` | Aufgaben: offen (Standard), meine oder erledigt |  |  |
-| `postTasks` | `POST /tasks` | Aufgabe anlegen (die zugewiesene Person bekommt eine E-Mail) | ja | `body` |
+| `postTasks` | `POST /tasks` | Aufgabe anlegen (die zugewiesene Person oder jeder Zugang der Gruppe bekommt eine E-Mail) | ja | `body` |
 | `getTasksAssignees` | `GET /tasks/assignees` | Wem eine Aufgabe gegeben werden kann (aktive Zugänge) |  |  |
+| `getTasksGroups` | `GET /tasks/groups` | Gruppen, an die eine Aufgabe gehen kann, mit der Zahl der zuständigen Zugänge (Zugang und Mitglied sind über die E-Mail-Adresse verbunden) |  |  |
 | `patchTasksId` | `PATCH /tasks/{id}` | Aufgabe ändern, zuweisen oder erledigen | ja | `id`, `body` |
 | `deleteTasksId` | `DELETE /tasks/{id}` | Aufgabe löschen (Person, die sie angelegt hat, oder Verwaltung) | ja | `id` |
 

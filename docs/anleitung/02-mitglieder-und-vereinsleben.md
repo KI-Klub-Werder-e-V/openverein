@@ -401,6 +401,10 @@ Die Mitglieder bekommen keine E-Mail zur Umfrage. Schreib selbst eine (Abschnitt
 
 Ansichten: „Offen“, „Meine“, „Erledigt“. Deine Aufgaben stehen auch auf der Übersicht. Zuständig sein können nur Personen mit Zugang zur Verwaltung, nicht Mitglieder im Portal.
 
+**Aufgabe an eine Gruppe, zum Beispiel den Vorstand:** Bei „Zuständig“ stehen unter „Gruppen“ auch Deine Vereinsgruppen. Zuständig sind dann alle, die zur Gruppe gehören und einen Zugang zur Verwaltung haben. Die Verbindung läuft über die E-Mail-Adresse: Die Adresse des Zugangs muss dieselbe sein wie die im Mitgliedsdatensatz. Hinter dem Gruppennamen steht, wie viele Zugänge das sind. Eine Gruppe ohne Zugang kannst Du nicht wählen.
+
+Alle Zuständigen sehen die Aufgabe unter „Meine“, bekommen eine E-Mail (außer Du selbst) und dürfen sie ändern und abhaken. Abgehakt gilt sie für die ganze Gruppe. Wer später in die Gruppe kommt, sieht sie ab dann; wer die Gruppe verlässt, nicht mehr. Teilen sich zwei Personen eine E-Mail-Adresse, zählen beide.
+
 Aufgaben umbenennen oder neu zuweisen kann die Oberfläche noch nicht. Löschen und neu anlegen.
 
 ### 7.3 Versammlungen und Protokoll

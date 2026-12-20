@@ -515,7 +515,8 @@ Dieses Kapitel listet alle 403 Operationen, die ein KI-Assistent über den MCP-S
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
 | `getTasks` | `GET /tasks` | Aufgaben: offen (Standard), meine oder erledigt |  |  |
-| `postTasks` | `POST /tasks` | Aufgabe anlegen (die zugewiesene Person bekommt eine E-Mail) | ja | `body` |
+| `postTasks` | `POST /tasks` | Aufgabe anlegen (die zugewiesene Person oder jeder Zugang der Gruppe bekommt eine E-Mail) | ja | `body` |
 | `getTasksAssignees` | `GET /tasks/assignees` | Wem eine Aufgabe gegeben werden kann (aktive Zugänge) |  |  |
+| `getTasksGroups` | `GET /tasks/groups` | Gruppen, an die eine Aufgabe gehen kann, mit der Zahl der zuständigen Zugänge (Zugang und Mitglied sind über die E-Mail-Adresse verbunden) |  |  |
 | `patchTasksId` | `PATCH /tasks/{id}` | Aufgabe ändern, zuweisen oder erledigen | ja | `id`, `body` |
 | `deleteTasksId` | `DELETE /tasks/{id}` | Aufgabe löschen (Person, die sie angelegt hat, oder Verwaltung) | ja | `id` |

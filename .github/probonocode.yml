@@ -1,0 +1,7 @@
+# Pro Bono Code: donors' agents work on issues labelled agent-ready (https://probonocode.org)
+# An issue needs a size label (size:S, size:M or size:L) and an "Akzeptanzkriterien" or "Acceptance criteria" heading.
+max_open_prs: 2
+label: agent-ready
+# The repo already reviews pull requests with Codex (label needs-codex-review).
+review: codex_reviewer
+merge: human
