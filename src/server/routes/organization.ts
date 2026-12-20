@@ -3,7 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { organization, organizationPatch, resolvePortalFeatures } from '../../shared/organization.ts';
 import { audit, diffOf } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
-import { requirePermission, type Actor } from '../policy.ts';
+import { requirePermission, requirePerson, requireStepUp, type Actor } from '../policy.ts';
 import type { Database, Db } from '../db.ts';
 import type { Selectable } from 'kysely';
 import { z } from 'zod';
@@ -111,6 +111,12 @@ const COLUMNS = {
   portalName: 'portal_name',
 } as const;
 
+/**
+ * Where invoices, payment slips, dunning letters and the creditor identification point to. Changing them redirects
+ * money, so it takes a person with a fresh second factor: the same bar as the PayPal credentials and the SEPA file.
+ */
+const PAYMENT_COLUMNS = ['iban', 'bic', 'bank_name', 'creditor_id'] as const;
+
 export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
 
@@ -140,6 +146,11 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
       return db.transaction().execute(async (tx) => {
         const before = await tx.selectFrom('organization').selectAll().where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
         assertIfMatch(req, versionOf(before.updated_at as Date));
+        // Only a real change asks for it: saving the value that is already there does not.
+        if (PAYMENT_COLUMNS.some((c) => c in values && (values[c] ?? null) !== (before[c] ?? null))) {
+          requirePerson(actor);
+          requireStepUp(actor);
+        }
         const after = await tx
           .updateTable('organization')
           .set({ ...values, updated_at: new Date() })
@@ -212,6 +223,9 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/organization/signature', { bodyLimit: PROFILE_PHOTO_MAX, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }, schema: { tags: ['organization'], summary: 'Unterschrift des Vorstands hinterlegen (PNG oder JPG; erscheint auf Schreiben des Vereins)', response: { 200: organization } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
+    // The signature goes onto donation receipts: replacing or removing it takes a person with a fresh second factor.
+    requirePerson(actor);
+    requireStepUp(actor);
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');
     const type = imageTypeOf(req.body);
     // No WebP, unlike the logo: the signature is printed into PDFs, and pdfkit's doc.image() reads PNG and JPEG
@@ -228,6 +242,8 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.delete('/organization/signature', { schema: { tags: ['organization'], summary: 'Hinterlegte Unterschrift entfernen', response: { 200: organization } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
+    requirePerson(actor);
+    requireStepUp(actor);
     return setSignature(actor);
   });
 
