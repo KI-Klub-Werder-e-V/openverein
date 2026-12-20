@@ -59,6 +59,8 @@ export const organization = z.object({
   /** the current logo; a new logo gets a new address */
   logoUrl: z.string().nullable(),
   hasSignature: z.boolean(),
+  /** who the stored signature belongs to; the name printed beside it. null = not named yet, then nothing is printed */
+  signatureSigner: z.string().nullable(),
 });
 export type Organization = z.infer<typeof organization>;
 

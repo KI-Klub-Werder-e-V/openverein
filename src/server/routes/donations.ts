@@ -191,7 +191,9 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!inKind && items.some((i) => i.kind === 'in_kind')) throw invalid('donationIds', 'Sachspenden bekommen jede eine eigene Bestätigung.');
     const number = await nextNumber(tx, actor.organizationId, 'donation_receipt', 'ZB-{YYYY}-{seq:4}', today);
     const total = items.reduce((s, i) => s + Number(i.amount_cents), 0);
-    const sig = org.receipt_machine_notified_on && org.signature_file_id
+    // The reproduced signature needs the notice, the image and the name of whose it is: without the name it would
+    // sit beside a typed one that may belong to somebody else.
+    const sig = org.receipt_machine_notified_on && org.signature_file_id && org.signature_signer
       ? await tx.selectFrom('file').select('sha256').where('id', '=', org.signature_file_id).where('organization_id', '=', actor.organizationId).executeTakeFirst()
       : undefined;
     const machine = sig ? { signature: await getBlob(sig.sha256) } : undefined;
@@ -202,7 +204,7 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
       items: items.map((i) => ({ date: i.donated_on, amountCents: Number(i.amount_cents), waiver: i.waiver })),
       org: { name: org.name, street: org.street, postalCode: org.postal_code, city: org.city },
       exemption: { kind: org.exemption_kind, office: org.exemption_office, taxNumber: org.exemption_tax_number, date: org.exemption_date, period: org.exemption_period, purposes: org.exemption_purposes },
-      signer: org.receipt_signer,
+      signer: machine && !inKind && !items.some((i) => i.waiver) ? org.signature_signer : org.receipt_signer,
       // R 10b.1 Abs. 4 EStR allows the reproduced signature only once the tax office knows about the procedure,
       // and only for money: Satz 3 keeps gifts in kind and waived expenses out, so those stay to be signed by hand.
       ...(machine && !inKind && !items.some((i) => i.waiver) && { machine }),

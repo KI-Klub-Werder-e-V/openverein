@@ -108,7 +108,7 @@ describe('privacy', () => {
     const acc = (n: string) => accounts.find((a) => a.number === n)!.id;
     const d = await admin.post('/donations', { donor: { lastName: 'Spender', firstName: 'Sina', street: 'Weg 2', postalCode: '12345', city: 'Musterstadt' }, date: '2026-03-05', amountCents: 25000, moneyAccountId: acc('1100'), incomeAccountId: acc('4100'), note: 'per Brief zugesagt' });
     expect(d.status, JSON.stringify(d.body)).toBe(201);
-    await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${new Date().getFullYear() - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin' });
+    await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${new Date().getFullYear() - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null });
     const receipt = await admin.post('/donation-receipts', { personId: d.body.personId, donationIds: [d.body.id] });
     expect(receipt.status, JSON.stringify(receipt.body)).toBe(201);
 

@@ -1,6 +1,6 @@
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 396 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 400 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -21,6 +21,9 @@ Dieses Kapitel listet alle 396 Operationen, die ein KI-Assistent über den MCP-S
 | `getExportsFullId` | `GET /exports/full/{id}` | Gesamtexport herunterladen, nur über einen frischen Download-Link (jeder Abruf wird protokolliert) |  | `exp`, `sig`, `id` |
 | `getJobs` | `GET /jobs` | Eigene Hintergrundaufgaben: laufende und die der letzten 24 Stunden |  |  |
 | `getJobsId` | `GET /jobs/{id}` | Eine Hintergrundaufgabe |  | `id` |
+| `getReportsDashboardMembership` | `GET /reports/dashboard/membership` | Übersicht: Mitgliederentwicklung, Alters- und Abteilungsstruktur (im Sicht-Scope) |  |  |
+| `getReportsDashboardFinance` | `GET /reports/dashboard/finance` | Übersicht: Beitrags-Soll, Beitragspflicht, Außenstände, Zahlart, Spenden, EÜR-Kurzblick (nur mit Beitragsrecht) |  |  |
+| `getReportsDashboardTodos` | `GET /reports/dashboard/todos` | Übersicht: Aufgaben-Kacheln (offene Anträge, säumige Beiträge, fehlende Mandate, ohne E-Mail) |  |  |
 | `getWebhooks` | `GET /webhooks` | Webhooks mit Zustellstatistik |  |  |
 | `postWebhooks` | `POST /webhooks` | Webhook anlegen; das Signatur-Geheimnis wird nur jetzt angezeigt. Nutzlast: id, event, entityType, entityId, occurredAt (Details über die API); Kopfzeilen X-OpenVerein-Signature (sha256=HMAC des Zeitstempels, Punkt und Body), X-OpenVerein-Timestamp | ja | `body` |
 | `patchWebhooksId` | `PATCH /webhooks/{id}` | Webhook ein- oder ausschalten, Themen ändern | ja | `id`, `body` |
@@ -45,6 +48,7 @@ Dieses Kapitel listet alle 396 Operationen, die ein KI-Assistent über den MCP-S
 | `postOrganizationSignature` | `POST /organization/signature` | Unterschrift des Vorstands hinterlegen (PNG oder JPG; erscheint auf Schreiben des Vereins) | ja |  |
 | `deleteOrganizationSignature` | `DELETE /organization/signature` | Hinterlegte Unterschrift entfernen | ja |  |
 | `getOrganizationSignature` | `GET /organization/signature` | Die hinterlegte Unterschrift als Bild (nur für Angemeldete mit settings:read) |  |  |
+| `putOrganizationSignatureSigner` | `PUT /organization/signature/signer` | Name der Person, der die hinterlegte Unterschrift gehört; er steht auf Bestätigungen neben ihr | ja | `body` |
 | `putProfileTypes` | `PUT /profile-types` | Profilarten festlegen; eine entfernte Art nimmt ihre Profile aus der Öffentlichkeit | ja | `body` |
 
 ## 9.4 Öffentlich (`public`)

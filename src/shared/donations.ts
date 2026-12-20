@@ -9,12 +9,13 @@ export const donationSettings = z.object({
   date: z.iso.date().nullable(),
   period: text(40).nullable(),
   purposes: text(500).nullable(),
+  /** printed beside a handwritten signature; a reproduced one carries the name stored with it */
   signer: text(120).nullable(),
   /**
    * The day the club told its tax office it runs a computer-aided procedure (R 10b.1 Abs. 4 EStR).
    * Only with that notice may a receipt carry a reproduced signature instead of a handwritten one.
    */
-  machineNotifiedOn: z.iso.date().nullable().default(null),
+  machineNotifiedOn: z.iso.date().nullable(),
 });
 export type DonationSettings = z.infer<typeof donationSettings>;
 

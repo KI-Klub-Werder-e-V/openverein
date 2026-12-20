@@ -376,10 +376,10 @@ export function DonationSettingsPage({ me }: { me: Me }) {
             {k === 'freistellung' && <Field label="Veranlagungszeitraum" name="period" defaultValue={s.period ?? ''} hint="z. B. 2021–2023" />}
           </div>
           <div className="field"><label htmlFor="purposes">Begünstigte Zwecke (wie im Bescheid)</label><textarea id="purposes" name="purposes" className="textarea" defaultValue={s.purposes ?? ''} placeholder="des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)" /></div>
-          <Field label="Unterschrift: Name und Funktion" name="signer" defaultValue={s.signer ?? ''} hint="Wird gedruckt; unterschrieben wird von Hand, oder maschinell nach Anzeige beim Finanzamt." />
+          <Field label="Unterschrift: Name und Funktion" name="signer" defaultValue={s.signer ?? ''} hint="Wird gedruckt, wenn Du von Hand unterschreibst. Mit aufgedruckter Unterschrift steht der Name, der bei der Unterschrift hinterlegt ist." />
           <Field label="Maschinelles Verfahren angezeigt am" name="machineNotifiedOn" type="date" defaultValue={s.machineNotifiedOn ?? ''} hint="Nur ausfüllen, wenn Du dem Finanzamt die Nutzung eines maschinellen Verfahrens angezeigt hast (R 10b.1 Abs. 4 EStR). Dann druckt OpenVerein die unter Einstellungen → Verein hinterlegte Unterschrift auf Geldzuwendungen und setzt den vorgeschriebenen Hinweis darunter. Hinterlegt sein muss die Unterschrift der Person, die oben als Unterzeichner steht. Sachzuwendungen und Aufwandsspenden bleiben davon ausgenommen und werden weiter von Hand unterschrieben." />
-          {s.machineNotifiedOn && !org?.hasSignature && (
-            <p className="field-error" role="alert">Es ist noch keine Unterschrift hinterlegt. Bis dahin bleibt die Zeile leer. <Link to="/einstellungen">Zu den Vereinseinstellungen</Link></p>
+          {s.machineNotifiedOn && (!org?.hasSignature || !org.signatureSigner) && (
+            <p className="field-error" role="alert">{org?.hasSignature ? 'Zur Unterschrift fehlt der Name der Person, die unterschrieben hat.' : 'Es ist noch keine Unterschrift hinterlegt.'} Bis dahin bleibt die Zeile leer. <Link to="/einstellungen">Zu den Vereinseinstellungen</Link></p>
           )}
           {me.permissions.donations === 'write' && <div className="actions-row"><button className="btn btn-primary">Speichern</button></div>}
         </form>

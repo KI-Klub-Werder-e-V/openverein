@@ -86,6 +86,7 @@ export interface OrganizationTable {
   police_check_letter_signature: Generated<boolean>;
   signature_file_id: string | null;
   receipt_machine_notified_on: string | null;
+  signature_signer: string | null;
   hostname: string | null;
   oidc_enabled: Generated<boolean>;
   oidc_issuer: string | null;
