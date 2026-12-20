@@ -142,7 +142,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post('/messages/preview', { schema: { tags, summary: 'Betreff und Text für ein Mitglied einsetzen', body: z.object({ subject: z.string().max(200), body: z.string().max(50_000), bodyHtml: z.string().max(100_000).nullish(), memberId: z.uuid().optional() }), response: { 200: z.object({ subject: z.string(), body: z.string(), html: z.string() }) } } }, async (req) => {
     const actor = requireActor(req);
-    if (!can(actor, 'communication', 'write')) requirePermission(actor, 'settings', 'write');
+    if (req.body.memberId || !can(actor, 'settings', 'write')) requirePermission(actor, 'communication', 'write');
     const preview = (values: Parameters<typeof renderMail>[2]) => {
       const { text, html } = renderMail(req.body.body, req.body.bodyHtml, values);
       return { subject: fill(req.body.subject, values), body: text, html };
@@ -154,7 +154,6 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       .where('member.id', '=', req.body.memberId).where('member.organization_id', '=', actor.organizationId).where(applyScope(actor, today, 'read', 'communication')).executeTakeFirst();
     if (!m) throw notFound('Mitglied');
     const values = { vorname: m.first_name ?? m.company_name ?? '', nachname: m.last_name ?? '', name: m.kind === 'organisation' ? (m.company_name ?? '') : [m.first_name, m.last_name].filter(Boolean).join(' '), mitgliedsnummer: m.membership_number, verein: m.org, portal: `${baseUrlOf({ hostname: m.hostname })}/portal/anmelden`, rechnungsnummer: 'R-0000-00000', betrag: '0,00 €', ...customPlaceholders(await fieldsFor(db, actor), m.custom) };
-    requirePermission(actor, 'communication', 'read');
     return preview(values);
   });
 

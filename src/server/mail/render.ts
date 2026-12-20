@@ -8,12 +8,16 @@ function safeHref(value: string) {
   return URL.canParse(value);
 }
 
+const linkField = (value: string) => value.match(/^\{\{\s*(link|portal)\s*\}\}$/)?.[1] as 'link' | 'portal' | undefined;
+
+const anchor = (href?: string) => ({ tagName: 'a', attribs: href ? { href } : {} as Record<string, string> });
+
 const options: sanitizeHtml.IOptions = {
   allowedTags: ['p', 'br', 'strong', 'em', 'u', 'h2', 'h3', 'ul', 'ol', 'li', 'a', 'hr'],
   allowedAttributes: { a: ['href'] },
   allowedSchemes: ['https', 'http', 'mailto'],
   allowProtocolRelative: false,
-  transformTags: { a: (_, attrs) => ({ tagName: 'a', attribs: attrs.href && safeHref(attrs.href) ? { href: attrs.href } : {} as Record<string, string> }) },
+  transformTags: { a: (_, { href }) => anchor(href && (safeHref(href) || linkField(href)) ? href : undefined) },
   nestingLimit: 40,
 };
 
@@ -32,15 +36,27 @@ export function renderMail(body: string, formatted: string | null | undefined, v
     const text = fill(body, values);
     return { text, html: textToHtml(text) };
   }
-  // sanitize-html passes already escaped text to textFilter. Substitute only in text nodes.
+  // Work on canonical markup so text split across removed editor spans is joined before substitution.
+  const source = sanitizeHtml(formatted, options);
   const escaped = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)]));
-  const html = sanitizeHtml(formatted, { ...options, textFilter: (text, tag) => {
-    const match = text.trim().match(/^\{\{\s*(link|portal)\s*\}\}$/);
-    const url = match ? values[match[1] as 'link' | 'portal'] : undefined;
-    const label = fill(text, escaped);
-    return (tag === 'p' || tag === 'li') && url && safeHref(url) ? '<a href="' + escaped[match![1]!] + '">' + label + '</a>' : label;
-  } });
+  let insideAnchor = false;
+  const html = sanitizeHtml(source, {
+    ...options,
+    onOpenTag: (tag) => { if (tag === 'a') insideAnchor = true; },
+    onCloseTag: (tag) => { if (tag === 'a') insideAnchor = false; },
+    transformTags: { a: (_, { href }) => {
+      const field = href && linkField(href);
+      const target = field ? values[field] : href;
+      return anchor(target && safeHref(target) ? target : undefined);
+    } },
+    // textFilter receives escaped text and emits HTML. Resolve each placeholder once.
+    textFilter: (text) => text.replace(/\{\{\s*([a-z_]+(?:\.[a-z0-9_]+)?)\s*\}\}/g, (token, key: string) => {
+      const label = fill(token, escaped);
+      const url = key === 'link' || key === 'portal' ? values[key] : undefined;
+      return !insideAnchor && url && safeHref(url) ? `<a href="${label}">${label}</a>` : label;
+    }),
+  });
   return { text: plain(html), html };
 }
 

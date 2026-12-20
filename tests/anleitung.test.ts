@@ -45,7 +45,7 @@ describe('Links', () => {
 
 describe('Kapitel', () => {
   it('übersetzt alle sechs mit Abschnitten und Tabellen', () => {
-    expect(all.map((c) => c.number)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(all.map((c) => c.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     for (const c of all) {
       expect(c.title.length, `Kapitel ${c.number}`).toBeGreaterThan(5);
       expect(c.sections.length, `Kapitel ${c.number}`).toBeGreaterThan(3);

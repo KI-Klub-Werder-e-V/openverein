@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, useSearchParams } from 'react-router';
@@ -106,10 +107,16 @@ export function Donations({ me }: { me: Me }) {
         {list.data?.length === 0 ? (
           <p className="empty">Keine Spenden in {year}.</p>
         ) : (
-          <table className="table" aria-label="Spenden">
-            <thead><tr><th scope="col">Datum</th><th scope="col">Spender:in</th><th scope="col" className="num">Betrag</th><th scope="col" className="hide-sm">Buchung</th><th scope="col">Bestätigung</th></tr></thead>
+          <SortTable className="table" aria-label="Spenden">
+            <thead><tr><SortHead column="date">Datum</SortHead><SortHead column="donorName">Spender:in</SortHead><SortHead column="amountCents" className="num">Betrag</SortHead><SortHead column="journalNumber" className="hide-sm">Buchung</SortHead><SortHead column="receipt">Bestätigung</SortHead></tr></thead>
             <tbody>
-              {list.data?.map((d) => (
+              <SortedRows rows={list.data} by={{
+                date: d => d.date,
+                donorName: d => d.donorName,
+                amountCents: d => d.amountCents,
+                journalNumber: d => d.journalNumber,
+                receipt: d => d.receipt?.number,
+              }}>{(d) => (
                 <tr key={d.id}>
                   <td className="num">{formatDate(d.date)}</td>
                   <td><span className="name">{d.donorName}</span>{d.waiver && <span className="meta"> · Aufwandsspende</span>}{d.inKind && <span className="meta"> · Sachspende</span>}</td>
@@ -117,9 +124,9 @@ export function Donations({ me }: { me: Me }) {
                   <td className="hide-sm num">{d.journalNumber ? `Nr. ${d.journalNumber}` : '–'}</td>
                   <td>{d.receipt ? <a href={`/api/v1/donation-receipts/${d.receipt.id}/pdf`} target="_blank" rel="noreferrer">{d.receipt.number}</a> : canWrite ? <span style={{ display: 'inline-flex', gap: 'var(--s-1)' }}><button className="btn btn-ghost" aria-label={`Spende von ${d.donorName} vom ${formatDate(d.date)} bestätigen`} onClick={() => void single(d)}>Bestätigen</button><button className="btn btn-ghost" aria-label={`Spende von ${d.donorName} vom ${formatDate(d.date)} ungültig machen`} onClick={() => setVoiding(d)}>Ungültig …</button></span> : <span className="muted">offen</span>}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {creating && <CreateDonation onClose={() => setCreating(false)} />}
@@ -285,10 +292,16 @@ export function DonationReceipts({ me }: { me: Me }) {
         {list.data?.length === 0 ? (
           <p className="empty">Noch keine Bestätigungen.</p>
         ) : (
-          <table className="table" aria-label="Zuwendungsbestätigungen">
-            <thead><tr><th scope="col">Nummer</th><th scope="col">Spender:in</th><th scope="col" className="hide-sm">Art</th><th scope="col" className="hide-sm">Ausgestellt</th><th scope="col" className="num">Betrag</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+          <SortTable className="table" aria-label="Zuwendungsbestätigungen">
+            <thead><tr><SortHead column="number">Nummer</SortHead><SortHead column="donorName">Spender:in</SortHead><SortHead column="kind" className="hide-sm">Art</SortHead><SortHead column="issuedOn" className="hide-sm">Ausgestellt</SortHead><SortHead column="totalCents" className="num">Betrag</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
-              {list.data?.map((r) => (
+              <SortedRows rows={list.data} by={{
+                number: r => r.number,
+                donorName: r => r.donorName,
+                kind: r => r.kind === 'collective' ? 'Sammelbestätigung' : 'Einzelbestätigung',
+                issuedOn: r => r.issuedOn,
+                totalCents: r => r.totalCents,
+              }}>{(r) => (
                 <tr key={r.id}>
                   <td><a href={`/api/v1/donation-receipts/${r.id}/pdf`} target="_blank" rel="noreferrer">{r.number}</a>{r.status === 'cancelled' && <span className="pill" style={{ marginLeft: 8 }}>storniert</span>}</td>
                   <td>{r.donorName}{r.cancelReason && <div className="meta">{r.cancelReason}</div>}</td>
@@ -297,9 +310,9 @@ export function DonationReceipts({ me }: { me: Me }) {
                   <td className="num">{euro(r.totalCents)}</td>
                   <td>{me.permissions.donations === 'write' && r.status === 'issued' && <button className="btn btn-ghost" onClick={() => setCancelling(r)}>Stornieren …</button>}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {cancelling && (

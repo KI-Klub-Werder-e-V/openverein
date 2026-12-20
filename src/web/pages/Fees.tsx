@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, useNavigate, useParams } from 'react-router';
@@ -153,19 +154,24 @@ export function FeePlans({ me }: { me: Me }) {
             <p>Lege an, was in Deiner Beitragsordnung steht, zum Beispiel „Erwachsene, 120 € jährlich“. Preiserhöhungen bekommen später einfach einen neuen Preis ab einem Datum.</p>
           </div>
         ) : (
-          <table className="table" aria-label="Beitragsarten">
-            <thead><tr><th scope="col">Beitrag</th><th scope="col" className="num">Betrag</th><th scope="col">Zeitraum</th><th scope="col" className="num hide-sm">Mitglieder</th></tr></thead>
+          <SortTable className="table" aria-label="Beitragsarten">
+            <thead><tr><SortHead column="name">Beitrag</SortHead><SortHead column="amount" className="num">Betrag</SortHead><SortHead column="interval">Zeitraum</SortHead><SortHead column="assignedMembers" className="num hide-sm">Mitglieder</SortHead></tr></thead>
             <tbody>
-              {plans.data?.map((p) => (
+              <SortedRows rows={plans.data} by={{
+                name: p => p.name,
+                amount: p => p.current?.amountCents,
+                interval: p => p.current ? INTERVAL_LABEL(p.current.intervalMonths) : null,
+                assignedMembers: p => p.assignedMembers,
+              }}>{(p) => (
                 <tr key={p.id} data-href tabIndex={0} onClick={() => navigate(`/beitraege/${p.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/beitraege/${p.id}`)}>
                   <td><span className="name">{p.name}</span>{p.status === 'retired' && <span className="pill" style={{ marginLeft: 8 }}>stillgelegt</span>}</td>
                   <td className="num">{p.current ? euro(p.current.amountCents) : '—'}</td>
                   <td>{p.current ? INTERVAL_LABEL(p.current.intervalMonths) : '—'}</td>
                   <td className="num hide-sm">{p.assignedMembers}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       <PlanSheet me={me} plan={plans.data?.find((p) => p.id === id) ?? null} canWrite={canWrite} onClose={() => navigate('/beitraege')} />

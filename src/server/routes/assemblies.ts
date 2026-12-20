@@ -25,18 +25,23 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
     return a;
   }
 
+  /** Members who may take part on the day. Read from the live data only until the assembly is closed; then the number taken at closing stands. */
+  async function eligibleCount(tx: Db, a: { organization_id: string; held_on: string; group_id: string | null }): Promise<number> {
+    let eq = tx.selectFrom('member').select(sql<number>`count(*)::int`.as('n')).where('organization_id', '=', a.organization_id).where('join_date', '<=', a.held_on).where((eb) => eb.or([eb('exit_date', 'is', null), eb('exit_date', '>=', a.held_on)]));
+    if (a.group_id) eq = eq.where(sql<boolean>`exists (select 1 from group_membership gm where gm.member_id = member.id and gm.group_id = ${a.group_id} and gm.valid_from <= ${a.held_on}::date and (gm.valid_to is null or gm.valid_to >= ${a.held_on}::date))`);
+    return (await eq.executeTakeFirstOrThrow()).n;
+  }
+
   async function detail(organizationId: string, id: string): Promise<z.infer<typeof assembly>> {
     const a = await load(organizationId, id);
     const items = await db.selectFrom('assembly_item').selectAll().where('assembly_id', '=', id).orderBy('position').execute();
     const attendees = (await db.selectFrom('assembly_attendance').select('member_id').where('assembly_id', '=', id).execute()).map((r) => r.member_id);
-    let eq = db.selectFrom('member').select(sql<number>`count(*)::int`.as('n')).where('organization_id', '=', organizationId).where('join_date', '<=', a.held_on).where((eb) => eb.or([eb('exit_date', 'is', null), eb('exit_date', '>=', a.held_on)]));
-    if (a.group_id) eq = eq.where(sql<boolean>`exists (select 1 from group_membership gm where gm.member_id = member.id and gm.group_id = ${a.group_id} and gm.valid_from <= ${a.held_on}::date and (gm.valid_to is null or gm.valid_to >= ${a.held_on}::date))`);
-    const eligible = await eq.executeTakeFirstOrThrow();
+    const eligible = a.eligible_count ?? await eligibleCount(db, a);
     return {
       id: a.id, kind: a.kind, groupId: a.group_id, title: a.title, heldOn: a.held_on, startsAt: a.starts_at, place: a.place, noticeDays: a.notice_days, inviteBy: addDays(a.held_on, -a.notice_days),
       chair: a.chair, minutesBy: a.minutes_by, invitedAt: a.invited_at?.toISOString() ?? null, messageId: a.message_id, closedAt: a.closed_at?.toISOString() ?? null,
       items: items.map((i) => ({ id: i.id, position: i.position, title: i.title, description: i.description, isVote: i.is_vote, votesYes: i.votes_yes, votesNo: i.votes_no, votesAbstain: i.votes_abstain, outcome: i.outcome })),
-      attendees, eligible: eligible.n,
+      attendees, eligible,
     };
   }
 
@@ -212,7 +217,8 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
     const a = await load(actor.organizationId, req.params.id);
     if (a.closed_at) throw new Problem(409, 'closed', 'Die Versammlung ist schon abgeschlossen.');
     await db.transaction().execute(async (tx) => {
-      await tx.updateTable('assembly').set({ chair: req.body.chair, minutes_by: req.body.minutesBy, closed_at: new Date() }).where('id', '=', a.id).execute();
+      const frozen = await eligibleCount(tx, a);
+      await tx.updateTable('assembly').set({ chair: req.body.chair, minutes_by: req.body.minutesBy, closed_at: new Date(), eligible_count: frozen }).where('id', '=', a.id).execute();
       await audit(tx, actor.organizationId, actor, { action: 'assembly.closed', entityType: 'assembly', entityId: a.id });
     });
     return detail(actor.organizationId, a.id);

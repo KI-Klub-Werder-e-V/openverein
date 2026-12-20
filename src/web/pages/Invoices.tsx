@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows, useTableSort } from '../components/SortTable.tsx';
 import { Fragment, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -62,9 +63,10 @@ export function Invoices({ me }: { me: Me }) {
   const [q, setQ] = useState(params.get('q') ?? '');
   const [creating, setCreating] = useState(false);
   const query = `status=${run ? 'all' : view}${run ? `&feeRunId=${run}` : ''}${params.get('q') ? `&q=${encodeURIComponent(params.get('q')!)}` : ''}`;
+  const sorting = useTableSort();
   const list = useInfiniteQuery({
-    queryKey: ['invoices', query],
-    queryFn: ({ pageParam }) => api<List>(`/invoices?${query}&limit=50${pageParam ? `&cursor=${pageParam}` : ''}`),
+    queryKey: ['invoices', query, sorting.query],
+    queryFn: ({ pageParam }) => api<List>(`/invoices?${query}&limit=50${sorting.query}${pageParam ? `&cursor=${pageParam}` : ''}`),
     initialPageParam: '',
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -102,8 +104,8 @@ export function Invoices({ me }: { me: Me }) {
         {list.data && rows.length === 0 ? (
           <div className="empty-state"><h3>Keine Rechnungen in dieser Ansicht.</h3><p>Beitragsrechnungen entstehen über einen Beitragslauf; einzelne Rechnungen schreibst Du über „Rechnung schreiben“.</p></div>
         ) : (
-          <table className="table" aria-label="Rechnungen">
-            <thead><tr><th scope="col">Nummer</th><th scope="col">Empfänger:in</th><th scope="col" className="hide-sm">Art</th><th scope="col" className="num hide-sm">Fällig</th><th scope="col">Status</th><th scope="col" className="num hide-sm">Betrag</th><th scope="col" className="num">Offen</th></tr></thead>
+          <SortTable controller={sorting} className="table" aria-label="Rechnungen">
+            <thead><tr><SortHead column="number">Nummer</SortHead><SortHead column="recipient">Empfänger:in</SortHead><SortHead column="kind" className="hide-sm">Art</SortHead><SortHead column="due" className="num hide-sm">Fällig</SortHead><SortHead column="status">Status</SortHead><SortHead column="amount" className="num hide-sm">Betrag</SortHead><SortHead column="open" className="num">Offen</SortHead></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} data-href tabIndex={0} onClick={() => navigate({ pathname: `/rechnungen/${r.id}`, search: params.toString() })} onKeyDown={(e) => e.key === 'Enter' && navigate({ pathname: `/rechnungen/${r.id}`, search: params.toString() })}>
@@ -117,7 +119,7 @@ export function Invoices({ me }: { me: Me }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {list.hasNextPage && <div className="table-foot"><span /><button className="btn" onClick={() => void list.fetchNextPage()}>Weitere laden</button></div>}
@@ -426,10 +428,16 @@ export function Dunning({ me }: { me: Me }) {
         {proposal.data?.length === 0 ? (
           <div className="empty-state"><h3>Nichts zu mahnen.</h3><p>Keine überfällige Rechnung hat die nächste Mahnstufe erreicht.</p></div>
         ) : (
-          <table className="table" aria-label="Mahnvorschlag">
-            <thead><tr><th scope="col">Rechnung</th><th scope="col">Empfänger:in</th><th scope="col" className="num">Offen</th><th scope="col" className="num">Tage über&shy;fällig</th><th scope="col">Nächste Stufe</th><th scope="col" /></tr></thead>
+          <SortTable className="table" aria-label="Mahnvorschlag">
+            <thead><tr><SortHead column="number">Rechnung</SortHead><SortHead column="recipient">Empfänger:in</SortHead><SortHead column="open" className="num">Offen</SortHead><SortHead column="daysOverdue" className="num">Tage über&shy;fällig</SortHead><SortHead column="nextLevel">Nächste Stufe</SortHead><th scope="col" /></tr></thead>
             <tbody>
-              {proposal.data?.map((p) => (
+              <SortedRows rows={proposal.data} by={{
+                number: p => p.invoice.number,
+                recipient: p => p.invoice.recipientName,
+                open: p => p.invoice.openCents,
+                daysOverdue: p => p.daysOverdue,
+                nextLevel: p => p.nextLevel,
+              }}>{(p) => (
                 <tr key={p.invoice.id}>
                   <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}><Link to={`/rechnungen/mahnwesen/${p.invoice.id}`}>{p.invoice.number}</Link></td>
                   <td>{p.invoice.recipientName}</td>
@@ -438,9 +446,9 @@ export function Dunning({ me }: { me: Me }) {
                   <td>{p.label}{p.feeCents > 0 && <span className="muted"> · Gebühr {euro(p.feeCents)}</span>}</td>
                   <td className="r">{canWrite && <button className="btn" onClick={() => void apply(p.invoice.id, p.nextLevel)}>Anwenden</button>}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       <InvoiceSheet id={id ?? null} canWrite={canWrite} onClose={() => navigate('/rechnungen/mahnwesen')} />
@@ -490,10 +498,15 @@ export function Articles({ me }: { me: Me }) {
       )}
       <div className="table-wrap">
         {list.data?.length === 0 ? <p className="empty">Noch keine Artikel.</p> : (
-          <table className="table" aria-label="Artikel">
-            <thead><tr><th scope="col">Bezeichnung</th><th scope="col" className="num">Preis (brutto)</th><th scope="col" className="num">USt.</th>{revenueOpts && <th scope="col" className="hide-sm">Buchung</th>}<th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+          <SortTable className="table" aria-label="Artikel">
+            <thead><tr><SortHead column="name">Bezeichnung</SortHead><SortHead column="unitCents" className="num">Preis (brutto)</SortHead><SortHead column="taxRate" className="num">USt.</SortHead>{revenueOpts && <SortHead column="revenue" className="hide-sm">Buchung</SortHead>}<th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
-              {list.data?.map((a) => (
+              <SortedRows rows={list.data} by={{
+                name: a => a.name,
+                unitCents: a => a.unitCents,
+                taxRate: a => a.taxRate,
+                revenue: a => revenueOpts ? revenueText(a, revenueOpts, ARTICLE_DEFAULT) : null,
+              }}>{(a) => (
                 <Fragment key={a.id}>
                   <tr data-archived={a.archived || undefined}>
                     <td>{a.name}{a.archived && <span className="meta"> · archiviert</span>}</td>
@@ -509,9 +522,9 @@ export function Articles({ me }: { me: Me }) {
                   </tr>
                   {editing === a.id && <tr><td colSpan={5}><RevenueFields me={me} defaultLabel={ARTICLE_DEFAULT} value={a} onChange={(patch) => void save({ ...full(a), ...patch }, a.id)} /></td></tr>}
                 </Fragment>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
     </InvoicesLayout>
@@ -532,10 +545,17 @@ export function Offers({ me }: { me: Me }) {
         {list.data?.length === 0 ? (
           <div className="empty-state"><h3>Noch keine Angebote.</h3><p>Angebote bekommen eine eigene Nummer und werden beim Ausstellen als PDF gespeichert.</p></div>
         ) : (
-          <table className="table" aria-label="Angebote">
-            <thead><tr><th scope="col">Nummer</th><th scope="col">An</th><th scope="col" className="num hide-sm">Datum</th><th scope="col" className="num hide-sm">Gültig bis</th><th scope="col" className="num">Betrag</th><th scope="col">Status</th></tr></thead>
+          <SortTable className="table" aria-label="Angebote">
+            <thead><tr><SortHead column="number">Nummer</SortHead><SortHead column="recipientName">An</SortHead><SortHead column="issueDate" className="num hide-sm">Datum</SortHead><SortHead column="validUntil" className="num hide-sm">Gültig bis</SortHead><SortHead column="totalCents" className="num">Betrag</SortHead><SortHead column="status">Status</SortHead></tr></thead>
             <tbody>
-              {list.data?.map((o) => (
+              <SortedRows rows={list.data} by={{
+                number: o => o.number,
+                recipientName: o => o.recipientName,
+                issueDate: o => o.issueDate,
+                validUntil: o => o.validUntil,
+                totalCents: o => o.totalCents,
+                status: o => o.expired ? 'abgelaufen' : OFFER_STATUS_LABEL[o.status],
+              }}>{(o) => (
                 <tr key={o.id} data-href tabIndex={0} onClick={() => navigate(`/rechnungen/angebote/${o.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/rechnungen/angebote/${o.id}`)}>
                   <td className="name" style={{ whiteSpace: 'nowrap' }}>{o.number ?? 'Entwurf'}</td>
                   <td>{o.recipientName}</td>
@@ -544,9 +564,9 @@ export function Offers({ me }: { me: Me }) {
                   <td className="num">{euro(o.totalCents)}</td>
                   <td>{o.expired ? 'abgelaufen' : OFFER_STATUS_LABEL[o.status]}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {creating && <CreateInvoice offer onClose={() => setCreating(false)} onCreated={(nid) => { setCreating(false); navigate(`/rechnungen/angebote/${nid}`); }} />}

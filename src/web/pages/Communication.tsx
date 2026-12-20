@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
@@ -192,19 +193,24 @@ export function Communication({ me }: { me: Me }) {
           {messages.data?.length === 0 ? (
             <div className="empty-state"><h3>Noch nichts gesendet.</h3><p>Versendete E-Mails und ihre Zustellung erscheinen hier.</p></div>
           ) : (
-            <table className="table" aria-label="Gesendete E-Mails">
-              <thead><tr><th scope="col">Betreff</th><th scope="col" className="hide-sm">Von</th><th scope="col" className="num hide-sm">Datum</th><th scope="col" className="num">Zugestellt</th></tr></thead>
+            <SortTable className="table" aria-label="Gesendete E-Mails">
+              <thead><tr><SortHead column="subject">Betreff</SortHead><SortHead column="createdBy" className="hide-sm">Von</SortHead><SortHead column="createdAt" className="num hide-sm">Datum</SortHead><SortHead column="sent" className="num">Zugestellt</SortHead></tr></thead>
               <tbody>
-                {messages.data?.map((m) => (
+                <SortedRows rows={messages.data} by={{
+                  subject: m => m.subject,
+                  createdBy: m => m.createdBy,
+                  createdAt: m => Date.parse(m.createdAt),
+                  sent: m => m.counts.sent,
+                }}>{(m) => (
                   <tr key={m.id} data-href tabIndex={0} onClick={() => navigate(`/kommunikation/${m.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/kommunikation/${m.id}`)}>
                     <td><span className="name">{m.subject}</span>{m.kind === 'invoices' && <span className="pill" style={{ marginLeft: 8 }}>Rechnungen</span>}{m.kind === 'donation_receipts' && <span className="pill" style={{ marginLeft: 8 }}>Zuwendungsbestätigungen</span>}{(m.kind === 'mandate_forms' || m.kind === 'mandate_notices') && <span className="pill" style={{ marginLeft: 8 }}>SEPA-Mandat</span>}{m.kind === 'prenotifications' && <span className="pill" style={{ marginLeft: 8 }}>Vorabankündigung</span>}{m.kind === 'police_check_letters' && <span className="pill" style={{ marginLeft: 8 }}>Führungszeugnis</span>}{m.category === 'newsletter' && <span className="pill" style={{ marginLeft: 8 }}>Rundschreiben</span>}</td>
                     <td className="hide-sm">{m.createdBy}</td>
                     <td className="num hide-sm">{new Date(m.createdAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</td>
                     <td className="num">{m.counts.sent} / {m.counts.total}{m.counts.failed > 0 && <span style={{ color: 'var(--danger)' }}> · {m.counts.failed} Fehler</span>}{m.status === 'sending' && <span className="muted"> · läuft</span>}</td>
                   </tr>
-                ))}
+                )}</SortedRows>
               </tbody>
-            </table>
+            </SortTable>
           )}
         </div>
       </section>

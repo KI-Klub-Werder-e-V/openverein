@@ -1,5 +1,6 @@
+import { germanText, numberedText, ordered, translated } from '../tableSort.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { sql, type Expression } from 'kysely';
+import { expressionBuilder, sql, type Expression } from 'kysely';
 import { z } from 'zod';
 import { csvCell } from '../../shared/csv.ts';
 import { proposeExitDate } from '../../shared/dates.ts';
@@ -28,7 +29,7 @@ import { lockFees } from '../fees/lock.ts';
 import { memberListPdf, vcard } from '../members/lists.ts';
 import { membershipCertificate } from '../members/certificate.ts';
 import { requireActor } from '../auth/session.ts';
-import type { Db } from '../db.ts';
+import type { Database, Db } from '../db.ts';
 import { forbidden, Problem } from '../http/problem.ts';
 import { nextNumber } from '../members/numbers.ts';
 import { applyScope, currentGroups, loadMemberRow, memberColumns, memberDetail, orgToday, toListItem } from '../members/query.ts';
@@ -246,6 +247,12 @@ function invoiceInScope(actor: Actor, today: string) {
 /** The active mandate's encrypted IBAN; the household payer's mandate counts for its members. */
 const mandateIban = sql<string | null>`(select s.iban_encrypted from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id) order by s.signed_on desc limit 1)`;
 
+const currentFee = (today: string) => sql<string | null>`(select p.name from fee_assignment a join fee_plan p on p.id = a.fee_plan_id
+  where a.member_id = member.id and a.valid_from <= ${today} and (a.valid_to is null or a.valid_to >= ${today})
+  order by a.is_main desc, a.valid_from, a.id limit 1)`;
+
+const hasMandate = sql<boolean>`exists (select 1 from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id))`;
+
 type ExportMoney = Partial<MemberListItem> & { iban?: string | null };
 
 /** Fee, payment, mandate, IBAN and open amount for the list columns, each only with the right to see it; the export gets the full IBAN. */
@@ -265,8 +272,8 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string, iba
     sql<boolean>`${applyScope(ibanActor(actor), today, 'read', 'sepa')(eb)}`.as('in_iban'),
     'member.payment_method',
     // The main fee running today; the household payer's mandate counts for its members (as in the warnings).
-    eb.selectFrom('fee_assignment as a').innerJoin('fee_plan as p', 'p.id', 'a.fee_plan_id').select('p.name').whereRef('a.member_id', '=', 'member.id').where('a.valid_from', '<=', today).where((w) => w.or([w('a.valid_to', 'is', null), w('a.valid_to', '>=', today)])).orderBy('a.is_main', 'desc').orderBy('a.valid_from').limit(1).as('fee_plan'),
-    sql<boolean>`exists (select 1 from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id))`.as('has_mandate'),
+    currentFee(today).as('fee_plan'),
+    hasMandate.as('has_mandate'),
     openOfMember(actor, today).as('open_cents'),
     mandateIban.as('iban_encrypted'),
   ]).where('member.id', 'in', ids).execute();
@@ -282,6 +289,46 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string, iba
   return out;
 }
 
+/** Apply the same column permissions and per-member scopes as listMoney, before pagination. */
+function memberSortKey(sort: NonNullable<z.infer<typeof memberListQuery>['sort']>, actor: Actor, today: string, fields: Awaited<ReturnType<typeof fieldsFor>>) {
+  const hidden = restrictedFields(actor);
+  if (hidden.has(sort === 'birth' ? 'birth_date' : sort)) throw forbidden('members.field.' + sort);
+  if ((sort === 'fee' || sort === 'payment') && !seesMoney(actor, 'fees')) throw forbidden('fees:read');
+  if (sort === 'open' && !seesMoney(actor, 'invoices')) throw forbidden('invoices:read');
+  const eb = expressionBuilder<Database, 'member'>();
+  const fees = applyScope(actor, today, 'read', 'fees')(eb);
+  const invoices = applyScope(actor, today, 'read', 'invoices')(eb);
+  const sepa = applyScope(actor, today, 'read', 'sepa')(eb);
+  switch (sort) {
+    case 'name': return germanText(sql`case when person.kind = 'organisation' then person.company_name else concat_ws(', ', person.last_name, person.first_name) end`);
+    case 'number':
+    case 'nr': return numberedText(sql`member.membership_number`);
+    case 'joinDate':
+    case 'join': return sql`member.join_date`;
+    case 'exit': return sql`member.exit_date`;
+    case 'birth': return sql`person.birth_date`;
+    case 'postal': return germanText(sql`person.postal_code`);
+    case 'email': case 'phone': case 'city': case 'country': case 'street': return germanText(sql.ref('person.' + sort));
+    case 'status': return translated(sql`member.status`, STATUS_LABEL);
+    case 'groups': return germanText(sql`(select string_agg(g.name, ', ' order by g.name) from group_membership gm
+      join club_group g on g.id = gm.group_id where gm.member_id = member.id and g.archived_at is null
+      and gm.valid_from <= ${today} and (gm.valid_to is null or gm.valid_to >= ${today}))`);
+    case 'fee': return germanText(sql`case when ${fees} then ${currentFee(today)} end`);
+    case 'payment': return germanText(sql`case when ${fees} then case when member.payment_method = 'direct_debit'
+      and ${seesMoney(actor, 'sepa')} and ${sepa} and not ${hasMandate} then 'Mandat fehlt'
+      else ${translated(sql`member.payment_method`, PAYMENT_METHOD_LABEL)} end end`);
+    case 'open': return sql`case when ${invoices} then balances.cents end`;
+    default: {
+      const custom = fields.find(f => sort === 'custom:' + f.id);
+      if (!custom) throw forbidden('members.field.custom');
+      const value = sql`person.custom ->> ${custom.id}::text`;
+      if (custom.type === 'number') return sql`nullif(${value}, '')::numeric`;
+      if (custom.type === 'checkbox') return sql`case ${value} when 'true' then 'Ja' when 'false' then 'Nein' end`;
+      return germanText(value);
+    }
+  }
+}
+
 export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
 
@@ -292,19 +339,36 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     // shortcut: the cursor is an opaque offset; switch to keyset pagination if lists grow past ~50k rows.
     const raw = req.query.cursor ? Buffer.from(req.query.cursor, 'base64url').toString() : '0';
     const offset = /^\d{1,9}$/.test(raw) ? Number(raw) : 0;
-    const order = { name: ['person.last_name', 'person.first_name', 'person.company_name'], number: ['member.membership_number'], joinDate: ['member.join_date'] }[req.query.sort];
+    const fields = await fieldsFor(db, actor);
+    const hidden = restrictedFields(actor);
+    const { sort, direction } = req.query;
     let query = (await listFilter(db, req.query, actor, today)).select([...memberColumns, sql<number>`count(*) over()`.as('total')]);
-    for (const col of order) query = query.orderBy(sql.ref(col), (ob) => ob.asc().nullsLast());
+    if (!sort) {
+      query = query.orderBy('person.last_name').orderBy('person.first_name').orderBy('person.company_name');
+    } else {
+      if (sort === 'open') {
+        // Aggregate once, not once per candidate. An invoice can belong to both the
+        // member and the household payer, but must count only once on each row.
+        const balances = sql<{ mid: string; cents: number }>`(
+          select m.id as mid, coalesce(sum(i.total_cents - i.paid_cents)
+            filter (where i.status in ('open', 'partially_paid')), 0) as cents
+          from invoice i join member m on m.id = i.member_id or m.person_id = i.recipient_person_id
+          where i.organization_id = ${actor.organizationId} and i.status in ('open', 'partially_paid', 'paid')
+            and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)}
+          group by m.id
+        )`;
+        query = query.leftJoin(balances.as('balances'), 'balances.mid', 'member.id');
+      }
+      query = query.orderBy(ordered(memberSortKey(sort, actor, today, fields), direction));
+    }
     const rows = await query.orderBy('member.id').limit(req.query.limit).offset(offset).execute();
     const groups = await currentGroups(db, rows.map((r) => r.id), today);
-    const hidden = restrictedFields(actor);
     const total = Number(rows[0]?.total ?? (offset === 0 ? 0 : (await (await listFilter(db, req.query, actor, today)).select(sql<number>`count(*)`.as('n')).executeTakeFirstOrThrow()).n));
     const next = offset + rows.length < total ? Buffer.from(String(offset + rows.length)).toString('base64url') : null;
     const money = await listMoney(db, actor, rows.map((r) => r.id), today);
     const openTotalCents = offset === 0 && seesMoney(actor, 'invoices')
       ? await openTotal(db, actor, today, (await listFilter(db, req.query, actor, today)).where(applyScope(actor, today, 'read', 'invoices')).select(['member.id as mid', 'member.person_id as pid']))
       : undefined;
-    const fields = await fieldsFor(db, actor);
     const custom = (r: (typeof rows)[number]) => Object.fromEntries(fields.flatMap((f) => { const v = customText(f.type, (r.custom as Record<string, unknown>)[f.id]); return v ? [[f.id, String(v)]] : []; }));
     return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), custom: custom(r), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
   });

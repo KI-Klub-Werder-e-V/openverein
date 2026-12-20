@@ -12,6 +12,7 @@ import { emailHash } from '../mail/worker.ts';
 import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { applicationPdf, signedMandatePdf } from '../applications/pdf.ts';
+import { signatureHandoffs } from '../applications/handoff.ts';
 import { parseSignature } from '../applications/signature.ts';
 import { getBlob, putBlob } from '../files/store.ts';
 import { sendSystemMail } from '../mail/system.ts';
@@ -113,6 +114,40 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
     const { groups, feePlans } = await formChoices(f.organization_id, f.group_ids, f.fee_plan_ids);
     const askMandate = f.ask_mandate && !!org.creditor_id;
     return { title: f.title, intro: f.intro, clubName: org.name, isDemo: org.is_demo, groups, feePlans, askMandate, signature: askMandate ? org.mandate_signature : 'off', creditorId: org.creditor_id, consentText: f.consent_text, privacyUrl: f.privacy_url, token: formToken(f.slug) };
+  });
+
+  const handoffs = signatureHandoffs(app);
+  const secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+  const limit = { rateLimit: { max: 30, timeWindow: '10 minutes', keyGenerator: (req: { ip: string }) => ipKey(req.ip) } };
+  app.post('/public/forms/:slug/signature', { config: limit, schema: {
+    tags, security: [], summary: 'Handy-Unterschrift starten', params: z.object({ slug: z.string().max(60) }),
+    body: z.object({ token: z.string().max(200), mandate: z.string().max(2000) }),
+    response: { 200: z.object({ reader: secret, writer: secret }) },
+  } }, async (req, reply) => {
+    const f = await loadForm(req.params.slug, req);
+    const token = tokenAge(f.slug, req.body.token);
+    if (!token || token.age > TOKEN_TTL_MS || !f.ask_mandate) throw notFound('Formular');
+    const org = await db.selectFrom('organization').select(['name', 'creditor_id', 'mandate_signature']).where('id', '=', f.organization_id).executeTakeFirstOrThrow();
+    if (!org.creditor_id || org.mandate_signature === 'off' || req.body.mandate !== MANDATE_TEXT(org.name, org.creditor_id)) {
+      throw new Problem(409, 'mandate-changed', 'Das Mandat hat sich geändert. Bitte lade das Formular neu.');
+    }
+    reply.header('Cache-Control', 'no-store');
+    return handoffs.create(req.hostname, req.body.mandate, ipKey(req.ip));
+  });
+
+  app.post('/public/signature/phone', { config: limit, schema: {
+    tags, security: [], summary: 'Mandat anzeigen oder einmalig unterschreiben',
+    body: z.object({ writer: secret, signature: z.string().min(1).max(280_000).optional() }),
+    response: { 200: z.object({ mandate: z.string() }) },
+  } }, async (req) => handoffs.phone(req.hostname, req.body.writer, req.body.signature));
+
+  app.post('/public/signature/collect', { schema: {
+    tags, security: [], summary: 'Unterschrift abholen oder Übergabe abbrechen',
+    body: z.object({ reader: secret, cancel: z.boolean().default(false) }),
+    response: { 200: z.object({ signature: z.string().nullable() }) },
+  } }, async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return handoffs.collect(req.hostname, req.body.reader, req.body.cancel);
   });
 
   app.post(

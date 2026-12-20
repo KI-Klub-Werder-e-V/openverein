@@ -245,6 +245,19 @@ kbd {
   white-space: nowrap;
   position: sticky; top: 0; background: var(--surface);
 }
+.table th:has(> .table-sort) { padding: 0; }
+.table-sort {
+  display: flex; width: 100%; align-items: center; gap: var(--s-1); cursor: pointer;
+  font: inherit; color: inherit; background: transparent; border: 0;
+  padding: var(--s-2) var(--s-3); white-space: inherit;
+}
+th.num .table-sort { justify-content: flex-end; }
+.table-sort svg { flex: none; color: var(--ink-3); }
+.table-sort:hover, .table-sort:focus-visible, th[aria-sort] .table-sort,
+.table-sort:hover svg, th[aria-sort] .table-sort svg { color: var(--accent-text); }
+.table-sort:hover span { text-decoration: underline; }
+.table-sort:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+@media print { .table-sort svg { display: none; } }
 .table td { padding: 0 var(--s-3); height: 44px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .table tbody tr:last-child td { border-bottom: 0; }
 .table tbody tr { transition: background var(--t-fast) var(--ease); }
@@ -635,6 +648,9 @@ li.agenda-item { display: flex; gap: var(--s-2); align-items: center; cursor: de
 .apply-consent .check input { flex: none; margin-top: 3px; }
 .apply-block .check { min-height: 40px; }
 /* Signature pad: a sheet of paper with the signature line drawn in, like the printed mandate. */
+.signature-qr, .signature-preview { max-width: 100%; color-scheme: light; background: var(--surface); border-radius: var(--radius); }
+.signature-qr { image-rendering: pixelated; }
+.signature-preview { max-height: 160px; object-fit: contain; }
 .sig-pad { position: relative; forced-color-adjust: none; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .sig-pad[data-invalid] { border-color: var(--danger); }
 .sig-pad::after { content: ''; position: absolute; left: var(--s-4); right: var(--s-4); bottom: var(--s-6); border-bottom: 1px solid var(--line-strong); pointer-events: none; }
@@ -1280,7 +1296,6 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
   .show-sm-block { display: flex; }
   .show-sm-inline { display: inline; }
   /* Phones: two-line rows, name and open amount, then groups and status. */
-  .members-table thead { display: none; }
   .members-table td { vertical-align: top; }
   .members-table .m-line { flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-1); font-size: var(--text-sm); color: var(--ink-2); }
   .members-table .m-amount { text-align: right; white-space: nowrap; }
@@ -1344,7 +1359,8 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
 .fee-map tbody th .meta { font-weight: 400; }
 .fee-map input[type='checkbox'] { width: 20px; height: 20px; }
 @media (max-width: 599px) {
-  .fee-map thead { display: none; }
+  .fee-map thead tr, .report-sheet thead tr { display: flex; flex-wrap: wrap; }
+  .fee-map thead th:not(:has(.table-sort)) { display: none; }
   .fee-map tbody tr { display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: var(--s-2) var(--s-3); padding: var(--s-3); border-bottom: 1px solid var(--line); }
   .fee-map tbody th { grid-column: 1 / -1; padding: 0; border-bottom: 0; }
   .fee-map tbody td { height: auto; padding: 0; border-bottom: 0; text-align: left; }
@@ -1372,7 +1388,6 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
 .report-sign span { font-weight: 400; color: var(--ink-3); font-size: var(--text-sm); }
 .report-sheet tbody tr:last-child th { border-bottom: 0; }
 @media (max-width: 599px) {
-  .report-sheet thead { display: none; }
   .report-sheet tbody tr { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
   .report-sheet tbody th { grid-column: 1 / -1; max-width: none; border-bottom: 0; padding-bottom: var(--s-1); }
   .report-sheet tbody td { height: auto; border-bottom: 0; text-align: left; padding-top: 0; }

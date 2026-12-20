@@ -53,7 +53,7 @@ export function ApplicationSettings({ me }: { me: Me }) {
                 {Object.entries(SIGNATURE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             ) : SIGNATURE[org.mandateSignature]}
-            <div className="meta" style={{ maxWidth: '60ch' }}>Wer Lastschrift wählt, unterschreibt das Mandat mit Finger, Stift oder Maus. Beim Aufnehmen liegt das unterschriebene Mandat als PDF beim Mitglied, und das Mandat ist aktiv. Das ist eine einfache elektronische Signatur: Frag Deine Bank, ob sie das akzeptiert.</div>
+            <div className="meta" style={{ maxWidth: '60ch' }}>Wer Lastschrift wählt, unterschreibt das Mandat mit dem Finger oder Stift. Am PC ohne Touchscreen führt ein QR-Code zur Unterschrift auf dem Smartphone. Beim Aufnehmen liegt das unterschriebene Mandat als PDF beim Mitglied, und das Mandat ist aktiv. Das ist eine einfache elektronische Signatur: Frag Deine Bank, ob sie das akzeptiert.</div>
           </dd>
         </dl>
       </section>
