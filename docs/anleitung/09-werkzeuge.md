@@ -1,6 +1,6 @@
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 404 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 406 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -283,6 +283,8 @@ Dieses Kapitel listet alle 404 Operationen, die ein KI-Assistent über den MCP-S
 | `postBankTransactionsIdIgnore` | `POST /bank-transactions/{id}/ignore` | Buchung ohne Rechnung abhaken (z. B. Bankgebühr), mit Notiz | ja | `id`, `body` |
 | `postBankTransactionsIdUnmatch` | `POST /bank-transactions/{id}/unmatch` | Zuordnung aufheben: Zahlungen werden zurückgenommen, Einzugspositionen wieder offen | ja | `id`, `body` |
 | `postBankTransactionsIdReturn` | `POST /bank-transactions/{id}/return` | Rücklastschrift von Hand einer Einzugsposition zuordnen (wenn die Bank keine Referenz liefert) | ja | `id`, `body` |
+| `getBankTransactionsIdCollectionFiles` | `GET /bank-transactions/{id}/collection-files` | Einzugsdateien, zu denen eine Sammelgutschrift gehören kann (nicht abgerechnete Lastschriftdateien desselben Kontos), mit Angabe, ob der Betrag passt |  | `id` |
+| `postBankTransactionsIdCollection` | `POST /bank-transactions/{id}/collection` | Sammelgutschrift von Hand einer Einzugsdatei zuordnen: begleicht die noch offenen Positionen, wenn der Betrag zur Datei passt (ganze Datei oder nur die nicht zurückgegebenen Positionen) | ja | `id`, `body` |
 | `postBankTransactionsMatch` | `POST /bank-transactions/match` | Automatischen Abgleich für alle offenen Buchungen erneut laufen lassen | ja | `body` |
 | `getBankRules` | `GET /bank-rules` | Buchungsregeln für Kontobewegungen |  |  |
 | `postBankRules` | `POST /bank-rules` | Buchungsregel anlegen (Bedingungen → Konto, Sphäre, Kostenstelle oder zahlende Person) | ja | `body` |

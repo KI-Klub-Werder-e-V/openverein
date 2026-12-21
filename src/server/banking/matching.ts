@@ -56,7 +56,7 @@ async function allocate(tx: Db, t: Tx, invoiceId: string, amountCents: number, m
  * must take the full item amount; otherwise nothing is booked and the transaction stays in the inbox,
  * so money that cannot be allocated never disappears into "matched".
  */
-async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: AuditActor | null): Promise<boolean> {
+export async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: AuditActor | null): Promise<boolean> {
   const plan: { itemId: string; invoiceId: string; amount: number }[] = [];
   // Lock order: collection items, then their invoices, each in id order (as processReturn and every other invoice writer).
   await tx.selectFrom('collection_item').select('id').where('id', 'in', itemIds).orderBy('id').forUpdate().execute();
@@ -87,6 +87,21 @@ async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: AuditActor |
     and not exists (select 1 from collection_item i where i.run_id = r.id and i.status = 'included') and r.status not in ('released', 'settled')`.execute(tx);
   await tx.updateTable('bank_transaction').set({ status: 'matched' }).where('id', '=', t.id).execute();
   return true;
+}
+
+/**
+ * The items of a debit file that one bank credit settles, or null when the amount does not fit. Either the credit is
+ * the whole file (items returned meanwhile were paid out and came back as their own return debits) or the bank left
+ * the rejected items out and credited only the rest. Items in any other state (settled, withdrawn) never fit.
+ */
+export async function fileSettlement(db: Db, organizationId: string, fileId: string, amountCents: number): Promise<string[] | null> {
+  const items = await db.selectFrom('collection_item').select(['id', 'status', 'amount_cents']).where('organization_id', '=', organizationId).where('file_id', '=', fileId).execute();
+  if (!items.length || items.some((i) => i.status !== 'included' && i.status !== 'returned')) return null;
+  const included = items.filter((i) => i.status === 'included');
+  if (!included.length) return null;
+  const open = included.reduce((n, i) => n + i.amount_cents, 0);
+  const all = items.reduce((n, i) => n + i.amount_cents, 0);
+  return amountCents === all || amountCents === open ? included.map((i) => i.id) : null;
 }
 
 /** Return codes after which the mandate must not be used again without a look: account gone, holder dead, no mandate. */
@@ -166,28 +181,29 @@ export async function autoMatch(db: Db, organizationId: string, actor: AuditActo
         return;
       }
       if (locked.amount_cents <= 0) return;
-      // Rule 3: one batch credit for a whole debit file: same account, a multi-item file, exactly one candidate.
+      // Rule 3: one batch credit for a whole debit file: same account, a multi-item file, exactly one candidate. The
+      // bank may book the credit before the due date (value date on it), so either date may fall in the window.
+      const window = (col: 'booking_date' | 'value_date') => sql<boolean>`(collection_run.collection_date <= ${locked[col]}::date and collection_run.collection_date >= ${locked[col]}::date - 10)`;
       const files = await tx
         .selectFrom('collection_file')
         .innerJoin('collection_run', 'collection_run.id', 'collection_file.run_id')
         .select(['collection_file.id'])
         .where('collection_file.organization_id', '=', organizationId)
-        .where('collection_file.control_sum_cents', '=', locked.amount_cents)
+        .where('collection_file.control_sum_cents', '>=', locked.amount_cents)
         .where('collection_file.item_count', '>', 1)
         .where('collection_run.kind', '=', 'debit')
         .where('collection_run.bank_account_id', '=', locked.bank_account_id)
         .where('collection_run.status', 'in', ['downloaded', 'submitted'])
-        .where('collection_run.collection_date', '<=', locked.booking_date)
-        .where(sql<boolean>`collection_run.collection_date >= ${locked.booking_date}::date - 10`)
-        .where((eb) => eb.not(eb.exists(eb.selectFrom('collection_item').select('id').whereRef('collection_item.file_id', '=', 'collection_file.id').where('collection_item.status', '<>', 'included'))))
-        .limit(2)
+        .where((eb) => (locked.value_date ? eb.or([window('booking_date'), window('value_date')]) : window('booking_date')))
         .execute();
-      if (files.length === 1) {
-        const items = await tx.selectFrom('collection_item').select('id').where('file_id', '=', files[0]!.id).execute();
-        if (await settleItems(tx, locked, items.map((i) => i.id), actor)) {
-          matched++;
-          return;
-        }
+      const hits: string[][] = [];
+      for (const f of files) {
+        const ids = await fileSettlement(tx, organizationId, f.id, locked.amount_cents);
+        if (ids) hits.push(ids);
+      }
+      if (hits.length === 1 && (await settleItems(tx, locked, hits[0]!, actor))) {
+        matched++;
+        return;
       }
       // Rule 4: invoice number in the remittance text with the exact open amount, not in a running debit.
       const numbers = numbersIn(locked.remittance, numberRe);

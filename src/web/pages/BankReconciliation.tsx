@@ -6,7 +6,7 @@ import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro } from '../../shared/fees.ts';
 import { SPHERE_LABEL, SPHERES } from '../../shared/ledger.ts';
-import type { BankRule, BankTx, ReceiptCandidate } from '../../shared/sepa.ts';
+import type { BankRule, BankTx, CollectionFileCandidate, ReceiptCandidate } from '../../shared/sepa.ts';
 import type { InvoiceListItem } from '../../shared/invoices.ts';
 import { Field } from '../components/Field.tsx';
 import { api, ApiError } from '../lib/api.ts';
@@ -185,7 +185,7 @@ export function Reconciliation({ me }: { me: Me }) {
   );
 }
 
-type Option = 'search' | 'receipt' | 'split' | 'book' | 'ignore' | 'return' | null;
+type Option = 'search' | 'receipt' | 'split' | 'book' | 'ignore' | 'return' | 'collection' | null;
 
 function TxDetail({ t, canWrite, canBook, act, next }: { t: BankTx; canWrite: boolean; canBook: boolean; act: Act; next?: BankTx }) {
   const [option, setOption] = useState<Option>(null);
@@ -253,6 +253,8 @@ function TxDetail({ t, canWrite, canBook, act, next }: { t: BankTx; canWrite: bo
               {option === 'split' && <SplitEditor t={t} canBook={canBook} canWrite={canWrite} prefill={prefill} act={act} />}
               {canBook && <Opt open={option === 'book'} onClick={() => toggle('book')} label="Ohne Rechnung buchen" aside={incoming ? 'Spende, Zuschuss, Sonstiges' : 'Miete, Gebühren, Material'} />}
               {option === 'book' && <BookOne t={t} act={act} />}
+              {incoming && canWrite && <Opt open={option === 'collection'} onClick={() => toggle('collection')} label="Einem Lastschrifteinzug zuordnen" aside="Sammelgutschrift der Bank" />}
+              {option === 'collection' && <CollectionPicker t={t} act={act} />}
               {!incoming && canWrite && <Opt open={option === 'return'} onClick={() => toggle('return')} label="Als Rücklastschrift buchen" aside="Einzugsposition angeben" />}
               {option === 'return' && (
                 <form className="optform" onSubmit={(e) => { e.preventDefault(); void act(`/bank-transactions/${t.id}/return`, { endToEndId: new FormData(e.currentTarget).get('e2e') }); }}>
@@ -294,6 +296,7 @@ function Settled({ t, canWrite, canBook, act }: { t: BankTx; canWrite: boolean; 
   return (
     <div className="settled">
       {t.allocations.length > 0 && <><h3>Zugeordnet</h3><ul className="cands">{t.allocations.map((a) => <li key={a.invoiceId}><span className="inv"><Link to={`/rechnungen/${a.invoiceId}`}>{a.number}</Link> <span className="num">· {euro(a.amountCents)}</span></span></li>)}</ul></>}
+      {t.status === 'matched' && t.amountCents > 0 && t.returnedCents > 0 && t.amountCents - t.allocations.reduce((n, a) => n + a.amountCents, 0) === t.returnedCents && <p className="muted">Davon {euro(t.returnedCents)} für zurückgegebene Positionen dieses Einzugs. Die Rücklastschrift ist als eigene Buchung verbucht.</p>}
       {t.receipt && <><h3>Beleg</h3><ul className="cands"><li><span className="inv"><Link to="/buchhaltung/belege">{t.receipt.supplier}</Link>{t.receipt.number && <span className="num"> · {t.receipt.number}</span>}</span></li></ul></>}
       {t.status === 'matched' && t.allocations.length === 0 && !t.receipt && <p>Rücklastschrift verbucht.</p>}
       {t.status === 'booked' && <p>Gebucht als Buchung Nr. {t.journalNumber}.</p>}
@@ -335,6 +338,29 @@ function InvoiceSearch({ t, onPick }: { t: BankTx; onPick: (inv: InvoiceListItem
 }
 
 /** Outgoing movement → supplier receipt: same amount first; an open receipt is paid on the booking date. */
+function CollectionPicker({ t, act }: { t: BankTx; act: Act }) {
+  const res = useQuery({ queryKey: ['collection-files', t.id], queryFn: () => api<CollectionFileCandidate[]>(`/bank-transactions/${t.id}/collection-files`) });
+  return (
+    <div className="optform">
+      <p className="muted">Wenn die Bank alle Lastschriften einer Datei als eine Gutschrift bucht und keine Referenzen mitschickt. Die Gutschrift begleicht die noch offenen Positionen der Datei.</p>
+      {res.data && (res.data.length === 0 ? <p className="muted">Keine Einzugsdatei dieses Kontos wartet auf eine Gutschrift.</p> : (
+        <ul className="cands">
+          {res.data.map((f) => (
+            <li key={f.fileId}>
+              <span className="inv">Einzug vom {formatDate(f.collectionDate)} <span className="num">· {f.messageId} · {f.openCount} von {f.itemCount} Positionen offen · Summe {euro(f.controlSumCents)}</span></span>
+              <ul className="reasons">
+                {f.fits ? <li><Check size={14} aria-hidden className="ok" /> Betrag passt genau</li> : <li data-no>Betrag passt nicht zur Datei</li>}
+                {f.returnedCount > 0 && <li>{f.returnedCount} Position{f.returnedCount === 1 ? ' ist' : 'en sind'} schon zurückgegeben</li>}
+              </ul>
+              {f.fits && <button className="btn btn-primary" onClick={() => void act(`/bank-transactions/${t.id}/collection`, { fileId: f.fileId }, `Gutschrift dem Einzug vom ${formatDate(f.collectionDate)} zugeordnet.`)}>Zuordnen</button>}
+            </li>
+          ))}
+        </ul>
+      ))}
+    </div>
+  );
+}
+
 function ReceiptPicker({ t, act }: { t: BankTx; act: Act }) {
   const [q, setQ] = useState('');
   const [term, setTerm] = useState('');

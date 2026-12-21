@@ -1,0 +1,183 @@
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { addBusinessDays } from '../src/server/sepa/pain.ts';
+import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+
+const ctx = await testApp();
+afterAll(() => ctx.close());
+let admin: ReturnType<typeof client>;
+let adminCookie: string;
+let accountId: string;
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
+const HEAD = 'Buchungstag;Valuta;Verwendungszweck;Beguenstigter/Zahlungspflichtiger;Kontonummer/IBAN;Betrag;Kundenreferenz (End-to-End)';
+const IBANS = ['DE02120300000000202051', 'DE75512108001245126199', 'DE89370400440532013000'];
+/** `n` calendar days before `date` (addBusinessDays does not count backwards). */
+const before = (date: string, n: number) => new Date(Date.parse(`${date}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+const eur = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
+
+beforeEach(async () => {
+  await reset(ctx.db);
+  adminCookie = (await setupClub(ctx.app)).cookie;
+  admin = client(ctx.app, { cookie: adminCookie });
+  await admin.patch('/organization', { creditorId: 'DE98ZZZ09999999999', iban: 'DE89370400440532013000', street: 'Sportplatzweg 1', postalCode: '12345', city: 'Musterstadt', prenotificationDays: 1 });
+  accountId = (await admin.post('/bank-accounts', { name: 'Vereinskonto', iban: 'DE89370400440532013000', bic: 'COBADEFFXXX', openingDate: '2026-01-01', openingBalanceCents: 0 })).body.id;
+});
+
+async function debitor(name: string, iban: string, cents: number) {
+  const m = (await admin.post('/members', { lastName: name, firstName: 'Test', joinDate: '2024-01-01' })).body;
+  await admin.patch(`/members/${m.id}/payment-method`, { paymentMethod: 'direct_debit' });
+  await admin.post(`/members/${m.id}/mandates`, { signedOn: '2024-01-15', accountHolder: `Test ${name}`, iban });
+  const inv = await admin.post('/invoices', { memberId: m.id, dueDate: today(), lines: [{ text: 'Beitrag', unitCents: cents }] });
+  await admin.post(`/invoices/${inv.body.id}/issue`, {});
+  return inv.body.id as string;
+}
+
+/** A submitted debit file with three items (10, 20 and 30 euros); the first one is the one a bank may send back. */
+async function einzug() {
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i++) ids.push(await debitor(`Zahler${i}`, IBANS[i]!, 1000 * (i + 1)));
+  const date = addBusinessDays(today(), 3);
+  const run = (await admin.post('/collection-runs', { bankAccountId: accountId, collectionDate: date, invoiceIds: ids })).body;
+  await admin.get(`/collection-runs/${run.id}/files/1`);
+  await admin.post(`/collection-runs/${run.id}/submitted`, {});
+  const full = (await admin.get(`/collection-runs/${run.id}`)).body;
+  const first = full.items.find((i: { amountCents: number }) => i.amountCents === 1000) as { endToEndId: string };
+  return { run: full, ids, date, fileId: await fileId(run.id), sum: 6000, first, firstInvoice: ids[0]! };
+}
+async function fileId(runId: string) {
+  return (await ctx.db.selectFrom('collection_file').select('id').where('run_id', '=', runId).executeTakeFirstOrThrow()).id;
+}
+const csv = (rows: string[]) => admin.post(`/bank-accounts/${accountId}/imports`, { format: 'csv', content: [HEAD, ...rows].join('\n') });
+const credit = (booked: string, value: string, cents: number) => `${booked};${value};DATUM 17.12.2026, 10.01 UHR ANZAHL 3;SPARKASSE;DE00000000000000000000;${eur(cents)};`;
+const ret = (date: string, cents: number, e2e: string) => `${date};${date};RÜCKLASTSCHRIFT AM04;ZAHLER;DE02120300000000202051;-${eur(cents)};${e2e}`;
+const statuses = async (ids: string[]) => Promise.all(ids.map(async (id) => (await admin.get(`/invoices/${id}`)).body.status as string));
+const openTx = async () => ((await admin.get('/bank-transactions')).body as { id: string; amountCents: number }[]);
+
+describe('Sammelgutschrift einer Einzugsdatei (Sparkasse bucht vor dem Einzugstag)', () => {
+  it('matches when the value date falls on the collection date although the booking date lies before it', async () => {
+    const { ids, date, sum } = await einzug();
+    const r = await csv([credit(before(date, 3), date, sum)]);
+    expect(r.body).toMatchObject({ imported: 1, autoMatched: 1 });
+    expect(await statuses(ids)).toEqual(['paid', 'paid', 'paid']);
+  });
+
+  it('does not match when neither date is in the window', async () => {
+    const { ids, date, sum } = await einzug();
+    const r = await csv([credit(before(date, 3), before(date, 3), sum)]);
+    expect(r.body).toMatchObject({ imported: 1, autoMatched: 0 });
+    expect(await statuses(ids)).toEqual(['open', 'open', 'open']);
+  });
+
+  it('settles the credit and recognises the return from the same import, whatever the order of the dates', async () => {
+    const { ids, date, sum, first } = await einzug();
+    const r = await csv([credit(before(date, 3), date, sum), ret(addBusinessDays(date, 2), 1000, first.endToEndId)]);
+    expect(r.body).toMatchObject({ imported: 2, autoMatched: 1, returns: 1 });
+    expect(await statuses(ids)).toEqual(['open', 'paid', 'paid']);
+  });
+
+  it('matches a credit that comes after the return when the amount is the whole file or the items left', async () => {
+    for (const cents of [6000, 5000]) {
+      await reset(ctx.db);
+      adminCookie = (await setupClub(ctx.app)).cookie;
+      admin = client(ctx.app, { cookie: adminCookie });
+      await admin.patch('/organization', { creditorId: 'DE98ZZZ09999999999', iban: 'DE89370400440532013000', street: 'Sportplatzweg 1', postalCode: '12345', city: 'Musterstadt', prenotificationDays: 1 });
+      accountId = (await admin.post('/bank-accounts', { name: 'Vereinskonto', iban: 'DE89370400440532013000', bic: 'COBADEFFXXX', openingDate: '2026-01-01', openingBalanceCents: 0 })).body.id;
+      const { ids, date, first } = await einzug();
+      await csv([ret(date, 1000, first.endToEndId)]);
+      const r = await csv([credit(date, date, cents)]);
+      expect(r.body, `Betrag ${cents}`).toMatchObject({ imported: 1, autoMatched: 1 });
+      expect(await statuses(ids)).toEqual(['open', 'paid', 'paid']);
+    }
+  });
+
+  it('does not match an amount that fits neither the file nor its remaining items', async () => {
+    const { ids, date, first } = await einzug();
+    await csv([ret(date, 1000, first.endToEndId)]);
+    const r = await csv([credit(date, date, 5500)]);
+    expect(r.body).toMatchObject({ imported: 1, autoMatched: 0 });
+    expect(await statuses(ids)).toEqual(['open', 'open', 'open']);
+  });
+});
+
+describe('Sammelgutschrift von Hand einer Einzugsdatei zuordnen', () => {
+  it('offers the file with its fit, settles it, audits it and can be undone', async () => {
+    const { ids, date, fileId: file, sum, run } = await einzug();
+    await csv([credit(before(date, 3), before(date, 3), sum)]);
+    const [tx] = await openTx();
+    // The ordinary manual allocation stays refused: the invoices are in a running debit.
+    expect((await admin.post(`/bank-transactions/${tx!.id}/allocate`, { allocations: [{ invoiceId: ids[0], amountCents: 1000 }, { invoiceId: ids[1], amountCents: 2000 }, { invoiceId: ids[2], amountCents: 3000 }] })).body.type).toContain('in-collection');
+
+    const cand = await admin.get(`/bank-transactions/${tx!.id}/collection-files`);
+    expect(cand.body).toEqual([expect.objectContaining({ fileId: file, itemCount: 3, openCount: 3, returnedCount: 0, controlSumCents: 6000, fits: true })]);
+
+    const done = await admin.post(`/bank-transactions/${tx!.id}/collection`, { fileId: file });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(await statuses(ids)).toEqual(['paid', 'paid', 'paid']);
+    expect((await admin.get(`/collection-runs/${run.id}`)).body.status).toBe('settled');
+    const ev = await ctx.db.selectFrom('audit_event').select('diff').where('action', '=', 'bank_transaction.collection_assigned').execute();
+    expect(ev).toHaveLength(1);
+    // Done once: a second try is refused.
+    expect((await admin.post(`/bank-transactions/${tx!.id}/collection`, { fileId: file })).body.type).toContain('not-credit');
+
+    expect((await admin.post(`/bank-transactions/${tx!.id}/unmatch`, {})).status).toBe(200);
+    expect(await statuses(ids)).toEqual(['open', 'open', 'open']);
+  });
+
+  it('settles the remaining items of a file with a return, and refuses an amount that does not fit', async () => {
+    const { ids, date, fileId: file, first } = await einzug();
+    await csv([credit(before(date, 3), before(date, 3), 6000), ret(addBusinessDays(date, 2), 1000, first.endToEndId)]);
+    const [tx] = await openTx();
+    expect(tx!.amountCents).toBe(6000);
+    expect((await admin.get(`/bank-transactions/${tx!.id}/collection-files`)).body).toEqual([expect.objectContaining({ openCount: 2, returnedCount: 1, fits: true })]);
+    expect((await admin.post(`/bank-transactions/${tx!.id}/collection`, { fileId: file })).status).toBe(200);
+    expect(await statuses(ids)).toEqual(['open', 'paid', 'paid']);
+    // The 10 euros the credit carried for the returned item show up as the gap between amount and allocations.
+    const done = ((await admin.get('/bank-transactions?status=matched')).body as { id: string; amountCents: number; returnedCents: number; allocations: { amountCents: number }[] }[]).find((t) => t.id === tx!.id)!;
+    expect(done.amountCents - done.allocations.reduce((n, a) => n + a.amountCents, 0)).toBe(1000);
+    expect(done.returnedCents).toBe(1000);
+  });
+
+  it('refuses an amount that does not fit and books nothing', async () => {
+    const { ids, date, fileId: file } = await einzug();
+    await csv([credit(date, date, 5500)]);
+    const [tx] = await openTx();
+    expect((await admin.get(`/bank-transactions/${tx!.id}/collection-files`)).body[0].fits).toBe(false);
+    const res = await admin.post(`/bank-transactions/${tx!.id}/collection`, { fileId: file });
+    expect(res.status).toBe(409);
+    expect(res.body.type).toContain('amount-mismatch');
+    expect(await statuses(ids)).toEqual(['open', 'open', 'open']);
+  });
+
+  it('is closed to those who may not write bank data', async () => {
+    const { date, fileId: file, sum } = await einzug();
+    await csv([credit(date, date, sum + 1)]);
+    const [tx] = await openTx();
+    const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Trainer:in') });
+    expect((await trainer.get(`/bank-transactions/${tx!.id}/collection-files`)).status).toBe(403);
+    expect((await trainer.post(`/bank-transactions/${tx!.id}/collection`, { fileId: file })).status).toBe(403);
+  });
+
+  it('refuses a file that was never downloaded or submitted', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) ids.push(await debitor(`Zahler${i}`, IBANS[i]!, 1000 * (i + 1)));
+    const date = addBusinessDays(today(), 3);
+    const run = (await admin.post('/collection-runs', { bankAccountId: accountId, collectionDate: date, invoiceIds: ids })).body;
+    await csv([credit(date, date, 3000)]);
+    const [tx] = await openTx();
+    expect((await admin.get(`/bank-transactions/${tx!.id}/collection-files`)).body).toEqual([]);
+    const res = await admin.post(`/bank-transactions/${tx!.id}/collection`, { fileId: await fileId(run.id) });
+    expect(res.status).toBe(409);
+    expect(res.body.type).toContain('not-sent');
+    expect(await statuses(ids)).toEqual(['open', 'open']);
+  });
+
+  it('undoing a settlement with a return keeps the returned item returned', async () => {
+    const { ids, date, fileId: file, first } = await einzug();
+    await csv([credit(before(date, 3), before(date, 3), 6000), ret(addBusinessDays(date, 2), 1000, first.endToEndId)]);
+    const credits = (await openTx()).filter((t) => t.amountCents > 0);
+    expect((await admin.post(`/bank-transactions/${credits[0]!.id}/collection`, { fileId: file })).status).toBe(200);
+    expect((await admin.post(`/bank-transactions/${credits[0]!.id}/unmatch`, {})).status).toBe(200);
+    expect(await statuses(ids)).toEqual(['open', 'open', 'open']);
+    const items = (await ctx.db.selectFrom('collection_item').select(['amount_cents', 'status']).orderBy('amount_cents').execute()).map((i) => `${i.amount_cents}:${i.status}`);
+    expect(items).toEqual(['1000:returned', '2000:included', '3000:included']);
+  });
+});

@@ -3,14 +3,14 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { parseEuro } from '../../shared/fees.ts';
-import { allocateInput, bankAccount, bankAccountInput, bankBookInput, bankRule, bankRuleInput, bankTx, importInput, importResult, receiptCandidate, splitInput } from '../../shared/sepa.ts';
+import { allocateInput, collectionFileCandidate, settleFileInput, bankAccount, bankAccountInput, bankBookInput, bankRule, bankRuleInput, bankTx, importInput, importResult, receiptCandidate, splitInput } from '../../shared/sepa.ts';
 import { activeOpening, bookingLines, lockJournal, postEntry, postOpening, reverseEntry } from '../ledger/service.ts';
 import { orgToday } from '../members/query.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import { parseCamt053, type BankTx as ParsedTx } from '../banking/camt.ts';
 import { parseBankCsv } from '../banking/csv.ts';
-import { autoMatch, invoiceNumberRegex, processReturn, suggestionsFor } from '../banking/matching.ts';
+import { autoMatch, fileSettlement, invoiceNumberRegex, processReturn, settleItems, suggestionsFor } from '../banking/matching.ts';
 import { loadRules, ruleMatches, rulesFor } from '../banking/rules.ts';
 import type { Db, Sphere } from '../db.ts';
 import { blindIndex, decrypt, encrypt, maskIban } from '../crypto.ts';
@@ -339,6 +339,15 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     const allocations = rows.length
       ? await db.selectFrom('allocation').innerJoin('invoice', 'invoice.id', 'allocation.invoice_id').select(['allocation.bank_transaction_id', 'allocation.invoice_id', 'invoice.number', 'allocation.amount_cents']).where('allocation.bank_transaction_id', 'in', rows.map((r) => r.id)).where('allocation.status', '=', 'confirmed').execute()
       : [];
+    // A batch credit pays the open items of a file; the items sent back meanwhile are part of the same credit.
+    const matchedCredits = rows.filter((r) => r.status === 'matched' && r.amount_cents > 0).map((r) => r.id);
+    const returned = new Map(matchedCredits.length
+      ? (await sql<{ tx: string; cents: number }>`
+          select f.tx, coalesce(sum(r.amount_cents), 0)::int as cents
+          from (select distinct a.bank_transaction_id as tx, i.file_id from allocation a join collection_item i on i.id = a.collection_item_id
+                where a.bank_transaction_id = any(${matchedCredits}::uuid[]) and a.status = 'confirmed' and i.file_id is not null) f
+          join collection_item r on r.file_id = f.file_id and r.status = 'returned' group by f.tx`.execute(db)).rows.map((r) => [r.tx, r.cents] as const)
+      : []);
     const entryIds = rows.map((r) => r.journal_entry_id).filter((x): x is string => !!x);
     const entries = new Map(entryIds.length ? (await db.selectFrom('journal_entry').select(['id', 'number']).where('id', 'in', entryIds).execute()).map((e) => [e.id, Number(e.number)]) : []);
     const rules = rows.some((r) => r.status === 'unmatched') ? await loadRules(db, actor.organizationId) : [];
@@ -361,6 +370,7 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
       note: t.note,
       journalNumber: t.journal_entry_id ? (entries.get(t.journal_entry_id) ?? null) : null,
       allocations: allocations.filter((a) => a.bank_transaction_id === t.id).map((a) => ({ invoiceId: a.invoice_id, number: a.number, amountCents: a.amount_cents })),
+      returnedCents: returned.get(t.id) ?? 0,
       suggestions: t.status === 'unmatched' ? await suggestionsFor(db, actor.organizationId, t, re, hit.payers.map((p) => ({ personId: p.person_id!, reason: `Regel „${p.name}“` }))) : [],
       rule: a ? { id: a.id, name: a.name, accountId: a.account_id!, accountLabel: a.account_label ?? '', sphere: a.sphere, costCenterId: a.cost_center_id, autoBook: a.auto_book } : null,
       receipt: t.receipt_id ? (receipts.get(t.receipt_id) ?? null) : null,
@@ -613,6 +623,68 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
           .executeTakeFirst();
         if (!item || !['included', 'settled'].includes(item.status)) throw new Problem(404, 'not-found', 'Keine passende Lastschrift-Position gefunden.');
         await processReturn(tx, t, item.id, actor);
+      });
+      return (await txDto(actor, [await loadTx(actor, req.params.id)]))[0]!;
+    },
+  );
+
+  app.get(
+    '/bank-transactions/:id/collection-files',
+    { schema: { tags, summary: 'Einzugsdateien, zu denen eine Sammelgutschrift gehören kann (nicht abgerechnete Lastschriftdateien desselben Kontos), mit Angabe, ob der Betrag passt', params: idParam, response: { 200: z.array(collectionFileCandidate) } } },
+    async (req) => {
+      const actor = requireActor(req);
+      requireBanking(actor, 'read');
+      const t = await db.selectFrom('bank_transaction').select(['id', 'bank_account_id', 'amount_cents', 'status']).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+      if (!t) throw notFound('Buchung');
+      if (t.status !== 'unmatched' || t.amount_cents <= 0) return [];
+      const files = await db
+        .selectFrom('collection_file')
+        .innerJoin('collection_run', 'collection_run.id', 'collection_file.run_id')
+        .select(['collection_file.id', 'collection_file.message_id', 'collection_file.item_count', 'collection_file.control_sum_cents', 'collection_run.collection_date'])
+        .where('collection_file.organization_id', '=', actor.organizationId)
+        .where('collection_run.kind', '=', 'debit')
+        .where('collection_run.bank_account_id', '=', t.bank_account_id)
+        .where('collection_run.status', 'in', ['downloaded', 'submitted'])
+        .orderBy('collection_run.collection_date', 'desc')
+        .limit(30)
+        .execute();
+      const out = [];
+      for (const f of files) {
+        const items = await db.selectFrom('collection_item').select('status').where('file_id', '=', f.id).execute();
+        const open = items.filter((i) => i.status === 'included').length;
+        if (!open) continue;
+        out.push({ fileId: f.id, messageId: f.message_id, collectionDate: f.collection_date, itemCount: f.item_count, openCount: open, returnedCount: items.filter((i) => i.status === 'returned').length, controlSumCents: f.control_sum_cents, fits: !!(await fileSettlement(db, actor.organizationId, f.id, t.amount_cents)) });
+      }
+      return out;
+    },
+  );
+
+  app.post(
+    '/bank-transactions/:id/collection',
+    { schema: { tags, summary: 'Sammelgutschrift von Hand einer Einzugsdatei zuordnen: begleicht die noch offenen Positionen, wenn der Betrag zur Datei passt (ganze Datei oder nur die nicht zurückgegebenen Positionen)', params: idParam, body: settleFileInput, response: { 200: bankTx } } },
+    async (req) => {
+      const actor = requireActor(req);
+      requireBanking(actor, 'write');
+      requirePermission(actor, 'invoices', 'write');
+      await db.transaction().execute(async (tx) => {
+        const t = await tx.selectFrom('bank_transaction').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
+        if (!t) throw notFound('Buchung');
+        if (t.status !== 'unmatched' || t.amount_cents <= 0) throw new Problem(409, 'not-credit', 'Nur offene Gutschriften lassen sich einer Einzugsdatei zuordnen.');
+        const file = await tx
+          .selectFrom('collection_file')
+          .innerJoin('collection_run', 'collection_run.id', 'collection_file.run_id')
+          .select(['collection_file.id', 'collection_file.message_id', 'collection_run.bank_account_id', 'collection_run.status'])
+          .where('collection_file.id', '=', req.body.fileId)
+          .where('collection_file.organization_id', '=', actor.organizationId)
+          .where('collection_run.kind', '=', 'debit')
+          .executeTakeFirst();
+        if (!file || file.bank_account_id !== t.bank_account_id) throw new Problem(404, 'not-found', 'Keine passende Einzugsdatei für dieses Konto gefunden.');
+        // The bank cannot have credited a file that never left OpenVerein.
+        if (!['downloaded', 'submitted'].includes(file.status)) throw new Problem(409, 'not-sent', 'Diese Datei wurde noch nicht heruntergeladen oder eingereicht.');
+        const ids = await fileSettlement(tx, actor.organizationId, file.id, t.amount_cents);
+        if (!ids) throw new Problem(409, 'amount-mismatch', 'Der Betrag passt nicht zur Datei.', 'Die Gutschrift muss genau der Summe der Datei entsprechen, oder der Summe der Positionen, die nicht zurückgegeben sind.');
+        if (!(await settleItems(tx, t, ids, actor))) throw new Problem(409, 'not-settleable', 'Mindestens eine Rechnung der Datei ist nicht mehr offen.', 'Es wurde nichts gebucht. Prüfe die Rechnungen der Datei.');
+        await audit(tx, actor.organizationId, actor, { action: 'bank_transaction.collection_assigned', entityType: 'bank_transaction', entityId: t.id, diff: { file: [null, file.message_id], items: [null, ids.length] } });
       });
       return (await txDto(actor, [await loadTx(actor, req.params.id)]))[0]!;
     },
