@@ -68,7 +68,7 @@ export function errorHandler(err: FastifyError, req: FastifyRequest, reply: Fast
   }
   // Fastify refuses a body over the route's limit before the route runs, with an English message.
   if (err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
-    const file = String(req.headers['content-type'] ?? '').startsWith('application/octet-stream');
+    const file = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase() === 'application/octet-stream';
     return sendProblem(reply, file
       ? new Problem(413, 'too-large', 'Die Datei ist zu groß.', 'Verkleinere sie, etwa ein Foto mit geringerer Auflösung oder ein PDF in kleinerer Qualität.')
       : new Problem(413, 'too-large', 'Die Anfrage ist zu groß.', 'Schick weniger auf einmal, etwa einen Import in mehreren Teilen.'), req.url);

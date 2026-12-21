@@ -55,9 +55,10 @@ function komplett(chapters: [string, string][]) {
 }
 
 /** One line per chapter, with the summary from the table in docs/anleitung/README.md (llmstxt.org format). */
-function llms(readme: string, count: number) {
+function llms(readme: string, files: string[]) {
   const rows = [...readme.matchAll(/^\| \[(.+?)\]\((\d+-[^)]+\.md)\) \| (.+?) \|$/gm)];
-  if (rows.length !== count) throw new Error('docs/anleitung/README.md: die Kapiteltabelle nennt nicht alle Kapitel.');
+  const linked = rows.map((r) => r[2]!);
+  if (linked.length !== files.length || [...files].sort().join() !== [...linked].sort().join()) throw new Error('docs/anleitung/README.md: die Kapiteltabelle nennt nicht alle Kapitel.');
   return [
     '# OpenVerein',
     '',
@@ -89,7 +90,7 @@ files.set(`${DIR}/09-werkzeuge.md`, await werkzeuge());
 const chapters = chapterFiles().map(({ file }): [string, string] => [file, files.get(`${DIR}/${file}`) ?? readFileSync(`${DIR}/${file}`, 'utf8')]);
 if (!chapters.some(([f]) => f === '09-werkzeuge.md')) chapters.push(['09-werkzeuge.md', files.get(`${DIR}/09-werkzeuge.md`)!]);
 files.set(`${DIR}/openverein-komplett.md`, komplett(chapters));
-files.set('llms.txt', llms(readFileSync(`${DIR}/README.md`, 'utf8'), chapters.length));
+files.set('llms.txt', llms(readFileSync(`${DIR}/README.md`, 'utf8'), chapters.map(([f]) => f)));
 
 const read = (p: string) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
 const stale = [...files].filter(([p, text]) => read(p) !== text).map(([p]) => p);

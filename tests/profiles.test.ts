@@ -122,6 +122,7 @@ describe('member profiles', () => {
     const tooBig = await payer.call('POST', '/photo', big, { 'content-type': 'application/octet-stream', 'x-file-type': 'image/jpeg' });
     expect(tooBig.statusCode).toBe(413);
     expect(tooBig.json().title).toBe('Die Datei ist zu groß.');
+    expect((await payer.call('POST', '/photo', big, { 'content-type': 'Application/Octet-Stream', 'x-file-type': 'image/jpeg' })).json().title).toBe('Die Datei ist zu groß.');
     // An upper-case scheme is a valid address, in the API and in the database.
     expect((await payer.call('PUT', '', { ...full, links: [{ label: 'Web', url: 'HTTPS://petra.example' }] })).statusCode).toBe(200);
     // A read-only member token reads but does not write.
