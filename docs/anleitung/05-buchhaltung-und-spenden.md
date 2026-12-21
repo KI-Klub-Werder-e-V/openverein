@@ -207,7 +207,7 @@ Ein Beleg ist eine Rechnung oder Quittung eines Lieferanten. Er durchläuft dies
 | „bezahlt“ | bezahlt und gebucht, Datum und Buchungsnummer stehen dabei | ja, am Zahltag |
 | „ungültig“ | zurückgezogen, bleibt gespeichert | eine Zahlung dazu ist storniert |
 
-Oben filterst Du nach „offen“, „bezahlt“, „ungültig“ oder „alle“. Das Symbol neben dem Lieferanten öffnet die Datei.
+Oben filterst Du nach „offen“, „bezahlt“, „ungültig“ oder „alle“. In der Spalte „Beleg“ öffnest Du die Datei mit „Beleg ansehen“ in einem neuen Tab. Dieselbe Spalte findest Du im Kassenbuch.
 
 ### Beleg erfassen
 
@@ -298,7 +298,7 @@ Mitglieder reichen Auslagen selbst im Mitgliederportal ein.
 
 **In der Verwaltung (Kasse):**
 
-1. Buchhaltung → „Belege“. Gibt es neue Auslagen, steht oben der Kasten „Eingereichte Auslagen“ mit Name, Zweck, Datum, Betrag und IBAN. Das Symbol öffnet den Beleg.
+1. Buchhaltung → „Belege“. Gibt es neue Auslagen, steht oben der Kasten „Eingereichte Auslagen“ mit Name, Zweck, Datum, Betrag und IBAN. Mit „Beleg ansehen“ öffnest Du den eingereichten Beleg.
 2. **Annehmen:** „Annehmen …“ → „Ausgabenkonto“ wählen → „Annehmen“. Daraus wird ein offener Beleg mit der Datei des Mitglieds.
 3. Überweise den Betrag im Online-Banking. Eine Überweisungsdatei für Auslagen erzeugt OpenVerein nicht. Das kann OpenVerein noch nicht.
 4. Den neuen Beleg mit „Bezahlt …“ von der Bank buchen (5.7) und die Abbuchung später im Abgleich abhaken.
@@ -519,7 +519,7 @@ Das ist zurzeit der einzige Weg, alle Belegdateien auf einmal herauszuholen.
 ### Was Du der Steuerberatung gibst
 
 - DATEV-Buchungsstapel des Jahres (ZIP aus „Export“).
-- Die Belege. Entweder einzeln aus „Belege“ (Symbol neben dem Lieferanten) oder aus dem Gesamtexport.
+- Die Belege. Entweder einzeln aus „Belege“ (Spalte „Beleg“) oder aus dem Gesamtexport.
 - Kassenbuch als PDF.
 - EÜR als CSV und den Kassenbericht als PDF.
 - Bei Bedarf das Z3-Paket.

@@ -22,9 +22,34 @@ test('receipts: record a paid receipt with a file, see it in the cash book', asy
   await page.getByRole('button', { name: 'bezahlt', exact: true }).click();
   await expect(page.getByRole('row', { name: /Sporthaus Lindner/ })).toContainText('35,90');
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const belegHeader = page.getByRole('columnheader', { name: 'Beleg', exact: true });
+  await expect(belegHeader).toBeVisible();
+  const receiptLink = page.getByRole('row', { name: /Sporthaus Lindner/ }).getByRole('link', { name: /^Beleg ansehen/ });
+  await expect(receiptLink).toContainText('Beleg ansehen');
+  await expect(receiptLink).toBeInViewport();
+  await expect(receiptLink).toHaveAttribute('target', '_blank');
+  await expect(receiptLink).toHaveAttribute('href', /^\/api\/v1\/receipts\/[^/]+\/file$/);
+  const linkColumn = () => receiptLink.locator('..').evaluate(cell => (cell as HTMLTableCellElement).cellIndex);
+  const headerColumn = () => belegHeader.evaluate(cell => (cell as HTMLTableCellElement).cellIndex);
+  expect(await linkColumn()).toBe(await headerColumn());
+  const fileUrl = await receiptLink.getAttribute('href');
+
+  const response = await page.request.get(fileUrl!);
+  expect(response.ok()).toBe(true);
+  expect(await response.body()).toEqual(Buffer.from('%PDF-1.4 Bälle'));
+
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole('link', { name: 'Kassenbuch' }).click();
   await page.getByRole('combobox').first().selectOption({ label: '1000 Kasse' });
   await expect(page.getByRole('table', { name: 'Kassenbuch' })).toContainText('Sporthaus Lindner');
+  await expect(receiptLink).toBeVisible();
+  await expect(receiptLink).toHaveAttribute('href', fileUrl!);
+  expect(await linkColumn()).toBe(await headerColumn());
+  const income = page.getByRole('row', { name: /Kasse Startgeld/ });
+  await expect(income).toBeVisible();
+  await expect(income.getByRole('link')).toHaveCount(0);
   await expect(page.getByRole('table', { name: 'Kassenbuch' })).toContainText('64,10');
 });
 
@@ -46,6 +71,9 @@ test('open receipt count follows the receipt from mobile navigation to the tab a
   const tab = page.getByRole('navigation', { name: 'Buchhaltung' }).getByRole('link', { name: /^Belege/ });
   await expect(tab).toHaveAccessibleName(`Belege ${before + 1} offen`);
   await tab.click();
+  const row = page.getByRole('row').filter({ hasText: supplier });
+  await expect(row).toBeVisible();
+  await expect(row.getByRole('link')).toHaveCount(0);
   await page.getByRole('button', { name: `Beleg von ${supplier} ungültig machen` }).click();
   await page.getByLabel('Grund', { exact: true }).fill('Test abgeschlossen');
   await page.getByRole('button', { name: 'Ungültig machen', exact: true }).click();

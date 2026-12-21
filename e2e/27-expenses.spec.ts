@@ -35,6 +35,9 @@ test('expenses: a member submits a receipt in the portal, the treasurer accepts 
   await page.goto('/buchhaltung/belege');
   const claims = page.getByRole('list', { name: 'Eingereichte Auslagen' });
   await expect(claims).toContainText('Pflaster für den Sanitätskasten');
+  const file = claims.getByRole('link', { name: /^Beleg ansehen/ });
+  await expect(file).toBeVisible();
+  await expect(file).toHaveAttribute('href', /^\/api\/v1\/expense-claims\/[^/]+\/file$/);
   await claims.getByRole('button', { name: 'Annehmen …' }).first().click();
   const sheet = page.getByRole('dialog', { name: /Auslage annehmen/ });
   await sheet.getByLabel('Ausgabenkonto').selectOption({ index: 1 });
