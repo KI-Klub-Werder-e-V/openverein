@@ -30,3 +30,44 @@ test('club colours: a very light colour is flagged but saved, and the logo can b
   await page.getByRole('button', { name: 'Zurücksetzen' }).click();
   await expect(page.getByText(/^Sehr hell:/)).toHaveCount(0);
 });
+
+test('public application: submit button uses the club accent colour', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await signIn(page);
+  const slug = `farben-${Date.now()}`;
+  const form = await page.request.post('/api/v1/application-forms', { data: {
+    slug, title: 'Mitglied werden', feePlanIds: [], askMandate: false, consentText: 'Ich erkenne die Satzung an.',
+  } });
+  expect(form.status()).toBe(201);
+  const saved = await page.request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: { brandSecondary: '#8a1c7c' } });
+  expect(saved.status()).toBe(200);
+  try {
+    await page.goto(`/aufnahme/${slug}`);
+    const submit = page.getByRole('button', { name: 'Antrag abschicken' });
+    await expect(submit).toBeVisible();
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--accent').includes('#8a1c7c'));
+    const colors = await submit.evaluate((button) => {
+      const sample = document.createElement('span');
+      sample.style.backgroundColor = 'var(--accent)';
+      document.body.append(sample);
+      const expected = getComputedStyle(sample).backgroundColor;
+      const actual = getComputedStyle(button).backgroundColor;
+      sample.remove();
+      return { actual, expected };
+    });
+    expect(colors.actual).toBe(colors.expected);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const expectedDarkColor = await submit.evaluate(() => {
+      const sample = document.createElement('span');
+      sample.style.backgroundColor = 'var(--accent)';
+      document.body.append(sample);
+      const expected = getComputedStyle(sample).backgroundColor;
+      sample.remove();
+      return expected;
+    });
+    await expect.poll(() => submit.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe(expectedDarkColor);
+  } finally {
+    const restored = await page.request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: { brandSecondary: null } });
+    expect(restored.status()).toBe(200);
+  }
+});

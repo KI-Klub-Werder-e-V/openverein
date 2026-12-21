@@ -8,6 +8,7 @@ import { MandateSignature } from '../components/MandateSignature.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { euro, householdSizeLabel } from '../../shared/fees.ts';
 import { todayLocal } from '../lib/hooks.ts';
+import { useBranding, useBrandColors } from '../lib/branding.ts';
 import { useTitle } from '../lib/useTitle.ts';
 
 type PublicForm = z.infer<typeof publicForm>;
@@ -42,6 +43,8 @@ function HouseholdPersonFields({ index, error }: { index: number; error: (name: 
 /** Public application form; also embedded by clubs in an iframe, so it carries no app chrome. */
 export function ApplicationForm() {
   const { slug } = useParams();
+  const branding = useBranding();
+  useBrandColors(branding?.brandPrimary, branding?.brandSecondary);
   // Loaded once: the token and the mandate text the person signs under must not change while the form is open.
   const form = useQuery({ queryKey: ['public-form', slug], queryFn: () => api<PublicForm>(`/public/forms/${slug}`), retry: false, staleTime: Infinity, refetchOnReconnect: false });
   useTitle(form.data?.title ?? 'Mitglied werden');
