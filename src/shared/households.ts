@@ -3,8 +3,10 @@ import { z } from 'zod';
 export const HOUSEHOLD_RULE_KINDS = ['none', 'percent', 'cap', 'children_free'] as const;
 export const HOUSEHOLD_RULE_LABEL = { none: 'Kein Rabatt', percent: 'Prozent-Rabatt', cap: 'Höchstbetrag', children_free: 'Kinder frei' } as const;
 
+export const householdNameMaxLength = 100;
+
 export const householdInput = z.object({
-  name: z.string().trim().min(1).max(100),
+  name: z.string().trim().min(1).max(householdNameMaxLength),
   payerPersonId: z.uuid(),
   memberIds: z.array(z.uuid()).max(30).default([]),
 });
@@ -50,6 +52,7 @@ export const householdSuggestion = z.object({
   /** Kennung der Gruppe für das Ablehnen; die sortierten Mitglieds-IDs. */
   memberIds: z.array(z.uuid()).min(2),
   accountHolder: z.string(),
+  suggestedName: z.string(),
   /** Nur die letzten vier Stellen — die IBAN selbst gehört nicht in eine Vorschlagsliste. */
   ibanLast4: z.string(),
   /** Lautet auf das Konto schon ein Haushalt, sind die übrigen Mitglieder dort nachzutragen; sonst null. */

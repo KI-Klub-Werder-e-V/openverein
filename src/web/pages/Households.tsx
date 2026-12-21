@@ -6,7 +6,7 @@ import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro, householdSizeLabel } from '../../shared/fees.ts';
-import { HOUSEHOLD_RULE_KINDS, HOUSEHOLD_RULE_LABEL, type Household, type HouseholdSuggestion, type TariffPreview } from '../../shared/households.ts';
+import { HOUSEHOLD_RULE_KINDS, HOUSEHOLD_RULE_LABEL, householdNameMaxLength, type Household, type HouseholdSuggestion, type TariffPreview } from '../../shared/households.ts';
 import { displayName, type MemberListItem } from '../../shared/members.ts';
 import { MembersNav } from '../components/MemberFilters.tsx';
 import { PageHead } from '../components/PageHead.tsx';
@@ -90,9 +90,16 @@ export function Households({ me }: { me: Me }) {
 function Suggestions({ onCreated }: { onCreated: (id: string) => void }) {
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ['household-suggestions'], queryFn: () => api<HouseholdSuggestion[]>('/households/suggestions') });
+  const [selected, setSelected] = useState<HouseholdSuggestion>();
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
-  if (!list.data?.length) return null;
+  if (!list.data?.length && !selected) return null;
+
+  function closeSuggestion() {
+    setSelected(undefined);
+    setError(undefined);
+  }
 
   async function act(key: string, fn: () => Promise<unknown>) {
     setBusy(key);
@@ -112,21 +119,18 @@ function Suggestions({ onCreated }: { onCreated: (id: string) => void }) {
     <section className="section" aria-labelledby="hh-sug">
       <h2 id="hh-sug">Mögliche Haushalte</h2>
       <p className="muted">Diese Mitglieder zahlen per Lastschrift von demselben Konto. Zugeordnet wird nichts von selbst — ein Konto können sich auch Leute teilen, die keine Familie sind.</p>
-      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {error && !selected && <div className="alert alert-error" role="alert">{error}</div>}
       <ul className="timeline">
-        {list.data.map((s) => {
+        {list.data?.map((s) => {
           const key = s.memberIds.join(',');
-          const holder = s.members.find((m) => m.isAccountHolder) ?? s.members[0]!;
-          // „Familie Becker“ from the holder's last word; renaming is one click away in the household itself.
-          const name = `Familie ${s.accountHolder.replace(/,.*$/, '').trim().split(/\s+/).pop() ?? ''}`.trim();
           // Genannt werden die, die dazukommen: Beim Nachtragen stehen die übrigen schon im Haushalt.
           const neue = s.members.filter((m) => !m.inHousehold);
           const who = neue.map((m) => m.name).join(', ');
           return (
-            <li key={key} style={{ gridTemplateColumns: '1fr auto' }}>
+            <li key={key} className="household-suggestion">
               <div>
                 <strong>{who}</strong>
-                <span className="meta">Konto von {s.accountHolder} · IBAN endet auf {s.ibanLast4} · {s.household ? `${s.household.name} besteht schon` : `${s.members.length} Mitglieder`}</span>
+                <span className="meta"> – Konto von {s.accountHolder} · IBAN endet auf {s.ibanLast4} · {s.household ? `${s.household.name} besteht schon` : `${s.members.length} Mitglieder`}</span>
               </div>
               <div className="actions-inline">
                 {/* Not „Haushalt anlegen“: the page's own button is called that, and one name for two different
@@ -141,10 +145,11 @@ function Suggestions({ onCreated }: { onCreated: (id: string) => void }) {
                     onCreated(hh.id);
                   })}>Zu {s.household.name} hinzufügen</button>
                 ) : (
-                  <button className="btn btn-primary" disabled={busy === key} aria-label={`${who} als Haushalt zusammenfassen`} onClick={() => void act(key, async () => {
-                    const h = await api<Household>('/households', { method: 'POST', body: { name, payerPersonId: holder.personId, memberIds: s.memberIds } });
-                    onCreated(h.id);
-                  })}>Zusammenfassen</button>
+                  <button className="btn btn-primary" disabled={!!busy} aria-label={`${who} als Haushalt zusammenfassen`} onClick={() => {
+                    setError(undefined);
+                    setName(s.suggestedName);
+                    setSelected(s);
+                  }}>Zusammenfassen</button>
                 )}
                 <button className="btn btn-ghost" disabled={busy === key} aria-label={`${who} nicht zusammen`} onClick={() => void act(key, () => api('/households/suggestions/dismiss', { method: 'POST', body: { memberIds: s.memberIds } }))}>Nicht zusammen</button>
               </div>
@@ -152,6 +157,28 @@ function Suggestions({ onCreated }: { onCreated: (id: string) => void }) {
           );
         })}
       </ul>
+      {selected && <Sheet title="Haushalt zusammenfassen" open onClose={closeSuggestion}>
+        <form className="form" onSubmit={(e) => {
+          e.preventDefault();
+          if (busy || !name.trim()) return;
+          void act(selected.memberIds.join(','), async () => {
+            const payer = selected.members.find((m) => m.isAccountHolder) ?? selected.members[0]!;
+            const h = await api<Household>('/households', { method: 'POST', body: { name: name.trim(), payerPersonId: payer.personId, memberIds: selected.memberIds } });
+            setSelected(undefined);
+            onCreated(h.id);
+          });
+        }}>
+          {error && <div className="alert alert-error" role="alert">{error}</div>}
+          <p>{selected.members.map((m) => m.name).join(', ')}</p>
+          <div className="field"><label htmlFor="suggested-household-name">Haushaltsname</label>
+            <input id="suggested-household-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={householdNameMaxLength} required />
+          </div>
+          <div className="actions-row">
+            <button className="btn btn-primary" disabled={!!busy || !name.trim()}>Haushalt anlegen</button>
+            <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={closeSuggestion}>Abbrechen</button>
+          </div>
+        </form>
+      </Sheet>}
     </section>
   );
 }
@@ -198,6 +225,23 @@ function HouseholdSheet({ h, canWrite, canRules, onClose }: { h: Household; canW
   const qc = useQueryClient();
   const [error, setError] = useState<string>();
   const [kind, setKind] = useState<(typeof HOUSEHOLD_RULE_KINDS)[number]>('percent');
+  const [draftName, setDraftName] = useState<string>();
+  const [savingName, setSavingName] = useState(false);
+  async function rename(e: FormEvent) {
+    e.preventDefault();
+    if (!draftName?.trim() || savingName) return;
+    setSavingName(true);
+    setError(undefined);
+    try {
+      await api(`/households/${h.id}`, { method: 'PATCH', body: { name: draftName.trim() } });
+      await Promise.all(['households', 'household-suggestions', 'member-payer'].map((key) => qc.invalidateQueries({ queryKey: [key] })));
+      setDraftName(undefined);
+    } catch (err) {
+      setError(problemText(err));
+    } finally {
+      setSavingName(false);
+    }
+  }
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const plans = useQuery({ queryKey: ['fee-plans', false],
@@ -236,6 +280,17 @@ function HouseholdSheet({ h, canWrite, canRules, onClose }: { h: Household; canW
   return (
     <Sheet title={h.name} open onClose={onClose}>
       {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {canWrite && (draftName === undefined
+        ? <button className="btn btn-ghost" onClick={() => setDraftName(h.name)}>Haushalt umbenennen</button>
+        : <form className="form" onSubmit={(e) => void rename(e)}>
+          <div className="field"><label htmlFor="rename-household">Haushaltsname</label>
+            <input id="rename-household" className="input" value={draftName} maxLength={householdNameMaxLength} autoFocus onChange={(e) => setDraftName(e.target.value)} />
+          </div>
+          <div className="actions-row">
+            <button className="btn btn-primary" disabled={savingName || !draftName.trim() || draftName.trim() === h.name}>Namen speichern</button>
+            <button type="button" className="btn btn-ghost" disabled={savingName} onClick={() => setDraftName(undefined)}>Abbrechen</button>
+          </div>
+        </form>)}
       <section className="sheet-section" aria-labelledby="hh-members">
         <h3 id="hh-members">Mitglieder</h3>
         <p className="muted" style={{ marginTop: 0 }}>Es zahlt <strong>{h.payerName}</strong>. Die Beiträge aller Mitglieder kommen auf eine Rechnung.</p>
