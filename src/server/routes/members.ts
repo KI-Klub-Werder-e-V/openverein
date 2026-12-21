@@ -277,6 +277,7 @@ function memberSortKey(sort: NonNullable<z.infer<typeof memberListQuery>['sort']
     case 'joinDate':
     case 'join': return sql`member.join_date`;
     case 'exit': return sql`member.exit_date`;
+    case 'exitReason': return germanText(sql`member.exit_reason`);
     case 'birth': return sql`person.birth_date`;
     case 'postal': return germanText(sql`person.postal_code`);
     case 'email': case 'phone': case 'city': case 'country': case 'street': return germanText(sql.ref('person.' + sort));
@@ -342,7 +343,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       ? await openTotal(db, actor, today, (await listFilter(db, req.query, actor, today)).where(applyScope(actor, today, 'read', 'invoices')).select(['member.id as mid', 'member.person_id as pid']))
       : undefined;
     const custom = (r: (typeof rows)[number]) => Object.fromEntries(fields.flatMap((f) => { const v = customText(f.type, (r.custom as Record<string, unknown>)[f.id]); return v ? [[f.id, String(v)]] : []; }));
-    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hiddenFor(hidden, opened, r.id)), custom: custom(r), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
+    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hiddenFor(hidden, opened, r.id)), exitReason: r.exit_reason, custom: custom(r), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
   });
 
   app.get('/members/ids', { schema: { tags, summary: 'Alle Treffer eines Filters auswählen: IDs (höchstens 5.000) und die ersten fünf Namen zur Bestätigung', querystring: memberListQuery.omit({ cursor: true, limit: true }), response: { 200: z.object({ ids: z.array(z.uuid()), total: z.number(), sample: z.array(z.string()) }) } } }, async (req) => {
@@ -382,6 +383,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       birth: ['Geburtsdatum', 'birth_date', (r) => r.birth_date],
       join: ['Eintritt', '', (r) => r.join_date],
       exit: ['Austritt', '', (r) => r.exit_date],
+      exitReason: ['Austrittsgrund', '', (r) => r.exit_reason],
       groups: ['Gruppen', '', (r) => (groups.get(r.id) ?? []).map((g) => g.name).join(', ')],
       ...(seesMoney(actor, 'fees') ? { fee: ['Beitrag', '', (r) => m(r)?.feePlan], payment: ['Zahlung', '', (r) => m(r)?.paymentMethod && PAYMENT_METHOD_LABEL[m(r)!.paymentMethod!]] } satisfies Record<string, Col> : {}),
       ...(seesMoney(actor, 'invoices') ? { open: ['Offen (Euro)', '', (r) => m(r)?.openCents !== undefined ? (m(r)!.openCents! / 100).toFixed(2).replace('.', ',') : ''] } satisfies Record<string, Col> : {}),

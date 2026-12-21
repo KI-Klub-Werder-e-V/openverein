@@ -29,3 +29,20 @@ test('member list: add, reorder and export columns (#164)', async ({ page }) => 
   expect(head!.indexOf('Telefon')).toBeLessThan(head!.indexOf('E-Mail'));
   expect(row).toContain('spalte@example.org');
 });
+
+test('former members: show the exit reason as an optional column', async ({ page }) => {
+  await signIn(page);
+  const created = await page.request.post('/api/v1/members', { data: { firstName: 'Ina', lastName: 'Austrittsprobe', joinDate: '2020-01-01' } });
+  expect(created.status()).toBe(201);
+  const resigned = await page.request.post(`/api/v1/members/${(await created.json()).id}/resign`, { data: {
+    noticeDate: '2024-11-01', exitDate: '2024-12-31', exitReason: 'Verstorben',
+  } });
+  expect(resigned.ok()).toBe(true);
+  await page.goto('/mitglieder?ansicht=former&q=Austrittsprobe');
+  const table = page.getByRole('table', { name: 'Mitglieder' });
+  await expect(table).toContainText('Austrittsprobe');
+  await expect(table.getByRole('columnheader', { name: 'Austrittsgrund' })).toHaveCount(0);
+  await page.getByText('Spalten', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Austrittsgrund' }).check();
+  await expect(table.getByRole('row', { name: /Austrittsprobe/ })).toContainText('Verstorben');
+});

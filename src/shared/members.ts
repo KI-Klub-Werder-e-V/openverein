@@ -143,6 +143,7 @@ export const memberListItem = z.object({
   city: z.string().nullable(),
   joinDate: z.string().nullable(),
   exitDate: z.string().nullable(),
+  exitReason: z.string().nullable().optional(),
   groups: z.array(groupRef),
   /** list only, each with the right to see it: current main fee (fees:read), payment method (fees:read), mandate (sepa:read), open amount (invoices:read) */
   feePlan: z.string().nullable().optional(),
@@ -214,7 +215,7 @@ export const memberListQuery = z.object({
   fee: z.union([z.enum(['active', 'none']), z.uuid()]).optional(),
   /** one custom field filter: `<field id>:<value>` (text matches partly, others exactly) */
   cf: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:.{1,100}$/, 'Format: <Feld-ID>:<Wert>').optional(),
-  sort: z.union([z.enum(['name', 'number', 'joinDate', 'nr', 'join', 'groups', 'status', 'fee', 'payment', 'open', 'exit', 'email', 'phone', 'birth', 'street', 'postal', 'city', 'country']), z.templateLiteral(['custom:', z.uuid()])]).optional(),
+  sort: z.union([z.enum(['name', 'number', 'joinDate', 'nr', 'join', 'groups', 'status', 'fee', 'payment', 'open', 'exit', 'exitReason', 'email', 'phone', 'birth', 'street', 'postal', 'city', 'country']), z.templateLiteral(['custom:', z.uuid()])]).optional(),
   direction: z.enum(['asc', 'desc']).optional(),
   cursor: z.string().max(40).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
