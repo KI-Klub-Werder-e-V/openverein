@@ -82,7 +82,7 @@ export function ApplicationSettings({ me }: { me: Me }) {
 function FormSheet({ form, canWrite, onClose }: { form: AppForm | null; canWrite: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const { data: groups } = useGroups();
-  const plans = useQuery({ queryKey: ['fee-plans', false], queryFn: () => api<{ id: string; name: string }[]>('/fee-plans') });
+  const plans = useQuery({ queryKey: ['fee-plans', false], queryFn: () => api<{ id: string; name: string; householdMinMembers: number | null }[]>('/fee-plans') });
   const [error, setError] = useState<ApiError>();
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -136,7 +136,7 @@ function FormSheet({ form, canWrite, onClose }: { form: AppForm | null; canWrite
           {plans.data && plans.data.length > 0 && (
             <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
               <legend className="label">Beiträge zur Auswahl <span className="meta">(keiner gewählt = keine Auswahl im Formular)</span></legend>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 var(--s-4)' }}>{plans.data.map((p) => <label key={p.id} className="check"><input type="checkbox" name="feePlanIds" value={p.id} defaultChecked={form?.feePlanIds.includes(p.id)} /> {p.name}</label>)}</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 var(--s-4)' }}>{plans.data.map((p) => <label key={p.id} className="check"><input type="checkbox" name="feePlanIds" value={p.id} defaultChecked={form?.feePlanIds.includes(p.id)} /> {p.name}{p.householdMinMembers ? ' (Haushaltstarif)' : ''}</label>)}</div>
             </fieldset>
           )}
           <label className="check"><input type="checkbox" name="askMandate" defaultChecked={form?.askMandate ?? true} /> SEPA-Lastschrift anbieten (braucht eine Gläubiger-ID)</label>

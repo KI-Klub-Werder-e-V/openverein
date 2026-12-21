@@ -1,3 +1,5 @@
+import { MemberPick } from './Households.tsx';
+import type { ApplicationData } from '../../shared/applications.ts';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,7 +15,7 @@ export interface Application {
   id: string;
   formTitle: string;
   status: 'new' | 'accepted' | 'rejected' | 'spam';
-  data: { firstName: string; lastName: string; birthDate: string; email: string; phone?: string; street: string; postalCode: string; city: string; guardian?: { name: string; email: string; phone?: string } | null; mandate?: { accountHolder: string; iban: string } | null; note?: string };
+  data: { household?: ApplicationData['household']; firstName: string; lastName: string; birthDate: string; email: string; phone?: string; street: string; postalCode: string; city: string; guardian?: { name: string; email: string; phone?: string } | null; mandate?: { accountHolder: string; iban: string } | null; note?: string };
   consent: { text: string; version: number; acceptedAt: string };
   groups: { id: string; name: string }[];
   feePlan: { id: string; name: string } | null;
@@ -93,6 +95,9 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
   const [mode, setMode] = useState<'reject' | null>(null);
   const [reason, setReason] = useState('');
   const [joinDate, setJoinDate] = useState('');
+  const [tariffFrom, setTariffFrom] = useState('');
+  const [linked, setLinked] = useState<{ id: string; name: string }>();
+  const household = a?.data.household;
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -100,7 +105,7 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
     setBusy(true);
     setError(undefined);
     try {
-      const r = await api<{ memberId: string }>(`/applications/${a!.id}/accept`, { method: 'POST', body: { ignoreDuplicates, ...(joinDate ? { joinDate } : {}) } });
+      const r = await api<{ memberId: string }>(`/applications/${a!.id}/accept`, { method: 'POST', body: { ignoreDuplicates, ...(joinDate ? { joinDate } : {}), ...(household && tariffFrom ? { tariffFrom } : {}), ...(household?.mode === 'join' && linked ? { householdMemberId: linked.id } : {}) } });
       navigate(`/mitglieder/${r.memberId}`);
       void qc.invalidateQueries({ queryKey: ['applications'] });
     } catch (err) {
@@ -123,7 +128,7 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
   }
 
   return (
-    <Sheet title={a ? `${a.data.firstName} ${a.data.lastName}` : 'Antrag'} open={!!a} onClose={() => { setMode(null); setError(undefined); onClose(); }}>
+    <Sheet title={a ? `${a.data.firstName} ${a.data.lastName}` : 'Antrag'} open={!!a} onClose={() => { setMode(null); setError(undefined); setLinked(undefined); setTariffFrom(''); setJoinDate(''); onClose(); }}>
       {a && (
         <>
           <p className="meta" style={{ marginTop: 'calc(-1 * var(--s-3))', marginBottom: 'var(--s-4)' }}>{a.formTitle} · eingegangen {new Date(a.createdAt).toLocaleString('de-DE')}</p>
@@ -140,6 +145,10 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
             {a.data.guardian && (<><dt>Erziehungsberechtigt</dt><dd>{a.data.guardian.name}<div className="meta">{a.data.guardian.email}{a.data.guardian.phone && ` · ${a.data.guardian.phone}`}</div></dd></>)}
             <dt>Gruppen</dt><dd>{a.groups.map((g) => g.name).join(', ') || '—'}</dd>
             <dt>Beitrag</dt><dd>{a.feePlan?.name ?? '—'}</dd>
+            {household?.mode === 'join' && <><dt>Haushaltsanschluss</dt><dd>{household.reference}</dd></>}
+            {household?.mode === 'new' && <><dt>Weitere Mitglieder</dt><dd><ul>
+              {household.people.map((p, index) => <li key={index}>{p.firstName} {p.lastName}, {formatDate(p.birthDate)} · {p.email}{p.guardian ? ` · Erziehungsberechtigt: ${p.guardian.name}` : ''}</li>)}
+            </ul>{a.data.firstName} {a.data.lastName} zahlt.</dd></>}
             <dt>Lastschrift</dt><dd>{a.data.mandate ? <>{a.data.mandate.accountHolder}<div className="meta">{a.data.mandate.iban}</div>{a.signedAt && <div className="meta">online unterschrieben am {new Date(a.signedAt).toLocaleString('de-DE')}</div>}</> : 'nein'}</dd>
             {a.data.note && (<><dt>Anmerkung</dt><dd>{a.data.note}</dd></>)}
             <dt>Einwilligung</dt><dd className="meta">Version {a.consent.version}: {a.consent.text}</dd>
@@ -158,8 +167,17 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
                   <label htmlFor="jd">Eintritt <span className="meta">(leer = nach Vereinsregel)</span></label>
                   <input id="jd" type="date" className="input" value={joinDate} onChange={(e) => setJoinDate(e.target.value)} />
                 </div>
+                {household?.mode === 'join' && <div className="field">
+                  {linked && <p>Gewählt: {linked.name}</p>}
+                  <MemberPick label="Bestehendes Mitglied für den Haushalt suchen" onPick={(m) => setLinked({ id: m.id, name: [m.firstName, m.lastName].filter(Boolean).join(' ') })} />
+                </div>}
+                {household && <div className="field">
+                  <label htmlFor="tariff-date">Haushaltstarif ab <span className="meta">(leer = ab Eintritt)</span></label>
+                  <input id="tariff-date" type="date" className="input" value={tariffFrom} onChange={(e) => setTariffFrom(e.target.value)} />
+                  <p className="hint">Beim Wechsel enden die bisherigen Hauptbeiträge. Bereits abgerechnete Zeiträume bleiben erhalten.</p>
+                </div>}
                 <div className="actions-row">
-                  <button className="btn btn-primary" aria-busy={busy} disabled={busy} onClick={() => void accept(a.duplicates.length > 0)}>{a.duplicates.length ? 'Trotzdem aufnehmen' : 'Aufnehmen'}</button>
+                  <button className="btn btn-primary" aria-busy={busy} disabled={busy || household?.mode === 'join' && !linked} onClick={() => void accept(a.duplicates.length > 0)}>{a.duplicates.length ? 'Trotzdem aufnehmen' : 'Aufnehmen'}</button>
                   <button className="btn" onClick={() => setMode('reject')}>Ablehnen …</button>
                 </div>
               </>

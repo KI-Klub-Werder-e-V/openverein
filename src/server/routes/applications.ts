@@ -5,6 +5,8 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { ageOn, applicationDataOut, formInput, MANDATE_TEXT, publicForm, submission, type ApplicationData, type MandateSnapshot } from '../../shared/applications.ts';
+import { changeHouseholdTariff } from '../fees/householdTariff.ts';
+import { lockFees } from '../fees/lock.ts';
 import { INTERVAL_LABEL, versionInput } from '../../shared/fees.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
@@ -18,7 +20,7 @@ import { parseSignature } from '../applications/signature.ts';
 import { getBlob, putBlob } from '../files/store.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { orgToday } from '../members/query.ts';
-import { requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
+import { requireClubWide, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
 import { insertMember } from './members.ts';
 import { insertMandate } from './sepa.ts';
 
@@ -93,7 +95,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
       ? await db
           .selectFrom('fee_plan')
           .innerJoin('fee_plan_version as v', 'v.fee_plan_id', 'fee_plan.id')
-          .select(['fee_plan.id', 'fee_plan.name', 'v.amount_cents', 'v.interval_months', 'v.age_brackets', 'v.admission_fee_cents', 'v.valid_from'])
+          .select(['fee_plan.id', 'fee_plan.name', 'fee_plan.household_min_members', 'fee_plan.household_max_members', 'v.amount_cents', 'v.interval_months', 'v.age_brackets', 'v.admission_fee_cents', 'v.valid_from'])
           .where('fee_plan.organization_id', '=', organizationId)
           .where('fee_plan.id', 'in', planIds)
           .where('fee_plan.status', '=', 'active')
@@ -106,6 +108,8 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
     const feePlans = plans.filter((p) => !seen.has(p.id) && seen.add(p.id)).map((p) => ({
       id: p.id,
       name: p.name,
+      householdMinMembers: p.household_min_members,
+      householdMaxMembers: p.household_max_members,
       amountCents: Number(p.amount_cents),
       interval: INTERVAL_LABEL(p.interval_months),
       ageBrackets: versionInput.shape.ageBrackets.parse(p.age_brackets),
@@ -183,6 +187,24 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         if (data.groupIds.some((g) => !f.group_ids.includes(g))) throw invalid('data.groupIds', 'Diese Gruppe gibt es im Formular nicht.');
         if (data.feePlanId && !f.fee_plan_ids.includes(data.feePlanId)) throw invalid('data.feePlanId', 'Diesen Beitrag gibt es im Formular nicht.');
         if (f.fee_plan_ids.length && !data.feePlanId) throw invalid('data.feePlanId', 'Bitte wähle einen Beitrag.');
+        const offered = data.feePlanId ? (await formChoices(f.organization_id, [], [data.feePlanId])).feePlans[0] : null;
+        if (data.feePlanId && !offered) throw invalid('data.feePlanId', 'Dieser Beitrag ist derzeit nicht verfügbar.');
+        if (!!offered?.householdMinMembers !== !!data.household) throw invalid('data.feePlanId', 'Wähle die passende Haushaltsanmeldung oder einen Einzelbeitrag.');
+        if (data.household?.mode === 'join' && data.mandate) throw invalid('data.mandate', 'Für den Anschluss prüft der Verein die bisherige Zahlungsweise.');
+        if (data.household?.mode === 'new') {
+          if (ageOn(data.birthDate, today) < 18) throw invalid('data.birthDate', 'Die zahlende Person muss volljährig sein.');
+          if (data.household.people.length + 1 < offered!.householdMinMembers!) throw invalid('data.feePlanId', `Für diesen Tarif brauchst Du mindestens ${offered!.householdMinMembers} Personen.`);
+          if (offered!.householdMaxMembers !== null && data.household.people.length + 1 > offered!.householdMaxMembers) {
+            throw invalid('data.feePlanId', `Für diesen Tarif sind höchstens ${offered!.householdMaxMembers} Personen möglich.`);
+          }
+          const keyOf = (p: { firstName: string; lastName: string; birthDate: string }) => JSON.stringify([p.firstName.toLowerCase(), p.lastName.toLowerCase(), p.birthDate]);
+          const people = [data, ...data.household.people];
+          if (new Set(people.map(keyOf)).size !== people.length) throw invalid('data.household', 'Jede Person darf nur einmal im Antrag stehen.');
+          for (const [i, person] of data.household.people.entries()) {
+            if (person.birthDate > today) throw invalid(`data.household.people.${i}.birthDate`, 'Das Geburtsdatum liegt in der Zukunft.');
+            if (ageOn(person.birthDate, today) < 18 && !person.guardian) throw invalid(`data.household.people.${i}.guardian.name`, 'Für Minderjährige brauchen wir eine erziehungsberechtigte Person.');
+          }
+        }
         if (data.mandate && (!f.ask_mandate || !org.creditor_id)) throw invalid('data.mandate', 'Dieses Formular nimmt keine Lastschrift an.');
         // A minor never signs a mandate: the account holder must be someone else (a hint; the board checks too).
         const squash = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -206,7 +228,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
       const to = data.guardian?.email ?? data.email;
       const acceptedAt = new Date();
       // The IBAN never sits in the payload; it is stored encrypted, and not at all for spam.
-      const { mandate, ...rest } = data;
+      const { mandate, household, ...rest } = data;
       const payload = { ...rest, mandate: mandate ? { accountHolder: mandate.accountHolder } : null };
       await db.transaction().execute(async (tx) => {
         const sigFile = signature
@@ -218,6 +240,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
             organization_id: f.organization_id,
             form_id: f.id,
             payload: JSON.stringify(spam ? { ...payload, mandate: null } : payload),
+            household_request: !spam && household ? JSON.stringify(household) : null,
             consent: JSON.stringify({ text: f.consent_text, version: f.consent_version, acceptedAt: acceptedAt.toISOString() }),
             application_date: today,
             email_hash: emailHash(to),
@@ -298,9 +321,9 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
     return toFormDto(f, await baseUrlFor(db, actor.organizationId));
   });
 
-  type AppRow = { id: string; form_id: string; payload: unknown; consent: unknown; status: 'new' | 'accepted' | 'rejected' | 'spam'; member_id: string | null; reason: string | null; created_at: Date; application_date: string; iban_last4: string | null; signed_at: Date | null };
+  type AppRow = { id: string; form_id: string; payload: unknown; household_request: unknown; consent: unknown; status: 'new' | 'accepted' | 'rejected' | 'spam'; member_id: string | null; reason: string | null; created_at: Date; application_date: string; iban_last4: string | null; signed_at: Date | null };
 
-  async function duplicatesOf(q: Db, actor: Actor, data: ApplicationData) {
+  async function duplicatesOf(q: Db, actor: Actor, data: Pick<ApplicationData, 'firstName' | 'lastName' | 'email' | 'birthDate'>) {
     const like = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
     return q
       .selectFrom('member')
@@ -320,13 +343,18 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
     const mask = (field: string, v: string | undefined | null) => (v && hidden.has(field) ? '•••' : v);
     const out = [];
     for (const r of rows) {
-      const data = r.payload as ApplicationData;
+      const data = { ...r.payload as ApplicationData, household: (r.household_request ?? undefined) as ApplicationData['household'] };
       // Scrubbed after the retention period: nothing left to show (the decision stays in the audit log).
       if (!data.firstName) continue;
       // Only new applications need the duplicate check; decided ones skip the queries.
-      const dupes = r.status === 'new' ? await duplicatesOf(q, actor, data) : [];
+      const people = [data, ...(data.household?.mode === 'new' ? data.household.people : [])];
+      const dupes = r.status === 'new' ? (await Promise.all(people.map((p) => duplicatesOf(q, actor, p)))).flat() : [];
       const shown = {
         ...data,
+        household: data.household?.mode === 'new' ? { ...data.household, people: data.household.people.map((p) => ({
+          ...p, birthDate: hidden.has('birth_date') ? r.application_date : p.birthDate, email: mask('email', p.email)!,
+          guardian: p.guardian ? { ...p.guardian, email: mask('email', p.guardian.email)!, phone: mask('phone', p.guardian.phone) ?? undefined } : null,
+        })) } : hidden.has('note') ? undefined : data.household,
         birthDate: hidden.has('birth_date') ? r.application_date : data.birthDate,
         email: mask('email', data.email)!,
         phone: mask('phone', data.phone) ?? undefined,
@@ -376,7 +404,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         tags,
         summary: 'Antrag annehmen: Person, Mitgliedschaft, Gruppen, Beitrag und Mandat in einem Schritt',
         params: idParam,
-        body: z.object({ joinDate: z.iso.date().optional(), groupIds: z.array(z.uuid()).optional(), feePlanId: z.uuid().nullish(), ignoreDuplicates: z.boolean().default(false) }).optional(),
+        body: z.object({ joinDate: z.iso.date().optional(), groupIds: z.array(z.uuid()).optional(), feePlanId: z.uuid().nullish(), householdMemberId: z.uuid().optional(), tariffFrom: z.iso.date().optional(), ignoreDuplicates: z.boolean().default(false) }).optional(),
         response: { 200: z.object({ memberId: z.uuid(), mandateStatus: z.enum(['active', 'pending_evidence']).nullable() }) },
       },
     },
@@ -389,14 +417,16 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
       const today = await orgToday(db, actor.organizationId);
       const org = await db.selectFrom('organization').select(['name', 'creditor_id', 'join_rule', 'electronic_mandates_agreed']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
       const result = await db.transaction().execute(async (tx) => {
+        await lockFees(tx, actor.organizationId);
         const a = await loadNew(tx, actor, req.params.id);
-        const data = a.payload as ApplicationData;
+        const data = { ...a.payload as ApplicationData, household: (a.household_request ?? undefined) as ApplicationData['household'] };
         if (a.iban_encrypted) requirePermission(actor, 'sepa', 'write');
         if (a.iban_encrypted && restrictedFields(actor).has('iban')) {
           throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', 'Der Antrag enthält ein SEPA-Mandat; aufnehmen kann nur, wer Mandate erfassen darf.', { permission: 'sepa:write' });
         }
         if (!req.body?.ignoreDuplicates) {
-          const dupes = await duplicatesOf(tx, actor, data);
+          const people = [data, ...(data.household?.mode === 'new' ? data.household.people : [])];
+          const dupes = (await Promise.all(people.map((p) => duplicatesOf(tx, actor, p)))).flat();
           if (dupes.length) throw new Problem(409, 'duplicate', 'Diese Person ist vielleicht schon Mitglied.', `Mögliche Treffer: ${dupes.map((x) => `${x.first_name ?? ''} ${x.last_name ?? ''} (${x.membership_number})`).join('; ')}. Prüfe sie und nimm den Antrag dann ausdrücklich an.`);
         }
         // The club's rule, but never in the past unless the board says so explicitly.
@@ -404,11 +434,15 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         const joinDate = req.body?.joinDate ?? (ruled < today ? today : ruled);
         if (joinDate < a.application_date) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'joinDate', message: 'Der Eintritt liegt vor dem Antrag.' }] });
         const planId = req.body?.feePlanId !== undefined ? req.body.feePlanId : data.feePlanId;
+        let isTariff = false;
         if (planId) {
-          const plan = await tx.selectFrom('fee_plan').select(['id', 'status']).where('id', '=', planId).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+          const plan = await tx.selectFrom('fee_plan').select(['id', 'status', 'household_min_members']).where('id', '=', planId).where('organization_id', '=', actor.organizationId).executeTakeFirst();
           if (!plan) throw notFound('Beitrag');
           if (plan.status !== 'active') throw new Problem(409, 'plan-retired', 'Der gewählte Beitrag ist stillgelegt. Wähle einen anderen.');
+          isTariff = !!plan.household_min_members;
         }
+        if (isTariff !== !!data.household) throw new Problem(409, 'household-tariff', 'Der Tarif passt nicht zur Art des Antrags.');
+        if (isTariff) requireClubWide(actor, 'fees', 'write');
         const memberId = await insertMember(
           tx,
           actor,
@@ -417,7 +451,42 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
           'member.created_from_application',
         );
         const member = await tx.selectFrom('member').select(['person_id', 'membership_number']).where('id', '=', memberId).executeTakeFirstOrThrow();
-        if (planId) {
+        if (data.household && planId) {
+          const tariffFrom = req.body?.tariffFrom ?? joinDate;
+          if (tariffFrom < joinDate) throw new Problem(409, 'tariff-date', 'Der Haushaltstarif kann frühestens am Eintritt beginnen.');
+          let householdId: string | null = null;
+          let payerId = member.person_id;
+          const memberIds = [memberId];
+          if (data.household.mode === 'join') {
+            const linkedId = req.body?.householdMemberId;
+            if (!linkedId) throw new Problem(409, 'household-member', 'Wähle das bestehende Mitglied für die Haushaltszuordnung.');
+            const linked = await tx.selectFrom('member').select(['id', 'person_id', 'household_id']).where('id', '=', linkedId)
+              .where('organization_id', '=', actor.organizationId).where('status', 'in', ['active', 'resigned']).forUpdate().executeTakeFirst();
+            if (!linked || linked.id === memberId) throw notFound('Bestehendes Mitglied');
+            householdId = linked.household_id;
+            payerId = linked.person_id;
+            memberIds.push(linked.id);
+          } else {
+            for (const p of data.household.people) {
+              memberIds.push(await insertMember(tx, actor, {
+                ...p, kind: 'natural', email: p.guardian?.email ?? p.email, phone: p.guardian?.phone ?? null,
+                street: data.street, postalCode: data.postalCode, city: data.city, country: 'DE',
+                preferredChannel: 'email', note: p.guardian ? `Erziehungsberechtigt: ${p.guardian.name}` : null,
+                joinDate, applicationDate: a.application_date, groupIds: [], companyName: null,
+              }, today, 'member.created_from_application'));
+            }
+          }
+          if (!householdId) {
+            householdId = (await tx.insertInto('household').values({
+              organization_id: actor.organizationId, payer_person_id: payerId,
+              name: `Haushalt ${data.lastName}`.slice(0, 100),
+            }).returning('id').executeTakeFirstOrThrow()).id;
+            await audit(tx, actor.organizationId, actor, { action: 'household.created', entityType: 'household', entityId: householdId });
+          }
+          await tx.updateTable('member').set({ household_id: householdId, updated_at: new Date() }).where('id', 'in', memberIds).execute();
+          await changeHouseholdTariff(tx, actor, householdId, planId, tariffFrom, today);
+        }
+        if (planId && !isTariff) {
           await tx.insertInto('fee_assignment').values({ organization_id: actor.organizationId, member_id: memberId, fee_plan_id: planId, is_main: true, valid_from: joinDate }).execute();
           await audit(tx, actor.organizationId, actor, { action: 'member.fee_assigned', entityType: 'member', entityId: memberId, diff: { plan: [null, planId], validFrom: [null, joinDate] } });
         }
@@ -456,7 +525,9 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
           await tx.updateTable('member').set({ payment_method: 'direct_debit' }).where('id', '=', memberId).execute();
           mandateStatus = pending ? 'pending_evidence' : 'active';
         }
-        await tx.updateTable('application').set({ status: 'accepted', member_id: memberId, decided_by: actor.userId, decided_at: new Date() }).where('id', '=', a.id).execute();
+        await tx.updateTable('application').set({ status: 'accepted', member_id: memberId, decided_by: actor.userId, decided_at: new Date(),
+          household_request: null,
+        }).where('id', '=', a.id).execute();
         await audit(tx, actor.organizationId, actor, { action: 'application.accepted', entityType: 'application', entityId: a.id, diff: { member: [null, memberId] } });
         return { memberId, mandateStatus, data, number: member.membership_number };
       });
@@ -478,7 +549,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         const out: ApplicationData[] = [];
         for (const id of ids) {
           const a = await loadNew(tx, actor, id, action === 'restore' ? 'spam' : 'new');
-          await tx.updateTable('application').set({ status: action === 'reject' ? 'rejected' : action === 'spam' ? 'spam' : 'new', reason: action === 'restore' ? null : (reason ?? null), decided_by: action === 'restore' ? null : actor.userId, decided_at: action === 'restore' ? null : new Date() }).where('id', '=', a.id).execute();
+          await tx.updateTable('application').set({ status: action === 'reject' ? 'rejected' : action === 'spam' ? 'spam' : 'new', reason: action === 'restore' ? null : (reason ?? null), ...(action === 'reject' ? { household_request: null } : {}), decided_by: action === 'restore' ? null : actor.userId, decided_at: action === 'restore' ? null : new Date() }).where('id', '=', a.id).execute();
           await audit(tx, actor.organizationId, actor, { action: `application.${action === 'reject' ? 'rejected' : action === 'spam' ? 'marked_spam' : 'restored'}`, entityType: 'application', entityId: a.id });
           if (action === 'reject') out.push(a.payload as ApplicationData);
         }

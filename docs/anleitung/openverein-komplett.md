@@ -1515,6 +1515,16 @@ Der Abschnitt erscheint nur, wenn es etwas vorzuschlagen gibt, und nur mit Schre
 
 Eine Regel gilt bis zur nächsten Regel. Die alten Regeln bleiben in der Liste sichtbar.
 
+### Festen Paar- oder Familienbeitrag zuordnen
+
+1. Unter **Beiträge → Beitragsarten** eine wiederkehrende Beitragsart anlegen und die Mindestzahl der Haushaltsmitglieder eintragen. Für einen Partnertarif mit genau zwei Mitgliedern trägst Du bei Mindest- und Höchstzahl jeweils 2 ein.
+2. Unter **Mitglieder → Haushalte** den Haushalt mit seinen Mitgliedern und einem zahlenden Mitglied anlegen.
+3. Im Haushalt den Tarif und das Datum unter **Haushaltstarif** wählen. Prüfe die betroffenen Hauptbeiträge und bestätige den Wechsel.
+
+Die bisherigen Hauptbeiträge enden vor dem Stichtag. Bereits abgerechnete Zeiträume dürfen sich mit dem neuen Tarif nicht überschneiden. Der Tarif bringt genau einen Hauptbetrag auf die gemeinsame Rechnung. Zusatzbeiträge bleiben erhalten. Einen neuen Preis pflegst Du bei der Beitragsart. Die Vorschau weist darauf hin, wenn die Mindestzahl oder das zahlende Mitglied für einen Zeitraum fehlt.
+
+Wenn ein Aufnahmeformular den Haushaltstarif anbietet, kann man sich gemeinsam neu anmelden oder den Anschluss an ein bestehendes Mitglied beantragen. Beim Anschluss wählt die Geschäftsstelle die vorhandene Mitgliedschaft bei der Aufnahme aus. Bei einer gemeinsamen Anmeldung ist die zuerst eingetragene volljährige Person für die Zahlung zuständig.
+
 ### Haushalt ändern
 
 - „zahlt künftig“: eine andere Person zahlt ab jetzt.
@@ -3591,7 +3601,7 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 402 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 404 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -3689,6 +3699,8 @@ Dieses Kapitel listet alle 402 Operationen, die ein KI-Assistent über den MCP-S
 | `postHouseholds` | `POST /households` | Haushalt anlegen (bestimmt, wer die Beiträge zahlt: braucht auch Beitragsrechte) | ja | `body` |
 | `patchHouseholdsId` | `PATCH /households/{id}` | Haushalt ändern: Name, zahlende Person, Mitglieder (die zahlende Person geht nur mit Nachfolge) | ja | `id`, `body` |
 | `deleteHouseholdsId` | `DELETE /households/{id}` | Haushalt auflösen (die Mitglieder bleiben, werden wieder einzeln abgerechnet) | ja | `id`, `body` |
+| `postHouseholdsIdTariffPreview` | `POST /households/{id}/tariff/preview` | Tarifwechsel prüfen und betroffene Hauptbeiträge anzeigen | ja | `id`, `body` |
+| `putHouseholdsIdTariff` | `PUT /households/{id}/tariff` | Haushaltstarif ab einem Stichtag zuordnen oder beenden | ja | `id`, `body` |
 | `postHouseholdsIdRules` | `POST /households/{id}/rules` | Familienrabatt ab einem Datum festlegen (gilt bis zur nächsten Regel) | ja | `id`, `body` |
 | `getHouseholdsSuggestions` | `GET /households/suggestions` | Mögliche Haushalte: Mitglieder, die per Lastschrift von demselben Konto zahlen — als neuer Haushalt oder als Nachtrag zu einem bestehenden |  |  |
 | `postHouseholdsSuggestionsDismiss` | `POST /households/suggestions/dismiss` | Vorschlag ablehnen: „kein gemeinsamer Haushalt“ | ja | `body` |

@@ -6,7 +6,7 @@ import { ageOn, MANDATE_TEXT, submission, type publicForm } from '../../shared/a
 import { Field } from '../components/Field.tsx';
 import { MandateSignature } from '../components/MandateSignature.tsx';
 import { api, ApiError } from '../lib/api.ts';
-import { euro } from '../../shared/fees.ts';
+import { euro, householdSizeLabel } from '../../shared/fees.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { useBranding, useBrandColors } from '../lib/branding.ts';
 import { useTitle } from '../lib/useTitle.ts';
@@ -19,6 +19,27 @@ function ageRange(from: number, to: number) {
   return `${from}–${to} Jahre`;
 }
 
+function HouseholdPersonFields({ index, error }: { index: number; error: (name: string) => string | undefined }) {
+  const [birth, setBirth] = useState('');
+  const key = `household.people.${index}.`;
+  const minor = birth && ageOn(birth, todayLocal()) < 18;
+  return <fieldset className="apply-block">
+    <legend>Weitere Person {index + 1}</legend>
+    <div className="form-row">
+      <Field label="Vorname" name={key + 'firstName'} required error={error(key + 'firstName')} />
+      <Field label="Nachname" name={key + 'lastName'} required error={error(key + 'lastName')} />
+    </div>
+    <div className="form-row">
+      <Field label="Geburtsdatum" type="date" name={key + 'birthDate'} value={birth} onChange={(e) => setBirth(e.target.value)} required error={error(key + 'birthDate')} />
+      <Field label="E-Mail" type="email" name={key + 'email'} required error={error(key + 'email')} />
+    </div>
+    {minor && <div className="form-row">
+      <Field label="Name der erziehungsberechtigten Person" name={key + 'guardian.name'} required error={error(key + 'guardian.name')} />
+      <Field label="E-Mail der erziehungsberechtigten Person" type="email" name={key + 'guardian.email'} required error={error(key + 'guardian.email')} />
+    </div>}
+  </fieldset>;
+}
+
 /** Public application form; also embedded by clubs in an iframe, so it carries no app chrome. */
 export function ApplicationForm() {
   const { slug } = useParams();
@@ -29,6 +50,9 @@ export function ApplicationForm() {
   useTitle(form.data?.title ?? 'Mitglied werden');
   const [birthDate, setBirthDate] = useState('');
   const [debit, setDebit] = useState(true);
+  const [selectedPlan, setSelectedPlan] = useState<string>();
+  const [householdMode, setHouseholdMode] = useState<'new' | 'join'>('new');
+  const [additionalCount, setAdditionalCount] = useState(1);
   const [error, setError] = useState<ApiError>();
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string>();
@@ -38,6 +62,12 @@ export function ApplicationForm() {
   if (form.isError) return <main className="apply"><h1>Dieses Formular gibt es nicht (mehr).</h1></main>;
   const f = form.data;
   if (!f) return null;
+  const planId = selectedPlan ?? (f.feePlans.length === 1 ? f.feePlans[0]?.id : undefined);
+  const plan = f.feePlans.find((p) => p.id === planId);
+  const minimum = plan?.householdMinMembers;
+  const maximum = plan?.householdMaxMembers ?? null;
+  const maxAdditional = (maximum ?? 30) - 1;
+  const askMandate = f.askMandate && !(minimum && householdMode === 'join');
   const minor = birthDate ? ageOn(birthDate, todayLocal()) < 18 : false;
   const fe = (name: string) => error?.fieldError(`data.${name}`);
 
@@ -53,7 +83,17 @@ export function ApplicationForm() {
     if (busy) return;
     const fd = new FormData(e.currentTarget);
     const d = Object.fromEntries(fd) as Record<string, string>;
-    const signing = f!.askMandate && debit && f!.signature !== 'off';
+    const signing = askMandate && debit && f!.signature !== 'off';
+    const household = minimum ? householdMode === 'join'
+      ? { mode: 'join', reference: d.householdReference }
+      : { mode: 'new', authorized: d.householdAuthorized === 'on', people: Array.from({ length: additionalCount }, (_, index) => {
+        const key = `household.people.${index}.`;
+        const take = (field: string) => d[key + field];
+        return { firstName: take('firstName'), lastName: take('lastName'), birthDate: take('birthDate'), email: take('email'),
+          guardian: take('guardian.name') ? { name: take('guardian.name'), email: take('guardian.email') } : null,
+        };
+      }) }
+      : undefined;
     const body = {
       token: f!.token,
       website: d.website || undefined,
@@ -63,8 +103,9 @@ export function ApplicationForm() {
         street: d.street, postalCode: d.postalCode, city: d.city,
         groupIds: fd.getAll('groupIds'),
         feePlanId: d.feePlanId || null,
+        household,
         guardian: minor ? { name: d.guardianName, email: d.guardianEmail, phone: d.guardianPhone || undefined } : null,
-        mandate: f!.askMandate && debit ? { accountHolder: d.accountHolder, iban: d.iban } : null,
+        mandate: askMandate && debit ? { accountHolder: d.accountHolder, iban: d.iban } : null,
         note: d.note || undefined,
       },
       signature: signing && signature ? signature : undefined,
@@ -76,6 +117,9 @@ export function ApplicationForm() {
     // Check the other fields even when a missing signature prevents submission.
     const result = submission.safeParse(body);
     const errors = result.success ? [] : result.error.issues.map(issue => ({ field: issue.path.join('.'), message: issue.message }));
+    if (minimum && householdMode === 'new' && additionalCount > maxAdditional) {
+      errors.push({ field: 'data.household', message: 'Entferne die zusätzlichen Personen oder wähle einen größeren Haushaltstarif.' });
+    }
     if (f!.feePlans.length && !body.data.feePlanId) errors.push({ field: 'data.feePlanId', message: 'Bitte wähle einen Beitrag.' });
     if (errors.length) {
       setError(new ApiError({ type: 'validation', status: 400, title: 'Bitte prüfe die markierten Felder.', errors }));
@@ -157,15 +201,15 @@ export function ApplicationForm() {
         {f.feePlans.length > 0 && (
           <fieldset className="apply-block" aria-invalid={!!fe('feePlanId')}>
             <legend>Beitrag</legend>
-            {f.feePlans.map((p, i) => {
+            {f.feePlans.map((p) => {
               const lastBracket = p.ageBrackets.at(-1);
               const hasDetails = !!lastBracket || p.admissionFeeCents > 0;
               const detailsId = `plan-details-${p.id}`;
               const price = (amount: number) => `${euro(amount)} ${p.interval}`;
               return <div key={p.id} className="apply-plan-option">
                 <label className="check apply-plan">
-                  <input type="radio" name="feePlanId" value={p.id} defaultChecked={i === 0 && f.feePlans.length === 1} aria-describedby={hasDetails ? detailsId : undefined} />
-                  <span>{p.name}</span>
+                  <input type="radio" name="feePlanId" value={p.id} checked={p.id === planId} onChange={() => { setSelectedPlan(p.id); setSignature(null); }} aria-describedby={hasDetails ? detailsId : undefined} />
+                  <span>{p.name}{p.householdMinMembers ? ` · Haushalt, ${householdSizeLabel(p.householdMinMembers, p.householdMaxMembers)}` : ''}</span>
                   {!lastBracket && <span className="num">{price(p.amountCents)}</span>}
                 </label>
                 {hasDetails && <dl className="apply-plan-prices" id={detailsId}>
@@ -185,7 +229,33 @@ export function ApplicationForm() {
           </fieldset>
         )}
 
-        {f.askMandate && (
+        {minimum && <fieldset className="apply-block">
+          <legend>Haushaltsanmeldung</legend>
+          <div className="field">
+            <label htmlFor="household-mode">Wie möchtest Du beitreten?</label>
+            <select id="household-mode" className="select" value={householdMode} onChange={(e) => { setHouseholdMode(e.target.value === 'join' ? 'join' : 'new'); setSignature(null); }}>
+              <option value="new">Gemeinsam neu anmelden</option>
+              <option value="join">Zu einem bestehenden Mitglied dazukommen</option>
+            </select>
+          </div>
+          {householdMode === 'join' ? <>
+            <Field label="Name oder Mitgliedsnummer des bestehenden Mitglieds" name="householdReference" required error={fe('household.reference')} />
+            <p className="hint">Der Verein prüft die Zuordnung und klärt, wer den Beitrag zahlt.</p>
+          </> : <>
+            <p className="hint">Die zuerst genannte volljährige Person übernimmt die Zahlung. Die weiteren Personen werden mit derselben Anschrift aufgenommen. {maximum === minimum ? `Dieser Tarif gilt für genau ${minimum} Mitglieder.` : maximum ? `Dieser Tarif gilt für ${minimum} bis ${maximum} Mitglieder.` : `Dieser Tarif braucht mindestens ${minimum} Mitglieder.`}</p>
+            {Array.from({ length: additionalCount }, (_, index) => <HouseholdPersonFields key={index} index={index} error={fe} />)}
+            <div className="actions-row">
+              {additionalCount < maxAdditional && <button className="btn" type="button" onClick={() => setAdditionalCount(additionalCount + 1)}>Weitere Person hinzufügen</button>}
+              {additionalCount > 1 && <button className="btn btn-ghost" type="button" onClick={() => setAdditionalCount(additionalCount - 1)}>Letzte Person entfernen</button>}
+            </div>
+            {additionalCount > maxAdditional && !fe('household') && <p className="hint">Entferne die zusätzlichen Personen, wenn Du diesen Tarif nutzen möchtest.</p>}
+            <label className="check"><input type="checkbox" name="householdAuthorized" required aria-invalid={!!fe('household.authorized')} aria-describedby={fe('household.authorized') ? 'household-authorization-error' : undefined} /> Ich bin berechtigt, die genannten Personen anzumelden.</label>
+            {fe('household.authorized') && <p className="field-error" id="household-authorization-error">{fe('household.authorized')}</p>}
+          </>}
+          {fe('household') && <p className="field-error">{fe('household')}</p>}
+        </fieldset>}
+
+        {askMandate && (
           <fieldset className="apply-block">
             <legend>Bezahlen</legend>
             <label className="check"><input type="checkbox" checked={debit} onChange={(e) => { setDebit(e.target.checked); setSignature(null); }} /> Beitrag per Lastschrift einziehen</label>
