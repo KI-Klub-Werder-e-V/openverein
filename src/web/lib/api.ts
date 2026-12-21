@@ -31,6 +31,10 @@ const openKeys = new Map<string, string>();
 const newKey = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 const stepUp = (problem: ApiProblem) => (stepUpInFlight ??= stepUpHandler!(problem).finally(() => (stepUpInFlight = null)));
 
+/** Notify the shell after successful writes in sections represented in the navigation. */
+export const waitingWorkChanged = new EventTarget();
+const countedResource = /^\/(?:receipts|expense-claims|fee-runs|bank-accounts|bank-imports|bank-transactions|invoices|tasks|applications|members|police-checks)(?:\/|$)/;
+
 /** The UI talks only to the public REST API, so every UI action is also an API action. */
 export async function api<T>(path: string, init: { method?: string; body?: unknown; ifMatch?: string; responseType?: 'blob' } = {}, retried = false): Promise<T> {
   const method = init.method ?? 'GET';
@@ -53,6 +57,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   // The server answered: the outcome is known (a stored success or a failure that freed the key).
   // A 5xx leaves the outcome open (the write may have committed): keep the key, so a retry cannot book twice.
   if (sig && res.status !== 409 && res.status < 500) openKeys.delete(sig);
+  if (res.ok && method !== 'GET' && countedResource.test(path)) waitingWorkChanged.dispatchEvent(new Event('change'));
   if (res.status === 204) return undefined as T;
   if (res.ok && init.responseType === 'blob') return await res.blob() as T;
   const data = await res.json().catch(() => ({ title: 'Keine Antwort vom Server.', status: res.status, type: 'network' }));

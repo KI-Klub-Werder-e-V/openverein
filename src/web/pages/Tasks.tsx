@@ -1,3 +1,4 @@
+import { NavBadge } from '../components/NavBadge.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -69,7 +70,7 @@ export function Tasks({ me }: { me: Me }) {
       </form>
       <div className="toolbar">
         <div className="segmented" role="group" aria-label="Ansicht">
-          {(['open', 'mine', 'done'] as const).map((f) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{{ open: 'Offen', mine: 'Meine', done: 'Erledigt' }[f]}</button>)}
+          {(['open', 'mine', 'done'] as const).map((f) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{{ open: 'Offen', mine: 'Meine', done: 'Erledigt' }[f]}{f === 'mine' && <NavBadge section="/aufgaben" />}</button>)}
         </div>
       </div>
       {tasks.data?.length === 0 ? (

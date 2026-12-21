@@ -11,7 +11,7 @@ describe('GET /overview/counts', () => {
     const { cookie } = await setupClub(ctx.app);
     const admin = client(ctx.app, { cookie });
     let c = (await admin.get('/overview/counts')).body;
-    expect(c).toMatchObject({ invoicesOverdue: { count: 0, openCents: 0 }, bankUnmatched: 0, feeRunPreview: null, applications: 0, applicants: 0, myTasks: 0 });
+    expect(c).toMatchObject({ invoicesOverdue: { count: 0, openCents: 0 }, openReceipts: 0, bankUnmatched: 0, feeRunPreview: null, applications: 0, applicants: 0, myTasks: 0 });
     expect(c.setup).toEqual({ mfa: true, clubDetails: false, groups: false, members: false, users: false });
     expect(c.missing).toEqual({ bankAccount: true, creditorId: true });
 
@@ -62,7 +62,7 @@ describe('GET /overview/counts', () => {
     const lead = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Abteilungsleitung', [group.id]) });
     const r = await lead.get('/overview/counts');
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ invoicesOverdue: null, bankUnmatched: null, feeRunPreview: null, applications: null, applicants: null, myTasks: 0 });
+    expect(r.body).toMatchObject({ invoicesOverdue: null, openReceipts: null, bankUnmatched: null, feeRunPreview: null, applications: null, applicants: null, myTasks: 0 });
     expect(r.body.missing).toEqual({ bankAccount: null, creditorId: null });
     expect(r.body.setup.users).toBeNull();
   });

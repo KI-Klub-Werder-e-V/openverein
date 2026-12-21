@@ -67,6 +67,7 @@ export type OverviewLayout = z.infer<typeof overviewLayout>;
 /** Waiting work for the overview and the rail. null = the user may not see that module for the whole club. */
 export const overviewCounts = z.object({
   invoicesOverdue: z.object({ count: z.number().int(), openCents: z.number().int() }).nullable(),
+  openReceipts: z.number().int().nullable(),
   bankUnmatched: z.number().int().nullable(),
   feeRunPreview: z.object({ id: z.uuid(), until: z.string(), warnings: z.number().int() }).nullable(),
   applications: z.number().int().nullable(),

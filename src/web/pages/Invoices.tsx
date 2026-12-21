@@ -1,3 +1,4 @@
+import { NavBadge } from '../components/NavBadge.tsx';
 import { SortTable, SortHead, SortedRows, useTableSort } from '../components/SortTable.tsx';
 import { Fragment, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -42,7 +43,7 @@ export function InvoicesLayout({ children, actions }: { children: React.ReactNod
     <div className="page">
       <PageHead title="Rechnungen" intro="Ausgestellte Rechnungen sind unveränderlich. Korrekturen laufen über Stornorechnungen." actions={actions} />
       <nav className="subnav" aria-label="Rechnungen">
-        <NavLink to="/rechnungen" end>Rechnungen</NavLink>
+        <NavLink to="/rechnungen" end>Rechnungen <NavBadge section="/rechnungen" /></NavLink>
         <NavLink to="/rechnungen/mahnwesen">Mahnwesen</NavLink>
         <NavLink to="/rechnungen/angebote">Angebote</NavLink>
         <NavLink to="/rechnungen/artikel">Artikel</NavLink>

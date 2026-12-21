@@ -943,6 +943,7 @@ td[data-over] { color: var(--danger); font-weight: 600; }
 .tab-sheet-list a, .tab-sheet-list button { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 56px; color: var(--ink); text-decoration: none; font: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 .tab-sheet-list svg { color: var(--ink-2); }
 .tab-sheet-list a[aria-current='page'] { font-weight: 600; }
+.subnav .rail-count, .segmented .rail-count, .tabbar .rail-count { margin-inline-start: var(--s-1); color: inherit; }
 .tab-sheet-list .rail-count { color: var(--ink); font-size: var(--text-sm); }
 
 /* Overview: "Jetzt dran" task list with a quiet side column. */

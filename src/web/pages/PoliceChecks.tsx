@@ -1,3 +1,4 @@
+import { NavBadge } from '../components/NavBadge.tsx';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { FileText } from 'lucide-react';
@@ -35,7 +36,7 @@ function Layout({ canWrite, children }: { canWrite: boolean; children: React.Rea
       <PageHead title="Führungszeugnisse" intro={INTRO} />
       {canWrite && (
         <nav className="subnav" aria-label="Führungszeugnisse">
-          <NavLink to="/fuehrungszeugnisse" end>Liste</NavLink>
+          <NavLink to="/fuehrungszeugnisse" end>Liste <NavBadge section="/fuehrungszeugnisse" /></NavLink>
           <NavLink to="/fuehrungszeugnisse/einstellungen">Einstellungen</NavLink>
         </nav>
       )}

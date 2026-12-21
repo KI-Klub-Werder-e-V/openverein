@@ -1,3 +1,4 @@
+import { NavBadge } from './NavBadge.tsx';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, useLocation } from 'react-router';
@@ -107,7 +108,7 @@ export function MembersNav() {
   const reports = ['/mitglieder/bestandserhebung', '/mitglieder/ehrungen', '/mitglieder/arbeitsstunden'].includes(pathname);
   return (
     <nav className="subnav" aria-label="Mitglieder">
-      <NavLink to="/mitglieder" end>Liste</NavLink>
+      <NavLink to="/mitglieder" end>Liste <NavBadge section="/mitglieder" /></NavLink>
       <NavLink to="/mitglieder/haushalte">Haushalte</NavLink>
       <NavLink to="/mitglieder/dubletten">Dubletten</NavLink>
       <NavLink to="/mitglieder/profile">Profile</NavLink>

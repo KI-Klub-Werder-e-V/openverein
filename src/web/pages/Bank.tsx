@@ -1,3 +1,4 @@
+import { NavBadge } from '../components/NavBadge.tsx';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,7 +26,7 @@ export function BankLayout({ me, children }: { me: Me; children: React.ReactNode
       <PageHead title="Bank" intro="Kontoauszüge einlesen, Zahlungen zuordnen und SEPA-Lastschriften erzeugen. Die Dateien lädst Du selbst im Online-Banking hoch." />
       <nav className="subnav" aria-label="Bank">
         {me.permissions.banking !== 'none' && <NavLink to="/bank" end>Konten</NavLink>}
-        {me.permissions.banking !== 'none' && <NavLink to="/bank/abgleich">Abgleich</NavLink>}
+        {me.permissions.banking !== 'none' && <NavLink to="/bank/abgleich">Abgleich <NavBadge section="/bank" /></NavLink>}
         {me.permissions.sepa !== 'none' && <NavLink to="/bank/lastschriften">Lastschriften</NavLink>}
         {me.permissions.banking !== 'none' && <NavLink to="/bank/regeln">Regeln</NavLink>}
       </nav>

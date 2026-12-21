@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { CircleHelp, LayoutGrid, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, UserPlus, Users, Wallet } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../lib/api.ts';
+import { api, waitingWorkChanged } from '../lib/api.ts';
 import { useBrandColors } from '../lib/branding.ts';
 import { useMenuFlip } from '../lib/hooks.ts';
 import { nav, NAV_GROUPS, navCount, type NavItem } from '../lib/nav.ts';
@@ -15,6 +15,7 @@ import { CommandPalette } from './CommandPalette.tsx';
 import { JobTray } from './JobTray.tsx';
 import { claimLegacyMarks, discardLegacyMarks, useAttendanceSync, useLegacyMarks } from '../lib/offlineAttendance.ts';
 import { StepUpPrompt } from './StepUp.tsx';
+import { CountBadge, NavCounts } from './NavBadge.tsx';
 import { Sheet } from './Sheet.tsx';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -45,13 +46,18 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
   const theme = useTheme();
   const ThemeIcon = theme.dark ? Sun : Moon;
   const [tabSheet, setTabSheet] = useState<'finanzen' | 'mehr' | null>(null);
-  const { data: counts } = useQuery({ queryKey: ['overview-counts'], queryFn: () => api<OverviewCounts>('/overview/counts') });
+  const { data: counts } = useQuery({ queryKey: ['overview-counts', me.organization.id, me.id], queryFn: () => api<OverviewCounts>('/overview/counts') });
 
   useEffect(() => {
     setTabSheet(null);
     // Counts follow the work: each page change asks again, so a matched bank movement drops off the rail.
     void qc.invalidateQueries({ queryKey: ['overview-counts'] });
   }, [location.pathname, qc]);
+  useEffect(() => {
+    const refresh = () => { void qc.invalidateQueries({ queryKey: ['overview-counts'] }); };
+    waitingWorkChanged.addEventListener('change', refresh);
+    return () => waitingWorkChanged.removeEventListener('change', refresh);
+  }, [qc]);
   useAttendanceSync(me.id);
   useMenuFlip();
   useBrandColors(me.organization.brandPrimary, me.organization.brandSecondary);
@@ -155,14 +161,14 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
           </div>
         )}
         <main id="main" tabIndex={-1}>
-          <Outlet />
+          <NavCounts.Provider value={counts}><Outlet /></NavCounts.Provider>
         </main>
       </div>
       <nav className="tabbar" aria-label="Hauptbereiche">
-        <Link to="/" aria-current={tabCurrent === 'start' ? 'page' : undefined}><LayoutGrid size={20} aria-hidden />Übersicht</Link>
-        {items.some((n) => n.path === '/mitglieder') && <Link to="/mitglieder" aria-current={tabCurrent === 'mitglieder' ? 'page' : undefined}><Users size={20} aria-hidden />Mitglieder</Link>}
-        {finance.length > 0 && <button aria-haspopup="dialog" aria-expanded={tabSheet === 'finanzen'} aria-current={tabCurrent === 'finanzen' ? 'page' : undefined} onClick={() => setTabSheet('finanzen')}><Wallet size={20} aria-hidden />Finanzen</button>}
-        <button aria-haspopup="dialog" aria-expanded={tabSheet === 'mehr'} aria-current={tabCurrent === 'mehr' ? 'page' : undefined} onClick={() => setTabSheet('mehr')}><Menu size={20} aria-hidden />Mehr</button>
+        <Link to="/" aria-current={tabCurrent === 'start' ? 'page' : undefined}><LayoutGrid size={20} aria-hidden /><span>Übersicht <CountBadge count={waitingRows(counts).length} /></span></Link>
+        {items.some((n) => n.path === '/mitglieder') && <Link to="/mitglieder" aria-current={tabCurrent === 'mitglieder' ? 'page' : undefined}><Users size={20} aria-hidden /><span>Mitglieder <CountBadge count={navCount('/mitglieder', counts)} /></span></Link>}
+        {finance.length > 0 && <button aria-haspopup="dialog" aria-expanded={tabSheet === 'finanzen'} aria-current={tabCurrent === 'finanzen' ? 'page' : undefined} onClick={() => setTabSheet('finanzen')}><Wallet size={20} aria-hidden /><span>Finanzen <CountBadge count={finance.reduce((sum, item) => sum + count(item), 0)} /></span></button>}
+        <button aria-haspopup="dialog" aria-expanded={tabSheet === 'mehr'} aria-current={tabCurrent === 'mehr' ? 'page' : undefined} onClick={() => setTabSheet('mehr')}><Menu size={20} aria-hidden /><span>Mehr <CountBadge count={more.reduce((sum, item) => sum + count(item), 0)} /></span></button>
       </nav>
       <Sheet title={tabSheet === 'finanzen' ? 'Finanzen' : 'Mehr'} open={tabSheet !== null} onClose={() => setTabSheet(null)}>
         <ul className="tab-sheet-list">
@@ -170,7 +176,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
             <li key={n.path}>
               <Link to={n.path} aria-current={under(n) ? 'page' : undefined}>
                 <n.icon size={18} aria-hidden />{n.label}
-                {count(n) > 0 && <span className="rail-count">{count(n)}<span className="sr-only"> offen</span></span>}
+                <CountBadge count={count(n)} />
               </Link>
             </li>
           ))}
@@ -190,7 +196,7 @@ function RailLink({ n, count, collapsed }: { n: NavItem; count: number; collapse
     <NavLink to={n.path} end={n.path === '/'} className="rail-link" title={collapsed ? n.label : undefined}>
       <n.icon size={18} aria-hidden />
       <span className="rail-label">{n.label}</span>
-      {count > 0 && <span className="rail-count">{count}<span className="sr-only"> offen</span></span>}
+      <CountBadge count={count} />
     </NavLink>
   );
 }
