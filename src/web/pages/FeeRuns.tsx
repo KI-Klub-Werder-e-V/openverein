@@ -363,7 +363,7 @@ export function FeeRunDetail({ me }: { me: Me }) {
                   return (
                     <tr key={l.key} data-off={off || undefined} data-cont={i > 0 || undefined}>
                       {editable && <td className="cb"><input type="checkbox" checked={!off} onChange={(e) => toggle([l.key], e.target.checked)} aria-label={`${m.name}: ${l.text} berechnen`} /></td>}
-                      <td>{i === 0 && <Link className="name" to={`/mitglieder/${m.memberId}`}>{m.name}</Link>}</td>
+                      <td>{i === 0 ? <Link className="name" to={`/mitglieder/${m.memberId}`}>{m.name}</Link> : <span className="sr-only">{m.name}</span>}</td>
                       <td className="num hide-sm">{i === 0 && m.membershipNumber}</td>
                       <td>
                         {l.text}
@@ -376,16 +376,19 @@ export function FeeRunDetail({ me }: { me: Me }) {
                     </tr>
                   );
                 })}
-                {/* #243: several periods of one member read as one invoice, so show their sum. */}
-                {m.lines.length > 1 && (
-                  <tr className="fr-subtotal" data-cont>
-                    {editable && <td className="cb" />}
-                    <td /><td className="hide-sm" />
-                    <td>Summe {m.name} ({m.lines.length} Positionen, eine Rechnung)</td>
-                    <td className="hide-sm" />
-                    <td className="num">{euro(m.lines.filter((l) => !excluded.has(l.key)).reduce((s, l) => s + l.amountCents, 0))}</td>
-                  </tr>
-                )}</Fragment>
+                {/* #243: several periods of one member are easy to misread as another member, so show their sum. */}
+                {m.lines.length > 1 && (() => {
+                  const kept = m.lines.filter((l) => !excluded.has(l.key));
+                  return (
+                    <tr className="fr-subtotal" data-cont>
+                      {editable && <td className="cb" />}
+                      <td /><td className="hide-sm" />
+                      <td>Summe {m.name} ({kept.length} {kept.length === 1 ? 'Position' : 'Positionen'})</td>
+                      <td className="hide-sm" />
+                      <td className="num">{euro(kept.reduce((s, l) => s + l.amountCents, 0))}</td>
+                    </tr>
+                  );
+                })()}</Fragment>
               )}</SortedRows>
               {shown.length === 0 && <tr><td colSpan={6} className="muted">Keine Positionen in dieser Ansicht.</td></tr>}
             </tbody>

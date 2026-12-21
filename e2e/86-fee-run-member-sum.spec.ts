@@ -15,6 +15,9 @@ test('fee run preview shows a sum per member with several periods', async ({ pag
   await page.getByLabel('Abrechnen bis (Stichtag)').fill('2026-12-31');
   await page.getByRole('button', { name: 'Vorschau erstellen' }).click();
   const sum = page.getByRole('table', { name: 'Vorschau' }).getByRole('row', { name: /Summe Perioden, Paula/ });
-  await expect(sum).toContainText('2 Positionen, eine Rechnung');
+  await expect(sum).toContainText('(2 Positionen)');
   await expect(sum).toContainText('100,00 €');
+  await page.getByRole('checkbox', { name: /Perioden, Paula: .*2025.* berechnen/ }).uncheck();
+  await expect(sum).toContainText('(1 Position)');
+  await expect(sum).toContainText('50,00 €');
 });
