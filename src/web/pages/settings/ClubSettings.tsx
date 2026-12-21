@@ -11,7 +11,7 @@ import { api, ApiError, uploadFile } from '../../lib/api.ts';
 import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, SIGNATURE_TYPES } from '../../../shared/profiles.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
-const EXIT_AT = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende' } as const;
+const EXIT_AT = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende', fiscal_year_end: 'zum Ende des Geschäftsjahres' } as const;
 
 export function ClubSettings({ me }: { me: Me }) {
   useTitle('Einstellungen');
@@ -250,7 +250,7 @@ export function ClubSettings({ me }: { me: Me }) {
                 {Object.entries(EXIT_AT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </div>
-            <p className="meta">So steht es meist in der Satzung. OpenVerein schlägt damit das Austrittsdatum vor.</p>
+            <p className="meta">So steht es meist in der Satzung. OpenVerein schlägt damit das Austrittsdatum vor.{org.exitAt === 'fiscal_year_end' && ' Wann Euer Geschäftsjahr beginnt, stellst Du in der Buchhaltung unter „Wirtschaftsjahr“ ein.'}</p>
           </dd>
           <dt>Austrittsgründe</dt>
           <dd>

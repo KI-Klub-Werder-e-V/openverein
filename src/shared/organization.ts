@@ -12,7 +12,7 @@ export const organization = z.object({
   isDemo: z.boolean(),
   memberNumberPattern: z.string(),
   noticeWeeks: z.number(),
-  exitAt: z.enum(['any_day', 'month_end', 'quarter_end', 'half_year_end', 'year_end']),
+  exitAt: z.enum(['any_day', 'month_end', 'quarter_end', 'half_year_end', 'year_end', 'fiscal_year_end']),
   /** reasons offered in the termination sheet */
   exitReasons: z.array(z.string()),
   street: z.string().nullable(),
@@ -99,7 +99,7 @@ export const organizationPatch = z.object({
   name: z.string().trim().min(2, 'Mindestens 2 Zeichen.').max(200).optional(),
   memberNumberPattern: numberPattern.optional(),
   noticeWeeks: z.number().int().min(0).max(104).optional(),
-  exitAt: z.enum(['any_day', 'month_end', 'quarter_end', 'half_year_end', 'year_end']).optional(),
+  exitAt: z.enum(['any_day', 'month_end', 'quarter_end', 'half_year_end', 'year_end', 'fiscal_year_end']).optional(),
   exitReasons: z.array(z.string().trim().min(1).max(200)).max(30).optional(),
   street: optText(200),
   postalCode: optText(20),

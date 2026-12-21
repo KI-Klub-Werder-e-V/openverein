@@ -30,6 +30,19 @@ async function member(lastName: string, groupIds: string[] = []) {
 }
 
 describe('termination with consequences (M02)', () => {
+  it('rounds the exit date up to the end of the fiscal year when the club asks for it', async () => {
+    await admin.patch('/organization', { noticeWeeks: 6, exitAt: 'fiscal_year_end' });
+    const m = await member('Fiskal');
+    // Calendar year until the ledger says otherwise.
+    expect((await admin.get(`/members/${m}/termination-preview?noticeDate=2026-12-04`)).body).toMatchObject({ statutoryDate: '2027-12-31', goodwillDate: '2026-12-31', rule: '6 Wochen Frist zum Ende des Geschäftsjahres' });
+
+    expect((await admin.patch('/ledger/settings', { fiscalYearStartMonth: 4 })).status).toBe(200);
+    const p = await admin.get(`/members/${m}/termination-preview?noticeDate=2026-12-04`);
+    expect(p.body).toMatchObject({ statutoryDate: '2027-03-31', goodwillDate: null, exitDate: '2027-03-31' });
+    // Notice too late for the running fiscal year: the next one.
+    expect((await admin.get(`/members/${m}/termination-preview?noticeDate=2027-03-01`)).body.statutoryDate).toBe('2028-03-31');
+  });
+
   it('offers statutory and goodwill dates, reasons, and lists what ends', async () => {
     await admin.patch('/organization', { noticeWeeks: 12, exitAt: 'year_end', exitReasons: ['Umzug', 'Studium'] });
     const fb = await group('Fußball', 'FB');
