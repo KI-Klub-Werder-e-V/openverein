@@ -6,7 +6,7 @@ import { NavLink, useNavigate, useParams } from 'react-router';
 import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
-import { euro, INTERVAL_LABEL, type Plan } from '../../shared/fees.ts';
+import { euro, householdSizeLabel, INTERVAL_LABEL, type Plan } from '../../shared/fees.ts';
 import { RevenueFields, revenueText, useRevenueOptions } from '../components/RevenueFields.tsx';
 import { Field } from '../components/Field.tsx';
 import { InlineEdit } from '../components/InlineEdit.tsx';
@@ -121,7 +121,7 @@ export function FeePlans({ me }: { me: Me }) {
     const f = new FormData(e.currentTarget);
     setError(undefined);
     try {
-      await api('/fee-plans', { method: 'POST', body: { name: f.get('name'), version: versionFrom(f), accountId: f.get('accountId') || null, sphere: f.get('sphere') || null, costCenterId: f.get('costCenterId') || null } });
+      await api('/fee-plans', { method: 'POST', body: { name: f.get('name'), householdMinMembers: f.get('householdMinMembers') ? Number(f.get('householdMinMembers')) : null, householdMaxMembers: f.get('householdMaxMembers') ? Number(f.get('householdMaxMembers')) : null, version: versionFrom(f), accountId: f.get('accountId') || null, sphere: f.get('sphere') || null, costCenterId: f.get('costCenterId') || null } });
       await qc.invalidateQueries({ queryKey: ['fee-plans'] });
       setCreating(false);
     } catch (err) {
@@ -140,6 +140,8 @@ export function FeePlans({ me }: { me: Me }) {
         <form className="inline-form" style={{ marginBottom: 'var(--s-5)', marginTop: 0 }} onSubmit={create} noValidate aria-label="Neue Beitragsart">
           {error && !error.problem.errors && <div className="alert alert-error" role="alert">{error.problem.detail ?? error.problem.title}</div>}
           <Field label="Name" name="name" placeholder="Erwachsene" autoFocus required error={error?.fieldError('name')} />
+          <Field label="Mindestzahl für einen Haushaltstarif" name="householdMinMembers" type="number" min={2} max={30} placeholder="Leer für Einzelbeiträge" error={error?.fieldError('householdMinMembers')} />
+          <Field label="Höchstzahl für einen Haushaltstarif" name="householdMaxMembers" type="number" min={2} max={30} placeholder="Leer für keine Höchstzahl" error={error?.fieldError('householdMaxMembers')} />
           <VersionFields error={error} />
           <RevenueFields me={me} defaultLabel={DEFAULT_ACCOUNT} />
           <div className="actions-row" style={{ marginTop: 0 }}>
@@ -165,7 +167,7 @@ export function FeePlans({ me }: { me: Me }) {
                 assignedMembers: p => p.assignedMembers,
               }}>{(p) => (
                 <tr key={p.id} data-href tabIndex={0} onClick={() => navigate(`/beitraege/${p.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/beitraege/${p.id}`)}>
-                  <td><span className="name">{p.name}</span>{p.status === 'retired' && <span className="pill" style={{ marginLeft: 8 }}>stillgelegt</span>}</td>
+                  <td><span className="name">{p.name}</span>{p.householdMinMembers && <span className="meta"> · Haushalt, {householdSizeLabel(p.householdMinMembers, p.householdMaxMembers)}</span>}{p.status === 'retired' && <span className="pill" style={{ marginLeft: 8 }}>stillgelegt</span>}</td>
                   <td className="num">{p.current ? euro(p.current.amountCents) : '—'}</td>
                   <td>{p.current ? INTERVAL_LABEL(p.current.intervalMonths) : '—'}</td>
                   <td className="num hide-sm">{p.assignedMembers}</td>

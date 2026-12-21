@@ -5,6 +5,16 @@ import { isValidIban, normalizeIban } from './iban.ts';
 const text = (max: number) => z.string().trim().max(max);
 const required = (max: number, message = 'Bitte ausfüllen.') => z.string().trim().min(1, message).max(max);
 
+const guardianData = z.object({ name: required(150), email: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254), phone: text(50).optional() });
+
+const householdApplicant = z.object({
+  firstName: required(100),
+  lastName: required(100),
+  birthDate: z.iso.date('Bitte das Geburtsdatum angeben.'),
+  email: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254),
+  guardian: guardianData.nullish(),
+});
+
 /** What an applicant sends. Guardian data is required for applicants under 18 (checked on the server). */
 export const applicationData = z.object({
   firstName: required(100),
@@ -17,7 +27,11 @@ export const applicationData = z.object({
   city: required(100),
   groupIds: z.array(z.uuid()).max(20).default([]),
   feePlanId: z.uuid().nullish(),
-  guardian: z.object({ name: required(150), email: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254), phone: text(50).optional() }).nullish(),
+  guardian: guardianData.nullish(),
+  household: z.discriminatedUnion('mode', [
+    z.object({ mode: z.literal('join'), reference: required(120) }),
+    z.object({ mode: z.literal('new'), people: z.array(householdApplicant).min(1).max(29), authorized: z.literal(true, 'Bitte bestätige, dass Du die weiteren Personen anmelden darfst.') }),
+  ]).optional(),
   mandate: z
     .object({
       accountHolder: required(70),
@@ -52,6 +66,8 @@ export const publicForm = z.object({
   feePlans: z.array(z.object({
     id: z.uuid(),
     name: z.string(),
+    householdMinMembers: z.number().int().nullable(),
+    householdMaxMembers: z.number().int().nullable(),
     ...versionInput.pick({ amountCents: true, ageBrackets: true, admissionFeeCents: true }).shape,
     interval: z.string(),
   })),

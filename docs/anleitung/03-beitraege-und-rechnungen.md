@@ -183,6 +183,16 @@ Der Abschnitt erscheint nur, wenn es etwas vorzuschlagen gibt, und nur mit Schre
 
 Eine Regel gilt bis zur nächsten Regel. Die alten Regeln bleiben in der Liste sichtbar.
 
+### Festen Paar- oder Familienbeitrag zuordnen
+
+1. Unter **Beiträge → Beitragsarten** eine wiederkehrende Beitragsart anlegen und die Mindestzahl der Haushaltsmitglieder eintragen. Für einen Partnertarif mit genau zwei Mitgliedern trägst Du bei Mindest- und Höchstzahl jeweils 2 ein.
+2. Unter **Mitglieder → Haushalte** den Haushalt mit seinen Mitgliedern und einem zahlenden Mitglied anlegen.
+3. Im Haushalt den Tarif und das Datum unter **Haushaltstarif** wählen. Prüfe die betroffenen Hauptbeiträge und bestätige den Wechsel.
+
+Die bisherigen Hauptbeiträge enden vor dem Stichtag. Bereits abgerechnete Zeiträume dürfen sich mit dem neuen Tarif nicht überschneiden. Der Tarif bringt genau einen Hauptbetrag auf die gemeinsame Rechnung. Zusatzbeiträge bleiben erhalten. Einen neuen Preis pflegst Du bei der Beitragsart. Die Vorschau weist darauf hin, wenn die Mindestzahl oder das zahlende Mitglied für einen Zeitraum fehlt.
+
+Wenn ein Aufnahmeformular den Haushaltstarif anbietet, kann man sich gemeinsam neu anmelden oder den Anschluss an ein bestehendes Mitglied beantragen. Beim Anschluss wählt die Geschäftsstelle die vorhandene Mitgliedschaft bei der Aufnahme aus. Bei einer gemeinsamen Anmeldung ist die zuerst eingetragene volljährige Person für die Zahlung zuständig.
+
 ### Haushalt ändern
 
 - „zahlt künftig“: eine andere Person zahlt ab jetzt.

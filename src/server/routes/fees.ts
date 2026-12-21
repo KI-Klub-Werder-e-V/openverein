@@ -28,6 +28,7 @@ import type { Db, FeeRunTable, Sphere } from '../db.ts';
 import { assertRevenue } from '../ledger/service.ts';
 import { assess } from '../fees/engine.ts';
 import { loadInputs, membersWithMandate, previewFor } from '../fees/service.ts';
+import { checkHouseholdTariffEligibility } from '../fees/householdTariff.ts';
 import { previewHouseholds, type PreviewHousehold } from '../fees/household.ts';
 import { CONSTRAINT_MESSAGES, notFound, Problem } from '../http/problem.ts';
 import { cancelInvoice, createDraft, issueInvoice, type InvoiceLineInput } from '../invoices/service.ts';
@@ -37,6 +38,7 @@ import { loadGrants, requireClubWide, requirePermission, scopeOf, type Actor } f
 
 CONSTRAINT_MESSAGES.fee_plan_organization_id_name_key = 'Einen Beitrag mit diesem Namen gibt es schon.';
 CONSTRAINT_MESSAGES.fee_plan_version_fee_plan_id_valid_from_key = 'Ab diesem Datum gibt es schon einen Preis.';
+CONSTRAINT_MESSAGES.fee_assignment_tariff_kind = 'Haushaltsbeiträge werden im Haushalt zugeordnet.';
 CONSTRAINT_MESSAGES.fee_assignment_one_main = 'Das Mitglied hat in diesem Zeitraum schon einen Hauptbeitrag. Beende ihn zuerst.';
 CONSTRAINT_MESSAGES.fee_assignment_no_overlap = 'Das Mitglied hat diesen Beitrag in diesem Zeitraum schon.';
 CONSTRAINT_MESSAGES.assessment_no_double_billing = 'Mindestens ein Zeitraum ist bereits abgerechnet. Erstelle die Vorschau neu.';
@@ -96,7 +98,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     return (await plansDto(actor, [p]))[0]!;
   }
 
-  async function plansDto(actor: Actor, plans: { id: string; name: string; line_text: string; status: 'active' | 'retired'; account_id: string | null; sphere: Sphere | null; cost_center_id: string | null }[]) {
+  async function plansDto(actor: Actor, plans: { id: string; name: string; household_min_members: number | null; household_max_members: number | null; line_text: string; status: 'active' | 'retired'; account_id: string | null; sphere: Sphere | null; cost_center_id: string | null }[]) {
     if (plans.length === 0) return [];
     const today = await orgToday(db, actor.organizationId);
     const versions = await db.selectFrom('fee_plan_version').selectAll().where('fee_plan_id', 'in', plans.map((p) => p.id)).orderBy('valid_from').execute();
@@ -120,7 +122,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         .filter((v) => v.fee_plan_id === p.id)
         .map((v) => ({ id: v.id, validFrom: v.valid_from, amountCents: v.amount_cents, intervalMonths: v.interval_months, anchor: v.anchor, proration: v.proration, admissionFeeCents: v.admission_fee_cents, ageBrackets: v.age_brackets as { upToAge: number; amountCents: number }[] }));
       const current = [...vs].reverse().find((v) => v.validFrom <= today) ?? vs[0] ?? null;
-      return { id: p.id, name: p.name, lineText: p.line_text, status: p.status, versions: vs, current, assignedMembers: counts.find((c) => c.fee_plan_id === p.id)?.n ?? 0, accountId: p.account_id, sphere: p.sphere, costCenterId: p.cost_center_id, billed: billed.has(p.id) };
+      return { id: p.id, name: p.name, lineText: p.line_text, status: p.status, householdMinMembers: p.household_min_members, householdMaxMembers: p.household_max_members, versions: vs, current, assignedMembers: counts.find((c) => c.fee_plan_id === p.id)?.n ?? 0, accountId: p.account_id, sphere: p.sphere, costCenterId: p.cost_center_id, billed: billed.has(p.id) };
     });
   }
 
@@ -137,10 +139,11 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/fee-plans', { schema: { tags, summary: 'Beitrag mit erstem Preis anlegen', body: planCreate, response: { 201: plan } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'fees', 'write');
+    if (req.body.householdMinMembers) assertTariffVersion(req.body.version);
     await assertRevenue(db, actor.organizationId, req.body);
     const id = await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
-      const p = await tx.insertInto('fee_plan').values({ organization_id: actor.organizationId, name: req.body.name, line_text: req.body.lineText, account_id: req.body.accountId ?? null, sphere: req.body.sphere ?? null, cost_center_id: req.body.costCenterId ?? null }).returning('id').executeTakeFirstOrThrow();
+      const p = await tx.insertInto('fee_plan').values({ organization_id: actor.organizationId, name: req.body.name, household_min_members: req.body.householdMinMembers ?? null, household_max_members: req.body.householdMaxMembers ?? null, line_text: req.body.lineText, account_id: req.body.accountId ?? null, sphere: req.body.sphere ?? null, cost_center_id: req.body.costCenterId ?? null }).returning('id').executeTakeFirstOrThrow();
       await insertVersion(tx, actor, p.id, req.body.version);
       await audit(tx, actor.organizationId, actor, { action: 'fee_plan.created', entityType: 'fee_plan', entityId: p.id, diff: { name: [null, req.body.name], version: [null, req.body.version], accountId: [null, req.body.accountId ?? null], sphere: [null, req.body.sphere ?? null], costCenterId: [null, req.body.costCenterId ?? null] } });
       return p.id;
@@ -149,7 +152,15 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     return planDto(actor, id);
   });
 
+  function assertTariffVersion(v: z.infer<typeof versionInput>) {
+    if (v.ageBrackets.length || v.admissionFeeCents || v.intervalMonths === null) {
+      throw new Problem(400, 'household-price', 'Haushaltsbeiträge brauchen einen wiederkehrenden Preis ohne Altersstaffel oder Aufnahmegebühr.');
+    }
+  }
+
   async function insertVersion(tx: Db, actor: Actor, planId: string, v: z.infer<typeof versionInput>) {
+    const plan = await tx.selectFrom('fee_plan').select('household_min_members').where('id', '=', planId).executeTakeFirstOrThrow();
+    if (plan.household_min_members) assertTariffVersion(v);
     await tx
       .insertInto('fee_plan_version')
       .values({ organization_id: actor.organizationId, fee_plan_id: planId, valid_from: v.validFrom, amount_cents: v.amountCents, interval_months: v.intervalMonths, anchor: v.anchor, proration: v.proration, admission_fee_cents: v.admissionFeeCents, age_brackets: JSON.stringify(v.ageBrackets) })
@@ -227,6 +238,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       const actor = requireActor(req);
       requirePermission(actor, 'fees', 'write');
       const p = await planDto(actor, req.params.id);
+      if (p.householdMinMembers) assertTariffVersion(req.body);
       const v = p.versions.find((x) => x.id === req.params.versionId);
       if (!v) throw notFound('Preisfassung');
       await db.transaction().execute(async (tx) => {
@@ -281,6 +293,9 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
       if (await planEverBilled(tx, p.id)) throw new Problem(409, 'plan-billed', 'Für diesen Beitrag wurde schon abgerechnet. Lege ihn still, statt ihn zu löschen.');
+      if (p.householdMinMembers && await tx.selectFrom('fee_assignment').select('id').where('fee_plan_id', '=', p.id).executeTakeFirst()) {
+        throw new Problem(409, 'tariff-assigned', 'Diese Beitragsart hat Haushaltszuordnungen. Lege sie still, statt sie zu löschen.');
+      }
       await tx.deleteFrom('fee_assignment').where('fee_plan_id', '=', p.id).execute();
       await tx.deleteFrom('fee_plan_version').where('fee_plan_id', '=', p.id).execute();
       await tx.deleteFrom('fee_plan').where('id', '=', p.id).execute();
@@ -297,7 +312,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     const rows = await db
       .selectFrom('fee_assignment')
       .innerJoin('fee_plan', 'fee_plan.id', 'fee_assignment.fee_plan_id')
-      .select(['fee_assignment.id', 'fee_assignment.fee_plan_id', 'fee_plan.name', 'fee_assignment.is_main', 'fee_assignment.valid_from', 'fee_assignment.valid_to', 'fee_assignment.first_period_start', 'fee_assignment.override_cents', 'fee_assignment.override_reason'])
+      .select(['fee_assignment.id', 'fee_assignment.fee_plan_id', 'fee_plan.name', 'fee_assignment.is_main', 'fee_assignment.valid_from', 'fee_assignment.valid_to', 'fee_assignment.first_period_start', 'fee_assignment.override_cents', 'fee_assignment.override_reason', 'fee_assignment.tariff_household_id'])
       .where('fee_assignment.member_id', '=', memberId)
       .orderBy('fee_assignment.valid_from')
       .execute();
@@ -308,7 +323,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     return {
       paymentMethod: m.payment_method,
       assignments: rows.map((a) => ({
-        id: a.id, feePlanId: a.fee_plan_id, planName: a.name, isMain: a.is_main, validFrom: a.valid_from, validTo: a.valid_to, firstPeriodStart: a.first_period_start, overrideCents: a.override_cents, overrideReason: a.override_reason,
+        id: a.id, feePlanId: a.fee_plan_id, planName: a.name, householdTariff: !!a.tariff_household_id, isMain: a.is_main, validFrom: a.valid_from, validTo: a.valid_to, firstPeriodStart: a.first_period_start, overrideCents: a.override_cents, overrideReason: a.override_reason,
         adjustments: adj.filter((x) => x.assignment_id === a.id).map((x) => ({ id: x.id, kind: x.kind, startsOn: x.starts_on, endsOn: x.ends_on, reductionCents: x.reduction_cents === null ? null : Number(x.reduction_cents), reductionPercent: x.reduction_percent, reason: x.reason })),
         billed: billed.has(a.id),
       })),
@@ -344,6 +359,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     if (b.validTo && b.validTo < b.validFrom) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'validTo', message: 'Liegt vor dem Beginn.' }] });
     const p = await planDto(actor, b.feePlanId);
     if (p.status !== 'active') throw new Problem(409, 'plan-retired', 'Der Beitrag ist stillgelegt.');
+    if (p.householdMinMembers) throw new Problem(409, 'household-tariff', 'Ordne diesen Beitrag dem Haushalt zu.');
     const id = await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
       const a = await tx
@@ -375,6 +391,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       const a = await db.selectFrom('fee_assignment').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
       if (!a) throw notFound('Beitragszuordnung');
       await loadMemberRow(db, actor, a.member_id, 'write', 'fees');
+      if (a.tariff_household_id) throw new Problem(409, 'household-tariff', 'Ändere diesen Beitrag im Haushalt.');
       const b = req.body;
       // Beginn, Startzeitraum und Betrag sind nach der ersten Abrechnung eingefroren; nur das Ende lässt sich dann noch setzen.
       const touchesStart = b.validFrom !== undefined || b.firstPeriodStart !== undefined || b.overrideCents !== undefined || b.overrideReason !== undefined;
@@ -418,6 +435,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       const a = await db.selectFrom('fee_assignment').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
       if (!a) throw notFound('Beitragszuordnung');
       await loadMemberRow(db, actor, a.member_id, 'write', 'fees');
+      if (a.tariff_household_id) throw new Problem(409, 'household-tariff', 'Ändere diesen Beitrag im Haushalt.');
       const b = req.body;
       const invalid = (field: string, message: string) => new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field, message }] });
       if (b.endsOn < b.startsOn) throw invalid('endsOn', 'Liegt vor dem Beginn.');
@@ -464,6 +482,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     const a = await db.selectFrom('fee_assignment').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
     if (!a) throw notFound('Beitragszuordnung');
     await loadMemberRow(db, actor, a.member_id, 'write', 'fees');
+    if (a.tariff_household_id) throw new Problem(409, 'household-tariff', 'Ändere diesen Beitrag im Haushalt.');
     await db.transaction().execute(async (tx) => {
       await lockFees(tx, actor.organizationId);
       if (await assignmentEverBilled(tx, a.id)) throw new Problem(409, 'assignment-billed', 'Für diese Zuordnung wurde schon abgerechnet. Setze stattdessen ein Ende.');
@@ -587,9 +606,9 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     const payers = await conn.selectFrom('member').innerJoin('household', 'household.id', 'member.household_id').leftJoin('sepa_mandate as m', (j) => j.onRef('m.person_id', '=', 'household.payer_person_id').on('m.status', '=', 'active'))
       .select(['member.id', 'm.id as mandate']).where('member.id', 'in', members.length ? members.map((m) => m.memberId) : ['00000000-0000-0000-0000-000000000000']).execute();
     const payerMandate = new Map(payers.map((p) => [p.id, !!p.mandate]));
-    return members
-      .map((m) => previewFor(m, versions, until, today, payerMandate.has(m.memberId) ? payerMandate.get(m.memberId)! : mandates.has(m.memberId)))
-      .filter((p) => p.lines.length > 0 || p.skipped.length > 0);
+    const previews = members.map((m) => previewFor(m, versions, until, today, payerMandate.has(m.memberId) ? payerMandate.get(m.memberId)! : mandates.has(m.memberId)));
+    await checkHouseholdTariffEligibility(conn, actor.organizationId, previews);
+    return previews.filter((p) => p.lines.length > 0 || p.skipped.length > 0);
   }
 
   app.get('/fee-runs', { schema: { tags, summary: 'Beitragsläufe', response: { 200: z.array(feeRunSummary) } } }, async (req) => {
