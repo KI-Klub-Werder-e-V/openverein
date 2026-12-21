@@ -27,3 +27,27 @@ test('receipts: record a paid receipt with a file, see it in the cash book', asy
   await expect(page.getByRole('table', { name: 'Kassenbuch' })).toContainText('Sporthaus Lindner');
   await expect(page.getByRole('table', { name: 'Kassenbuch' })).toContainText('64,10');
 });
+
+test('open receipt count follows the receipt from mobile navigation to the tab and clears on void', async ({ page }) => {
+  await signIn(page);
+  const api = page.request;
+  const before = (await (await api.get('/api/v1/overview/counts')).json()).openReceipts;
+  const accounts = await (await api.get('/api/v1/ledger/accounts')).json();
+  const supplier = 'Badge-Test ' + Date.now();
+  const receipt = await api.post('/api/v1/receipts', { data: {
+    supplier, receiptDate: new Date().toISOString().slice(0, 10),
+    lines: [{ grossCents: 500, accountId: accounts.find((a: { number: string }) => a.number === '6100').id }],
+  }, headers: { 'idempotency-key': crypto.randomUUID() } });
+  expect(receipt.status()).toBe(201);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Finanzen/ }).click();
+  await page.getByRole('dialog').getByRole('link', { name: `Buchhaltung ${before + 1} offen` }).click();
+  const tab = page.getByRole('navigation', { name: 'Buchhaltung' }).getByRole('link', { name: /^Belege/ });
+  await expect(tab).toHaveAccessibleName(`Belege ${before + 1} offen`);
+  await tab.click();
+  await page.getByRole('button', { name: `Beleg von ${supplier} ungültig machen` }).click();
+  await page.getByLabel('Grund', { exact: true }).fill('Test abgeschlossen');
+  await page.getByRole('button', { name: 'Ungültig machen', exact: true }).click();
+  await expect(tab).toHaveAccessibleName(before ? `Belege ${before} offen` : 'Belege');
+});

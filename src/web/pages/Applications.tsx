@@ -1,3 +1,4 @@
+import { NavBadge } from '../components/NavBadge.tsx';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -49,7 +50,7 @@ export function Applications({ me }: { me: Me }) {
       <PageHead title="Aufnahmeanträge" intro={<>Anträge aus dem Online-Formular. Die Formulare richtest Du unter <Link to="/einstellungen/aufnahme">Einstellungen → Aufnahme</Link> ein.</>} />
       <div className="toolbar">
         <div className="segmented" role="group" aria-label="Status">
-          {TABS.map(([k, label]) => <button key={k} aria-pressed={status === k} onClick={() => { setSelected([]); setParams(k === 'new' ? {} : { status: k }); }}>{label}</button>)}
+          {TABS.map(([k, label]) => <button key={k} aria-pressed={status === k} onClick={() => { setSelected([]); setParams(k === 'new' ? {} : { status: k }); }}>{label}{k === 'new' && <NavBadge section="/antraege" />}</button>)}
         </div>
         {canWrite && (status === 'new' || status === 'spam') && selected.length > 0 && <button className="btn" onClick={() => void markSpam()}>{status === 'spam' ? `${selected.length} zurückholen` : `${selected.length} als Spam markieren`}</button>}
       </div>

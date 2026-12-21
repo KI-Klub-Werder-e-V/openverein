@@ -1,3 +1,4 @@
+import { NavBadge } from '../components/NavBadge.tsx';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,7 +24,7 @@ export function FeesLayout({ children }: { children: React.ReactNode }) {
       <PageHead title="Beiträge" intro="Beitragsarten mit Preisverlauf und die Beitragsläufe, die daraus Rechnungen machen. Jeder Lauf zeigt erst eine Vorschau." />
       <nav className="subnav" aria-label="Beiträge">
         <NavLink to="/beitraege" end>Beitragsarten</NavLink>
-        <NavLink to="/beitraege/laeufe">Beitragsläufe</NavLink>
+        <NavLink to="/beitraege/laeufe">Beitragsläufe <NavBadge section="/beitraege" /></NavLink>
       </nav>
       {children}
     </div>

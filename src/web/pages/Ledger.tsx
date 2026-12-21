@@ -1,3 +1,4 @@
+import { NavBadge } from '../components/NavBadge.tsx';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -49,7 +50,7 @@ export function LedgerLayout({ me, children, action }: { me: Me; children: React
         <NavLink to="/buchhaltung" end>Journal</NavLink>
         <NavLink to="/buchhaltung/euer">EÜR</NavLink>
         <NavLink to="/buchhaltung/haushaltsplan">Haushaltsplan</NavLink>
-        <NavLink to="/buchhaltung/belege">Belege</NavLink>
+        <NavLink to="/buchhaltung/belege">Belege <NavBadge section="/buchhaltung" /></NavLink>
         <NavLink to="/buchhaltung/kassenbuch">Kassenbuch</NavLink>
         <NavLink to="/buchhaltung/pauschalen">Pauschalen</NavLink>
         <NavLink to="/buchhaltung/konten">Konten</NavLink>

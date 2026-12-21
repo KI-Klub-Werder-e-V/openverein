@@ -1,0 +1,1 @@
+Die Seitenleiste verteilt die bereits geladenen Zähler per React-Kontext an die Reiter. Die Belegzahl zählt ausschließlich offene Eingangsbelege im aktuellen Verein und folgt dem vereinsweiten Buchhaltungsleserecht. Erfolgreiche Änderungen in betroffenen Bereichen aktualisieren die gemeinsame Abfrage.

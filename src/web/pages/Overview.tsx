@@ -29,7 +29,7 @@ function greeting() {
 export function Overview({ me }: { me: Me }) {
   useTitle('Übersicht');
   const { data } = useQuery({ queryKey: ['overview'], queryFn: () => api<OverviewData>('/overview') });
-  const { data: counts } = useQuery({ queryKey: ['overview-counts'], queryFn: () => api<OverviewCounts>('/overview/counts') });
+  const { data: counts } = useQuery({ queryKey: ['overview-counts', me.organization.id, me.id], queryFn: () => api<OverviewCounts>('/overview/counts') });
   const rows = waitingRows(counts);
   const m = data?.members;
   const year = new Date().getFullYear();
