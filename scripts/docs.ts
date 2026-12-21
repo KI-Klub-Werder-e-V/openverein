@@ -1,6 +1,6 @@
 // Writes the AI-readable docs: docs/anleitung/09-werkzeuge.md (from the API), openverein-komplett.md and llms.txt
 // (from the chapters). `--check` writes nothing and fails when a file is stale (CI).
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 // The API description is built in memory; the database is never contacted.
 process.env.DATABASE_URL ??= 'postgres://docs@127.0.0.1:1/docs';
@@ -8,6 +8,7 @@ const { buildApp } = await import('../src/server/app.ts');
 const { createDb } = await import('../src/server/db.ts');
 const { toolsFrom, routeAgentMeta } = await import('../src/server/agents/mcp.ts');
 const { MODULE_LABEL } = await import('../src/shared/access.ts');
+const { chapterFiles } = await import('./anleitung.ts');
 
 const DIR = 'docs/anleitung';
 const RAW = 'https://raw.githubusercontent.com/KI-Klub-Werder-e-V/openverein/main';
@@ -49,14 +50,15 @@ async function werkzeuge() {
 }
 
 function komplett(chapters: [string, string][]) {
-  const head = '# OpenVerein-Anleitung (alle Kapitel)\n\nErzeugt aus docs/anleitung/0*.md mit npm run docs. Nicht von Hand ändern.\n\n';
+  const head = '# OpenVerein-Anleitung (alle Kapitel)\n\nErzeugt aus den Kapiteln in docs/anleitung mit npm run docs. Nicht von Hand ändern.\n\n';
   return head + chapters.map(([, text]) => `${text}\n\n---\n\n`).join('');
 }
 
 /** One line per chapter, with the summary from the table in docs/anleitung/README.md (llmstxt.org format). */
-function llms(readme: string) {
-  const rows = [...readme.matchAll(/^\| \[(.+?)\]\((0\d-[^)]+\.md)\) \| (.+?) \|$/gm)];
-  if (rows.length < 9) throw new Error('docs/anleitung/README.md: die Kapiteltabelle nennt nicht alle Kapitel.');
+function llms(readme: string, files: string[]) {
+  const rows = [...readme.matchAll(/^\| \[(.+?)\]\((\d+-[^)]+\.md)\) \| (.+?) \|$/gm)];
+  const linked = rows.map((r) => r[2]!);
+  if (linked.length !== files.length || [...files].sort().join() !== [...linked].sort().join()) throw new Error('docs/anleitung/README.md: die Kapiteltabelle nennt nicht alle Kapitel.');
   return [
     '# OpenVerein',
     '',
@@ -85,13 +87,10 @@ function llms(readme: string) {
 
 const files = new Map<string, string>();
 files.set(`${DIR}/09-werkzeuge.md`, await werkzeuge());
-const chapters = readdirSync(DIR)
-  .filter((f) => /^0\d-.+\.md$/.test(f))
-  .sort()
-  .map((f): [string, string] => [f, files.get(`${DIR}/${f}`) ?? readFileSync(`${DIR}/${f}`, 'utf8')]);
+const chapters = chapterFiles().map(({ file }): [string, string] => [file, files.get(`${DIR}/${file}`) ?? readFileSync(`${DIR}/${file}`, 'utf8')]);
 if (!chapters.some(([f]) => f === '09-werkzeuge.md')) chapters.push(['09-werkzeuge.md', files.get(`${DIR}/09-werkzeuge.md`)!]);
 files.set(`${DIR}/openverein-komplett.md`, komplett(chapters));
-files.set('llms.txt', llms(readFileSync(`${DIR}/README.md`, 'utf8')));
+files.set('llms.txt', llms(readFileSync(`${DIR}/README.md`, 'utf8'), chapters.map(([f]) => f)));
 
 const read = (p: string) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
 const stale = [...files].filter(([p, text]) => read(p) !== text).map(([p]) => p);

@@ -20,10 +20,10 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 | Grenze | Meldung | Was tun |
 |---|---|---|
-| Dokumente und Belege: höchstens 20 MB je Datei | „Request body is too large“ (413, die Meldung kommt auf Englisch) | Datei verkleinern, etwa als PDF mit geringerer Auflösung. |
-| Auslage im Portal: höchstens 10 MB, nur PDF, JPG, PNG | Zu groß: „Request body is too large“ (413, die Meldung kommt auf Englisch). Falsche Art: „Bitte ein PDF oder ein Foto (JPG, PNG) hochladen.“ | Foto verkleinern oder als PDF speichern. |
-| Profilfoto: höchstens 2 MB, JPG, PNG oder WebP | Zu groß: „Request body is too large“ (413, die Meldung kommt auf Englisch). Falsche Art: „Bitte ein Foto als JPG, PNG oder WebP hochladen.“ | Bild verkleinern oder neu speichern. |
-| Logo: höchstens 2 MB, PNG, JPG oder WebP | Zu groß: „Das Logo ist größer als 2 MB.“ (über die API: „Request body is too large“ (413, die Meldung kommt auf Englisch)). Falsche Art: „Bitte das Logo als PNG, JPG oder WebP hochladen.“ | Bild verkleinern oder neu speichern. |
+| Dokumente und Belege: höchstens 20 MB je Datei | „Die Datei ist zu groß.“ (413) | Datei verkleinern, etwa als PDF mit geringerer Auflösung. |
+| Auslage im Portal: höchstens 10 MB, nur PDF, JPG, PNG | Zu groß: „Die Datei ist zu groß.“ (413). Falsche Art: „Bitte ein PDF oder ein Foto (JPG, PNG) hochladen.“ | Foto verkleinern oder als PDF speichern. |
+| Profilfoto: höchstens 2 MB, JPG, PNG oder WebP | Zu groß: „Die Datei ist zu groß.“ (413). Falsche Art: „Bitte ein Foto als JPG, PNG oder WebP hochladen.“ | Bild verkleinern oder neu speichern. |
+| Logo: höchstens 2 MB, PNG, JPG oder WebP | Zu groß: „Das Logo ist größer als 2 MB.“ (über die API: „Die Datei ist zu groß.“ (413)). Falsche Art: „Bitte das Logo als PNG, JPG oder WebP hochladen.“ | Bild verkleinern oder neu speichern. |
 | Unterschrift: PNG oder JPG | „Bitte die Unterschrift als PNG oder JPG hochladen.“ | Als PNG speichern. |
 | Kontoauszug (CAMT.053): höchstens 50 MB | „Die Datei ist größer als 50 MB.“ | Auszug für einen kürzeren Zeitraum exportieren. |
 | Mitglieder-Import: höchstens 5 MB und 10.000 Zeilen | „Die Datei ist größer als 5 MB.“ oder „Höchstens 10000 Zeilen pro Import.“ | Datei teilen und nacheinander importieren. |
@@ -50,7 +50,7 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 | MCP-Token an der normalen API | „Dieses Token gilt nur für den MCP-Zugang (/mcp).“ (401) | Für Skripte ein eigenes Agenten-Token erstellen. |
 | Token „Nur lesen“ will ändern | „Dieses Token darf nur lesen.“ (403) | Token mit „Lesen und ändern“ erstellen. |
 | Token auf Bereiche beschränkt | „Dieses Token ist auf bestimmte Bereiche beschränkt.“ (403) | Token mit den nötigen Bereichen erstellen. |
-| Eine MCP-Anfrage über 64 kB | Die Anfrage wird abgelehnt. | Große Importe über API oder `ov` schicken. |
+| Eine MCP-Anfrage über 64 kB | „Die Anfrage ist zu groß.“ (413) | Große Importe über API oder `ov` schicken. |
 | PDF über MCP größer als 5 MB | „Das PDF ist größer als 5 MB. Bitte im Browser oder per API/CLI öffnen.“ | Im Browser öffnen. |
 | Mehr als 60 Werkzeuge für ein Token | Keine Meldung: Die KI bekommt drei Werkzeuge, `operationen_suchen`, `operation_beschreiben` und `operation_aufrufen`, statt der ganzen Liste. | Nichts. Wer weniger sehen soll, beschränkt das Token auf Bereiche. |
 | Verwaltung ohne zweiten Faktor | „Dafür brauchst Du die Anmeldung mit zweitem Faktor.“ | Zweiten Faktor unter „Einstellungen → Sicherheit“ einrichten. |

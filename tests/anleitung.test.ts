@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { chapters, numberAnchor, rewriteLink, slug } from '../scripts/anleitung.ts';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chapterFiles, chapters, numberAnchor, rewriteLink, slug } from '../scripts/anleitung.ts';
 import { HELP, helpFor } from '../src/web/lib/help.ts';
 
 const all = chapters();
@@ -44,7 +47,15 @@ describe('Links', () => {
 });
 
 describe('Kapitel', () => {
-  it('übersetzt alle sechs mit Abschnitten und Tabellen', () => {
+  it('nimmt Kapitel mit zweistelliger Nummer in der richtigen Reihenfolge', () => {
+    const root = mkdtempSync(join(tmpdir(), 'anleitung-'));
+    mkdirSync(join(root, 'docs/anleitung'), { recursive: true });
+    for (const f of ['10-zehn.md', '02-zwei.md', '09-neun.md', 'README.md', 'openverein-komplett.md']) writeFileSync(join(root, 'docs/anleitung', f), '# x\n');
+    expect(chapterFiles(root)).toEqual([{ file: '02-zwei.md', number: 2 }, { file: '09-neun.md', number: 9 }, { file: '10-zehn.md', number: 10 }]);
+    expect(rewriteLink('10-zehn.md#101-a')).toEqual({ href: '/hilfe/10#101-a', external: false });
+  });
+
+  it('übersetzt alle Kapitel mit Abschnitten und Tabellen', () => {
     expect(all.map((c) => c.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     for (const c of all) {
       expect(c.title.length, `Kapitel ${c.number}`).toBeGreaterThan(5);

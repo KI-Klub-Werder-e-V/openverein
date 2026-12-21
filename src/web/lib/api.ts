@@ -78,7 +78,7 @@ export async function uploadFile<T>(path: string, file: File, query: Record<stri
   } catch {
     throw new ApiError({ type: 'network', title: 'Keine Verbindung zum Server. Bitte prüfe Deine Internetverbindung.', status: 0 });
   }
-  const data = await res.json().catch(() => ({ title: res.status === 413 ? 'Die Datei ist größer als 20 MB.' : 'Keine Antwort vom Server.', status: res.status, type: 'network' }));
+  const data = await res.json().catch(() => ({ title: res.status === 413 ? 'Die Datei ist zu groß.' : 'Keine Antwort vom Server.', status: res.status, type: 'network' }));
   if (!res.ok) throw new ApiError(data as ApiProblem);
   return data as T;
 }
