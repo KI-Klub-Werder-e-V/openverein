@@ -192,7 +192,10 @@ test('honours: birthday selection survives a saved view and addresses matching b
   await page.emulateMedia({ colorScheme: 'dark' });
   await signIn(page);
   const year = new Date().getFullYear();
-  const recipients = [];
+  const existing = await page.request.get(`/api/v1/reports/honours?year=${year}`);
+  await expect(existing).toBeOK();
+  const { birthdays } = await existing.json() as { birthdays: { years: number; memberId: string }[] };
+  const recipients = birthdays.filter(b => b.years === 18 || b.years >= 100).map(b => b.memberId);
   for (const age of [18, 30, 103]) {
     const member = await page.request.post('/api/v1/members', {
       headers: { 'idempotency-key': randomUUID() },
@@ -210,17 +213,23 @@ test('honours: birthday selection survives a saved view and addresses matching b
   await expect(page).toHaveURL(/jubilaeen=25/);
   await page.getByText('Geburtstagsalter', { exact: true }).click();
   const choices = page.getByRole('group', { name: 'Geburtstagsalter' });
-  await choices.getByLabel('18 Jahre', { exact: true }).check();
-  await choices.getByLabel('Ab 100 Jahren').check();
-  await choices.getByLabel('Ab 100 Jahren').press('Escape');
-  await page.getByText('Ansicht', { exact: true }).click();
+  const eighteen = choices.getByRole('checkbox', { name: '18 Jahre', exact: true });
+  const hundredPlus = choices.getByRole('checkbox', { name: 'Ab 100 Jahren' });
+  await eighteen.click();
+  await expect(eighteen).toBeChecked();
+  await hundredPlus.click();
+  await expect(hundredPlus).toBeChecked();
+  await expect(eighteen).toBeChecked();
+  await hundredPlus.press('Escape');
+  const viewPicker = page.locator('summary').filter({ hasText: 'Ansicht' });
+  await viewPicker.click();
   await page.getByRole('button', { name: 'Aktuelle Filter als Ansicht speichern' }).click();
   await page.getByLabel('Name der Ansicht').fill('Geburtstagsgrüße');
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   const saved = page.getByRole('list', { name: 'Gespeicherte Ansichten' }).getByRole('button', { name: /^Geburtstagsgrüße/ });
   await expect(saved).toBeVisible();
   await page.goto(`/mitglieder/ehrungen?jahr=${year - 1}`);
-  await page.getByText('Ansicht', { exact: true }).click();
+  await viewPicker.click();
   await saved.click();
   await expect(page.getByRole('combobox', { name: 'Jahr' })).toHaveValue(String(year - 1));
   await page.getByRole('combobox', { name: 'Jahr' }).selectOption(String(year));
@@ -229,6 +238,6 @@ test('honours: birthday selection survives a saved view and addresses matching b
   await expect(group).toContainText('Geburtstag 103');
   await expect(group).not.toContainText('Geburtstag 30');
   const request = page.waitForRequest((req) => req.url().endsWith('/api/v1/messages/recipients'));
-  await group.getByRole('button', { name: 'E-Mail an alle 2' }).click();
+  await group.getByRole('button', { name: `E-Mail an alle ${recipients.length}`, exact: true }).click();
   expect((await request).postDataJSON().filter.memberIds.toSorted()).toEqual(recipients.toSorted());
 });
