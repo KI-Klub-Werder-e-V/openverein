@@ -38,6 +38,7 @@ function cell(r: MemberListItem, k: ColumnKey): ReactNode {
     case 'open': return r.openCents ? euro(r.openCents) : null;
     case 'join': return r.joinDate && formatDate(r.joinDate);
     case 'exit': return r.exitDate && formatDate(r.exitDate);
+    case 'exitReason': return r.exitReason;
     case 'email': return r.email;
     case 'phone': return r.phone;
     case 'birth': return r.birthDate && formatDate(r.birthDate);

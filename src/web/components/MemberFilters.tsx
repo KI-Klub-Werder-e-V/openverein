@@ -477,6 +477,7 @@ export const COLUMNS = [
   { key: 'open', label: 'Offen', perm: 'invoices' },
   { key: 'join', label: 'Eintritt' },
   { key: 'exit', label: 'Austritt' },
+  { key: 'exitReason', label: 'Austrittsgrund' },
   { key: 'email', label: 'E-Mail' },
   { key: 'phone', label: 'Telefon' },
   { key: 'birth', label: 'Geburtsdatum' },

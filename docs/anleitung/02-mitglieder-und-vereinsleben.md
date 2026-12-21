@@ -87,6 +87,7 @@ Auf **Mitglieder**:
 
 - **Suchfeld** (Taste `/`): Name, Nummer, Ort oder E-Mail.
 - **Ansicht** oben: „Aktuell“, „Aktiv“, „Anträge“, „Gekündigt“, „Ehemalige“. Ehemalige erscheinen nur unter „Ehemalige“.
+- **Spalten**: Wähle „Austrittsgrund“, um die erfassten Gründe direkt in der Liste zu lesen. Für die Jahreshauptversammlung kannst Du unter „Ehemalige“ den Austrittszeitraum auf das Vorjahr eingrenzen und nach „Austrittsgrund“ sortieren.
 - **„Alle Gruppen“**: auf eine Gruppe eingrenzen.
 - **„Filter“**: „Zahlweise“, „SEPA-Mandat“, „Alter (volle Jahre)“, „Eintritt“ von/bis, „Austritt (zeigt auch Ehemalige)“, „Haushalt“, „Mit offenen Posten“, „Eigenes Feld“ mit „Wert“. Dann „Anwenden“. Einige Filter siehst Du nur mit den passenden Rechten (z. B. Alter nur mit Recht auf Geburtsdaten).
 

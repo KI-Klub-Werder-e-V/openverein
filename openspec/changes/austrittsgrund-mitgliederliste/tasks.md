@@ -1,0 +1,2 @@
+- [x] 1.1 Spalte in Liste, Sortierung und gewähltem CSV-Export ergänzen.
+- [x] 1.2 Anzeige, leere Werte, Zeitraum, Sortierung und Export gezielt prüfen.
