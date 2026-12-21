@@ -2154,7 +2154,7 @@ OpenVerein ordnet **ohne Rückfrage** nur in diesen Fällen zu, in dieser Reihen
 
 1. **Gutschrift einer Lastschrift:** Die Bewegung trägt die End-to-End-Referenz (beginnt mit `OV`) einer Lastschrift aus OpenVerein, und der Betrag stimmt.
 2. **Rücklastschrift:** Eine Abbuchung trägt die End-to-End-Referenz einer eingezogenen Lastschrift (siehe 4.7, Schritt 8).
-3. **Sammelgutschrift:** Ein Eingang entspricht genau der Summe einer Lastschriftdatei mit mehreren Posten, auf demselben Konto, höchstens 10 Tage nach dem Einzugsdatum, und alle Posten sind noch offen.
+3. **Sammelgutschrift:** Ein Eingang entspricht genau der Summe einer Lastschriftdatei mit mehreren Posten, auf demselben Konto. Buchungsdatum **oder** Wertstellung liegen am Einzugsdatum oder höchstens 10 Tage danach. Ist eine Position schon zurückgegeben, passt der Eingang auch, wenn er genau die Summe der übrigen Posten ist: Die offenen Posten werden beglichen, die zurückgegebene Rechnung bleibt offen.
 4. **Rechnungsnummer und Betrag:** Im Verwendungszweck steht genau **eine** Rechnungsnummer, und der Betrag ist genau der offene Betrag dieser Rechnung. Auch Rechnungsnummern, die die Bank mit einem Zeilenumbruch zerreißt, werden gefunden.
 
 Alles andere ordnet OpenVerein nie selbst zu. Es macht nur Vorschläge.
@@ -2204,6 +2204,7 @@ Passt kein Vorschlag, stehen unter „Etwas anderes“ diese Wege:
 | „Auf mehrere Rechnungen oder Konten aufteilen“ | Eine Zahlung auf mehrere Rechnungen und/oder Konten verteilen |
 | „Beleg zuordnen“ (nur bei Abbuchungen) | Die Ausgabe gehört zu einer Eingangsrechnung: Suche nach Lieferant, Nummer oder Betrag (4.6) |
 | „Ohne Rechnung buchen“ | Spende, Zuschuss, Miete, Gebühren, Material (4.5) |
+| „Einem Lastschrifteinzug zuordnen“ (nur bei Gutschriften) | Die Bank hat eine Lastschriftdatei als eine Sammelgutschrift gebucht und keine Referenzen mitgeschickt. OpenVerein zeigt die Dateien des Kontos, die noch auf Geld warten, und ob der Betrag passt. „Zuordnen“ begleicht die offenen Posten der Datei |
 | „Als Rücklastschrift buchen“ | Abbuchung ist eine Rücklastschrift, deren Referenz nicht erkannt wurde (4.7, Schritt 8) |
 | „Abhaken, gehört nicht in die Buchhaltung“ | Nur eine Markierung mit Notiz, es wird nichts gebucht (4.5) |
 
@@ -2219,6 +2220,7 @@ Die Rechnung gilt nach dem Zuordnen als bezahlt bzw. teilweise bezahlt. Die Zahl
 | **Zahlung von Dritten** (z. B. Eltern zahlen für ihr Kind) | Wer zahlt, spielt keine Rolle. Steht die Rechnungsnummer im Verwendungszweck, kommt der Vorschlag trotzdem. Fehlt sie und gibt es keinen Vorschlag: Weg wie in der nächsten Zeile. |
 | **Rechnung steht nicht im Vorschlag** | „Zuordnen …“ → „Andere Rechnung suchen“ und nach Name, Nummer oder Betrag suchen. Deckt die gefundene Rechnung den Betrag nicht, führt die Auswahl in den Aufteilen-Dialog. |
 | **Rechnung steckt in einem laufenden Lastschrifteinzug** | Zuordnen wird abgelehnt: „Die Rechnung steckt in einem laufenden Lastschrifteinzug.“ Die Bank zieht sie ja ein. Warte die Gutschrift oder Rücklastschrift ab oder ziehe den Einzug zurück (4.7, Schritt 9). |
+| **Sammelgutschrift der Bank wird nicht zugeordnet** (die Bank schickt nur ihre eigene Sammlerreferenz, oder bucht vor dem Einzugstag) | „Zuordnen …“ → „Einem Lastschrifteinzug zuordnen“ und die Datei wählen. Das geht nur, wenn der Betrag genau zur Datei passt: Summe aller Posten oder Summe der noch nicht zurückgegebenen. Sonst zuerst die Abweichung klären, z. B. eine Bankgebühr oder eine fehlende Rücklastschrift. |
 | **Bewegung liegt im gesperrten Zeitraum** | Zahlungen lassen sich dort nicht buchen. Sperrdatum unter Buchhaltung → „Einstellungen“ prüfen. |
 
 Hinweis zu „Zahlung erfassen“: Eine dort erfasste Überweisung bucht OpenVerein auf das Konto „Bank (Standard)“ aus Buchhaltung → „Einstellungen“, nicht auf das Buchungskonto eines bestimmten Bankkontos. Bei mehreren Bankkonten prüfe das im Journal.
@@ -3603,7 +3605,7 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 404 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 406 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -3886,6 +3888,8 @@ Dieses Kapitel listet alle 404 Operationen, die ein KI-Assistent über den MCP-S
 | `postBankTransactionsIdIgnore` | `POST /bank-transactions/{id}/ignore` | Buchung ohne Rechnung abhaken (z. B. Bankgebühr), mit Notiz | ja | `id`, `body` |
 | `postBankTransactionsIdUnmatch` | `POST /bank-transactions/{id}/unmatch` | Zuordnung aufheben: Zahlungen werden zurückgenommen, Einzugspositionen wieder offen | ja | `id`, `body` |
 | `postBankTransactionsIdReturn` | `POST /bank-transactions/{id}/return` | Rücklastschrift von Hand einer Einzugsposition zuordnen (wenn die Bank keine Referenz liefert) | ja | `id`, `body` |
+| `getBankTransactionsIdCollectionFiles` | `GET /bank-transactions/{id}/collection-files` | Einzugsdateien, zu denen eine Sammelgutschrift gehören kann (nicht abgerechnete Lastschriftdateien desselben Kontos), mit Angabe, ob der Betrag passt |  | `id` |
+| `postBankTransactionsIdCollection` | `POST /bank-transactions/{id}/collection` | Sammelgutschrift von Hand einer Einzugsdatei zuordnen: begleicht die noch offenen Positionen, wenn der Betrag zur Datei passt (ganze Datei oder nur die nicht zurückgegebenen Positionen) | ja | `id`, `body` |
 | `postBankTransactionsMatch` | `POST /bank-transactions/match` | Automatischen Abgleich für alle offenen Buchungen erneut laufen lassen | ja | `body` |
 | `getBankRules` | `GET /bank-rules` | Buchungsregeln für Kontobewegungen |  |  |
 | `postBankRules` | `POST /bank-rules` | Buchungsregel anlegen (Bedingungen → Konto, Sphäre, Kostenstelle oder zahlende Person) | ja | `body` |
