@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { sql } from 'kysely';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -76,5 +77,42 @@ describe('own roles: rename and delete (#141)', () => {
     const res = await del;
     expect(res.status, JSON.stringify(res.body)).toBe(409);
     expect((await admin.get('/roles')).body.some((r: { id: string }) => r.id === role.id)).toBe(true);
+  });
+});
+
+describe('built-in role Vorstand (#233)', () => {
+  it('ships with every club, cannot be changed or deleted, and can be copied', async () => {
+    const board = await builtin('Vorstand');
+    expect(board).toMatchObject({ builtin: true, restrictedFields: expect.arrayContaining(['iban', 'note']) });
+    expect((await admin.patch(`/roles/${board.id}`, { name: 'Gremium' })).status).toBe(409);
+    expect((await admin.del(`/roles/${board.id}`)).status).toBe(409);
+    const copy = await copyOf('Vorstand', 'Vorstand (Kopie)');
+    expect(copy.permissions).toEqual(board.permissions);
+  });
+
+  it('lets the board work with members and minutes, hides IBAN and notes, and keeps settings, access and API away', async () => {
+    const adminRole = await builtin('Admin');
+    const member = (await admin.post('/members', { lastName: 'Muster', firstName: 'Max', joinDate: '2024-01-01', note: 'geheim' })).body;
+    const board = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Vorstand') });
+
+    const seen = await board.get(`/members/${member.id}`);
+    expect(seen.status).toBe(200);
+    expect(seen.body.note).toBeUndefined();
+    expect(seen.body.restricted).toEqual(expect.arrayContaining(['iban', 'note']));
+    expect((await board.patch(`/members/${member.id}`, { city: 'Berlin' })).status).toBe(200);
+
+    expect((await board.post('/roles', { name: 'Gremium', permissions: {}, restrictedFields: [] })).status).toBe(403);
+    expect((await board.patch('/organization', { city: 'Berlin' })).status).toBe(403);
+    expect((await board.post('/api-tokens', { name: 'Web', roleId: adminRole.id })).status).toBe(403);
+  });
+
+  it('creates no built-in Vorstand role when the club already has an own role called Vorstand', async () => {
+    const org = await ctx.db.insertInto('organization').values({ name: 'Zweiter Verein', is_demo: false, hostname: null }).returningAll().executeTakeFirstOrThrow();
+    await ctx.db.insertInto('role').values({ organization_id: org.id, name: 'Vorstand', permissions: sql`'{}'::jsonb` }).execute();
+    await sql`select ov_seed_builtin_roles(${org.id}::uuid)`.execute(ctx.db);
+    const roles = await ctx.db.selectFrom('role').select(['name', 'builtin_key']).where('organization_id', '=', org.id).execute();
+    expect(roles.find((r) => r.builtin_key === 'board')).toBeUndefined();
+    expect(roles.filter((r) => r.name === 'Vorstand')).toEqual([{ name: 'Vorstand', builtin_key: null }]);
+    expect(roles.some((r) => r.builtin_key === 'admin')).toBe(true);
   });
 });
