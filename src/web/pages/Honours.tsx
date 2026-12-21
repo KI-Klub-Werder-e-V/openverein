@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
-import { ANNIVERSARY_FILTER, ANNIVERSARY_YEARS, parseAnniversarySelection } from '../../shared/honours.ts';
+import { ANNIVERSARY_FILTER, ANNIVERSARY_YEARS, BIRTHDAY_AGES, BIRTHDAY_FILTER, parseHonourSelection } from '../../shared/honours.ts';
 import { Field } from '../components/Field.tsx';
 import { useCloseMenus, ViewPicker } from '../components/MemberFilters.tsx';
 import { PageHead } from '../components/PageHead.tsx';
@@ -25,14 +25,19 @@ export function HonoursPage({ me }: { me: Me }) {
   useCloseMenus();
   const thisYear = new Date().getFullYear();
   const year = Number(params.get('jahr') ?? thisYear);
-  const parsed = parseAnniversarySelection(params);
-  const invalidFilter = !parsed.success;
+  const parsed = parseHonourSelection(params, ANNIVERSARY_FILTER);
+  const birthdays = parseHonourSelection(params, BIRTHDAY_FILTER);
+  const invalidFilter = !parsed.success || !birthdays.success;
+  const ages = birthdays.data ?? [];
+  const ageSelection = ages.join(',');
   const selectedYears = parsed.data ?? [];
   const selection = selectedYears.join(',');
   const viewParams = new URLSearchParams(selection ? { [ANNIVERSARY_FILTER]: selection } : {});
+  if (ageSelection) viewParams.set(BIRTHDAY_FILTER, ageSelection);
   const reportParams = new URLSearchParams({ year: String(year) });
+  if (ageSelection) reportParams.set('birthdayAges', ageSelection);
   if (selection) reportParams.set('anniversaryYears', selection);
-  const data = useQuery({ queryKey: ['honours', year, selection], queryFn: () => api<Honours>(`/reports/honours?${reportParams}`), enabled: !invalidFilter, retry: false });
+  const data = useQuery({ queryKey: ['honours', year, selection, ageSelection], queryFn: () => api<Honours>(`/reports/honours?${reportParams}`), enabled: !invalidFilter, retry: false });
   const canMail = me.permissions.communication === 'write';
   const canWrite = me.permissions.members === 'write';
   const qc = useQueryClient();
@@ -40,20 +45,46 @@ export function HonoursPage({ me }: { me: Me }) {
   const [error, setError] = useState<ApiError>();
 
   function applyView(next: URLSearchParams) {
-    const filter = next.get(ANNIVERSARY_FILTER);
     setParams((current) => {
       const updated = new URLSearchParams(current);
-      if (filter) updated.set(ANNIVERSARY_FILTER, filter);
-      else updated.delete(ANNIVERSARY_FILTER);
+      for (const key of [ANNIVERSARY_FILTER, BIRTHDAY_FILTER]) {
+        updated.delete(key);
+        for (const value of next.getAll(key)) updated.append(key, value);
+      }
       return updated;
     }, { replace: true });
   }
 
-  function toggleYear(value: number, checked: boolean) {
-    const next = new URLSearchParams(viewParams);
-    const years = checked ? [...selectedYears, value].sort((a, b) => a - b) : selectedYears.filter((y) => y !== value);
-    next.set(ANNIVERSARY_FILTER, years.join(','));
-    applyView(next);
+  function milestoneMenu(key: string, title: string, options: number[], selected: number[], invalid: boolean) {
+    function update(values: number[]) {
+      const next = new URLSearchParams(params);
+      if (values.length) next.set(key, values.join(','));
+      else next.delete(key);
+      applyView(next);
+    }
+    function toggle(value: number, checked: boolean) {
+      const values = checked ? [...selected, value].sort((a, b) => a - b) : selected.filter((item) => item !== value);
+      update(values);
+    }
+    return (
+      <details className="menu">
+        <summary className="btn btn-ghost">{title}{selected.length > 0 && ` (${selected.length})`}</summary>
+        <div className="menu-list" role="group" aria-label={title}>
+          {options.map((value) => (
+            <label key={value} className="check menu-check">
+              <input type="checkbox" checked={selected.includes(value)} onChange={(e) => toggle(value, e.target.checked)} />
+              {key === BIRTHDAY_FILTER && value === 100 ? 'Ab 100 Jahren' : `${value} Jahre`}
+            </label>
+          ))}
+          {(selected.length > 0 || invalid) && <button type="button" className="menu-item" onClick={(e) => {
+            const menu = e.currentTarget.closest('details');
+            menu?.removeAttribute('open');
+            menu?.querySelector('summary')?.focus();
+            update([]);
+          }}>Filter zurücksetzen</button>}
+        </div>
+      </details>
+    );
   }
   async function award(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -106,28 +137,15 @@ export function HonoursPage({ me }: { me: Me }) {
         }}>
           {[thisYear - 1, thisYear, thisYear + 1].map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
-        <details className="menu">
-          <summary className="btn btn-ghost">Mitgliedschaftsjubiläen{selection && ` (${selectedYears.length})`}</summary>
-          <div className="menu-list" role="group" aria-label="Mitgliedschaftsjubiläen">
-            {ANNIVERSARY_YEARS.map((value) => (
-              <label key={value} className="check menu-check">
-                <input type="checkbox" checked={selectedYears.includes(value)} onChange={(e) => toggleYear(value, e.target.checked)} /> {value} Jahre
-              </label>
-            ))}
-            {(selection || invalidFilter) && <button type="button" className="menu-item" onClick={(e) => {
-              const menu = e.currentTarget.closest('details');
-              menu?.removeAttribute('open');
-              menu?.querySelector('summary')?.focus();
-              applyView(new URLSearchParams());
-            }}>Filter zurücksetzen</button>}
-          </div>
-        </details>
+        {milestoneMenu(ANNIVERSARY_FILTER, 'Mitgliedschaftsjubiläen', ANNIVERSARY_YEARS, selectedYears, !parsed.success)}
+        {milestoneMenu(BIRTHDAY_FILTER, 'Geburtstagsalter', BIRTHDAY_AGES, ages, !birthdays.success)}
         {!invalidFilter && <ViewPicker me={me} params={viewParams} scope="honours"
           selectedId={selectedViewId} onSelect={setSelectedViewId}
           onApply={(next, id) => { setSelectedViewId(id); applyView(next); }}
         />}
       </div>
-      {invalidFilter && <div className="alert alert-error" role="alert">Der Jubiläumsfilter im Link ist ungültig. Wähle unter „Mitgliedschaftsjubiläen“ gültige Stufen oder setze den Filter zurück.</div>}
+      {!birthdays.success && <div className="alert alert-error" role="alert">Der Geburtstagsfilter im Link ist ungültig. Wähle unter „Geburtstagsalter“ gültige Stufen oder setze den Filter zurück.</div>}
+      {!parsed.success && <div className="alert alert-error" role="alert">Der Jubiläumsfilter im Link ist ungültig. Wähle unter „Mitgliedschaftsjubiläen“ gültige Stufen oder setze den Filter zurück.</div>}
       {!invalidFilter && data.error && <div className="alert alert-error" role="alert">{data.error instanceof ApiError ? data.error.problem.title : 'Nicht verfügbar.'}</div>}
       {!invalidFilter && data.data && (
         <>

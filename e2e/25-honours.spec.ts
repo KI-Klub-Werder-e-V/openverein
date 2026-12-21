@@ -186,3 +186,49 @@ test('honours: show update only for a selected own view with changed filters', a
   await expect(update).toHaveCount(0);
   expect(await (await page.request.get(apiPath)).json()).toContainEqual({ ...original, params: 'jubilaeen=25%2C85' });
 });
+
+test('honours: birthday selection survives a saved view and addresses matching birthdays on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await signIn(page);
+  const year = new Date().getFullYear();
+  const recipients = [];
+  for (const age of [18, 30, 103]) {
+    const member = await page.request.post('/api/v1/members', {
+      headers: { 'idempotency-key': randomUUID() },
+      data: { lastName: `Geburtstag ${age}`, birthDate: `${year - age}-07-01`, joinDate: `${year - 10}-01-01` },
+    });
+    expect(member.ok()).toBe(true);
+    if (age !== 30) recipients.push((await member.json()).id);
+  }
+  await page.goto(`/mitglieder/ehrungen?jahr=${year}&jubilaeen=25&geburtstage=31`);
+  await expect(page.getByRole('alert')).toContainText('Der Geburtstagsfilter im Link ist ungültig.');
+  await expect(page.getByRole('button', { name: /E-Mail an alle/ })).toHaveCount(0);
+  await page.getByText('Geburtstagsalter', { exact: true }).click();
+  await page.getByRole('button', { name: 'Filter zurücksetzen' }).click();
+  await expect(page.getByRole('region', { name: 'Runde Geburtstage' })).toContainText('Geburtstag 30');
+  await expect(page).toHaveURL(/jubilaeen=25/);
+  await page.getByText('Geburtstagsalter', { exact: true }).click();
+  const choices = page.getByRole('group', { name: 'Geburtstagsalter' });
+  await choices.getByLabel('18 Jahre', { exact: true }).check();
+  await choices.getByLabel('Ab 100 Jahren').check();
+  await choices.getByLabel('Ab 100 Jahren').press('Escape');
+  await page.getByText('Ansicht', { exact: true }).click();
+  await page.getByRole('button', { name: 'Aktuelle Filter als Ansicht speichern' }).click();
+  await page.getByLabel('Name der Ansicht').fill('Geburtstagsgrüße');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  const saved = page.getByRole('list', { name: 'Gespeicherte Ansichten' }).getByRole('button', { name: /^Geburtstagsgrüße/ });
+  await expect(saved).toBeVisible();
+  await page.goto(`/mitglieder/ehrungen?jahr=${year - 1}`);
+  await page.getByText('Ansicht', { exact: true }).click();
+  await saved.click();
+  await expect(page.getByRole('combobox', { name: 'Jahr' })).toHaveValue(String(year - 1));
+  await page.getByRole('combobox', { name: 'Jahr' }).selectOption(String(year));
+  await expect(page).toHaveURL(/jubilaeen=25/);
+  const group = page.getByRole('region', { name: 'Runde Geburtstage' });
+  await expect(group).toContainText('Geburtstag 103');
+  await expect(group).not.toContainText('Geburtstag 30');
+  const request = page.waitForRequest((req) => req.url().endsWith('/api/v1/messages/recipients'));
+  await group.getByRole('button', { name: 'E-Mail an alle 2' }).click();
+  expect((await request).postDataJSON().filter.memberIds.toSorted()).toEqual(recipients.toSorted());
+});

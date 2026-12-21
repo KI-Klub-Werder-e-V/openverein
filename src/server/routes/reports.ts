@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { fiscalYear } from '../../shared/ledger.ts';
-import { anniversaryYearsFilter, isHonouredAnniversary, isRoundBirthday, sameDay } from '../../shared/honours.ts';
+import { anniversaryYearsFilter, birthdayAgesFilter, birthdayMilestone, isHonouredAnniversary, isRoundBirthday, sameDay } from '../../shared/honours.ts';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { requireActor } from '../auth/session.ts';
@@ -124,6 +124,7 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
       tags: ['members'],
       summary: 'Ehrungen eines Jahres: Vereinsjubiläen (ab 10 Jahre, alle 5 Jahre) und runde Geburtstage der aktuellen Mitglieder',
       querystring: query.extend({
+        birthdayAges: birthdayAgesFilter.optional().describe('Runde Altersstufen, durch Kommas getrennt. 100 steht für alle Geburtstage ab 100.'),
         anniversaryYears: anniversaryYearsFilter.optional().describe('Jubiläumsstufen von 10 bis 100 in Fünferschritten, durch Kommas getrennt.'),
       }),
       response: { 200: z.object({ anniversaries: z.array(honour), birthdays: z.array(honour).nullable(), awarded: z.array(awarded) }) },
@@ -132,7 +133,7 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
     const today = await orgToday(db, actor.organizationId);
-    const { year, anniversaryYears } = req.query;
+    const { year, anniversaryYears, birthdayAges } = req.query;
     const base = db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id')
       .select(['member.id', 'member.join_date', 'member.exit_date', 'person.birth_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name'])
       .where('member.organization_id', '=', actor.organizationId)
@@ -156,6 +157,7 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
       : rows
           .filter((r) => r.birth_date && r.kind === 'natural')
           .map((r) => ({ r, memberId: r.id, name: nameOf(r), date: sameDay(r.birth_date!, year), years: year - Number(r.birth_date!.slice(0, 4)) }))
+          .filter((h) => !birthdayAges || birthdayAges.includes(birthdayMilestone(h.years)))
           .filter((h) => isRoundBirthday(h.years) && memberOn(h.r, h.date))
           .map(({ r: _r, ...h }) => h)
           .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, 'de'));
