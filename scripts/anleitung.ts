@@ -43,8 +43,8 @@ export function numberAnchor(text: string): { number: string; anchor: string } |
 export function rewriteLink(href: string): { href: string; external: boolean } {
   if (/^(https?:|mailto:)/.test(href)) return { href, external: true };
   if (href.startsWith('#')) return { href, external: false };
-  const chapter = /^0(\d)-[a-z0-9-]+\.md(#.*)?$/.exec(href);
-  if (chapter) return { href: `/hilfe/${chapter[1]}${chapter[2] ?? ''}`, external: false };
+  const chapter = /^(\d+)-[a-z0-9-]+\.md(#.*)?$/.exec(href);
+  if (chapter) return { href: `/hilfe/${Number(chapter[1])}${chapter[2] ?? ''}`, external: false };
   if (href === 'README.md') return { href: '/hilfe', external: false };
   // Everything else is a file of the project: docs/operations.md, ../export-schema.md, deploy/.env.
   const path = href.replace(/^(\.\.\/)+/, '').replace(/^\.\//, '');
@@ -96,9 +96,16 @@ export function renderChapter(markdown: string, number: number): Chapter {
   return { number, title, html, sections };
 }
 
-export function chapters(root = '.'): Chapter[] {
+/** The chapter files `NN-name.md` with their number, in chapter order; any number of digits (10-…, 11-…). */
+export function chapterFiles(root = '.') {
   return readdirSync(join(root, DIR))
-    .filter((f) => /^0\d-.+\.md$/.test(f))
-    .sort()
-    .map((f) => renderChapter(readFileSync(join(root, DIR, f), 'utf8'), Number(f.slice(1, 2))));
+    .flatMap((file) => {
+      const m = /^(\d+)-.+\.md$/.exec(file);
+      return m ? [{ file, number: Number(m[1]) }] : [];
+    })
+    .sort((a, b) => a.number - b.number);
+}
+
+export function chapters(root = '.'): Chapter[] {
+  return chapterFiles(root).map(({ file, number }) => renderChapter(readFileSync(join(root, DIR, file), 'utf8'), number));
 }

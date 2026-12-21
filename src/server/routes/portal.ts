@@ -523,7 +523,6 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!u.members.some((m) => m.features.expenses)) throw new Problem(403, 'portal-feature-off', 'Das bietet Dein Verein im Portal nicht an.', 'Wende Dich bitte direkt an den Verein.');
     let bytes = req.body as Buffer;
     if (!Buffer.isBuffer(bytes) || !bytes.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');
-    if (bytes.length > 10 * 1024 * 1024) throw new Problem(413, 'too-large', 'Die Datei ist größer als 10 MB.');
     let type = String(req.headers['x-file-type'] ?? '');
     if (!EXPENSE_FILE_TYPES.includes(type)) throw new Problem(415, 'file-type', 'Bitte ein PDF oder ein Foto (JPG, PNG) hochladen.');
     let name = uploadName(req, req.query.name, 200);
@@ -565,7 +564,6 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/portal/profiles/:memberId/photo', { bodyLimit: PROFILE_PHOTO_MAX, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }, schema: { tags, summary: 'Profilfoto hochladen (JPG, PNG oder WebP, höchstens 2 MB; öffentlich nur mit Einwilligung „Fotos“)', security: [], params: memberParam, response: { 200: profileDto } } }, async (req, reply) => {
     const { u, m } = await profileOwner(req, reply);
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');
-    if (req.body.length > PROFILE_PHOTO_MAX) throw new Problem(413, 'too-large', 'Das Foto ist größer als 2 MB.');
     // The bytes decide, not the declared type: only real JPEG, PNG or WebP get stored and later served.
     const type = imageTypeOf(req.body as Buffer);
     if (!type) throw new Problem(415, 'file-type', 'Bitte ein Foto als JPG, PNG oder WebP hochladen.');

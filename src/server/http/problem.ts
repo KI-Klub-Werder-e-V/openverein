@@ -66,6 +66,13 @@ export function errorHandler(err: FastifyError, req: FastifyRequest, reply: Fast
     req.log.info({ constraint: pg.constraint, code: pg.code }, 'foreign key violation');
     return sendProblem(reply, conflict('Darauf bauen noch andere Daten auf.'), req.url);
   }
+  // Fastify refuses a body over the route's limit before the route runs, with an English message.
+  if (err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+    const file = String(req.headers['content-type'] ?? '').startsWith('application/octet-stream');
+    return sendProblem(reply, file
+      ? new Problem(413, 'too-large', 'Die Datei ist zu groß.', 'Verkleinere sie, etwa ein Foto mit geringerer Auflösung oder ein PDF in kleinerer Qualität.')
+      : new Problem(413, 'too-large', 'Die Anfrage ist zu groß.', 'Schick weniger auf einmal, etwa einen Import in mehreren Teilen.'), req.url);
+  }
   if (err.statusCode && err.statusCode < 500) {
     return sendProblem(reply, new Problem(err.statusCode, 'http-' + err.statusCode, err.message), req.url);
   }
