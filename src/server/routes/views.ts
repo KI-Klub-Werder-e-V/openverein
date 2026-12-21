@@ -1,7 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql, type Selectable } from 'kysely';
 import { z } from 'zod';
-import { ANNIVERSARY_FILTER, parseAnniversarySelection } from '../../shared/honours.ts';
+import { ANNIVERSARY_FILTER, BIRTHDAY_FILTER, parseHonourSelection } from '../../shared/honours.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { SavedViewTable } from '../db.ts';
@@ -29,10 +29,12 @@ function presentView(row: Selectable<SavedViewTable>, roleName: string | null, u
 function viewParams(raw: string, scope: z.infer<typeof querystring>['scope']) {
   let search = new URLSearchParams(raw);
   if (scope === 'honours') {
-    const parsed = parseAnniversarySelection(search);
+    const parsed = parseHonourSelection(search, ANNIVERSARY_FILTER);
     if (!parsed.success) throw new Problem(400, 'validation', 'Wähle Jubiläumsstufen von 10 bis 100 Jahren in Fünferschritten.', undefined, { errors: [{ field: 'params', message: 'Ungültige Jubiläumsstufen.' }] });
-    // Only anniversary years belong to an honours view.
+    const birthdays = parseHonourSelection(search, BIRTHDAY_FILTER);
+    if (!birthdays.success) throw new Problem(400, 'validation', 'Wähle gültige Altersstufen für runde Geburtstage.', undefined, { errors: [{ field: 'params', message: 'Ungültige Altersstufen.' }] });
     search = new URLSearchParams();
+    if (birthdays.data) search.set(BIRTHDAY_FILTER, birthdays.data.join(','));
     if (parsed.data) search.set(ANNIVERSARY_FILTER, parsed.data.join(','));
   }
   const params = search.toString();

@@ -106,6 +106,21 @@ describe('honours (Ehrungen)', () => {
     expect((await admin.get('/reports/honours?year=2027&anniversaryYears=25&anniversaryYears=50')).status).toBe(400);
   });
 
+  it('combines birthday milestones with the independent anniversary selection', async () => {
+    for (const age of [18, 30, 65, 99, 100, 103]) {
+      await admin.post('/members', { lastName: `Alter ${age}`, birthDate: `${2027 - age}-06-01`, joinDate: '2017-01-01' });
+    }
+    const path = '/reports/honours?year=2027';
+    const filtered = await admin.get(`${path}&birthdayAges=100,18,18&anniversaryYears=25`);
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.birthdays.map((h: { years: number }) => h.years).sort((a: number, b: number) => a - b)).toEqual([18, 100, 103]);
+    expect(filtered.body.anniversaries).toEqual([]);
+    expect((await admin.get(`${path}&birthdayAges=65`)).body.anniversaries).toHaveLength(6);
+    for (const invalid of ['19', '101', '', '18,,30', '18&birthdayAges=30']) {
+      expect((await admin.get(`${path}&birthdayAges=${invalid}`)).status).toBe(400);
+    }
+  });
+
   it('lists membership anniversaries every 5 years from 10 and round birthdays, hiding birthdays without the right', async () => {
     await admin.post('/members', { lastName: 'Treu', birthDate: '1952-02-29', joinDate: '2002-05-01' });
     await admin.post('/members', { lastName: 'Neu', birthDate: '1990-06-01', joinDate: '2024-01-01' });
