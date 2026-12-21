@@ -229,6 +229,7 @@ Prüf diese Teile:
 - **„Hinweise“:** zum Beispiel „Keine Zahlungsart festgelegt.“, „Lastschrift gewählt, aber kein aktives SEPA-Mandat.“, „Betrag 0 €: es wird keine Rechnung erstellt.“ oder „Gekündigt zum …“. Ein Klick auf den Namen öffnet das Mitglied.
 - **„Haushalte“:** eine Rechnung je Haushalt an die zahlende Person, mit dem Familienrabatt als eigener Position.
 - **Tabelle:** „Mitglied“, „Position“, „Wie berechnet“, „Betrag“. Das Schild „Nachberechnung“ steht bei Zeiträumen, die schon vorbei sind, zum Beispiel wenn ein Mitglied rückwirkend eingetragen wurde.
+- Hat ein Mitglied mehrere Positionen, etwa zwei Beitragsjahre, stehen sie zusammen. Darunter folgt „Summe <Name> (… Positionen, eine Rechnung)“ mit dem Betrag der einen Rechnung.
 - Unter der Tabelle: „… weitere Mitglieder sind bis zum Stichtag schon abgerechnet“.
 
 Einzelne Positionen nicht berechnen: Häkchen vor der Position entfernen. Abgewählte Positionen tauchen im nächsten Lauf wieder auf.
