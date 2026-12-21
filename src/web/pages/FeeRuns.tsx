@@ -1,5 +1,5 @@
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
-import { useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
@@ -358,12 +358,12 @@ export function FeeRunDetail({ me }: { me: Me }) {
                     <td className="num hide-sm">{m.membershipNumber}</td>
                     <td colSpan={3} className="muted">{m.skipped[0]?.reason ?? 'Nichts abzurechnen.'}</td>
                   </tr>
-                ) : m.lines.map((l, i) => {
+                ) : <Fragment key={m.memberId}>{m.lines.map((l, i) => {
                   const off = excluded.has(l.key);
                   return (
-                    <tr key={l.key} data-off={off || undefined}>
+                    <tr key={l.key} data-off={off || undefined} data-cont={i > 0 || undefined}>
                       {editable && <td className="cb"><input type="checkbox" checked={!off} onChange={(e) => toggle([l.key], e.target.checked)} aria-label={`${m.name}: ${l.text} berechnen`} /></td>}
-                      <td>{i === 0 && <Link className="name" to={`/mitglieder/${m.memberId}`}>{m.name}</Link>}</td>
+                      <td>{i === 0 ? <Link className="name" to={`/mitglieder/${m.memberId}`}>{m.name}</Link> : <span className="sr-only">{m.name}</span>}</td>
                       <td className="num hide-sm">{i === 0 && m.membershipNumber}</td>
                       <td>
                         {l.text}
@@ -375,7 +375,20 @@ export function FeeRunDetail({ me }: { me: Me }) {
                       <td className="num">{euro(l.amountCents)}</td>
                     </tr>
                   );
-                })
+                })}
+                {/* #243: several periods of one member are easy to misread as another member, so show their sum. */}
+                {m.lines.length > 1 && (() => {
+                  const kept = m.lines.filter((l) => !excluded.has(l.key));
+                  return (
+                    <tr className="fr-subtotal" data-cont>
+                      {editable && <td className="cb" />}
+                      <td /><td className="hide-sm" />
+                      <td>Summe {m.name} ({kept.length} {kept.length === 1 ? 'Position' : 'Positionen'})</td>
+                      <td className="hide-sm" />
+                      <td className="num">{euro(kept.reduce((s, l) => s + l.amountCents, 0))}</td>
+                    </tr>
+                  );
+                })()}</Fragment>
               )}</SortedRows>
               {shown.length === 0 && <tr><td colSpan={6} className="muted">Keine Positionen in dieser Ansicht.</td></tr>}
             </tbody>

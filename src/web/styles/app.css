@@ -1177,6 +1177,9 @@ td[data-over] { color: var(--danger); font-weight: 600; }
 .fr-table tr[data-off] .name { color: var(--ink-3); text-decoration: line-through; }
 .fr-table .name { font-weight: 600; color: var(--ink); text-decoration: none; }
 .fr-table .name:hover { text-decoration: underline; }
+.fr-table tr:has(+ tr[data-cont]) td { border-bottom: 0; }
+.fr-subtotal td { font-size: var(--text-sm); color: var(--ink-3); }
+.fr-subtotal .num { font-weight: 600; color: var(--ink); }
 .fr-flag { color: var(--warn); }
 .fr-catchup { margin: var(--s-1) 0; }
 .fr-only-sm { display: none; }
