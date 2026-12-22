@@ -69,7 +69,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 }
 
 /** Uploads one file as raw bytes (the only non-JSON write the API accepts). */
-export async function uploadFile<T>(path: string, file: File, query: Record<string, string | undefined>): Promise<T> {
+export async function uploadFile<T>(path: string, file: File, query: Record<string, string | undefined>, retried = false): Promise<T> {
   // The name goes in a header, never in the URL (URLs end up in logs; names can be personal).
   const qs = new URLSearchParams(Object.entries(query).filter((e): e is [string, string] => !!e[1] && e[0] !== 'name'));
   let res: Response;
@@ -79,7 +79,11 @@ export async function uploadFile<T>(path: string, file: File, query: Record<stri
     throw new ApiError({ type: 'network', title: 'Keine Verbindung zum Server. Bitte prüfe Deine Internetverbindung.', status: 0 });
   }
   const data = await res.json().catch(() => ({ title: res.status === 413 ? 'Die Datei ist zu groß.' : 'Keine Antwort vom Server.', status: res.status, type: 'network' }));
-  if (!res.ok) throw new ApiError(data as ApiProblem);
+  if (!res.ok) {
+    // Like api(): a fresh second factor is asked for once, then the same file goes up again.
+    if (!retried && res.status === 403 && String((data as ApiProblem).type).endsWith('/step-up-required') && stepUpHandler && (await stepUp(data as ApiProblem))) return uploadFile<T>(path, file, query, true);
+    throw new ApiError(data as ApiProblem);
+  }
   return data as T;
 }
 
