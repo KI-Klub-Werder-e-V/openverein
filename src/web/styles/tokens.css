@@ -8,6 +8,8 @@
   --surface-sunk: #e8ebed;    /* hover rows, inline wells */
   --rail: #12355b;            /* Hallenblau */
   --rail-raised: #1b4471;
+  --rail-raised-ink: #ffffff;
+  --rail-hover: rgb(255 255 255 / 0.06);
   --rail-ink: #e9eff6;
   --rail-ink-muted: #a9bdd2;
 
@@ -21,8 +23,10 @@
   /* Action: used only for primary actions, focus and current selection */
   --accent: #bf3a13;
   --accent-hover: #a5310f;
+  --accent-hover-ink: var(--accent-ink);
   --accent-ink: #ffffff;
   --accent-soft: #fbe9e3;
+  --focus-light-default: #bf3a13;
   --focus: #bf3a13;
   --accent-text: #bf3a13;     /* the action colour as text or thin marks on ground and surface */
 

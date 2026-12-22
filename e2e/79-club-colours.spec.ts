@@ -8,9 +8,25 @@ test('club colours: a very light colour is flagged but saved, and the logo can b
   await signIn(page);
   await page.goto('/einstellungen');
 
+  const rail = page.getByLabel('Hauptfarbe');
+  const railSettings = page.locator('.brand-color').filter({ has: rail });
+  await rail.fill('#707070');
+  await railSettings.getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(page.locator('.rail')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const nav = page.locator('.rail-link').first();
+  await nav.click();
+  await expect(nav).toHaveAttribute('aria-current', 'page');
+  await expect(nav).toHaveCSS('color', 'rgb(0, 0, 0)');
+  await page.goto('/einstellungen');
+  await railSettings.getByRole('button', { name: 'Zurücksetzen' }).click();
+  await expect(railSettings.getByRole('button', { name: 'Zurücksetzen' })).toHaveCount(0);
+
   const accent = page.getByLabel('Akzentfarbe');
   await accent.fill('#ffee88');
-  await expect(page.getByText(/^Sehr hell:/)).toBeVisible();
+  await expect(page.getByText(/^Wenig Kontrast:/)).toBeVisible();
+  const sample = page.getByText('Vorschau', { exact: true }).last();
+  await expect(sample).toHaveCSS('background-color', 'rgb(255, 238, 136)');
+  await expect(sample).toHaveCSS('color', 'rgb(0, 0, 0)');
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/v1/organization') && r.request().method() === 'PATCH');
   await page.getByRole('button', { name: 'Übernehmen' }).click();
   expect((await saved).status()).toBe(200);
@@ -28,7 +44,7 @@ test('club colours: a very light colour is flagged but saved, and the logo can b
   await expect.poll(() => preview.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(1);
 
   await page.getByRole('button', { name: 'Zurücksetzen' }).click();
-  await expect(page.getByText(/^Sehr hell:/)).toHaveCount(0);
+  await expect(page.getByText(/^Wenig Kontrast:/)).toHaveCount(0);
 });
 
 test('public application: submit button uses the club accent colour', async ({ page }) => {
@@ -46,26 +62,19 @@ test('public application: submit button uses the club accent colour', async ({ p
     const submit = page.getByRole('button', { name: 'Antrag abschicken' });
     await expect(submit).toBeVisible();
     await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--accent').includes('#8a1c7c'));
-    const colors = await submit.evaluate((button) => {
-      const sample = document.createElement('span');
-      sample.style.backgroundColor = 'var(--accent)';
-      document.body.append(sample);
-      const expected = getComputedStyle(sample).backgroundColor;
-      const actual = getComputedStyle(button).backgroundColor;
-      sample.remove();
-      return { actual, expected };
-    });
-    expect(colors.actual).toBe(colors.expected);
-    await page.emulateMedia({ colorScheme: 'dark' });
-    const expectedDarkColor = await submit.evaluate(() => {
-      const sample = document.createElement('span');
-      sample.style.backgroundColor = 'var(--accent)';
-      document.body.append(sample);
-      const expected = getComputedStyle(sample).backgroundColor;
-      sample.remove();
-      return expected;
-    });
-    await expect.poll(() => submit.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe(expectedDarkColor);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await expect(submit).toHaveCSS('background-color', 'rgb(138, 28, 124)');
+      await expect(submit).toHaveCSS('color', 'rgb(255, 255, 255)');
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const changed = await page.request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: { brandSecondary: '#808080' } });
+    expect(changed.status()).toBe(200);
+    await page.reload();
+    await expect(submit).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await submit.hover();
+    await expect(submit).toHaveCSS('background-color', 'rgb(110, 110, 110)');
+    await expect(submit).toHaveCSS('color', 'rgb(255, 255, 255)');
   } finally {
     const restored = await page.request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: { brandSecondary: null } });
     expect(restored.status()).toBe(200);
