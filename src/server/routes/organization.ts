@@ -43,7 +43,8 @@ const toDto = (o: Selectable<Database['organization']>) => ({
   portalMagicLink: o.portal_magic_link,
   invoiceCoverTemplate: o.invoice_cover_template,
   invoiceClosingTemplate: o.invoice_closing_template,
-  portalFeatures: resolvePortalFeatures(o.portal_features as Record<string, boolean>, []),
+  hasProfileTypes: o.profile_types.length > 0,
+  portalFeatures: resolvePortalFeatures(o.portal_features as Record<string, boolean>, [], o.profile_types.length > 0),
   mailFromName: o.mail_from_name,
   mailFromAddress: o.mail_from_address,
   mailReplyTo: o.mail_reply_to,
@@ -93,7 +94,6 @@ const COLUMNS = {
   portalMagicLink: 'portal_magic_link',
   invoiceCoverTemplate: 'invoice_cover_template',
   invoiceClosingTemplate: 'invoice_closing_template',
-  portalFeatures: 'portal_features',
   mailFromName: 'mail_from_name',
   mailFromAddress: 'mail_from_address',
   mailReplyTo: 'mail_reply_to',
@@ -142,11 +142,18 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
       if (config.demoMode && (req.body as Record<string, unknown>).portalName !== undefined) throw new Problem(403, 'demo', 'In der Demo ist das gesperrt.', 'Den Portalnamen kannst Du in der öffentlichen Demo nicht ändern.');
       for (const [api, col] of Object.entries(COLUMNS)) {
         const v = (req.body as Record<string, unknown>)[api];
-        if (v !== undefined) values[col] = col === 'dunning_levels' || col === 'portal_features' ? JSON.stringify(v) : v;
+        if (v !== undefined) values[col] = col === 'dunning_levels' ? JSON.stringify(v) : v;
       }
       return db.transaction().execute(async (tx) => {
         const before = await tx.selectFrom('organization').selectAll().where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
         assertIfMatch(req, versionOf(before.updated_at as Date));
+        if (req.body.portalFeatures) {
+          if (req.body.portalFeatures.profilePage && !before.profile_types.length) {
+            throw new Problem(409, 'profile-type-required', 'Lege zuerst mindestens eine Profilart an.');
+          }
+          const previous = before.portal_features as Record<string, boolean>;
+          values.portal_features = JSON.stringify({ profilePage: previous.profilePage ?? false, ...req.body.portalFeatures });
+        }
         // Only a real change asks for it: saving the value that is already there does not.
         if (PAYMENT_COLUMNS.some((c) => c in values && (values[c] ?? null) !== (before[c] ?? null))) {
           requirePerson(actor);

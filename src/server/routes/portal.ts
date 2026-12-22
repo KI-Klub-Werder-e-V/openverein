@@ -150,13 +150,14 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       throw new Problem(401, 'unauthenticated', 'Unter dieser Adresse gibt es keine aktuelle Mitgliedschaft mehr.');
     }
     // What each membership may do here: the club's switches, overridden by the member's current groups.
-    const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', s.organization_id).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
+    const org = await db.selectFrom('organization').select(['portal_features', 'profile_types']).where('id', '=', s.organization_id).executeTakeFirstOrThrow();
+    const club = org.portal_features as Record<string, boolean>;
     const today = await orgToday(db, s.organization_id);
     const overrides = members.length
       ? await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.portal_overrides'])
         .where('group_membership.member_id', 'in', members.map((m) => m.memberId)).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute()
       : [];
-    const withFeatures = members.map((m) => ({ ...m, features: resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>)) }));
+    const withFeatures = members.map((m) => ({ ...m, features: resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>), org.profile_types.length > 0) }));
     return { session: s, organizationId: s.organization_id, email: s.email, members: withFeatures };
   }
   type PortalUser = Awaited<ReturnType<typeof portalUser>>;
@@ -694,7 +695,8 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       .where('person.anonymised_at', 'is', null)
       .where((eb) => eb.or([eb('member_profile.hidden', 'is', null), eb('member_profile.hidden', '=', false)]))
       .execute();
-    const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', u.organizationId).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
+    const org = await db.selectFrom('organization').select(['portal_features', 'profile_types']).where('id', '=', u.organizationId).executeTakeFirstOrThrow();
+    const club = org.portal_features as Record<string, boolean>;
     const memberships = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id')
       .select(['group_membership.member_id', 'club_group.name', 'club_group.color', 'club_group.visible_to_members', 'club_group.portal_overrides'])
       .where('group_membership.organization_id', '=', u.organizationId).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null)
@@ -706,7 +708,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
         // Children stay out, whatever the groups say: their names are not for every adult member. A person without a
         // birth date may be a child, so stays out too.
         if (r.kind === 'natural' && (!r.birth_date || ageOn(r.birth_date, today) < 18)) return false;
-        const f = resolvePortalFeatures(club, (groupsOf.get(r.id) ?? []).map((g) => g.portal_overrides as Record<string, string>));
+        const f = resolvePortalFeatures(club, (groupsOf.get(r.id) ?? []).map((g) => g.portal_overrides as Record<string, string>), org.profile_types.length > 0);
         // Listed is who could open the directory, and who can hide themselves on the profile page.
         return f.directory && f.profilePage;
       })
@@ -849,12 +851,13 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       ]))
       .where('member.status', 'in', [...CURRENT]).execute();
     if (!members.length) return { current: false, memberIds: [] as string[] };
-    const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', orgId).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
+    const org = await db.selectFrom('organization').select(['portal_features', 'profile_types']).where('id', '=', orgId).executeTakeFirstOrThrow();
+    const club = org.portal_features as Record<string, boolean>;
     const today = await orgToday(db, orgId);
     const overrides = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.portal_overrides'])
       .where('group_membership.member_id', 'in', members.map((m) => m.memberId)).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute();
     // Only memberships with Termine switched on count: another household member's groups must not open calendars.
-    const on = members.filter((m) => resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>)).events);
+    const on = members.filter((m) => resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>), org.profile_types.length > 0).events);
     return { current: true, memberIds: on.map((m) => m.memberId) };
   }
 

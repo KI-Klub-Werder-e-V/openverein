@@ -315,9 +315,9 @@ describe('member portal', () => {
     await ctx.db.insertInto('portal_session').values({ token_hash: sha256(token), organization_id: org, email: 'nea@example.org', expires_at: new Date(Date.now() + 86_400_000) }).execute();
     const cookie = `${PORTAL_COOKIE}=${token}`;
 
-    // Defaults: public profile, documents and expenses on; agent tokens off. No shared files or receipts yet, so the Dokumente tab stays hidden.
+    // Defaults: documents and expenses on; public profile and agent tokens off. No shared files or receipts yet, so the Dokumente tab stays hidden.
     const me0 = (await get('/portal/me', cookie)).json();
-    expect(me0.members[0].features).toMatchObject({ profilePage: true, documents: true, expenses: true, agents: false });
+    expect(me0.members[0].features).toMatchObject({ profilePage: false, documents: true, expenses: true, agents: false });
     expect(me0.documents).toBe(false);
 
     // Agent tokens are off until the club turns them on (body is valid, so a 403 means the feature, not validation).
@@ -384,6 +384,7 @@ describe('member portal', () => {
 
   it('keeps the profile page off for clubs that had switched the old profile switch off', async () => {
     const m = (await admin.post('/members', { firstName: 'Ola', lastName: 'Alt', email: 'ola@example.org', joinDate: '2024-01-01' })).body;
+    await admin.put('/profile-types', { types: [{ key: 'profi', label: 'Profi' }] });
     // Stored before `profilePage` existed: only the old keys.
     await ctx.db.updateTable('organization').set({ portal_features: JSON.stringify({ profile: false, bank: true }) as never }).execute();
     const org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
@@ -406,6 +407,11 @@ describe('member portal', () => {
 });
 
 describe('member directory (portal-verzeichnis)', () => {
+  beforeEach(async () => {
+    await admin.put('/profile-types', { types: [{ key: 'profi', label: 'Profi' }] });
+    await admin.patch('/organization', { portalFeatures: { profilePage: true } });
+  });
+
   // A session row instead of the mailed code: the code request is rate-limited per address across this whole file.
   async function sessionFor(email: string) {
     const token = randomBytes(32).toString('base64url');

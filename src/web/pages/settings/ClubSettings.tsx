@@ -275,9 +275,17 @@ export function ClubSettings({ me }: { me: Me }) {
         <h2 id="portal">Mitgliederportal</h2>
         <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Was Mitglieder im Portal tun können. Jede Gruppe kann einzelne Punkte für ihre Mitglieder erlauben oder verbieten (Gruppen → Gruppe → Im Portal); ein Verbot geht vor.</p>
         <ul className="check-list">
-          {PORTAL_FEATURE_KEYS.map((k) => (
-            <li key={k}><label className="check"><input type="checkbox" disabled={!canWrite} checked={org.portalFeatures[k] ?? PORTAL_FEATURE_DEFAULTS[k]} onChange={(e) => void save({ portalFeatures: { ...org.portalFeatures, [k]: e.target.checked } })} /> {PORTAL_FEATURES[k]}</label></li>
-          ))}
+          {PORTAL_FEATURE_KEYS.map((k) => {
+            const needsType = k === 'profilePage' && !org.hasProfileTypes;
+            return <li key={k}>
+              <label className={needsType ? 'check muted' : 'check'}>
+                <input type="checkbox" disabled={!canWrite || needsType} aria-describedby={needsType ? 'profile-type-hint' : undefined}
+                  checked={!needsType && (org.portalFeatures[k] ?? PORTAL_FEATURE_DEFAULTS[k])}
+                  onChange={(e) => void save({ portalFeatures: { ...org.portalFeatures, [k]: e.target.checked } })} /> {PORTAL_FEATURES[k]}
+              </label>
+              {needsType && <p className="meta" id="profile-type-hint">Um die Profilpflege im Mitgliederportal zu aktivieren, lege zuerst unter {me.permissions.members !== 'none' ? <Link to="/einstellungen/profile">Einstellungen → Profile</Link> : 'Einstellungen → Profile'} mindestens eine Profilart an.</p>}
+            </li>;
+          })}
         </ul>
         <label className="check" style={{ marginTop: 'var(--s-4)' }}><input type="checkbox" disabled={!canWrite} checked={org.portalMagicLink} onChange={(e) => void save({ portalMagicLink: e.target.checked })} /> Anmeldung direkt über den Link in der Code-E-Mail</label>
         <p className="meta" style={{ maxWidth: '70ch' }}>Mitglieder müssen den Code dann nicht eintippen. Manche Mail-Sicherheitsprüfungen öffnen Links vorab. Führen sie dabei JavaScript aus, melden sie sich selbst an: Der Code ist dann verbraucht, und die Prüfung sieht die Portalseite dieses Mitglieds. Lass die Einstellung aus, wenn Dir das zu weit geht.</p>

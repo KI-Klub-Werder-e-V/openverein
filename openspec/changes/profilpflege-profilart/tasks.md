@@ -1,0 +1,3 @@
+- [x] 1.1 Bestehende Daten migrieren, Schreibwege und Portalzugriff absichern.
+- [x] 1.2 Checkbox und verlinkten Hinweis umsetzen.
+- [x] 1.3 Gezielte Integrations- und Browsertests ergänzen und ausführen.
