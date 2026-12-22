@@ -77,23 +77,21 @@ export function contrast(a: string, b: string) {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
 }
-/** Muted rail text (--rail-ink-muted, the darkest text on the rail) and white on the action colour (--accent-ink) must stay readable. */
-export const BRAND_INK = { primary: '#a9bdd2', secondary: '#ffffff' } as const;
+/** Foreground with the greater WCAG contrast on an opaque sRGB background. */
+export function brandInk(background: string) {
+  return contrast(background, '#000000') > contrast(background, '#ffffff') ? '#000000' : '#ffffff';
+}
 /** A club colour for the dark design: lightened as far as white text on it stays readable, so buttons stand out from the dark floor. */
 export function brandOnDark(hex: string) {
   let out = hex;
   for (let mix = 0.02; mix < 1; mix += 0.02) {
     const next = `#${[1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16); return Math.round(c + (255 - c) * mix).toString(16).padStart(2, '0'); }).join('')}`;
-    if (contrast(next, BRAND_INK.secondary) < 4.6) break;
+    if (contrast(next, '#ffffff') < 4.6) break;
     out = next;
   }
   return out;
 }
-const brandColor =
-  // The club decides: a colour too light for the light text on it is only flagged in the settings (tooLight).
-  z.string().trim().toLowerCase().regex(/^#[0-9a-f]{6}$/, 'Format: #rrggbb.').nullable().optional();
-/** True when the light text OpenVerein puts on this colour falls below WCAG AA (4.5:1). */
-export const tooLight = (colour: string, ink: string) => contrast(colour, ink) < 4.5;
+const brandColor = z.string().trim().toLowerCase().regex(/^#[0-9a-f]{6}$/, 'Format: #rrggbb.').nullable().optional();
 
 export const organizationPatch = z.object({
   name: z.string().trim().min(2, 'Mindestens 2 Zeichen.').max(200).optional(),

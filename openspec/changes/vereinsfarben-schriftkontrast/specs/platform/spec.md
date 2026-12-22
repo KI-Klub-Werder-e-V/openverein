@@ -1,0 +1,12 @@
+## MODIFIED Requirements
+
+### Requirement: Freie Vereinsfarben mit Hinweis
+Das System MUSS (SHALL) jede Vereinsfarbe im Format `#rrggbb` annehmen und auf individuellen Vereinsflächen die kontrastreichere Schrift aus Schwarz und Weiß für den jeweiligen Hintergrund verwenden. Die Vorschau MUSS den Entwurf sofort anzeigen. Hinweise auf schwachen Kontrast von Akzentmarkierungen dürfen das Speichern nicht verhindern. Die Einstellungen MÜSSEN das aktuelle Logo aus den Vereinsdaten zeigen.
+
+#### Scenario: Sehr helle Akzentfarbe
+- **WHEN** ein Admin Gelb als Akzentfarbe wählt
+- **THEN** zeigt die Vorschau dunkle Schrift und nach dem Speichern verwenden Akzentflächen dieselbe Farbpaarung.
+
+#### Scenario: Logo austauschen in der Demo
+- **WHEN** ein Admin in der Demo ein anderes Logo hochlädt
+- **THEN** zeigt die Einstellung sofort das neue Logo
