@@ -1,4 +1,5 @@
-import { mkdtemp } from 'node:fs/promises';
+import { sql } from 'kysely';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
@@ -20,10 +21,9 @@ beforeEach(async () => {
   await reset(ctx.db);
   cookie = (await setupClub(ctx.app)).cookie;
   admin = client(ctx.app, { cookie });
-  // Member agent tokens are off by default; this suite creates them.
-  await admin.patch('/organization', { portalFeatures: { agents: true } });
   org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
   await ctx.db.updateTable('organization').set({ profile_types: JSON.stringify([{ key: 'enthusiast', label: 'KI-Enthusiast' }, { key: 'profi', label: 'KI-Profi' }]) as never }).execute();
+  await admin.patch('/organization', { portalFeatures: { agents: true, profilePage: true } });
 });
 
 
@@ -40,6 +40,37 @@ async function member(email: string) {
 const full = { displayName: 'Petra P.', bio: 'Baut Agenten für Vereine.', place: 'Werder', organisation: 'Kanzlei P', links: [{ label: 'LinkedIn', url: 'https://linkedin.com/in/petra' }, { label: 'Website', url: 'https://petra.example' }], typeKey: 'profi', contactVisibility: 'public', hidden: false };
 
 describe('member profiles', () => {
+  it('migrates explicit and inherited profile settings while preserving unrelated switches', async () => {
+    const migration = await readFile(new URL('../migrations/0157_portal_profile_requires_type.sql', import.meta.url), 'utf8');
+    await ctx.db.transaction().execute(async (tx) => {
+      await sql`create temporary table organization (id int, profile_types jsonb, portal_features jsonb) on commit drop`.execute(tx);
+      await sql`insert into organization values
+        (1, '[]', '{"profilePage":true,"bank":false}'), (2, '[]', '{}'),
+        (3, '[{"key":"team","label":"Team"}]', '{}'), (4, '[{"key":"team","label":"Team"}]', '{"profile":false}')`.execute(tx);
+      await sql.raw(migration).execute(tx);
+      const rows = await tx.selectFrom('organization').select('portal_features').orderBy('id').execute();
+      expect(rows.map((row) => row.portal_features)).toEqual([
+        { profilePage: false, bank: false }, { profilePage: false }, { profilePage: true }, { profilePage: false, profile: false },
+      ]);
+    });
+  });
+
+  it('disables profile maintenance when the last type is removed, including for a group with an allow override', async () => {
+    const m = await member('gruppe@example.org');
+    const group = (await admin.post('/groups', { name: 'Team', shortCode: 'TM' })).body.id;
+    expect((await admin.patch(`/groups/${group}`, { portalOverrides: { profilePage: 'allow' } })).status).toBe(200);
+    expect((await admin.post('/group-memberships', { memberId: m.id, groupId: group, validFrom: '2020-01-01' })).status).toBe(201);
+    const types = [{ key: 'profi', label: 'Profi' }];
+    await admin.put('/profile-types', { types });
+    expect((await admin.get('/organization')).body.portalFeatures.profilePage).toBe(true);
+    expect((await admin.put('/profile-types', { types: [] })).status).toBe(200);
+    expect((await m.call('GET', '')).statusCode).toBe(403);
+    expect((await admin.patch('/organization', { portalFeatures: { profilePage: true } })).status).toBe(409);
+    expect((await admin.get('/organization')).body).toMatchObject({ hasProfileTypes: false, portalFeatures: { profilePage: false, agents: true } });
+    await admin.put('/profile-types', { types });
+    expect((await admin.get('/organization')).body).toMatchObject({ hasProfileTypes: true, portalFeatures: { profilePage: false } });
+  });
+
   it('saves the profile in order, refuses unknown types, and needs approval again after a content change', async () => {
     const m = await member('petra@example.org');
     expect((await m.call('GET', '')).json()).toMatchObject({ typeKey: 'none', contactVisibility: 'board', hidden: false, approved: false, public: false, types: [{ key: 'enthusiast' }, { key: 'profi' }] });

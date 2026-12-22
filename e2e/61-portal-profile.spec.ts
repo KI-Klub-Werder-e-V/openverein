@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { mailedCode, signIn } from './helpers.ts';
+import { enableProfileMaintenance, mailedCode, signIn } from './helpers.ts';
 
 test('portal profile: a member writes a profile, adds a link and keeps it unpublished', async ({ page, browser }) => {
   await signIn(page);
+  await enableProfileMaintenance(page.request);
   const email = `profil-${Date.now()}@example.org`;
   await page.request.post('/api/v1/members', { data: { firstName: 'Pia', lastName: 'Profil', email, joinDate: '2024-01-01' } });
   const member = await (await browser.newContext()).newPage();

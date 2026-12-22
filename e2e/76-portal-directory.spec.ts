@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { mailedCode, signIn } from './helpers.ts';
+import { enableProfileMaintenance, mailedCode, signIn } from './helpers.ts';
 
 test('portal directory: the club switches it on, a member finds the others under Mitglieder, also on a phone', async ({ page, request }) => {
   await signIn(page);
+  await enableProfileMaintenance(page.request);
   const h = () => ({ 'idempotency-key': randomUUID() });
   const stamp = Date.now();
   const email = `verzeichnis-${stamp}@example.org`;

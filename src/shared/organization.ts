@@ -34,6 +34,7 @@ export const organization = z.object({
   portalMagicLink: z.boolean(),
   invoiceCoverTemplate: z.string().nullable(),
   invoiceClosingTemplate: z.string().nullable(),
+  hasProfileTypes: z.boolean(),
   portalFeatures: z.record(z.string(), z.boolean()),
   mailFromName: z.string().nullable(),
   mailFromAddress: z.string().nullable(),
@@ -167,14 +168,19 @@ export const PORTAL_FEATURES = {
 } as const;
 export type PortalFeature = keyof typeof PORTAL_FEATURES;
 export const PORTAL_FEATURE_KEYS = Object.keys(PORTAL_FEATURES) as [PortalFeature, ...PortalFeature[]];
-/** The club setting when it has never been touched. On by default, except agent tokens (portal access for an AI agent) and the member directory (shows members to each other): both stay off until the club turns them on. */
-export const PORTAL_FEATURE_DEFAULTS: Record<PortalFeature, boolean> = { profile: true, profilePage: true, bank: true, invoices: true, mandate: true, documents: true, expenses: true, events: true, agents: false, resignation: true, contact: true, directory: false };
+/** Defaults for a new club. Profile maintenance, agent tokens and the directory require opt-in. */
+export const PORTAL_FEATURE_DEFAULTS: Record<PortalFeature, boolean> = { profile: true, profilePage: false, bank: true, invoices: true, mandate: true, documents: true, expenses: true, events: true, agents: false, resignation: true, contact: true, directory: false };
 export const portalFeatures = z.object(Object.fromEntries(PORTAL_FEATURE_KEYS.map((k) => [k, z.boolean()])) as Record<PortalFeature, z.ZodBoolean>);
 export const portalOverrides = z.partialRecord(z.enum(PORTAL_FEATURE_KEYS), z.enum(['allow', 'deny']));
 
 /** A member gets a function if one of their current groups allows it and none denies it; otherwise the club setting, and failing that the default. */
-export function resolvePortalFeatures(club: Partial<Record<string, boolean>>, groups: Partial<Record<string, string>>[]): Record<PortalFeature, boolean> {
-  // The profile page used to hang on `profile`: where `profilePage` was never stored, the old switch still decides.
-  const get = <T,>(o: Partial<Record<string, T>>, k: PortalFeature) => o[k] ?? (k === 'profilePage' ? o.profile : undefined);
-  return Object.fromEntries(PORTAL_FEATURE_KEYS.map((k) => [k, groups.some((g) => get(g, k) === 'deny') ? false : groups.some((g) => get(g, k) === 'allow') || (get(club, k) ?? PORTAL_FEATURE_DEFAULTS[k])])) as Record<PortalFeature, boolean>;
+export function resolvePortalFeatures(club: Partial<Record<string, boolean>>, groups: Partial<Record<string, string>>[], hasProfileTypes: boolean): Record<PortalFeature, boolean> {
+  const features = { ...PORTAL_FEATURE_DEFAULTS };
+  for (const key of PORTAL_FEATURE_KEYS) {
+    // Older group overrides governed both profile functions through the profile key.
+    const overrides = groups.map((group) => group[key] ?? (key === 'profilePage' ? group.profile : undefined));
+    features[key] = !overrides.includes('deny') && (overrides.includes('allow') || (club[key] ?? features[key]));
+  }
+  if (!hasProfileTypes) features.profilePage = false;
+  return features;
 }
