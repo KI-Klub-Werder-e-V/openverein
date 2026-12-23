@@ -25,6 +25,11 @@ let stepUpInFlight: Promise<boolean> | null = null;
 export const setStepUpHandler = (h: typeof stepUpHandler) => {
   stepUpHandler = h;
 };
+let unauthorizedHandler: (() => void) | null = null;
+/** The admin app registers what happens when the session has run out ("unauthorized"): back to the sign-in page. */
+export const setUnauthorizedHandler = (h: typeof unauthorizedHandler) => {
+  unauthorizedHandler = h;
+};
 // Several requests may need the step-up at once: they share one prompt.
 const openKeys = new Map<string, string>();
 // randomUUID needs a secure context; clubs on plain HTTP in the local network still get a random key.
@@ -62,6 +67,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (res.ok && init.responseType === 'blob') return await res.blob() as T;
   const data = await res.json().catch(() => ({ title: 'Keine Antwort vom Server.', status: res.status, type: 'network' }));
   if (!res.ok) {
+    // A run-out session answers "unauthorized". A wrong password (invalid-credentials) and the silent "who am I?" are not that.
+    if (res.status === 401 && String((data as ApiProblem).type).endsWith('/unauthorized') && path !== '/auth/me') unauthorizedHandler?.();
     if (!retried && res.status === 403 && String((data as ApiProblem).type).endsWith('/step-up-required') && stepUpHandler && (await stepUp(data as ApiProblem))) return api<T>(path, init, true);
     throw new ApiError(data as ApiProblem);
   }

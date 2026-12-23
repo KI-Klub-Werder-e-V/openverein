@@ -4,6 +4,7 @@ import { CircleHelp, LayoutGrid, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOp
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, waitingWorkChanged } from '../lib/api.ts';
 import { useBrandColors } from '../lib/branding.ts';
+import { signOutOnPurpose } from '../lib/returnTo.ts';
 import { useMenuFlip } from '../lib/hooks.ts';
 import { nav, NAV_GROUPS, navCount, type NavItem } from '../lib/nav.ts';
 import { useTheme } from '../lib/theme.ts';
@@ -76,6 +77,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
 
   const logout = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' });
+    signOutOnPurpose(true);
     qc.setQueryData(['me'], null);
     navigate('/anmelden');
   }, [qc, navigate]);

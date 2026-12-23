@@ -1,10 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { PortalApp } from './portal/Portal.tsx';
 import { ApplicationForm } from './pages/ApplicationForm.tsx';
 import { PhoneSignature } from './components/MandateSignature.tsx';
 import { Shell } from './components/Shell.tsx';
-import { api } from './lib/api.ts';
+import { api, setUnauthorizedHandler } from './lib/api.ts';
+import { signInFor, signOutOnPurpose } from './lib/returnTo.ts';
 import { useInstanceConfig, useMe } from './lib/session.tsx';
 import { Login } from './pages/Login.tsx';
 import { Overview } from './pages/Overview.tsx';
@@ -73,10 +75,34 @@ export function App() {
   return pathname.startsWith('/portal') ? <PortalApp /> : <AdminApp />;
 }
 
+/** Signed out on an internal page (session ran out, reload, a link): sign in, then come back to this page. */
+function ToSignIn() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={signInFor(pathname + search)} replace />;
+}
+
 function AdminApp() {
   const setup = useQuery({ queryKey: ['setup'], queryFn: () => api<{ needsSetup: boolean }>('/setup') });
   const me = useMe();
   const cfg = useInstanceConfig();
+  const qc = useQueryClient();
+
+  // The session ran out while a page was open: signed out at once. The signed-out routes below send the person to the
+  // sign-in with this page as the way back (the same happens when "who am I?" finds out first, or on a reload).
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      if (!qc.getQueryData(['me'])) return; // already signed out (several requests fail at once)
+      qc.setQueryData(['me'], null);
+      // The next person to sign in on this screen must not see what was cached for this one.
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [qc]);
+
+  // Signed in again: the next sign-out through a run-out session brings the person back to the page once more.
+  useEffect(() => {
+    if (me.data) signOutOnPurpose(false);
+  }, [me.data]);
 
   if (setup.isPending || me.isPending) return null;
   if (setup.isError || me.isError) {
@@ -106,7 +132,7 @@ function AdminApp() {
         <Route path="/passwort-neu" element={<ResetPassword />} />
         <Route path="/abmelden" element={<Unsubscribe />} />
         <Route path="/verbinden" element={<ConnectChooser />} />
-        <Route path="*" element={<Navigate to="/anmelden" replace />} />
+        <Route path="*" element={<ToSignIn />} />
       </Routes>
     );
   }

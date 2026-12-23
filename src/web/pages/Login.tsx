@@ -5,6 +5,7 @@ import type { Me } from '../../shared/auth.ts';
 import { AuthLayout } from '../components/AuthLayout.tsx';
 import { Field } from '../components/Field.tsx';
 import { api, ApiError } from '../lib/api.ts';
+import { safeReturnPath } from '../lib/returnTo.ts';
 import { useInstanceConfig, useSetMe } from '../lib/session.tsx';
 import { useTitle } from '../lib/useTitle.ts';
 
@@ -21,6 +22,8 @@ export function Login() {
   const [forgot, setForgot] = useState<'ask' | 'sent'>();
   // A pending consent's continuation id goes along through the identity provider.
   const weiter = new URLSearchParams(window.location.search).get('weiter');
+  // The app sent the person here from a page (session ran out, a link, a reload): after signing in it goes back there.
+  const returning = safeReturnPath(new URLSearchParams(window.location.search).get('zurueck')) !== null;
   const oidc = useQuery({ queryKey: ['oidc'], queryFn: () => api<{ enabled: boolean; label: string }>('/auth/oidc') });
   // The fragment is read once; it should not come back on reload.
   useEffect(() => {
@@ -122,7 +125,7 @@ export function Login() {
   return (
     <AuthLayout>
       <h1>Anmelden</h1>
-      <p>Schön, dass Du da bist.</p>
+      {returning ? <p role="status">Bitte melde Dich an. Danach geht es auf der Seite weiter, die Du geöffnet hattest.</p> : <p>Schön, dass Du da bist.</p>}
       {cfg?.demoLogin && (
         <div className="alert alert-warn" style={{ marginBottom: 'var(--s-5)' }}>
           Demo-Zugang: <strong>{cfg.demoLogin.email}</strong> mit Passwort <strong>{cfg.demoLogin.password}</strong>. Alle Daten sind erfunden und werden regelmäßig zurückgesetzt.
