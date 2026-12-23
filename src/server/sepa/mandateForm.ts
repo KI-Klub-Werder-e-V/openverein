@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { MANDATE_TEXT } from '../../shared/applications.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { decrypt, maskIban } from '../crypto.ts';
@@ -24,6 +25,7 @@ export interface MandateForm {
 }
 
 export interface MandateFormOrg {
+  logo?: Buffer;
   name: string;
   street: string | null;
   postalCode: string | null;
@@ -38,7 +40,7 @@ export interface MandateFormOrg {
 export async function mandateFormOrg(db: Db, organizationId: string): Promise<MandateFormOrg> {
   const o = await db.selectFrom('organization').select(['name', 'street', 'postal_code', 'city', 'email', 'creditor_id', 'is_demo']).where('id', '=', organizationId).executeTakeFirstOrThrow();
   if (!o.creditor_id) throw new Problem(409, 'creditor-id-missing', 'Für Mandatsformular und Mitteilung fehlt die Gläubiger-ID des Vereins.', 'Trage sie unter Einstellungen → Verein ein.');
-  return { name: o.name, street: o.street, postalCode: o.postal_code, city: o.city, email: o.email, creditorId: o.creditor_id, isDemo: o.is_demo, today: await orgToday(db, organizationId) };
+  return { logo: await loadPdfLogo(db, organizationId), name: o.name, street: o.street, postalCode: o.postal_code, city: o.city, email: o.email, creditorId: o.creditor_id, isDemo: o.is_demo, today: await orgToday(db, organizationId) };
 }
 
 /** Members (already checked for access by the caller) with what the form and the channel split need. */

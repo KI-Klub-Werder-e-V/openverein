@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { config } from '../config.ts';
 import { baseUrlFor, tenantForRequest } from '../tenant.ts';
@@ -264,7 +265,9 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         const blocked = await db.selectFrom('suppression').select('id').where('organization_id', '=', f.organization_id).where('email_hash', '=', emailHash(to)).where('reason', 'in', ['bounce', 'manual']).executeTakeFirst();
         if (earlier.n <= 1 && !blocked) {
           const { groups, feePlans } = await formChoices(f.organization_id, data.groupIds, data.feePlanId ? [data.feePlanId] : []);
-          const pdf = await applicationPdf({ club: org.name, creditorId: org.creditor_id, submittedAt: acceptedAt, data, groups: groups.map((g) => g.name), feePlan: feePlans[0]?.name ?? null, consentText: f.consent_text, mandatePending: !!data.mandate && !org.electronic_mandates_agreed && !signature });
+          // A public demo submission may not distribute a visitor-uploaded logo.
+          const logo = config.demoMode ? undefined : await loadPdfLogo(db, f.organization_id);
+          const pdf = await applicationPdf({ logo, club: org.name, creditorId: org.creditor_id, submittedAt: acceptedAt, data, groups: groups.map((g) => g.name), feePlan: feePlans[0]?.name ?? null, consentText: f.consent_text, mandatePending: !!data.mandate && !org.electronic_mandates_agreed && !signature });
           await sendSystemMail(db, f.organization_id, 'application_received', to, { vorname: data.firstName }, [{ filename: 'Aufnahmeantrag.pdf', content: pdf, contentType: 'application/pdf' }]);
         }
       }
@@ -505,7 +508,8 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
             // A signature that cannot be embedded never blocks the acceptance: the mandate then goes the paper way.
             // Printed under the text the person signed; applications from before the snapshot use today's settings.
             const signed = (a.mandate_snapshot as MandateSnapshot | null) ?? { club: org.name, creditorId: org.creditor_id, text: MANDATE_TEXT(org.name, org.creditor_id) };
-            const pdf = await (async () => signedMandatePdf({ ...signed, reference: m.reference, signedOn: m.signed_on, member: `${data.firstName} ${data.lastName}`, accountHolder: mandate.accountHolder, iban, signature: await getBlob(sig.sha256), signedAt: a.signed_at!, ip: a.signature_ip }))().catch((err: unknown) => {
+            const logo = await loadPdfLogo(tx, actor.organizationId);
+            const pdf = await (async () => signedMandatePdf({ ...signed, logo, reference: m.reference, signedOn: m.signed_on, member: `${data.firstName} ${data.lastName}`, accountHolder: mandate.accountHolder, iban, signature: await getBlob(sig.sha256), signedAt: a.signed_at!, ip: a.signature_ip }))().catch((err: unknown) => {
               req.log.warn({ err }, 'signed mandate PDF failed');
               return null;
             });

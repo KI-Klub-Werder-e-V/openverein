@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 import { addDays, formatDate } from '../../shared/dates.ts';
@@ -146,6 +147,8 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
     })
     .where('id', '=', inv.id)
     .execute();
+  // Freeze branded invoices at issue, before the club can replace its logo.
+  if (org.logo_file_id) await getOrRenderPdf(tx, organizationId, inv.id, await loadPdfLogo(tx, organizationId));
   return { number, total };
 }
 
@@ -173,7 +176,11 @@ export async function refreshPayment(tx: Db, invoiceId: string) {
  * Returns the stored PDF, rendering it once from the issue snapshot on first request. The bytes never
  * change afterwards (the DB refuses a second write), so every download returns the same file.
  */
-export async function storedPdf(db: Db, organizationId: string, invoiceId: string) {
+export function storedPdf(db: Db, organizationId: string, invoiceId: string) {
+  return getOrRenderPdf(db, organizationId, invoiceId);
+}
+
+async function getOrRenderPdf(db: Db, organizationId: string, invoiceId: string, logo?: Buffer) {
   const inv = await db.selectFrom('invoice').selectAll().where('id', '=', invoiceId).where('organization_id', '=', organizationId).executeTakeFirst();
   if (!inv) throw new Problem(404, 'not-found', 'Rechnung nicht gefunden.');
   if (inv.status === 'draft' || !inv.number || !inv.issue_date) throw new Problem(409, 'not-issued', 'Entwürfe haben noch kein PDF.');
@@ -198,6 +205,7 @@ export async function storedPdf(db: Db, organizationId: string, invoiceId: strin
     : null;
 
   const pdf = await renderInvoicePdf({
+    logo,
     title: inv.kind === 'cancellation' && snap.cancelsNumber ? `Stornorechnung zu ${snap.cancelsNumber}:` : titles[inv.kind],
     number: inv.number,
     issueDate: inv.issue_date,

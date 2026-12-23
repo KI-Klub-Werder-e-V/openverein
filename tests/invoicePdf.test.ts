@@ -1,3 +1,5 @@
+import { decodePDFRawStream, PDFRawStream, PDFDict, PDFDocument, PDFName, PDFStream } from 'pdf-lib';
+import sharp from 'sharp';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { renderInvoicePdf, type PdfInvoice } from '../src/server/invoices/pdf.ts';
@@ -41,6 +43,35 @@ describe('Rechnungs-PDF', () => {
     // gerade offene Seite, und die Schleife über bufferedPageRange() schrieb die
     // Fußzeile allein auf die letzte: Seite 1 und 2 trugen weder Absender noch IBAN.
     expect(seitenMitFusszeile(pdf)).toBe(3);
+  });
+
+  it('bettet ein transparentes Logo auf allen drei Seiten einmal gemeinsam ein', async () => {
+    const logo = await sharp({ create: { width: 96, height: 24, channels: 4, background: '#30609080' } }).png().toBuffer();
+    const doc = await PDFDocument.load(await renderInvoicePdf({ ...rechnung(60), logo }));
+    expect(doc.getPageCount()).toBe(3);
+    const images = doc.getPages().map((page) => {
+      const objects = page.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+      expect(objects.entries()).toHaveLength(1);
+      return objects.entries()[0]![1];
+    });
+    expect(new Set(images).size).toBe(1);
+    expect(doc.context.lookup(images[0], PDFStream).dict.has(PDFName.of('SMask'))).toBe(true);
+  });
+
+  it('setzt das breite Logo nur auf der ersten Rechnungsseite größer als auf Angeboten', async () => {
+    const logo = await sharp({ create: { width: 400, height: 100, channels: 3, background: '#306090' } }).png().toBuffer();
+    const widths = async (documentType: 'invoice' | 'offer') => {
+      const doc = await PDFDocument.load(await renderInvoicePdf({ ...rechnung(60), logo, documentType }));
+      return doc.getPages().map((page) => {
+        const stream = page.node.Contents();
+        if (!(stream instanceof PDFRawStream)) throw Error('Seiteninhalt fehlt');
+        const text = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
+        const transform = /(\d+(?:\.\d+)?) 0 0 -[\d.]+ [\d.]+ [\d.]+ cm\s+\/I1 Do/.exec(text);
+        return Math.round(Number(transform?.[1]) * 25.4 / 72);
+      });
+    };
+    expect(await widths('invoice')).toEqual([52, 36, 36]);
+    expect(await widths('offer')).toEqual([36, 36, 36]);
   });
 
   it('setzt sie auch auf der einseitigen Rechnung', async () => {

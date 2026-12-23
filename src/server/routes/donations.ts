@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
@@ -198,6 +199,7 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
       : undefined;
     const machine = sig ? { signature: await getBlob(sig.sha256) } : undefined;
     const pdf = await renderReceiptPdf({
+      logo: await loadPdfLogo(tx, actor.organizationId),
       number,
       issuedOn: today,
       donor: [nameOf(person), person.street, `${person.postal_code} ${person.city}`],

@@ -1,3 +1,5 @@
+import { drawPdfLogo } from '../pdfLogo.ts';
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { renderMail } from '../mail/render.ts';
 import { uploadName } from '../http/upload.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -31,8 +33,9 @@ const idParam = z.object({ id: z.uuid() });
 const addYears = (date: string, n: number) => `${Number(date.slice(0, 4)) + n}${date.slice(4)}`;
 const money = (c: number) => (c / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 
-function pdf(build: (doc: PDFKit.PDFDocument) => void, title: string): Promise<Buffer> {
+function pdf(logo: Buffer | undefined, build: (doc: PDFKit.PDFDocument) => void, title: string): Promise<Buffer> {
   const doc = new PDFDocument({ size: 'A4', margin: 56, info: { Title: title } });
+  drawPdfLogo(doc, logo);
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const chunks: Buffer[] = [];
@@ -254,7 +257,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
     const created = await orgToday(db, actor.organizationId);
     if (b.date > created) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'date', message: 'Das Datum liegt in der Zukunft.' }] });
     // GoBD: the voucher states when it was actually made, not only when the expense happened.
-    const bytes = await pdf((doc) => {
+    const bytes = await pdf(await loadPdfLogo(db, actor.organizationId), (doc) => {
       doc.font('bold').fontSize(15).text('Eigenbeleg').moveDown(0.2);
       doc.font('text').fontSize(9).fillColor('#5f6874').text(`${org.name} · erstellt am ${formatDate(created)}`).fillColor('#14202e').moveDown(1);
       for (const [k, v] of [['Datum der Ausgabe', formatDate(b.date)], ['Empfänger:in', b.payee], ['Wofür', b.text], ['Betrag', money(b.amountCents)], ['Warum kein Beleg', b.reason]] as const) {
@@ -355,7 +358,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'ledger', 'read');
     const book = await cashBookOf(actor, req.query.accountId, req.query.from, req.query.to);
     const org = await db.selectFrom('organization').select('name').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    const bytes = await pdf((doc) => {
+    const bytes = await pdf(await loadPdfLogo(db, actor.organizationId), (doc) => {
       const left = doc.page.margins.left;
       const right = doc.page.width - doc.page.margins.right;
       doc.font('bold').fontSize(14).text(`Kassenbuch ${book.account.number} ${book.account.name}`);

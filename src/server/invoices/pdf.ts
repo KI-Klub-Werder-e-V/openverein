@@ -1,3 +1,4 @@
+import { drawPdfLogo } from '../pdfLogo.ts';
 import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
 import { correction, generate } from 'lean-qr';
@@ -11,6 +12,8 @@ export const FONT = require.resolve('source-sans/TTF/SourceSans3-Regular.ttf');
 export const FONT_BOLD = require.resolve('source-sans/TTF/SourceSans3-Semibold.ttf');
 
 export interface PdfInvoice {
+  logo?: Buffer;
+  documentType?: 'invoice' | 'offer';
   title: string;
   number: string;
   issueDate: string;
@@ -70,8 +73,26 @@ export function renderInvoicePdf(d: PdfInvoice): Promise<Buffer> {
       .text('DEMO', 0, doc.page.height / 2 - 60, { width: doc.page.width, align: 'center' }).restore().opacity(1);
   }
 
-  // Letterhead: club name top right.
-  doc.font('bold').fontSize(13).fillColor(ink).text(d.org.name, left, mm(15), { width, align: 'right' });
+  doc.font('bold').fontSize(13).fillColor(ink);
+  if (d.logo && d.documentType !== 'offer') {
+    const logoWidth = mm(52);
+    const logoHeight = mm(18);
+    const gap = mm(4);
+    const name = d.org.name.replace(/\s+/g, ' ').trim();
+    const nameWidth = Math.min(Math.ceil(doc.widthOfString(name)) + 1, width - logoWidth - gap);
+    const nameX = right - nameWidth;
+    let nameHeight = doc.heightOfString(name, { width: nameWidth });
+    for (let size = 12; nameHeight > mm(32) && size >= 9; size--) {
+      doc.fontSize(size);
+      nameHeight = doc.heightOfString(name, { width: nameWidth });
+    }
+    const centerY = mm(10) + Math.max(logoHeight, nameHeight) / 2;
+    drawPdfLogo(doc, d.logo, { right: nameX - gap, top: centerY - logoHeight / 2, width: logoWidth, height: logoHeight });
+    doc.text(name, nameX, centerY - nameHeight / 2, { width: nameWidth });
+  } else {
+    drawPdfLogo(doc, d.logo);
+    doc.text(d.org.name, left, mm(15), { width, align: 'right' });
+  }
 
   // Sender line above the address window (DIN 5008 form B: window from 45 mm).
   const sender = [d.org.name, d.org.street, [d.org.postalCode, d.org.city].filter(Boolean).join(' ')].filter(Boolean).join(' · ');

@@ -1,3 +1,4 @@
+import { drawPdfLogo } from '../pdfLogo.ts';
 import PDFDocument from 'pdfkit';
 import { MANDATE_TEXT, type ApplicationData } from '../../shared/applications.ts';
 import { formatDate } from '../../shared/dates.ts';
@@ -6,8 +7,9 @@ import { FONT, FONT_BOLD, formatIban } from '../invoices/pdf.ts';
 const mm = (v: number) => (v * 72) / 25.4;
 
 /** Copy of an application for the applicant; with a mandate it carries the mandate text and a signature line. */
-export function applicationPdf(o: { club: string; creditorId: string | null; submittedAt: Date; data: ApplicationData; groups: string[]; feePlan: string | null; consentText: string; mandatePending: boolean }): Promise<Buffer> {
+export function applicationPdf(o: { logo?: Buffer; club: string; creditorId: string | null; submittedAt: Date; data: ApplicationData; groups: string[]; feePlan: string | null; consentText: string; mandatePending: boolean }): Promise<Buffer> {
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(20) }, info: { Title: `Aufnahmeantrag ${o.data.firstName} ${o.data.lastName}`, Author: o.club } });
+  drawPdfLogo(doc, o.logo);
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const chunks: Buffer[] = [];
@@ -59,8 +61,9 @@ export function applicationPdf(o: { club: string; creditorId: string | null; sub
  * The mandate as signed on screen in the online application: the text as shown when signing, reference, creditor ID, date, the drawn
  * signature and when and from where it was given. Stored once with the member and never changed.
  */
-export function signedMandatePdf(o: { club: string; creditorId: string | null; text: string; reference: string; signedOn: string; member: string; accountHolder: string; iban: string; signature: Buffer; signedAt: Date; ip: string | null }): Promise<Buffer> {
+export function signedMandatePdf(o: { logo?: Buffer; club: string; creditorId: string | null; text: string; reference: string; signedOn: string; member: string; accountHolder: string; iban: string; signature: Buffer; signedAt: Date; ip: string | null }): Promise<Buffer> {
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(20) }, info: { Title: `SEPA-Lastschriftmandat ${o.reference}`, Author: o.club } });
+  drawPdfLogo(doc, o.logo);
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const chunks: Buffer[] = [];
