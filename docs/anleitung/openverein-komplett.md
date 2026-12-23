@@ -976,6 +976,40 @@ Anhänge kann OpenVerein bei Rundmails noch nicht. Leg die Datei in einen freige
 - **Eigene Vorlage:** Text schreiben → „Als Vorlage speichern“ → Name → „Speichern“. Beim nächsten Mal „Vorlage“ → „Vorlage laden …“.
 - **Texte, die OpenVerein selbst verschickt** (Rechnungen, Mahnungen, Einladungen, Glückwünsche): **Einstellungen → „E-Mail“ → „Texte“ → „Bearbeiten“**. „Auf Standard zurücksetzen“ holt den Originaltext zurück.
 
+**Text nur für manche Personen (Bedingung):** Ein Textblock kann davon abhängen, was die Person im Mitgliederportal darf. Im Editor: „Bedingung einfügen …“ → die Funktion wählen, z. B. „Im Portal: Bankverbindung ändern“. Es erscheint ein Gerüst:
+
+```
+{{#wenn portal_bank}}
+Text, wenn es zutrifft.
+{{#sonst}}
+Text, wenn es nicht zutrifft.
+{{/wenn}}
+```
+
+- Der Text vor `{{#sonst}}` geht nur an Personen, auf die es zutrifft, der Text danach an alle anderen. `{{#sonst}}` ist freiwillig. Lass den Teil leer oder lösch ihn, wenn sonst nichts erscheinen soll.
+- In beiden Teilen kannst Du Platzhalter nutzen, z. B. `{{portal}}` für den Anmeldelink.
+- Setz die drei Marken jeweils in eine eigene Zeile oder einen eigenen Absatz. Dann bleibt keine Leerzeile zurück.
+- Bedingungen lassen sich nicht verschachteln. Im Betreff gehen sie nicht. Fehler lehnt „Speichern“ mit einer Meldung ab.
+- Geprüft wird nur die Person, die die Mail bekommt, nach ihrer E-Mail-Adresse. Es zählen die Schalter unter „Portal“ und die Regeln ihrer Gruppen. Gehört die Adresse keinem Mitglied (z. B. bei einer Einladung), gilt der Sonst-Teil. Die „Vorschau“ zeigt, was die gewählte Person bekäme.
+
+| Bedingung | trifft zu, wenn die Person … |
+|---|---|
+| `portal` | sich im Portal anmelden kann |
+| `portal_daten` | dort „Eigene Daten ändern“ darf |
+| `portal_profil` | „Profil pflegen“ darf |
+| `portal_bank` | „Bankverbindung ändern“ darf |
+| `portal_rechnungen` | „Rechnungen ansehen“ darf |
+| `portal_mandat` | „Lastschriftmandat anzeigen“ darf |
+| `portal_dokumente` | „Dokumente ansehen“ darf |
+| `portal_auslagen` | „Auslagen einreichen“ darf |
+| `portal_termine` | „Termine ansehen“ darf |
+| `portal_agenten` | „Agenten-Tokens“ nutzen darf |
+| `portal_kuendigen` | „Kündigen“ darf |
+| `portal_kontakt` | „Kontakt zum Verein anzeigen“ darf |
+| `portal_verzeichnis` | das „Mitgliederverzeichnis“ sehen darf |
+
+Die mitgelieferten Texte „SEPA-Mandat bestätigt“ und „Vorabankündigung“ weisen so auf die Änderung im Portal hin. Hast Du den Text schon geändert, bleibt er, wie er ist. Mit „Auf Standard zurücksetzen“ holst Du die neue Fassung.
+
 Glückwünsche schaltest Du unter **Einstellungen → „Verein“ → „Mitgliedschaft“ → „Glückwünsche“** ein: Geburtstag („zu runden Geburtstagen“ oder „zu jedem Geburtstag“) und „zu Vereinsjubiläen“.
 
 ### 5.3 Zustellung prüfen

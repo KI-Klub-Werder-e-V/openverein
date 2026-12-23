@@ -1,4 +1,5 @@
-import { formattedBody, renderMail, storedMail } from '../mail/render.ts';
+import { conditionsForEmail, exampleConditions } from '../mail/conditions.ts';
+import { conditionsInText, formattedBody, noConditionsInSubject, renderMail, storedMail, SUBJECT_NO_CONDITIONS } from '../mail/render.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -31,8 +32,8 @@ const recipientsResult = z.object({ recipients: z.array(recipient), excluded: z.
 
 const messageInput = z.object({
   bodyHtml: formattedBody,
-  subject: z.string().trim().min(1, 'Bitte einen Betreff angeben.').max(200),
-  body: z.string().trim().min(1, 'Bitte einen Text schreiben.').max(50_000),
+  subject: z.string().trim().min(1, 'Bitte einen Betreff angeben.').max(200).refine(noConditionsInSubject, SUBJECT_NO_CONDITIONS),
+  body: z.string().trim().min(1, 'Bitte einen Text schreiben.').max(50_000).superRefine(conditionsInText),
   category: z.enum(['notice', 'newsletter']).default('notice'),
   filter,
 });
@@ -143,18 +144,19 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/messages/preview', { schema: { tags, summary: 'Betreff und Text für ein Mitglied einsetzen', body: z.object({ subject: z.string().max(200), body: z.string().max(50_000), bodyHtml: z.string().max(100_000).nullish(), memberId: z.uuid().optional() }), response: { 200: z.object({ subject: z.string(), body: z.string(), html: z.string() }) } } }, async (req) => {
     const actor = requireActor(req);
     if (req.body.memberId || !can(actor, 'settings', 'write')) requirePermission(actor, 'communication', 'write');
-    const preview = (values: Parameters<typeof renderMail>[2]) => {
-      const { text, html } = renderMail(req.body.body, req.body.bodyHtml, values);
+    const preview = (values: Parameters<typeof renderMail>[2], conditions: Parameters<typeof renderMail>[3]) => {
+      const { text, html } = renderMail(req.body.body, req.body.bodyHtml, values, conditions);
       return { subject: fill(req.body.subject, values), body: text, html };
     };
-    if (!req.body.memberId) return preview({ vorname: 'Mia', nachname: 'Muster', name: 'Mia Muster', verein: 'Beispielverein', mitgliedsnummer: '1001', betrag: '25,00 €', rechnungsnummer: 'R-1001', portal: 'https://example.org/portal', link: 'https://example.org/', code: '123456' });
+    // A sample recipient meets the conditions the way the club's own switches say; a member the way they would get the mail.
+    if (!req.body.memberId) return preview({ vorname: 'Mia', nachname: 'Muster', name: 'Mia Muster', verein: 'Beispielverein', mitgliedsnummer: '1001', betrag: '25,00 €', rechnungsnummer: 'R-1001', portal: 'https://example.org/portal', link: 'https://example.org/', code: '123456' }, await exampleConditions(db, actor.organizationId));
     const today = await orgToday(db, actor.organizationId);
     const m = await db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').innerJoin('organization', 'organization.id', 'member.organization_id')
-      .select(['person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.custom', 'member.membership_number', 'organization.name as org', 'organization.hostname as hostname'])
+      .select(['person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.custom', 'member.membership_number', 'organization.name as org', 'organization.hostname as hostname', 'person.email'])
       .where('member.id', '=', req.body.memberId).where('member.organization_id', '=', actor.organizationId).where(applyScope(actor, today, 'read', 'communication')).executeTakeFirst();
     if (!m) throw notFound('Mitglied');
     const values = { vorname: m.first_name ?? m.company_name ?? '', nachname: m.last_name ?? '', name: m.kind === 'organisation' ? (m.company_name ?? '') : [m.first_name, m.last_name].filter(Boolean).join(' '), mitgliedsnummer: m.membership_number, verein: m.org, portal: `${baseUrlOf({ hostname: m.hostname })}/portal/anmelden`, rechnungsnummer: 'R-0000-00000', betrag: '0,00 €', ...customPlaceholders(await fieldsFor(db, actor), m.custom) };
-    return preview(values);
+    return preview(values, await conditionsForEmail(db, actor.organizationId, m.email));
   });
 
 
@@ -262,7 +264,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
   }
 
   const templateDto = z.object({ bodyHtml: z.string().nullable(), id: z.string(), key: z.enum(TEMPLATE_KEYS).nullable(), name: z.string(), subject: z.string(), body: z.string(), category: z.enum(['notice', 'newsletter']), custom: z.boolean() });
-  const templateInput = z.object({ bodyHtml: formattedBody, name: z.string().trim().min(1).max(100), subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(50_000), category: z.enum(['notice', 'newsletter']).default('notice') });
+  const templateInput = z.object({ bodyHtml: formattedBody, name: z.string().trim().min(1).max(100), subject: z.string().trim().min(1).max(200).refine(noConditionsInSubject, SUBJECT_NO_CONDITIONS), body: z.string().trim().min(1).max(50_000).superRefine(conditionsInText), category: z.enum(['notice', 'newsletter']).default('notice') });
   const templateId = z.object({ id: z.union([z.enum(TEMPLATE_KEYS), z.uuid()]) });
   const isKey = (id: string): id is SystemTemplateKey => id in SYSTEM_TEMPLATES;
 
