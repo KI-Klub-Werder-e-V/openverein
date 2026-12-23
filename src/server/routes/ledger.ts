@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -488,7 +489,7 @@ export const ledgerRoutes: FastifyPluginAsyncZod = async (app) => {
     await syncAllocations(db, actor.organizationId);
     const fy = fiscalYearOf(req.query.year, (await settingsOf(actor.organizationId)).fiscal_year_start_month);
     const org = await db.selectFrom('organization').select(['name', 'is_demo']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    const pdf = await treasurerReportPdf({ club: org.name, year: fy, euer: await euer(actor, fy.start, fy.end), money: (await balances(actor, fy.start, fy.end)).filter((b) => b.kind === 'money'), demo: org.is_demo });
+    const pdf = await treasurerReportPdf({ logo: await loadPdfLogo(db, actor.organizationId), club: org.name, year: fy, euer: await euer(actor, fy.start, fy.end), money: (await balances(actor, fy.start, fy.end)).filter((b) => b.kind === 'money'), demo: org.is_demo });
     await audit(db, actor.organizationId, actor, { action: 'ledger.report_treasurer', entityType: 'organization', entityId: actor.organizationId, diff: { year: [null, req.query.year] } });
     return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="Kassenbericht-${fy.label.replace('/', '-')}.pdf"`).header('cache-control', 'private, no-store').send(pdf);
   });

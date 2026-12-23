@@ -1,3 +1,5 @@
+import { drawPdfLogo } from '../pdfLogo.ts';
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import PDFDocument from 'pdfkit';
 import { formatDate } from '../../shared/dates.ts';
 import type { Db } from '../db.ts';
@@ -20,6 +22,7 @@ export async function membershipCertificate(db: Db, organizationId: string, memb
     .where('group_membership.member_id', '=', memberId).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.visible_to_members', '=', true).orderBy('club_group.name').execute();
   const name = m.kind === 'organisation' ? (m.company_name ?? '') : [m.first_name, m.last_name].filter(Boolean).join(' ');
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(25), left: mm(25), right: mm(20), bottom: mm(20) }, info: { Title: `Mitgliedsbescheinigung ${name}`, Author: m.club } });
+  drawPdfLogo(doc, await loadPdfLogo(db, organizationId));
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const width = doc.page.width - mm(45);

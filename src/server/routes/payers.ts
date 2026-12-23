@@ -1,3 +1,5 @@
+import { drawPdfLogo } from '../pdfLogo.ts';
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
@@ -87,7 +89,7 @@ export const payerRoutes: FastifyPluginAsyncZod = async (app) => {
     const { row, today } = await loadMemberRow(db, actor, req.params.id, 'read', 'invoices');
     const s = await buildStatement(db, actor.organizationId, (await payerOf(db, row.id)).personId);
     const org = await db.selectFrom('organization').select(['name', 'is_demo']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    const pdf = await statementPdf(s, org.name, org.is_demo, today);
+    const pdf = await statementPdf(s, org.name, org.is_demo, today, await loadPdfLogo(db, actor.organizationId));
     await audit(db, actor.organizationId, actor, { action: 'payer.statement', entityType: 'member', entityId: row.id });
     return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="Kontoauszug-${s.debtorNumber ?? 'Zahler'}.pdf"`).header('cache-control', 'private, no-store').send(pdf);
   });
@@ -95,9 +97,10 @@ export const payerRoutes: FastifyPluginAsyncZod = async (app) => {
 
 const euro = (c: number) => `${(c / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 
-async function statementPdf(s: Statement, club: string, demo: boolean, today: string) {
+async function statementPdf(s: Statement, club: string, demo: boolean, today: string, logo?: Buffer) {
   const mm = (v: number) => (v * 72) / 25.4;
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(20), right: mm(20), bottom: mm(20) }, info: { Title: `Kontoauszug ${s.name}`, Author: club } });
+  drawPdfLogo(doc, logo);
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const left = doc.page.margins.left;

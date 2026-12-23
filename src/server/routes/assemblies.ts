@@ -1,3 +1,5 @@
+import { drawPdfLogo } from '../pdfLogo.ts';
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import PDFDocument from 'pdfkit';
 import { sql } from 'kysely';
@@ -229,7 +231,7 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'members', 'read');
     const a = await detail(actor.organizationId, req.params.id);
     const org = await db.selectFrom('organization').select('name').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    const pdf = await minutesPdf(a, org.name);
+    const pdf = await minutesPdf(a, org.name, await loadPdfLogo(db, actor.organizationId));
     return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="Protokoll-${a.heldOn}.pdf"`).header('cache-control', 'private, no-store').send(pdf);
   });
 };
@@ -237,8 +239,9 @@ export const assemblyRoutes: FastifyPluginAsyncZod = async (app) => {
 const mm = (v: number) => (v * 72) / 25.4;
 
 /** Minutes: who, when, where, attendance against members on the day, each agenda item with its result, signatures. */
-function minutesPdf(a: z.infer<typeof assembly>, club: string): Promise<Buffer> {
+function minutesPdf(a: z.infer<typeof assembly>, club: string, logo?: Buffer): Promise<Buffer> {
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(20) }, info: { Title: `Protokoll ${a.title}`, Author: club } });
+  drawPdfLogo(doc, logo);
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const ink = '#14202e';

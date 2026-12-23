@@ -108,7 +108,7 @@ export function ClubSettings({ me }: { me: Me }) {
               {!org.hasLogo && !canWrite && '—'}
             </div>
             {logoError && <p className="field-error" role="alert">{logoError}</p>}
-            <p className="meta">PNG, JPG oder WebP, höchstens 2 MB. Erscheint auf den Anmeldeseiten und im Mitgliederportal.</p>
+            <p className="meta">PNG, JPG oder WebP, höchstens 2 MB. Erscheint auf den Anmeldeseiten, im Mitgliederportal und auf neu erstellten PDF-Dokumenten.</p>
           </dd>
           <dt>Unterschrift</dt>
           <dd>

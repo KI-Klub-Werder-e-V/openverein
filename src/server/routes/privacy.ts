@@ -1,3 +1,5 @@
+import { drawPdfLogo } from '../pdfLogo.ts';
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import PDFDocument from 'pdfkit';
 import { sql } from 'kysely';
@@ -22,8 +24,9 @@ const idParam = z.object({ id: z.uuid() });
 type Row = Record<string, unknown>;
 
 /** A plain, readable PDF of the export: one heading per section, one line per record. */
-function exportPdf(title: string, sections: [string, Row[]][]): Promise<Buffer> {
+function exportPdf(title: string, sections: [string, Row[]][], logo?: Buffer): Promise<Buffer> {
   const doc = new PDFDocument({ size: 'A4', margin: 56, info: { Title: title } });
+  drawPdfLogo(doc, logo);
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const chunks: Buffer[] = [];
@@ -262,7 +265,7 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
       used.add(name);
       attachments.push({ name: `dateien/${name}`, data: await getBlob(d.sha256) });
     }
-    const file = zip([{ name: 'daten.json', data: json }, { name: 'auskunft.pdf', data: await exportPdf(title, sections) }, ...attachments]);
+    const file = zip([{ name: 'daten.json', data: json }, { name: 'auskunft.pdf', data: await exportPdf(title, sections, await loadPdfLogo(db, actor.organizationId)) }, ...attachments]);
     await audit(db, actor.organizationId, actor, { action: 'person.exported', entityType: 'person', entityId: p.id });
     return reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="Auskunft-${p.id.slice(0, 8)}.zip"`).send(file);
   });

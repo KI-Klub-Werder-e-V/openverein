@@ -1,3 +1,5 @@
+import { drawPdfLogo } from '../pdfLogo.ts';
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import PDFDocument from 'pdfkit';
 import { formatDate } from '../../shared/dates.ts';
 import type { Db } from '../db.ts';
@@ -21,6 +23,7 @@ export async function dunningLetterPdf(db: Db, organizationId: string, invoiceId
   const open = Number(inv.total_cents) - Number(inv.paid_cents);
   const payBy = formatDate(new Date(Date.parse(`${today}T00:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10));
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(20) }, info: { Title: `${dun?.label ?? 'Zahlungserinnerung'} ${inv.number}`, Author: org.name } });
+  drawPdfLogo(doc, await loadPdfLogo(db, organizationId));
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const left = mm(25);
