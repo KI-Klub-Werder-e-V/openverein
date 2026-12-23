@@ -26,6 +26,115 @@ export const PLACEHOLDERS = {
   iban: 'IBAN des Mandats, bis auf die letzten vier Ziffern verdeckt (nur beim Mitteilen des SEPA-Mandats)',
   unterschrieben: 'Unterschriftsdatum des Mandats (nur beim Mitteilen des SEPA-Mandats)',
 } as const;
+/**
+ * Conditions a mail text may ask about the person who gets the mail. `portal` is true when the address can sign in to the
+ * member portal; every other one also needs that function to be allowed for the person (club switch and group rules).
+ */
+export const CONDITIONS = {
+  portal: 'Die Person kann sich im Mitgliederportal anmelden',
+  portal_daten: 'Im Portal: Eigene Daten ändern',
+  portal_profil: 'Im Portal: Profil pflegen',
+  portal_bank: 'Im Portal: Bankverbindung ändern',
+  portal_rechnungen: 'Im Portal: Rechnungen ansehen',
+  portal_mandat: 'Im Portal: Lastschriftmandat anzeigen',
+  portal_dokumente: 'Im Portal: Dokumente ansehen',
+  portal_auslagen: 'Im Portal: Auslagen einreichen',
+  portal_termine: 'Im Portal: Termine ansehen',
+  portal_agenten: 'Im Portal: Agenten-Tokens',
+  portal_kuendigen: 'Im Portal: Kündigen',
+  portal_kontakt: 'Im Portal: Kontakt zum Verein anzeigen',
+  portal_verzeichnis: 'Im Portal: Mitgliederverzeichnis',
+} as const;
+export type ConditionKey = keyof typeof CONDITIONS;
+export type Conditions = Partial<Record<ConditionKey, boolean>>;
+
+// {{#wenn portal_bank}} … {{#sonst}} … {{/wenn}}: the "else" part is optional, blocks do not nest.
+const MARK = String.raw`\{\{\s*(?:#wenn\s+[a-z_]+|#sonst|\/wenn)\s*\}\}`;
+const MARK_PARTS = new RegExp(String.raw`\{\{\s*(?:#wenn\s+([a-z_]+)|(#sonst)|(\/wenn))\s*\}\}`, 'g');
+type Mark = { kind: 'if' | 'else' | 'end'; key: string; start: number; end: number };
+const marksOf = (text: string): Mark[] => [...text.matchAll(MARK_PARTS)].map((m) => ({ kind: m[1] !== undefined ? 'if' : m[2] ? 'else' : 'end', key: m[1] ?? '', start: m.index, end: m.index + m[0].length }));
+
+/** True if the text uses conditions at all. */
+export const hasConditions = (text: string) => new RegExp(MARK).test(text);
+
+// A marker alone on its line (text) or in its own paragraph (formatted) leaves no empty line behind.
+const alone = (text: string, html: boolean) => html
+  // Own paragraph, or own line inside a paragraph (the editor sets lines apart with <br>).
+  ? text
+    .replace(new RegExp(String.raw`<p>\s*(${MARK})\s*</p>\s*`, 'g'), '$1')
+    .replace(new RegExp(String.raw`(?<=^|<br\s*/?>|<p>)\s*(${MARK})\s*<br\s*/?>`, 'g'), '$1')
+    .replace(new RegExp(String.raw`<br\s*/?>\s*(${MARK})\s*(?=</p>)`, 'g'), '$1')
+  : text.replace(new RegExp(String.raw`^[ \t]*(${MARK})[ \t]*(?:\r?\n|$)`, 'gm'), '$1');
+
+/** Open and close tags of a piece of formatted text must pair up, or a condition would cut the markup apart. */
+function balanced(html: string) {
+  const open: string[] = [];
+  for (const m of html.matchAll(/<(\/?)(p|strong|em|u|h2|h3|ul|ol|li|a)\b[^>]*>/gi)) {
+    const tag = m[2]!.toLowerCase();
+    if (!m[1]) open.push(tag);
+    else if (open.pop() !== tag) return false;
+  }
+  return open.length === 0;
+}
+
+/** Why the conditions in a text cannot be used, or null if they are fine (or absent). `html` for the formatted version. */
+export function checkConditions(text: string, html = false): string | null {
+  const t = alone(text, html);
+  const marks = marksOf(t);
+  let from: Mark | null = null;
+  let branchStart = 0;
+  let seenElse = false;
+  const piece = (end: number) => (html && !balanced(t.slice(branchStart, end)) ? 'Eine Bedingung darf nur ganze Absätze oder Text innerhalb eines Absatzes umfassen. Setze „{{#wenn …}}“, „{{#sonst}}“ und „{{/wenn}}“ jeweils in einen eigenen Absatz.' : null);
+  for (const m of marks) {
+    if (m.kind === 'if') {
+      if (from) return 'Bedingungen lassen sich nicht verschachteln.';
+      if (!(m.key in CONDITIONS)) return `Unbekannte Bedingung „${m.key}“. Möglich: ${Object.keys(CONDITIONS).join(', ')}.`;
+      from = m; branchStart = m.end; seenElse = false;
+    } else if (m.kind === 'else') {
+      if (!from) return '„{{#sonst}}“ steht außerhalb einer Bedingung.';
+      if (seenElse) return 'Eine Bedingung hat höchstens einen „{{#sonst}}“.';
+      const bad = piece(m.start);
+      if (bad) return bad;
+      seenElse = true; branchStart = m.end;
+    } else {
+      if (!from) return '„{{/wenn}}“ ohne „{{#wenn …}}“.';
+      const bad = piece(m.start);
+      if (bad) return bad;
+      from = null;
+    }
+  }
+  return from ? `Zu „{{#wenn ${from.key}}}“ fehlt „{{/wenn}}“.` : null;
+}
+
+/**
+ * Keeps the part of each block that fits the person: the "if" part when the condition holds, else the "else" part (or
+ * nothing). A condition not listed counts as not met. Text that does not pass `checkConditions` is left as it is, so the
+ * mistake stays visible, like an unknown placeholder.
+ */
+export function applyConditions(text: string, conditions: Conditions, html = false): string {
+  if (!hasConditions(text) || checkConditions(text, html)) return text;
+  const t = alone(text, html);
+  const marks = marksOf(t);
+  let out = '';
+  let pos = 0;
+  for (let i = 0; i < marks.length; i++) {
+    const open = marks[i]!;
+    out += t.slice(pos, open.start);
+    // After the check the marks always come as: if, [else], end.
+    const second = marks[i + 1]!;
+    const elseMark = second.kind === 'else' ? second : null;
+    const end = elseMark ? marks[i + 2]! : second;
+    const yes = t.slice(open.end, (elseMark ?? end).start);
+    const no = elseMark ? t.slice(elseMark.end, end.start) : '';
+    out += conditions[open.key as ConditionKey] ? yes : no;
+    pos = end.end;
+    i += elseMark ? 2 : 1;
+  }
+  out += t.slice(pos);
+  // A line break left at the end of a paragraph (the "else" part was empty) shows nothing, so drop it.
+  return html ? out.replace(/<br\s*\/?>\s*<\/p>/g, '</p>') : out.replace(/\n{3,}/g, '\n\n');
+}
+
 /** Fixed placeholders plus `custom.<key>` for the club's own (non-sensitive) fields. */
 export type PlaceholderValues = Partial<Record<keyof typeof PLACEHOLDERS, string>> & { [custom: `custom.${string}`]: string };
 
@@ -137,12 +246,12 @@ export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject
   mandate_notice: {
     name: 'SEPA-Mandat mitteilen',
     subject: 'Dein SEPA-Lastschriftmandat bei {{verein}}',
-    body: 'Hallo {{vorname}},\n\nwir ziehen Deine Beiträge per SEPA-Lastschrift ein. Hier sind die Angaben zu Deinem Mandat; bitte bewahre sie auf:\n\nGläubiger-ID: {{glaeubiger_id}}\nMandatsreferenz: {{mandatsreferenz}}\nKontoinhaber:in: {{kontoinhaber}}\nIBAN: {{iban}}\nUnterschrieben am: {{unterschrieben}}\n\nVor jeder Lastschrift kündigen wir Dir Betrag und Datum an. Stimmt etwas nicht oder hat sich Deine Bankverbindung geändert? Dann antworte einfach auf diese E-Mail.\n\nViele Grüße\n{{verein}}',
+    body: 'Hallo {{vorname}},\n\nwir ziehen Deine Beiträge per SEPA-Lastschrift ein. Hier sind die Angaben zu Deinem Mandat; bitte bewahre sie auf:\n\nGläubiger-ID: {{glaeubiger_id}}\nMandatsreferenz: {{mandatsreferenz}}\nKontoinhaber:in: {{kontoinhaber}}\nIBAN: {{iban}}\nUnterschrieben am: {{unterschrieben}}\n\nVor jeder Lastschrift kündigen wir Dir Betrag und Datum an. Stimmt etwas nicht? Dann antworte einfach auf diese E-Mail.\n\n{{#wenn portal_bank}}\nHat sich Deine Bankverbindung geändert? Das kannst Du auch selbst im Mitgliederportal eintragen: {{portal}}\n{{#sonst}}\nHat sich Deine Bankverbindung geändert? Dann antworte einfach auf diese E-Mail.\n{{/wenn}}\n\nViele Grüße\n{{verein}}',
   },
   prenotification: {
     name: 'Vorabankündigung',
     subject: 'Vorabankündigung: SEPA-Lastschrift zu Rechnung {{rechnungsnummer}}',
-    body: 'Hallo {{vorname}},\n\nden Betrag von {{betrag}} zur Rechnung {{rechnungsnummer}} ziehen wir frühestens am {{einzugsdatum}} per SEPA-Lastschrift von Deinem Konto ein.\n\nMandatsreferenz: {{mandatsreferenz}}\nGläubiger-ID: {{glaeubiger_id}}\n\nBitte sorge für Deckung. Die Rechnung hängt an. Stimmt etwas nicht? Dann antworte einfach auf diese E-Mail.\n\nViele Grüße\n{{verein}}',
+    body: 'Hallo {{vorname}},\n\nden Betrag von {{betrag}} zur Rechnung {{rechnungsnummer}} ziehen wir frühestens am {{einzugsdatum}} per SEPA-Lastschrift von Deinem Konto ein.\n\nMandatsreferenz: {{mandatsreferenz}}\nGläubiger-ID: {{glaeubiger_id}}\n\nBitte sorge für Deckung. Die Rechnung hängt an. Stimmt etwas nicht? Dann antworte einfach auf diese E-Mail.\n\n{{#wenn portal_bank}}\nHat sich Deine Bankverbindung geändert? Trag die neue bitte vor dem Einzug selbst im Mitgliederportal ein: {{portal}}\n{{/wenn}}\n\nViele Grüße\n{{verein}}',
   },
   resignation_received: {
     name: 'Kündigung bestätigt',

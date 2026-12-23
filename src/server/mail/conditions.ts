@@ -1,0 +1,72 @@
+import { sql } from 'kysely';
+import type { Db } from '../db.ts';
+import { orgToday } from '../members/query.ts';
+import { CONDITIONS, type ConditionKey, type Conditions } from '../../shared/mail.ts';
+import { resolvePortalFeatures, type PortalFeature } from '../../shared/organization.ts';
+
+/** Which portal function each condition of a mail text asks about. */
+const FEATURE: Record<Exclude<ConditionKey, 'portal'>, PortalFeature> = {
+  portal_daten: 'profile',
+  portal_profil: 'profilePage',
+  portal_bank: 'bank',
+  portal_rechnungen: 'invoices',
+  portal_mandat: 'mandate',
+  portal_dokumente: 'documents',
+  portal_auslagen: 'expenses',
+  portal_termine: 'events',
+  portal_agenten: 'agents',
+  portal_kuendigen: 'resignation',
+  portal_kontakt: 'contact',
+  portal_verzeichnis: 'directory',
+};
+
+// The same memberships that open the portal (see portalUser): current ones only.
+const CURRENT = ['active', 'future', 'resigned'] as const;
+
+const fromFeatures = (features: Record<PortalFeature, boolean>): Conditions =>
+  Object.fromEntries([['portal', true], ...Object.entries(FEATURE).map(([key, feature]) => [key, features[feature]])]) as Conditions;
+
+/** What a sample recipient gets (preview without a member): the club's switches, no group rules. */
+export async function exampleConditions(db: Db, organizationId: string): Promise<Conditions> {
+  const org = await db.selectFrom('organization').select('portal_features').where('id', '=', organizationId).executeTakeFirstOrThrow();
+  return fromFeatures(resolvePortalFeatures(org.portal_features as Record<string, boolean>, []));
+}
+
+/**
+ * The conditions of a mail text for whoever gets the mail at `email`. Only the recipient counts, not a household
+ * around them: the address's own memberships decide (a function counts if one of them allows it); an address that only
+ * pays for others gets the club's switches. An address that cannot sign in to the portal meets no condition.
+ */
+export async function conditionsForEmail(db: Db, organizationId: string, email: string | null | undefined): Promise<Conditions> {
+  const address = email?.trim().toLowerCase();
+  if (!address) return {};
+  const members = await db
+    .selectFrom('member')
+    .innerJoin('person', 'person.id', 'member.person_id')
+    .select(['member.id as memberId', sql<boolean>`lower(coalesce(person.email, '')) = ${address}`.as('own')])
+    .where('member.organization_id', '=', organizationId)
+    .where('member.status', 'in', [...CURRENT])
+    .where((eb) => eb.or([
+      eb(sql`lower(person.email)`, '=', address),
+      eb('member.household_id', 'in', eb.selectFrom('household').innerJoin('person as payer', 'payer.id', 'household.payer_person_id').select('household.id').where('household.organization_id', '=', organizationId).where(sql<boolean>`lower(payer.email) = ${address}`)),
+    ]))
+    .execute();
+  if (!members.length) return {};
+  const org = await db.selectFrom('organization').select('portal_features').where('id', '=', organizationId).executeTakeFirstOrThrow();
+  const club = org.portal_features as Record<string, boolean>;
+  const own = members.filter((m) => m.own).map((m) => m.memberId);
+  if (!own.length) return fromFeatures(resolvePortalFeatures(club, []));
+  const today = await orgToday(db, organizationId);
+  const groups = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id')
+    .select(['group_membership.member_id', 'club_group.portal_overrides'])
+    .where('group_membership.member_id', 'in', own)
+    .where('group_membership.valid_from', '<=', today)
+    .where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)]))
+    .where('club_group.archived_at', 'is', null)
+    .execute();
+  const resolved = own.map((id) => resolvePortalFeatures(club, groups.filter((g) => g.member_id === id).map((g) => g.portal_overrides as Record<string, string>)));
+  const any = (feature: PortalFeature) => resolved.some((r) => r[feature]);
+  return Object.fromEntries([['portal', true], ...Object.entries(FEATURE).map(([key, feature]) => [key, any(feature)])]) as Conditions;
+}
+
+export const CONDITION_KEYS = Object.keys(CONDITIONS) as ConditionKey[];
