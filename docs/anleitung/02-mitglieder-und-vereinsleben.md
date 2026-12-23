@@ -271,20 +271,20 @@ Je Kalender:
 - **„ICS importieren“**: Termine aus einer Kalenderdatei übernehmen, z. B. den Hallenplan. Schon übernommene Termine werden übersprungen.
 - **„Öffentlich auf der Vereinswebsite zeigen (ohne Beschreibung und Teilnehmende)“** mit „Websites, die einbetten dürfen“. Geht nur bei Kalendern für alle.
 
-Persönliche Abo-Links je Mitglied kann OpenVerein noch nicht.
+Jedes Mitglied kann sich im Portal unter „Termine“ einen eigenen Abo-Link erzeugen (Abschnitt 8.2). Er zeigt die Termine, die für das Mitglied sichtbar sind, und gilt ohne Anmeldung weiter. Ein neuer Link, ein gesperrter Link oder eine geänderte E-Mail-Adresse macht den alten ungültig.
 
 ### 4.2 Termin anlegen
 
 1. **Termine → „Termin anlegen“**.
 2. „Titel“, „Kalender“, „Datum“, „Beginn“, „Ende“ oder „Ganztägig“, „Ort“.
 3. „Wiederholen“: „Nicht wiederholen“, „Jede Woche“, „Alle zwei Wochen“, „Jeden Monat am gleichen Tag“. Bei Wochen „An diesen Tagen“ wählen. „Bis (optional)“ leer lassen heißt: Die Serie läuft weiter.
-4. „Höchstens Teilnehmende“: leer heißt unbegrenzt. Weitere Zusagen kommen auf die Warteliste.
+4. „Rückmeldungen einsammeln (Zu-/Absagen)“ ist vorgewählt. Ohne Haken ist es ein fester Termin ohne Zu- und Absage und ohne Teilnehmerliste; die Felder darunter entfallen. Mit Haken: „Höchstens Teilnehmende“, leer heißt unbegrenzt. Weitere Zusagen kommen auf die Warteliste.
 5. „Teilnahmegebühr (optional)“, „Ermäßigt für Kinder (optional)“, „bis einschließlich Alter“. Mit Gebühr bekommt jede Zusage automatisch eine Rechnung ([Kapitel 3](03-beitraege-und-rechnungen.md)).
 6. „Beschreibung“ → „Anlegen“.
 
 Oben wechselst Du zwischen „Monat“ und „Liste“. „Geburtstage“ blendet Geburtstage ein.
 
-Einen Termin nachträglich ändern (Zeit, Ort, Titel) kann OpenVerein noch nicht. Sag ihn ab und leg ihn neu an.
+Einen Termin änderst Du nachträglich: Termin anklicken → „Bearbeiten …“. Bei einer Serie wählst Du „Nur diesen Termin“, „Diesen und alle folgenden“ oder „Die ganze Serie“. Das Datum ändert sich nur bei einem einzelnen Termin; eine Serie behält ihre Tage, solange Du die Wiederholung nicht änderst.
 
 ### 4.3 Zusagen, Warteliste, Anwesenheit
 
@@ -295,7 +295,7 @@ Termin anklicken. Vor dem Beginn heißt der Abschnitt „Rückmeldungen“, ab B
 - **Ab Beginn:** je Person „Anwesend“ oder „Nicht da“. Weitere Leute über „Anwesende hinzufügen“.
 - **Ohne Netz in der Halle:** Termin öffnen, solange Du noch Verbindung hast. Was Du danach einträgst, wartet auf dem Gerät („Eintrag wartet“) und wird gesendet, sobald wieder Netz da ist. Browser offen lassen.
 
-Rückmeldungen tragen Trainer:innen oder Vorstand ein. Mitglieder können im Portal nicht selbst zusagen. Das kann OpenVerein noch nicht.
+Rückmeldungen tragen Trainer:innen oder Vorstand ein. Mitglieder können im Portal unter „Termine“ auch selbst zu- oder absagen, mit Warteliste. Das gilt nur für kostenlose Termine mit Rückmeldung. Termine mit Teilnahmegebühr zeigt das Portal an, gebucht werden sie dort nicht (Abschnitt 8.2).
 
 ### 4.4 Absagen
 
@@ -471,11 +471,12 @@ Verschicke den Link selbst, z. B. per Rundmail (Abschnitt 5). Eine automatische 
 | „Mitgliedsbescheinigung“ | PDF |
 | „Kündigen …“ | Kündigung zum frühesten Termin laut Satzung |
 | „Rechnungen“ | PDF und GiroCode zum Bezahlen ([Kapitel 3](03-beitraege-und-rechnungen.md)) |
+| „Termine“ | Die Termine der Kalender, die für das Mitglied sichtbar sind (nach Gruppen). Zu- oder Absage bei kostenlosen Terminen mit Rückmeldung (Abschnitt 4.3), eigener Kalender-Abo-Link (Abschnitt 4.1) |
 | „Dokumente“ | Freigegebene Ordner und eigene Zuwendungsbestätigungen |
 | „Auslagen“ | Beleg einreichen zur Erstattung ([Kapitel 3](03-beitraege-und-rechnungen.md)) |
 | „Agenten“ | Zugang für KI-Assistenten, die für das Mitglied nachsehen |
 
-Termine, Zusagen und Gruppenlisten gibt es im Portal noch nicht.
+Gruppenlisten gibt es im Portal noch nicht.
 
 ### 8.3 Änderungen aus dem Portal prüfen
 
@@ -495,6 +496,7 @@ Eine neue IBAN führt zu einer Mandatsänderung ([Kapitel 4](04-bank-und-sepa.md
 - „Eigene Daten ändern“
 - „Bankverbindung ändern“
 - „Rechnungen ansehen“
+- „Termine ansehen“ (vorgewählt; ohne Haken fehlen im Portal der Reiter „Termine“ und die Zu- und Absage)
 - „Lastschriftmandat anzeigen“
 - „Kündigen“
 - „Kontakt zum Verein anzeigen“
