@@ -1325,6 +1325,8 @@ body:has(.fr-confirmbar) .job-tray { bottom: calc(var(--s-8) + var(--s-7)); }
   /* Import/export collapses to its icon; the label stays for screen readers. */
   .io-menu .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .io-menu svg + svg { display: none; }
+  /* Anchor the dropdown to the page heading when its button collapses to an icon. */
+  .page-head .menu:has(> .io-menu) { position: static; }
 }
 @media (max-width: 860px) {
   /* The selection bar floats above the tab bar, actions as icons. */

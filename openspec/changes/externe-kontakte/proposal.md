@@ -4,7 +4,7 @@ Für externe Partner fehlen ein Adressbuch und eine Empfängerauswahl ohne Mitgl
 
 ## What Changes
 
-- Kontakte mit Suche, Status, Ansprechpartnern, abweichender Rechnungsanschrift und CSV pflegen.
+- Kontakte mit Suche, frei wählbaren Tags, Status, Ansprechpartnern, abweichender Rechnungsanschrift und CSV pflegen.
 - Kontakte in Kommunikation und Rechnungen auswählen und den Verlauf am Kontakt sehen.
 
 ## Capabilities

@@ -1,6 +1,6 @@
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 405 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 411 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -314,7 +314,7 @@ Dieses Kapitel listet alle 405 Operationen, die ein KI-Assistent über den MCP-S
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
 | `postMessagesRecipients` | `POST /messages/recipients` | Empfänger:innen ermitteln (mit Ausschlüssen und Gründen) | ja | `body` |
-| `postMessagesPreview` | `POST /messages/preview` | Betreff und Text für ein Mitglied einsetzen | ja | `body` |
+| `postMessagesPreview` | `POST /messages/preview` | Betreff und Text für ein Mitglied oder einen Kontakt einsetzen | ja | `body` |
 | `postMessages` | `POST /messages` | E-Mail an die Empfänger:innen senden (über die Warteschlange) | ja | `body` |
 | `getMessages` | `GET /messages` | Versendete E-Mails |  |  |
 | `postInvoicesSendMail` | `POST /invoices/send-mail` | Rechnungen per E-Mail mit PDF verschicken; wer Briefe bevorzugt oder keine Adresse hat, wird zum Ausdrucken gelistet | ja | `body` |
@@ -497,7 +497,18 @@ Dieses Kapitel listet alle 405 Operationen, die ein KI-Assistent über den MCP-S
 | `getPrivacyReview` | `GET /privacy/review` | Ehemalige, deren Austritt länger als die Löschfrist zurückliegt (zur Prüfung, nichts wird ohne Klick gelöscht) |  |  |
 | `putPrivacySettings` | `PUT /privacy/settings` | Löschfrist nach Austritt (Monate) | ja | `body` |
 
-## 9.21 Führungszeugnisse (`proofs`)
+## 9.21 Kontakte (`contacts`)
+
+| Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
+|---|---|---|---|---|
+| `getContacts` | `GET /contacts` | Externe Kontakte |  |  |
+| `postContacts` | `POST /contacts` | Kontakt anlegen | ja | `body` |
+| `getContactsId` | `GET /contacts/{id}` | Kontakt mit ETag für If-Match |  | `id` |
+| `patchContactsId` | `PATCH /contacts/{id}` | Kontakt bearbeiten (If-Match erforderlich) | ja | `id`, `body` |
+| `postContactsImport` | `POST /contacts/import` | Kontakte gesammelt anlegen | ja | `body` |
+| `getContactsIdHistory` | `GET /contacts/{id}/history` | Rechnungen und E-Mails zum Kontakt |  | `id` |
+
+## 9.22 Führungszeugnisse (`proofs`)
 
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
@@ -511,7 +522,7 @@ Dieses Kapitel listet alle 405 Operationen, die ein KI-Assistent über den MCP-S
 | `postPoliceChecksLettersPdf` | `POST /police-checks/letters.pdf` | Bestätigungsschreiben für mehrere Mitglieder in einem PDF, nach Postleitzahl sortiert | ja | `body` |
 | `postPoliceChecksLettersSend` | `POST /police-checks/letters/send` | Bestätigungsschreiben per E-Mail verschicken; wer Briefe bevorzugt oder keine Adresse hat, wird zum Drucken gelistet | ja | `body` |
 
-## 9.22 Aufgaben (`tasks`)
+## 9.23 Aufgaben (`tasks`)
 
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|

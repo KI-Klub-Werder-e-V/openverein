@@ -7,6 +7,10 @@ Externe Personen und Organisationen ohne Mitgliedschaft verwalten und erreichen.
 ### Requirement: Externes Adressbuch
 Das System MUSS (SHALL) externen Kontakten einen eigenen Menüpunkt mit Suche, Filter, CSV-Import und CSV-Export geben und Änderungen mit vereinsweiten Stammdatenrechten zulassen.
 
+#### Scenario: Mehrere Tags
+- **WHEN** die Geschäftsstelle einem Kontakt mehrere eigene Tags zuweist
+- **THEN** MUSS (SHALL) das Adressbuch die Tags zur Wiederverwendung, Suche und Filterung anbieten, einzeln entfernbar machen und beim CSV-Austausch erhalten
+
 #### Scenario: Firma archivieren
 - **WHEN** die Geschäftsstelle eine Firma mit mehreren Ansprechpartnern deaktiviert oder archiviert
 - **THEN** bleibt der Verlauf erhalten und die Firma entfällt bei neuen Empfängerauswahlen

@@ -93,3 +93,19 @@ it('keeps long imported notes readable and removes extra fields on erasure', asy
   expect((await admin.get('/contacts')).body).toEqual([]);
   expect((await ctx.db.selectFrom('person').select('contact_details').where('id', '=', id).executeTakeFirstOrThrow()).contact_details).toBeNull();
 });
+
+it('supports reusable tags, including old categories, explicit removal and CSV', async () => {
+  const legacy = readContacts('Firma oder Organisation;Kontaktart\nBühne;Sponsor');
+  expect((await admin.post('/contacts/import', legacy)).status).toBe(200);
+  const [contact] = (await admin.get('/contacts')).body;
+  expect(contact.tags).toEqual(['Sponsor']);
+  const path = '/contacts/' + contact.id;
+  const updated = await admin.patch(path, { tags: [' Sponsor ', 'sponsor', 'Live-Musik'] });
+  expect(updated.body.tags).toEqual(['Sponsor', 'Live-Musik']);
+  expect(readContacts(contactCsv([updated.body]))[0]?.tags).toEqual(updated.body.tags);
+  expect((await admin.patch(path, { city: 'Werder' })).body.tags).toEqual(updated.body.tags);
+  expect((await admin.patch(path, { tags: ['A,B'] })).status).toBe(400);
+  expect((await admin.patch(path, { tags: [] })).status).toBe(200);
+  expect((await admin.get(path)).body).toMatchObject({ type: 'sponsor', tags: [] });
+  expect((await admin.post('/contacts', { lastName: 'Nord' })).body.tags).toEqual([]);
+});

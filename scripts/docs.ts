@@ -12,7 +12,7 @@ const { chapterFiles } = await import('./anleitung.ts');
 
 const DIR = 'docs/anleitung';
 const RAW = 'https://raw.githubusercontent.com/KI-Klub-Werder-e-V/openverein/main';
-const AREA: Record<string, string> = { ...MODULE_LABEL, system: 'System', auth: 'Anmeldung', organization: 'Verein', public: 'Öffentlich', access: 'Zugänge und Rollen', agents: 'Agenten', portal: 'Mitgliederportal', applications: 'Aufnahme', privacy: 'Datenschutz', tasks: 'Aufgaben', operator: 'Betrieb' };
+const AREA: Record<string, string> = { ...MODULE_LABEL, system: 'System', auth: 'Anmeldung', organization: 'Verein', public: 'Öffentlich', access: 'Zugänge und Rollen', agents: 'Agenten', portal: 'Mitgliederportal', applications: 'Aufnahme', privacy: 'Datenschutz', tasks: 'Aufgaben', contacts: 'Kontakte', operator: 'Betrieb' };
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 
 async function werkzeuge() {

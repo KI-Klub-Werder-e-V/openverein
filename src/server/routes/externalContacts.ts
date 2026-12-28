@@ -1,7 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql, type Selectable } from 'kysely';
 import { z } from 'zod';
-import { contactDto, contactExtras, contactHistory, contactInput, type ContactInput } from '../../shared/contacts.ts';
+import { contactDto, contactExtras, contactHistory, contactInput, tagsOf, uniqueTags, type ContactInput } from '../../shared/contacts.ts';
 import { patchOf } from '../../shared/patch.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
@@ -29,7 +29,7 @@ export function activeContacts(db: Db, actor: Actor) {
 
 function dto(p: Selectable<PersonTable>) {
   return contactDto.parse({
-    ...p.contact_details, id: p.id, version: versionOf(p.updated_at), type: p.contact_type,
+    ...p.contact_details, tags: tagsOf(p.contact_type, p.contact_details?.tags), id: p.id, version: versionOf(p.updated_at), type: p.contact_type,
     status: p.status === 'archived' ? 'archived' : p.contact_details?.inactive ? 'inactive' : 'active',
     companyName: p.company_name ?? '', firstName: p.first_name ?? '', lastName: p.last_name ?? '',
     email: p.email ?? '', phone: p.phone ?? '', street: p.street ?? '', postalCode: p.postal_code ?? '',
@@ -40,7 +40,7 @@ function dto(p: Selectable<PersonTable>) {
 function values(c: ContactInput) {
   return {
     kind: c.companyName ? 'organisation' as const : 'natural' as const,
-    contact_type: c.type, contact_details: { ...contactExtras.parse(c), inactive: c.status === 'inactive' },
+    contact_type: c.type, contact_details: { ...contactExtras.parse(c), tags: uniqueTags(tagsOf(c.type, c.tags)), inactive: c.status === 'inactive' },
     status: c.status === 'archived' ? 'archived' as const : 'active' as const,
     company_name: c.companyName || null, first_name: c.firstName || null, last_name: c.lastName || null,
     email: c.email || null, phone: c.phone || null, street: c.street || null, postal_code: c.postalCode || null,

@@ -1,7 +1,26 @@
 import { z } from 'zod';
+import { CONTACT_TYPE_LABEL } from './payers.ts';
+
+export const tagKey = (name: string) => name.trim().normalize().toLocaleLowerCase('de');
+export function uniqueTags(names: string[]) {
+  const tags = new Map<string, string>();
+  for (const name of names) {
+    const key = tagKey(name);
+    if (key && !tags.has(key)) tags.set(key, name.trim());
+  }
+  return [...tags.values()];
+}
+
+// A missing list denotes an older contact. An empty list means all tags were removed.
+export function tagsOf(type: keyof typeof CONTACT_TYPE_LABEL, tags?: string[]) {
+  return tags ?? (type === 'address' || type === 'member' ? [] : [CONTACT_TYPE_LABEL[type]]);
+}
+
+const contactTags = z.array(z.string().trim().min(1).max(60).regex(/^[^,\p{Cc}]+$/u)).max(50);
 
 const text = z.string().trim().max(250).default('');
 export const contactExtras = z.object({
+  tags: contactTags.optional(),
   salutation: text, mobile: text, website: text, taxNumber: text,
   representatives: z.string().trim().max(4000).default(''),
   billingStreet: text, billingPostalCode: text, billingCity: text,
@@ -21,7 +40,7 @@ export const contactInput = contactExtras.extend({
 
 // Older CSV imports may have longer text than the editor permits. Keep them readable.
 export const contactDto = contactExtras.extend({
-  id: z.uuid(), version: z.string(), type: contactInput.shape.type, status: contactInput.shape.status,
+  tags: contactTags, id: z.uuid(), version: z.string(), type: contactInput.shape.type, status: contactInput.shape.status,
   companyName: z.string(), firstName: z.string(), lastName: z.string(),
   street: z.string(), postalCode: z.string(), city: z.string(), country: z.string(),
   email: z.string(), phone: z.string(), vatId: z.string(), note: z.string(),

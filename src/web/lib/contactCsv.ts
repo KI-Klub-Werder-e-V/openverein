@@ -1,4 +1,4 @@
-import { contactInput, type ContactInput } from '../../shared/contacts.ts';
+import { contactInput, tagsOf, type ContactInput } from '../../shared/contacts.ts';
 import { csvCell } from '../../shared/csv.ts';
 import { parseCsvLines } from '../../shared/import.ts';
 import { CONTACT_TYPE_LABEL } from '../../shared/payers.ts';
@@ -9,13 +9,13 @@ export const labels = {
   representatives: 'Ansprechpartner', email: 'E-Mail', phone: 'Telefon', mobile: 'Mobil', website: 'Website',
   street: 'Straße und Hausnummer', postalCode: 'PLZ', city: 'Ort', country: 'Land (ISO)',
   billingStreet: 'Rechnungsstraße', billingPostalCode: 'Rechnungs-PLZ', billingCity: 'Rechnungsort', billingCountry: 'Rechnungsland (ISO)',
-  vatId: 'USt-IdNr.', taxNumber: 'Steuernummer', note: 'Interne Notizen', type: 'Kontaktart', status: 'Status',
+  vatId: 'USt-IdNr.', taxNumber: 'Steuernummer', note: 'Interne Notizen', type: 'Kontaktart', tags: 'Tags', status: 'Status',
 } satisfies Record<keyof ContactInput, string>;
 const keys = Object.keys(labels) as (keyof ContactInput)[];
 
 export function contactCsv(rows: ContactInput[]) {
   return '\uFEFF' + [Object.values(labels).join(';'), ...rows.map(c => keys.map(k =>
-    csvCell(k === 'type' ? CONTACT_TYPE_LABEL[c.type] : k === 'status' ? statuses[c.status] : c[k])).join(';'))].join('\r\n');
+    csvCell(k === 'tags' ? tagsOf(c.type, c.tags).join(', ') : k === 'type' ? CONTACT_TYPE_LABEL[c.type] : k === 'status' ? statuses[c.status] : c[k])).join(';'))].join('\r\n');
 }
 
 export function readContacts(csv: string) {
@@ -27,11 +27,12 @@ export function readContacts(csv: string) {
     if (cells.length !== columns.length) throw new Error(`Zeile ${line} hat eine falsche Spaltenzahl.`);
     const data = Object.fromEntries(columns.map((key, i) => {
       const value = cells[i]!.trim().replace(/^'(?=[=+@-])/, '');
+      if (key === 'tags') return [key, value.split(',').map(tag => tag.trim()).filter(Boolean)];
       const choices = key === 'type' ? CONTACT_TYPE_LABEL : key === 'status' ? statuses : {};
       return [key!, Object.entries(choices).find(([, label]) => label === value)?.[0] ?? (value || undefined)];
     }));
     const result = contactInput.safeParse(data);
-    if (!result.success) throw new Error(`Prüfe Zeile ${line} und die Angaben zu Name, E-Mail, Land und Rechnungsanschrift.`);
+    if (!result.success) throw new Error(`Prüfe Zeile ${line} und die Angaben zu Name, E-Mail, Tags, Land und Rechnungsanschrift.`);
     return result.data;
   });
 }
