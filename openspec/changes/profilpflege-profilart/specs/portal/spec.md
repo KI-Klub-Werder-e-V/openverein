@@ -59,3 +59,11 @@ Das System MUSS (SHALL) Gruppenverbote vor Gruppenfreigaben und danach die Verei
 #### Scenario: Einzelne Portaloption ändern
 - **WHEN** der Verein nur eine Portaloption speichert
 - **THEN** behalten alle übrigen Optionen ihren bisherigen Wert
+
+#### Scenario: Eintrag bereits ausgeschlossen
+- **WHEN** ein Mitglied wegen eines Gruppenverbots, Minderjährigkeit oder fehlenden Geburtsdatums vom Eintrag ausgeschlossen ist
+- **THEN** bietet das Portal keinen Schalter für diesen Eintrag an und lehnt Änderungen der Sichtbarkeit ab
+
+#### Scenario: Verborgenes Profil
+- **WHEN** das verborgene Profil einen ansonsten möglichen Eintrag verhindert
+- **THEN** erklärt das Verzeichnis den Grund und zeigt den Schalter erst wieder, wenn das Profil sichtbar ist

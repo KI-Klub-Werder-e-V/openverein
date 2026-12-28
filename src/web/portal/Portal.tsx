@@ -25,6 +25,7 @@ interface PortalMember {
   /** managed as the household's payer */
   managed: boolean;
   directoryHidden: boolean | null;
+  directoryHiddenByProfile: boolean;
   custom: { key: string; label: string; value: string }[];
   memberId: string;
   name: string;
@@ -521,7 +522,10 @@ function PortalDirectory({ members }: { members: PortalMember[] }) {
     <>
       <h1 className="portal-h1">Mitglieder</h1>
       <p className="muted">Hier siehst Du, wer im Verein ist. Kontaktadresse und Profiltext erscheinen nur, wenn das Mitglied sie für Mitglieder freigegeben hat.</p>
-      {members.map((m) => m.directoryHidden !== null && <DirectoryVisibility key={m.memberId} member={m} />)}
+      {members.map((m) => {
+        if (m.directoryHiddenByProfile) return <p className="muted" key={m.memberId}>Der Eintrag für {m.name} ist ausgeblendet, weil das Profil verborgen ist.</p>;
+        return m.directoryHidden !== null && <DirectoryVisibility key={m.memberId} member={m} />;
+      })}
       {data?.length === 0 && <p className="muted">Noch niemand steht im Verzeichnis.</p>}
       <ul className="portal-list portal-directory">
         {data?.map((d) => {

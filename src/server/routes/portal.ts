@@ -120,6 +120,14 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return s && { ...s, viaToken: false as const };
   }
 
+  // The directory opt-out itself must never prevent a member from opting back in.
+  function eligibleForDirectory(person: { kind: string; birth_date: string | null; anonymised_at: Date | null }, groups: Record<string, string>[], today: string) {
+    if (person.anonymised_at) return false;
+    if (person.kind === 'natural' && (!person.birth_date || ageOn(person.birth_date, today) < 18)) return false;
+    // Keep group exclusions from the legacy combined profile switch.
+    return !groups.some((g) => (g.profilePage ?? g.profile) === 'deny');
+  }
+
   async function portalUser(req: FastifyRequest, reply: FastifyReply) {
     const token = req.cookies[PORTAL_COOKIE];
     const s = await portalSession(req);
@@ -131,6 +139,8 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const members = await db
       .selectFrom('member')
       .innerJoin('person', 'person.id', 'member.person_id')
+      .leftJoin('member_profile', 'member_profile.member_id', 'member.id')
+      .select(['person.birth_date', 'person.anonymised_at', 'member_profile.hidden as profileHidden'])
       .select(['member.id as memberId', 'member.directory_hidden', 'member.person_id as personId', 'member.status', 'member.membership_number', 'member.join_date', 'member.exit_date', 'member.notice_date', 'person.first_name', 'person.last_name', 'person.company_name', 'person.kind', 'person.email', 'person.phone', 'person.street', 'person.postal_code', 'person.city', 'person.country', 'person.custom'])
       .select(sql<boolean>`lower(coalesce(person.email, '')) <> lower(${s.email})`.as('viaHousehold'))
       .where('member.organization_id', '=', s.organization_id)
@@ -158,7 +168,14 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       ? await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.portal_overrides'])
         .where('group_membership.member_id', 'in', members.map((m) => m.memberId)).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute()
       : [];
-    const withFeatures = members.map((m) => ({ ...m, features: resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>), org.profile_types.length > 0) }));
+    const withFeatures = members.map((m) => {
+      const groups = overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>);
+      return {
+        ...m,
+        features: resolvePortalFeatures(club, groups, org.profile_types.length > 0),
+        directoryEligible: eligibleForDirectory(m, groups, today),
+      };
+    });
     return { session: s, organizationId: s.organization_id, email: s.email, members: withFeatures };
   }
   type PortalUser = Awaited<ReturnType<typeof portalUser>>;
@@ -340,6 +357,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
         /** managed as the household's payer, not the member's own address */
         managed: m.viaHousehold,
         directoryHidden: canManageDirectoryEntry(u, m, today) ? m.directory_hidden : null,
+        directoryHiddenByProfile: canViewDirectory(u, m, today) && m.directoryEligible && !!m.profileHidden,
         name: m.kind === 'organisation' ? m.company_name : [m.first_name, m.last_name].filter(Boolean).join(' '),
         firstName: m.first_name,
         lastName: m.last_name,
@@ -679,9 +697,11 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
   const inDirectory = (m: { status: string; exit_date: string | null }, today: string) => (m.status === 'active' || m.status === 'resigned') && (!m.exit_date || m.exit_date >= today);
   /** Only an own membership opens the directory: a household payer without one of their own does not see the club's members.
    *  Never through an agent token: other members' data must not go to an outside AI. */
-  const canManageDirectoryEntry = (u: PortalUser, m: PortalUser['members'][number], today: string) =>
+  const canViewDirectory = (u: PortalUser, m: PortalUser['members'][number], today: string) =>
     !u.session.viaToken && !m.viaHousehold && inDirectory(m, today) && m.features.directory;
-  const directoryViewer = (u: PortalUser, today: string) => u.members.some((m) => canManageDirectoryEntry(u, m, today));
+  const directoryViewer = (u: PortalUser, today: string) => u.members.some((m) => canViewDirectory(u, m, today));
+  const canManageDirectoryEntry = (u: PortalUser, m: PortalUser['members'][number], today: string) =>
+    canViewDirectory(u, m, today) && m.directoryEligible && !m.profileHidden;
 
   const directoryVisibility = z.object({ hidden: z.boolean() });
   app.put('/portal/directory/:memberId/visibility', {
@@ -690,7 +710,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const u = await portalUser(req, reply);
     const m = ownMember(u, req.params.memberId);
     if (!canManageDirectoryEntry(u, m, await orgToday(db, u.organizationId))) {
-      throw new Problem(403, 'own-access', 'Du kannst nur Deinen eigenen Verzeichniseintrag ändern.');
+      throw new Problem(403, 'own-access', 'Du kannst die Sichtbarkeit dieses Eintrags nicht ändern.');
     }
     const { hidden } = req.body;
     await db.transaction().execute(async (tx) => {
@@ -712,7 +732,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       .selectFrom('member')
       .innerJoin('person', 'person.id', 'member.person_id')
       .leftJoin('member_profile', 'member_profile.member_id', 'member.id')
-      .select(['member.id', 'member.status', 'member.exit_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.email', 'person.birth_date', 'member_profile.display_name', 'member_profile.bio', 'member_profile.place', 'member_profile.organisation', 'member_profile.contact_visibility', 'member_profile.approved_at'])
+      .select(['member.id', 'member.status', 'member.exit_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.email', 'person.birth_date', 'person.anonymised_at', 'member_profile.display_name', 'member_profile.bio', 'member_profile.place', 'member_profile.organisation', 'member_profile.contact_visibility', 'member_profile.approved_at'])
       .select(sql<{ label: string; url: string }[]>`coalesce((select jsonb_agg(jsonb_build_object('label', l.label, 'url', l.url) order by l.position) from member_profile_link l where l.profile_id = member_profile.id), '[]'::jsonb)`.as('links'))
       .where('member.organization_id', '=', u.organizationId)
       .where('member.status', 'in', ['active', 'resigned'])
@@ -730,12 +750,8 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return rows
       .filter((r) => {
         if (!inDirectory(r, today)) return false;
-        // Children stay out, whatever the groups say: their names are not for every adult member. A person without a
-        // birth date may be a child, so stays out too.
-        if (r.kind === 'natural' && (!r.birth_date || ageOn(r.birth_date, today) < 18)) return false;
         const overrides = (groupsOf.get(r.id) ?? []).map((g) => g.portal_overrides as Record<string, string>);
-        // Preserve existing group exclusions, including the legacy combined profile switch.
-        if (overrides.some((g) => (g.profilePage ?? g.profile) === 'deny')) return false;
+        if (!eligibleForDirectory(r, overrides, today)) return false;
         return resolvePortalFeatures(club, overrides, org.profile_types.length > 0).directory;
       })
       .map((r) => {

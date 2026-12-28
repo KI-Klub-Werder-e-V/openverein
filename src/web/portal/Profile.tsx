@@ -44,6 +44,10 @@ export function PortalProfile() {
         body: { displayName: f.get('displayName'), bio: f.get('bio'), place: f.get('place'), organisation: f.get('organisation'), typeKey: f.get('typeKey'), contactVisibility: f.get('contactVisibility'), hidden: f.get('hidden') === 'on', links: rows.filter((l) => l.label || l.url) },
       });
       qc.setQueryData(key, next);
+      if (next.hidden !== profile.data?.hidden) {
+        await qc.invalidateQueries({ queryKey: ['portal-me'] });
+        await qc.invalidateQueries({ queryKey: ['portal-directory'] });
+      }
       setLinks(null);
       setSaved(true);
     } catch (err) {

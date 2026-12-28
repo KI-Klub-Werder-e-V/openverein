@@ -437,6 +437,28 @@ describe('member directory (portal-verzeichnis)', () => {
     expect(await ctx.db.selectFrom('member_profile').select('id').execute()).toHaveLength(0);
   });
 
+  it('keeps directory access separate from eligibility for an entry', async () => {
+    await admin.patch('/organization', { portalFeatures: { directory: true } });
+    const cases = [
+      { email: 'kind@example.org', birthDate: day(-10 * 365) },
+      { email: 'unbekannt@example.org', birthDate: undefined },
+      { email: 'verborgen@example.org', birthDate: '1990-01-01' },
+    ];
+    for (const { email, birthDate } of cases) {
+      const member = await admin.post('/members', { firstName: 'Alex', lastName: 'Klub', email, birthDate, joinDate: '2024-01-01' });
+      expect(member.status).toBe(201);
+      const hidden = email === 'verborgen@example.org';
+      if (hidden) await profile(member.body.id, { hidden: true });
+      const cookie = await sessionFor(email);
+      const me = (await get('/portal/me', cookie)).json();
+      expect(me.directory).toBe(true);
+      expect(me.members[0]).toMatchObject({ directoryHidden: null, directoryHiddenByProfile: hidden });
+      expect((await get('/portal/directory', cookie)).json()).toEqual([]);
+      const change = await ctx.app.inject({ method: 'PUT', url: `/api/v1/portal/directory/${member.body.id}/visibility`, headers: { cookie }, payload: { hidden: true } });
+      expect(change.statusCode).toBe(403);
+    }
+  });
+
   it('is off by default, lists what members share with members, and keeps out the hidden, the departed and denied groups', async () => {
     await admin.put('/profile-types', { types: [{ key: 'profi', label: 'Profi' }] });
     await admin.patch('/organization', { portalFeatures: { profilePage: true } });
@@ -468,6 +490,9 @@ describe('member directory (portal-verzeichnis)', () => {
     const noProfile = (await admin.post('/groups', { name: 'Ohne Profil', shortCode: 'OP' })).body.id;
     await admin.patch(`/groups/${noProfile}`, { portalOverrides: { profilePage: 'deny' } });
     await admin.post('/group-memberships', { memberId: pia.id, groupId: noProfile, validFrom: '2020-01-01' });
+    const piaMe = (await get('/portal/me', await sessionFor('pia@example.org'))).json();
+    expect(piaMe.directory).toBe(true);
+    expect(piaMe.members[0]).toMatchObject({ directoryHidden: null, directoryHiddenByProfile: false });
     expect(mia.id).toBeTruthy();
     const team = (await admin.post('/groups', { name: 'Team', shortCode: 'TM' })).body.id;
     const internal = (await admin.post('/groups', { name: 'Intern', shortCode: 'IN', visibleToMembers: false })).body.id;
