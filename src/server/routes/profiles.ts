@@ -127,14 +127,18 @@ export const profileRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'settings', 'write');
     const keys = req.body.types.map((t) => t.key);
     await db.transaction().execute(async (tx) => {
-      await tx.selectFrom('organization').select('id').where('id', '=', actor.organizationId).forUpdate().execute();
+      const org = await tx.selectFrom('organization').select('portal_features').where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
       const before = await profileTypes(tx, actor.organizationId);
-      await tx.updateTable('organization').set({ profile_types: JSON.stringify(req.body.types) as never }).where('id', '=', actor.organizationId).execute();
+      const disableProfile = !keys.length && (org.portal_features as Record<string, boolean>).profilePage === true;
+      await tx.updateTable('organization').set({
+        profile_types: JSON.stringify(req.body.types) as never, updated_at: new Date(),
+        ...(disableProfile && { portal_features: sql`portal_features || '{"profilePage":false}'::jsonb` }),
+      }).where('id', '=', actor.organizationId).execute();
       // A type that no longer exists publishes nothing: its profiles go to "none" (and so need a new approval).
       let gone = tx.updateTable('member_profile').set({ type_key: 'none', approved_at: null, approved_by: null }).where('organization_id', '=', actor.organizationId).where('type_key', '<>', 'none');
       if (keys.length) gone = gone.where('type_key', 'not in', keys);
       const moved = await gone.execute();
-      await audit(tx, actor.organizationId, actor, { action: 'profile_types.updated', entityType: 'organization', entityId: actor.organizationId, diff: { types: [before, req.body.types], profilesUnpublished: [null, Number(moved[0]?.numUpdatedRows ?? 0)] } });
+      await audit(tx, actor.organizationId, actor, { action: 'profile_types.updated', entityType: 'organization', entityId: actor.organizationId, diff: { ...(disableProfile && { profilePage: [true, false] }), types: [before, req.body.types], profilesUnpublished: [null, Number(moved[0]?.numUpdatedRows ?? 0)] } });
     });
     return profileTypes(db, actor.organizationId);
   });

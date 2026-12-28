@@ -148,7 +148,10 @@ export async function seedDemo(db: Db, opts: { reset?: boolean; members?: number
 
     // Profiles for the club's website: two types, four profiles (two approved and public, one waiting, one hidden).
     const orgId = (await db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
-    await db.updateTable('organization').set({ profile_types: JSON.stringify([{ key: 'trainer', label: 'Trainer:in' }, { key: 'ehrenamt', label: 'Ehrenamt' }]) as never }).where('id', '=', orgId).execute();
+    await db.updateTable('organization').set({
+      portal_features: sql`portal_features || '{"profilePage":true}'::jsonb`,
+      profile_types: JSON.stringify([{ key: 'trainer', label: 'Trainer:in' }, { key: 'ehrenamt', label: 'Ehrenamt' }]) as never,
+    }).where('id', '=', orgId).execute();
     const admin = (await db.selectFrom('app_user').select('id').where('organization_id', '=', orgId).executeTakeFirstOrThrow()).id;
     const profiles = [
       { type: 'trainer', bio: 'Trainiert seit zwölf Jahren die D-Jugend. Spielt selbst noch donnerstags in der Altherren.', place: 'Lindenhof', org: null, approved: true, visibility: 'public' as const, links: [{ label: 'Trainingszeiten', url: 'https://sv-lindenhof.example/fussball' }] },

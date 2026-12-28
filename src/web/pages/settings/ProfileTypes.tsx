@@ -31,6 +31,7 @@ export function ProfileTypes({ me }: { me: Me }) {
     try {
       const types = rows.filter((t) => t.label.trim()).map((t) => ({ key: t.key, label: t.label.trim() }));
       qc.setQueryData(['profile-types'], await api<Type[]>('/profile-types', { method: 'PUT', body: { types } }));
+      await qc.invalidateQueries({ queryKey: ['organization'] });
       setDraft(null);
       setDone(true);
     } catch (err) {
