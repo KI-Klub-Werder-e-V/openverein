@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, expect, it } from 'vitest';
+import { conditionsForEmail } from '../src/server/mail/conditions.ts';
 import { checkConditions } from '../src/shared/mail.ts';
 import { client, reset, setupClub, testApp } from './helpers.ts';
 
@@ -28,4 +29,15 @@ it('refuses broken conditions in the invoice mail text and markers with a typo',
   expect((await admin.post('/invoices/send-mail', { invoiceIds: [], body: '{{#wenn portal}}x' })).status).toBe(400);
   for (const t of ['{{#wenn}}x', '{{#wenn Portal_Bank}}x{{/wenn}}', '{{#wenn portal-bank}}x{{/wenn}}', '{{#sonst foo}}']) expect(checkConditions(t), t).toContain('keine gültige Marke');
   expect(checkConditions('{{#wenn portal}}a{{#sonst}}b{{/wenn}} {{vorname}}')).toBeNull();
+});
+
+it('a group that alone allows profile editing counts, as in the portal, once a profile type exists', async () => {
+  const member = (await admin.post('/members', { firstName: 'Tara', lastName: 'Test', email: 'tara@example.org', joinDate: '2024-01-01' })).body;
+  const g = (await admin.post('/groups', { name: 'Trainer', shortCode: 'TR' })).body.id;
+  expect((await admin.patch(`/groups/${g}`, { portalOverrides: { profilePage: 'allow' } })).status).toBe(200);
+  await admin.post('/group-memberships', { memberId: member.id, groupId: g, validFrom: '2024-01-01' });
+  const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();
+  expect((await conditionsForEmail(ctx.db, org.id, 'tara@example.org')).portal_profil).toBe(false);
+  await ctx.db.updateTable('organization').set({ profile_types: JSON.stringify([{ key: 'trainer', label: 'Trainer:in' }]) as never }).execute();
+  expect((await conditionsForEmail(ctx.db, org.id, 'tara@example.org')).portal_profil).toBe(true);
 });

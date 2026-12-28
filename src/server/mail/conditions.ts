@@ -28,8 +28,8 @@ const fromFeatures = (features: Record<PortalFeature, boolean>): Conditions =>
 
 /** What a sample recipient gets (preview without a member): the club's switches, no group rules. */
 export async function exampleConditions(db: Db, organizationId: string): Promise<Conditions> {
-  const org = await db.selectFrom('organization').select('portal_features').where('id', '=', organizationId).executeTakeFirstOrThrow();
-  return fromFeatures(resolvePortalFeatures(org.portal_features as Record<string, boolean>, []));
+  const org = await db.selectFrom('organization').select(['portal_features', 'profile_types']).where('id', '=', organizationId).executeTakeFirstOrThrow();
+  return fromFeatures(resolvePortalFeatures(org.portal_features as Record<string, boolean>, [], org.profile_types.length > 0));
 }
 
 /**
@@ -52,10 +52,11 @@ export async function conditionsForEmail(db: Db, organizationId: string, email: 
     ]))
     .execute();
   if (!members.length) return {};
-  const org = await db.selectFrom('organization').select('portal_features').where('id', '=', organizationId).executeTakeFirstOrThrow();
+  const org = await db.selectFrom('organization').select(['portal_features', 'profile_types']).where('id', '=', organizationId).executeTakeFirstOrThrow();
   const club = org.portal_features as Record<string, boolean>;
+  const hasTypes = org.profile_types.length > 0;
   const own = members.filter((m) => m.own).map((m) => m.memberId);
-  if (!own.length) return fromFeatures(resolvePortalFeatures(club, []));
+  if (!own.length) return fromFeatures(resolvePortalFeatures(club, [], hasTypes));
   const today = await orgToday(db, organizationId);
   const groups = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id')
     .select(['group_membership.member_id', 'club_group.portal_overrides'])
@@ -64,7 +65,7 @@ export async function conditionsForEmail(db: Db, organizationId: string, email: 
     .where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)]))
     .where('club_group.archived_at', 'is', null)
     .execute();
-  const resolved = own.map((id) => resolvePortalFeatures(club, groups.filter((g) => g.member_id === id).map((g) => g.portal_overrides as Record<string, string>)));
+  const resolved = own.map((id) => resolvePortalFeatures(club, groups.filter((g) => g.member_id === id).map((g) => g.portal_overrides as Record<string, string>), hasTypes));
   const any = (feature: PortalFeature) => resolved.some((r) => r[feature]);
   return Object.fromEntries([['portal', true], ...Object.entries(FEATURE).map(([key, feature]) => [key, any(feature)])]) as Conditions;
 }
