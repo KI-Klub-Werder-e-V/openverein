@@ -41,16 +41,17 @@ const full = { displayName: 'Petra P.', bio: 'Baut Agenten für Vereine.', place
 
 describe('member profiles', () => {
   it('migrates explicit and inherited profile settings while preserving unrelated switches', async () => {
-    const migration = await readFile(new URL('../migrations/0157_portal_profile_requires_type.sql', import.meta.url), 'utf8');
+    const migration = await readFile(new URL('../migrations/0158_portal_profile_requires_type.sql', import.meta.url), 'utf8');
     await ctx.db.transaction().execute(async (tx) => {
       await sql`create temporary table organization (id int, profile_types jsonb, portal_features jsonb) on commit drop`.execute(tx);
       await sql`insert into organization values
-        (1, '[]', '{"profilePage":true,"bank":false}'), (2, '[]', '{}'),
+        (1, '[]', '{"profilePage":true,"bank":false,"directory":true}'), (2, '[]', '{}'),
         (3, '[{"key":"team","label":"Team"}]', '{}'), (4, '[{"key":"team","label":"Team"}]', '{"profile":false}')`.execute(tx);
+      await sql`create temporary table member (id int) on commit drop`.execute(tx);
       await sql.raw(migration).execute(tx);
       const rows = await tx.selectFrom('organization').select('portal_features').orderBy('id').execute();
       expect(rows.map((row) => row.portal_features)).toEqual([
-        { profilePage: false, bank: false }, { profilePage: false }, { profilePage: true }, { profilePage: false, profile: false },
+        { profilePage: false, bank: false, directory: true }, { profilePage: false }, { profilePage: true }, { profilePage: false, profile: false },
       ]);
     });
   });

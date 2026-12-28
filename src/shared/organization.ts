@@ -173,8 +173,10 @@ export const PORTAL_FEATURE_DEFAULTS: Record<PortalFeature, boolean> = { profile
 export const portalFeatures = z.object(Object.fromEntries(PORTAL_FEATURE_KEYS.map((k) => [k, z.boolean()])) as Record<PortalFeature, z.ZodBoolean>);
 export const portalOverrides = z.partialRecord(z.enum(PORTAL_FEATURE_KEYS), z.enum(['allow', 'deny']));
 
-/** A member gets a function if one of their current groups allows it and none denies it; otherwise the club setting, and failing that the default. */
-export function resolvePortalFeatures(club: Partial<Record<string, boolean>>, groups: Partial<Record<string, string>>[], hasProfileTypes: boolean): Record<PortalFeature, boolean> {
+/** A member gets a function if one of their current groups allows it and none denies it; otherwise the club setting, and failing that the default.
+ * Legacy callers without type information can only infer available types from an enabled club switch (DB constraint).
+ * Pass the actual type availability to evaluate group-only profile grants. */
+export function resolvePortalFeatures(club: Partial<Record<string, boolean>>, groups: Partial<Record<string, string>>[], hasProfileTypes = club.profilePage === true): Record<PortalFeature, boolean> {
   const features = { ...PORTAL_FEATURE_DEFAULTS };
   for (const key of PORTAL_FEATURE_KEYS) {
     // Older group overrides governed both profile functions through the profile key.

@@ -1,6 +1,6 @@
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 404 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 405 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -368,6 +368,7 @@ Dieses Kapitel listet alle 404 Operationen, die ein KI-Assistent über den MCP-S
 | `getPortalExpenses` | `GET /portal/expenses` | Meine eingereichten Auslagen |  |  |
 | `getPortalDocuments` | `GET /portal/documents` | Dokumente, die der Verein mit Mitgliedern teilt |  |  |
 | `getPortalDocumentsId` | `GET /portal/documents/{id}` | Geteiltes Dokument herunterladen |  | `id` |
+| `putPortalDirectoryMemberIdVisibility` | `PUT /portal/directory/{memberId}/visibility` | Eigenen Eintrag im Mitgliederverzeichnis verbergen oder wieder zulassen | ja | `memberId`, `body` |
 | `getPortalDirectory` | `GET /portal/directory` | Mitgliederverzeichnis: aktuelle Mitglieder mit dem, was sie für Mitglieder freigeben |  |  |
 | `getPortalDonationReceipts` | `GET /portal/donation-receipts` | Meine Zuwendungsbestätigungen |  |  |
 | `getPortalDonationReceiptsIdPdf` | `GET /portal/donation-receipts/{id}/pdf` | Zuwendungsbestätigung als PDF |  | `id` |

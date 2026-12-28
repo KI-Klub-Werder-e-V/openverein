@@ -18,6 +18,7 @@ describe('demo mode', () => {
   it('loads the demo club, refuses a second load without reset, and never touches a real club', async () => {
     const r = await seedDemo(ctx.db, { members: 12 });
     expect(r.members).toBe(12);
+    expect((await ctx.db.selectFrom('organization').select('portal_features').executeTakeFirstOrThrow()).portal_features).toMatchObject({ profilePage: true });
     expect((await ctx.db.selectFrom('organization').select('is_demo').executeTakeFirstOrThrow()).is_demo).toBe(true);
     expect((await ctx.db.selectFrom('invoice').select('id').execute()).length).toBeGreaterThan(0);
     await expect(seedDemo(ctx.db, { members: 12 })).rejects.toThrow(/schon geladen/);

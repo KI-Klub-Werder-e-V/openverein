@@ -50,3 +50,12 @@ Das System MUSS (SHALL) Gruppenverbote vor Gruppenfreigaben und danach die Verei
 #### Scenario: Bestehender Verein
 - **WHEN** ein Verein ohne Profilart aktualisiert wird
 - **THEN** wird eine bisher explizite oder implizite Freigabe deaktiviert
+
+#### Scenario: Mitgliederverzeichnis ohne Profilpflege
+- **WHEN** ein Verein ohne Profilarten das Verzeichnis aktiviert hat
+- **THEN** bleibt es nutzbar und Mitglieder können ihren eigenen Eintrag direkt im Verzeichnis ausblenden und wieder zulassen
+- **AND** verborgene Profile, Gruppenverbote und der Schutz Minderjähriger gelten weiterhin
+
+#### Scenario: Einzelne Portaloption ändern
+- **WHEN** der Verein nur eine Portaloption speichert
+- **THEN** behalten alle übrigen Optionen ihren bisherigen Wert

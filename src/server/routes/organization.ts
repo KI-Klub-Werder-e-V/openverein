@@ -152,7 +152,7 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
             throw new Problem(409, 'profile-type-required', 'Lege zuerst mindestens eine Profilart an.');
           }
           const previous = before.portal_features as Record<string, boolean>;
-          values.portal_features = JSON.stringify({ profilePage: previous.profilePage ?? false, ...req.body.portalFeatures });
+          values.portal_features = JSON.stringify({ ...previous, ...req.body.portalFeatures });
         }
         // Only a real change asks for it: saving the value that is already there does not.
         if (PAYMENT_COLUMNS.some((c) => c in values && (values[c] ?? null) !== (before[c] ?? null))) {

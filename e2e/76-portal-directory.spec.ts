@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { enableProfileMaintenance, mailedCode, signIn } from './helpers.ts';
+import { mailedCode, signIn } from './helpers.ts';
 
 test('portal directory: the club switches it on, a member finds the others under Mitglieder, also on a phone', async ({ page, request }) => {
   await signIn(page);
-  await enableProfileMaintenance(page.request);
   const h = () => ({ 'idempotency-key': randomUUID() });
   const stamp = Date.now();
   const email = `verzeichnis-${stamp}@example.org`;
@@ -26,6 +25,17 @@ test('portal directory: the club switches it on, a member finds the others under
   await page.getByRole('link', { name: 'Mitglieder' }).click();
   await expect(page.getByRole('heading', { name: 'Mitglieder' })).toBeVisible();
   await expect(page.getByText(`Otto Nachbar${stamp}`)).toBeVisible();
+  const ownEntry = page.locator('.portal-directory').getByText(`Vera Verzeichnis${stamp}`, { exact: true });
+  const hide = page.getByRole('checkbox', { name: /im Mitgliederverzeichnis verbergen/ });
+  await expect(ownEntry).toBeVisible();
+  await hide.click();
+  await expect(ownEntry).toHaveCount(0);
+  await page.reload();
+  await expect(hide).toBeChecked();
+  await expect(page.getByText(`Otto Nachbar${stamp}`)).toBeVisible();
+  await expect(ownEntry).toHaveCount(0);
+  await hide.click();
+  await expect(ownEntry).toBeVisible();
   // The extra tab still fits a 390 px phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 

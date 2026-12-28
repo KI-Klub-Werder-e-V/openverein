@@ -407,11 +407,6 @@ describe('member portal', () => {
 });
 
 describe('member directory (portal-verzeichnis)', () => {
-  beforeEach(async () => {
-    await admin.put('/profile-types', { types: [{ key: 'profi', label: 'Profi' }] });
-    await admin.patch('/organization', { portalFeatures: { profilePage: true } });
-  });
-
   // A session row instead of the mailed code: the code request is rate-limited per address across this whole file.
   async function sessionFor(email: string) {
     const token = randomBytes(32).toString('base64url');
@@ -423,7 +418,28 @@ describe('member directory (portal-verzeichnis)', () => {
   const profile = (memberId: string, v: Record<string, unknown>) => ctx.db.selectFrom('member').select('organization_id').where('id', '=', memberId).executeTakeFirstOrThrow()
     .then((m) => ctx.db.insertInto('member_profile').values({ organization_id: m.organization_id, member_id: memberId, type_key: 'profi', ...v }).returning('id').executeTakeFirstOrThrow());
 
+  it('lets members hide only themselves without profile types and preserves partial settings', async () => {
+    const anna = (await admin.post('/members', { firstName: 'Anna', lastName: 'Klub', birthDate: '1990-01-01', email: 'anna@example.org', joinDate: '2020-01-01' })).body;
+    const bert = (await admin.post('/members', { firstName: 'Bert', lastName: 'Klub', birthDate: '1990-01-01', email: 'bert@example.org', joinDate: '2020-01-01' })).body;
+    const cookie = await sessionFor('anna@example.org');
+    const change = (id: string, hidden: boolean) => ctx.app.inject({ method: 'PUT', url: `/api/v1/portal/directory/${id}/visibility`, headers: { cookie }, payload: { hidden } });
+    expect((await change(anna.id, true)).statusCode).toBe(403);
+    await admin.patch('/organization', { portalFeatures: { directory: true, bank: false } });
+    await admin.patch('/organization', { portalFeatures: { agents: true } });
+    expect((await admin.get('/organization')).body).toMatchObject({ hasProfileTypes: false, portalFeatures: { bank: false, agents: true, directory: true, profilePage: false } });
+    expect((await change(bert.id, true)).statusCode).toBe(404);
+    expect((await change(anna.id, true)).statusCode).toBe(200);
+    expect((await get('/portal/me', cookie)).json().members[0].directoryHidden).toBe(true);
+    const viewer = await sessionFor('bert@example.org');
+    expect((await get('/portal/directory', viewer)).json()).toEqual([expect.objectContaining({ memberId: bert.id })]);
+    expect((await change(anna.id, false)).statusCode).toBe(200);
+    expect((await get('/portal/directory', viewer)).json()).toHaveLength(2);
+    expect(await ctx.db.selectFrom('member_profile').select('id').execute()).toHaveLength(0);
+  });
+
   it('is off by default, lists what members share with members, and keeps out the hidden, the departed and denied groups', async () => {
+    await admin.put('/profile-types', { types: [{ key: 'profi', label: 'Profi' }] });
+    await admin.patch('/organization', { portalFeatures: { profilePage: true } });
     const add = async (firstName: string, email?: string) => (await admin.post('/members', { firstName, lastName: 'Klub', birthDate: '1990-01-01', ...(email ? { email } : {}), joinDate: '2020-01-01' })).body as { id: string; personId: string };
     const anna = await add('Anna', 'anna@example.org');
     const bert = await add('Bert', 'bert@example.org');

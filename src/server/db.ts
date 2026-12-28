@@ -230,6 +230,7 @@ export interface DebtorTable {
 }
 
 export interface MemberTable {
+  directory_hidden: Generated<boolean>;
   id: Generated<string>;
   organization_id: string;
   person_id: string;

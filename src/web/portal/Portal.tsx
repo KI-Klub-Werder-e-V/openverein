@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Bot, CalendarDays, Camera, FileText, Home, LogOut, Moon, Receipt, ReceiptText, Sun, Users, Wallet } from 'lucide-react';
 import { EXPENSE_STATUS_LABEL } from '../../shared/expenses.ts';
@@ -24,6 +24,7 @@ import { euro } from '../../shared/fees.ts';
 interface PortalMember {
   /** managed as the household's payer */
   managed: boolean;
+  directoryHidden: boolean | null;
   custom: { key: string; label: string; value: string }[];
   memberId: string;
   name: string;
@@ -74,7 +75,7 @@ export function PortalApp() {
         <Route path="/portal/auslagen" element={me.data.members.some((m) => m.features.expenses) ? <PortalExpenses me={me.data} /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/agenten" element={me.data.members.some((m) => m.features.agents) || me.data.agentTokens ? <PortalAgents canCreate={me.data.members.some((m) => m.features.agents)} /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/termine" element={me.data.members.some((m) => m.features.events) ? <PortalEvents me={me.data} /> : <Navigate to="/portal" replace />} />
-        <Route path="/portal/mitglieder" element={me.data.directory ? <PortalDirectory /> : <Navigate to="/portal" replace />} />
+        <Route path="/portal/mitglieder" element={me.data.directory ? <PortalDirectory members={me.data.members} /> : <Navigate to="/portal" replace />} />
         <Route path="/portal/profil/:id" element={<PortalProfile />} />
         <Route path="*" element={<Navigate to="/portal" replace />} />
       </Routes>
@@ -493,13 +494,34 @@ function PortalDocuments() {
 
 interface DirectoryEntry { memberId: string; name: string; groups: { name: string; color: string }[]; email: string | null; profile: { bio: string | null; place: string | null; organisation: string | null; links: { label: string; url: string }[] } | null }
 
-function PortalDirectory() {
+function DirectoryVisibility({ member }: { member: PortalMember }) {
+  const qc = useQueryClient();
+  const visibility = useMutation({
+    mutationFn: (hidden: boolean) => api(`/portal/directory/${member.memberId}/visibility`, { method: 'PUT', body: { hidden } }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['portal-me'] });
+      await qc.invalidateQueries({ queryKey: ['portal-directory'] });
+    },
+  });
+  return (
+    <>
+      <label className="radio-row">
+        <input type="checkbox" checked={member.directoryHidden === true} disabled={visibility.isPending} onChange={(e) => visibility.mutate(e.target.checked)} />
+        <span>{member.name} im Mitgliederverzeichnis verbergen</span>
+      </label>
+      {visibility.isError && <p role="alert">Deine Einstellung konnte nicht gespeichert werden. Bitte versuche es erneut.</p>}
+    </>
+  );
+}
+
+function PortalDirectory({ members }: { members: PortalMember[] }) {
   useTitle('Mitglieder');
   const { data } = useQuery({ queryKey: ['portal-directory'], queryFn: () => api<DirectoryEntry[]>('/portal/directory') });
   return (
     <>
       <h1 className="portal-h1">Mitglieder</h1>
       <p className="muted">Hier siehst Du, wer im Verein ist. Kontaktadresse und Profiltext erscheinen nur, wenn das Mitglied sie für Mitglieder freigegeben hat.</p>
+      {members.map((m) => m.directoryHidden !== null && <DirectoryVisibility key={m.memberId} member={m} />)}
       {data?.length === 0 && <p className="muted">Noch niemand steht im Verzeichnis.</p>}
       <ul className="portal-list portal-directory">
         {data?.map((d) => {
