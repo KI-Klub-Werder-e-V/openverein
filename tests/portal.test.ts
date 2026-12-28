@@ -315,9 +315,9 @@ describe('member portal', () => {
     await ctx.db.insertInto('portal_session').values({ token_hash: sha256(token), organization_id: org, email: 'nea@example.org', expires_at: new Date(Date.now() + 86_400_000) }).execute();
     const cookie = `${PORTAL_COOKIE}=${token}`;
 
-    // Defaults: public profile, documents and expenses on; agent tokens off. No shared files or receipts yet, so the Dokumente tab stays hidden.
+    // Defaults: documents and expenses on; public profile and agent tokens off. No shared files or receipts yet, so the Dokumente tab stays hidden.
     const me0 = (await get('/portal/me', cookie)).json();
-    expect(me0.members[0].features).toMatchObject({ profilePage: true, documents: true, expenses: true, agents: false });
+    expect(me0.members[0].features).toMatchObject({ profilePage: false, documents: true, expenses: true, agents: false });
     expect(me0.documents).toBe(false);
 
     // Agent tokens are off until the club turns them on (body is valid, so a 403 means the feature, not validation).
@@ -384,6 +384,7 @@ describe('member portal', () => {
 
   it('keeps the profile page off for clubs that had switched the old profile switch off', async () => {
     const m = (await admin.post('/members', { firstName: 'Ola', lastName: 'Alt', email: 'ola@example.org', joinDate: '2024-01-01' })).body;
+    await admin.put('/profile-types', { types: [{ key: 'profi', label: 'Profi' }] });
     // Stored before `profilePage` existed: only the old keys.
     await ctx.db.updateTable('organization').set({ portal_features: JSON.stringify({ profile: false, bank: true }) as never }).execute();
     const org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
@@ -417,7 +418,50 @@ describe('member directory (portal-verzeichnis)', () => {
   const profile = (memberId: string, v: Record<string, unknown>) => ctx.db.selectFrom('member').select('organization_id').where('id', '=', memberId).executeTakeFirstOrThrow()
     .then((m) => ctx.db.insertInto('member_profile').values({ organization_id: m.organization_id, member_id: memberId, type_key: 'profi', ...v }).returning('id').executeTakeFirstOrThrow());
 
+  it('lets members hide only themselves without profile types and preserves partial settings', async () => {
+    const anna = (await admin.post('/members', { firstName: 'Anna', lastName: 'Klub', birthDate: '1990-01-01', email: 'anna@example.org', joinDate: '2020-01-01' })).body;
+    const bert = (await admin.post('/members', { firstName: 'Bert', lastName: 'Klub', birthDate: '1990-01-01', email: 'bert@example.org', joinDate: '2020-01-01' })).body;
+    const cookie = await sessionFor('anna@example.org');
+    const change = (id: string, hidden: boolean) => ctx.app.inject({ method: 'PUT', url: `/api/v1/portal/directory/${id}/visibility`, headers: { cookie }, payload: { hidden } });
+    expect((await change(anna.id, true)).statusCode).toBe(403);
+    await admin.patch('/organization', { portalFeatures: { directory: true, bank: false } });
+    await admin.patch('/organization', { portalFeatures: { agents: true } });
+    expect((await admin.get('/organization')).body).toMatchObject({ hasProfileTypes: false, portalFeatures: { bank: false, agents: true, directory: true, profilePage: false } });
+    expect((await change(bert.id, true)).statusCode).toBe(404);
+    expect((await change(anna.id, true)).statusCode).toBe(200);
+    expect((await get('/portal/me', cookie)).json().members[0].directoryHidden).toBe(true);
+    const viewer = await sessionFor('bert@example.org');
+    expect((await get('/portal/directory', viewer)).json()).toEqual([expect.objectContaining({ memberId: bert.id })]);
+    expect((await change(anna.id, false)).statusCode).toBe(200);
+    expect((await get('/portal/directory', viewer)).json()).toHaveLength(2);
+    expect(await ctx.db.selectFrom('member_profile').select('id').execute()).toHaveLength(0);
+  });
+
+  it('keeps directory access separate from eligibility for an entry', async () => {
+    await admin.patch('/organization', { portalFeatures: { directory: true } });
+    const cases = [
+      { email: 'kind@example.org', birthDate: day(-10 * 365) },
+      { email: 'unbekannt@example.org', birthDate: undefined },
+      { email: 'verborgen@example.org', birthDate: '1990-01-01' },
+    ];
+    for (const { email, birthDate } of cases) {
+      const member = await admin.post('/members', { firstName: 'Alex', lastName: 'Klub', email, birthDate, joinDate: '2024-01-01' });
+      expect(member.status).toBe(201);
+      const hidden = email === 'verborgen@example.org';
+      if (hidden) await profile(member.body.id, { hidden: true });
+      const cookie = await sessionFor(email);
+      const me = (await get('/portal/me', cookie)).json();
+      expect(me.directory).toBe(true);
+      expect(me.members[0]).toMatchObject({ directoryHidden: null, directoryHiddenByProfile: hidden });
+      expect((await get('/portal/directory', cookie)).json()).toEqual([]);
+      const change = await ctx.app.inject({ method: 'PUT', url: `/api/v1/portal/directory/${member.body.id}/visibility`, headers: { cookie }, payload: { hidden: true } });
+      expect(change.statusCode).toBe(403);
+    }
+  });
+
   it('is off by default, lists what members share with members, and keeps out the hidden, the departed and denied groups', async () => {
+    await admin.put('/profile-types', { types: [{ key: 'profi', label: 'Profi' }] });
+    await admin.patch('/organization', { portalFeatures: { profilePage: true } });
     const add = async (firstName: string, email?: string) => (await admin.post('/members', { firstName, lastName: 'Klub', birthDate: '1990-01-01', ...(email ? { email } : {}), joinDate: '2020-01-01' })).body as { id: string; personId: string };
     const anna = await add('Anna', 'anna@example.org');
     const bert = await add('Bert', 'bert@example.org');
@@ -446,6 +490,9 @@ describe('member directory (portal-verzeichnis)', () => {
     const noProfile = (await admin.post('/groups', { name: 'Ohne Profil', shortCode: 'OP' })).body.id;
     await admin.patch(`/groups/${noProfile}`, { portalOverrides: { profilePage: 'deny' } });
     await admin.post('/group-memberships', { memberId: pia.id, groupId: noProfile, validFrom: '2020-01-01' });
+    const piaMe = (await get('/portal/me', await sessionFor('pia@example.org'))).json();
+    expect(piaMe.directory).toBe(true);
+    expect(piaMe.members[0]).toMatchObject({ directoryHidden: null, directoryHiddenByProfile: false });
     expect(mia.id).toBeTruthy();
     const team = (await admin.post('/groups', { name: 'Team', shortCode: 'TM' })).body.id;
     const internal = (await admin.post('/groups', { name: 'Intern', shortCode: 'IN', visibleToMembers: false })).body.id;

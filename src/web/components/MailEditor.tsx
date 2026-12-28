@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { editorContent, MailPlaceholder } from './mailPlaceholder.ts';
-import { PLACEHOLDERS, textToHtml } from '../../shared/mail.ts';
+import { CONDITIONS, PLACEHOLDERS, textToHtml, type ConditionKey } from '../../shared/mail.ts';
 
 export interface MailContent { body: string; bodyHtml?: string | null }
 interface Props {
@@ -11,6 +11,9 @@ interface Props {
   onChange: (content: MailContent) => void;
   placeholders?: string[];
 }
+
+/** A condition with both parts, each marker in its own paragraph: delete the "else" part if nothing should show instead. */
+const conditionBlock = (key: ConditionKey) => `<p>{{#wenn ${key}}}</p><p>Text, wenn es zutrifft.</p><p>{{#sonst}}</p><p>Text, wenn es nicht zutrifft.</p><p>{{/wenn}}</p>`;
 
 export default function MailEditor({ initial, id, onChange, placeholders = Object.keys(PLACEHOLDERS) }: Props) {
   const [link, setLink] = useState<string | null>(null);
@@ -41,6 +44,10 @@ export default function MailEditor({ initial, id, onChange, placeholders = Objec
       <button type="button" className="btn btn-ghost" onClick={() => setLink(editor.getAttributes('link').href ?? '')}>Link</button>
       <button type="button" className="btn btn-ghost" onClick={() => editor.chain().focus().setHorizontalRule().run()}>Trennlinie</button>
       <button type="button" className="btn btn-ghost" onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()}>Formatierung entfernen</button>
+      <select className="select" aria-label="Bedingung einfügen" value="" onChange={(e) => editor.chain().focus().insertContent(conditionBlock(e.target.value as ConditionKey)).run()}>
+        <option value="">Bedingung einfügen …</option>
+        {(Object.keys(CONDITIONS) as ConditionKey[]).map((key) => <option key={key} value={key}>{CONDITIONS[key]}</option>)}
+      </select>
       <select className="select" aria-label="Platzhalter einfügen" value="" onChange={(e) => editor.chain().focus().insertContent({ type: 'mailPlaceholder', attrs: { token: '{{' + e.target.value + '}}' } }).run()}>
         <option value="">Platzhalter einfügen …</option>
         {placeholders.map((key) => <option key={key} value={key}>{'{{' + key + '}}'}</option>)}
@@ -56,6 +63,7 @@ export default function MailEditor({ initial, id, onChange, placeholders = Objec
       }}>Link übernehmen</button>
       <button type="button" className="btn btn-ghost" onClick={() => setLink(null)}>Abbrechen</button>
     </div>}
+    <p className="meta">{'Bedingung: Der Text bis „{{#sonst}}“ erscheint nur, wenn es für die Person zutrifft, der Text danach sonst. „{{#sonst}}“ ist freiwillig.'}</p>
     <EditorContent editor={editor} />
   </div>;
 }

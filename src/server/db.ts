@@ -174,7 +174,7 @@ export interface AuditEventTable {
   at: Timestamp;
 }
 
-export type ExitAt = 'any_day' | 'month_end' | 'quarter_end' | 'half_year_end' | 'year_end';
+export type ExitAt = 'any_day' | 'month_end' | 'quarter_end' | 'half_year_end' | 'year_end' | 'fiscal_year_end';
 export type MemberStatus = 'applicant' | 'future' | 'active' | 'resigned' | 'former' | 'rejected';
 export type Level = 'none' | 'read' | 'write';
 
@@ -230,6 +230,7 @@ export interface DebtorTable {
 }
 
 export interface MemberTable {
+  directory_hidden: Generated<boolean>;
   id: Generated<string>;
   organization_id: string;
   person_id: string;

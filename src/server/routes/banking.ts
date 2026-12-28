@@ -645,6 +645,10 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
         .where('collection_run.kind', '=', 'debit')
         .where('collection_run.bank_account_id', '=', t.bank_account_id)
         .where('collection_run.status', 'in', ['downloaded', 'submitted'])
+        // Only files with an open item can take a credit: filter before the limit, or finished files would crowd out the fitting one.
+        .where((eb) => eb.exists(eb.selectFrom('collection_item').select('collection_item.id').whereRef('collection_item.file_id', '=', 'collection_file.id').where('collection_item.status', '=', 'included')))
+        // The file whose control sum is the credit comes first, so it is never cut off by the limit.
+        .orderBy(sql`(collection_file.control_sum_cents = ${t.amount_cents})`, 'desc')
         .orderBy('collection_run.collection_date', 'desc')
         .limit(30)
         .execute();
@@ -661,7 +665,7 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/bank-transactions/:id/collection',
-    { schema: { tags, summary: 'Sammelgutschrift von Hand einer Einzugsdatei zuordnen: begleicht die noch offenen Positionen, wenn der Betrag zur Datei passt (ganze Datei oder nur die nicht zurückgegebenen Positionen)', params: idParam, body: settleFileInput, response: { 200: bankTx } } },
+    { schema: { tags, summary: 'Sammelgutschrift von Hand einer Einzugsdatei zuordnen: begleicht die noch offenen Positionen, wenn der Betrag genau der Summe der ganzen Datei entspricht (zurückgegebene Positionen eingeschlossen)', params: idParam, body: settleFileInput, response: { 200: bankTx } } },
     async (req) => {
       const actor = requireActor(req);
       requireBanking(actor, 'write');
@@ -681,10 +685,10 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
         if (!file || file.bank_account_id !== t.bank_account_id) throw new Problem(404, 'not-found', 'Keine passende Einzugsdatei für dieses Konto gefunden.');
         // The bank cannot have credited a file that never left OpenVerein.
         if (!['downloaded', 'submitted'].includes(file.status)) throw new Problem(409, 'not-sent', 'Diese Datei wurde noch nicht heruntergeladen oder eingereicht.');
-        const ids = await fileSettlement(tx, actor.organizationId, file.id, t.amount_cents);
-        if (!ids) throw new Problem(409, 'amount-mismatch', 'Der Betrag passt nicht zur Datei.', 'Die Gutschrift muss genau der Summe der Datei entsprechen, oder der Summe der Positionen, die nicht zurückgegeben sind.');
-        if (!(await settleItems(tx, t, ids, actor))) throw new Problem(409, 'not-settleable', 'Mindestens eine Rechnung der Datei ist nicht mehr offen.', 'Es wurde nichts gebucht. Prüfe die Rechnungen der Datei.');
-        await audit(tx, actor.organizationId, actor, { action: 'bank_transaction.collection_assigned', entityType: 'bank_transaction', entityId: t.id, diff: { file: [null, file.message_id], items: [null, ids.length] } });
+        const hit = await fileSettlement(tx, actor.organizationId, file.id, t.amount_cents);
+        if (!hit) throw new Problem(409, 'amount-mismatch', 'Der Betrag passt nicht zur Datei.', 'Die Gutschrift muss genau der Summe der ganzen Datei entsprechen, auch wenn Positionen schon zurückgegeben sind. Eine Gutschrift nur über die übrigen Positionen ordnet OpenVerein nicht zu, weil die Rücklastschrift sonst doppelt zählt.');
+        if (!(await settleItems(tx, t, hit.settle, actor, hit.returned))) throw new Problem(409, 'not-settleable', 'Mindestens eine Rechnung der Datei ist nicht mehr offen.', 'Es wurde nichts gebucht. Prüfe die Rechnungen der Datei.');
+        await audit(tx, actor.organizationId, actor, { action: 'bank_transaction.collection_assigned', entityType: 'bank_transaction', entityId: t.id, diff: { file: [null, file.message_id], items: [null, hit.settle.length] } });
       });
       return (await txDto(actor, [await loadTx(actor, req.params.id)]))[0]!;
     },

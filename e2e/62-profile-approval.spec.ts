@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mailedCode, signIn } from './helpers.ts';
+import { enableProfileMaintenance, mailedCode, signIn } from './helpers.ts';
 
 test('profiles: the board approves a profile and it appears in the public feed', async ({ page, browser }) => {
   await signIn(page);
@@ -10,6 +10,7 @@ test('profiles: the board approves a profile and it appears in the public feed',
   await page.getByLabel('Bezeichnung').last().pressSequentially('Trainer:in');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Gespeichert.')).toBeVisible();
+  await enableProfileMaintenance(page.request);
   const email = `freigabe-${Date.now()}@example.org`;
   const m = await (await page.request.post('/api/v1/members', { data: { firstName: 'Tara', lastName: 'Trainer', email, joinDate: '2020-01-01' } })).json();
 

@@ -12,7 +12,7 @@ export const organization = z.object({
   isDemo: z.boolean(),
   memberNumberPattern: z.string(),
   noticeWeeks: z.number(),
-  exitAt: z.enum(['any_day', 'month_end', 'quarter_end', 'half_year_end', 'year_end']),
+  exitAt: z.enum(['any_day', 'month_end', 'quarter_end', 'half_year_end', 'year_end', 'fiscal_year_end']),
   /** reasons offered in the termination sheet */
   exitReasons: z.array(z.string()),
   street: z.string().nullable(),
@@ -34,6 +34,7 @@ export const organization = z.object({
   portalMagicLink: z.boolean(),
   invoiceCoverTemplate: z.string().nullable(),
   invoiceClosingTemplate: z.string().nullable(),
+  hasProfileTypes: z.boolean(),
   portalFeatures: z.record(z.string(), z.boolean()),
   mailFromName: z.string().nullable(),
   mailFromAddress: z.string().nullable(),
@@ -77,29 +78,27 @@ export function contrast(a: string, b: string) {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
 }
-/** Muted rail text (--rail-ink-muted, the darkest text on the rail) and white on the action colour (--accent-ink) must stay readable. */
-export const BRAND_INK = { primary: '#a9bdd2', secondary: '#ffffff' } as const;
+/** Foreground with the greater WCAG contrast on an opaque sRGB background. */
+export function brandInk(background: string) {
+  return contrast(background, '#000000') > contrast(background, '#ffffff') ? '#000000' : '#ffffff';
+}
 /** A club colour for the dark design: lightened as far as white text on it stays readable, so buttons stand out from the dark floor. */
 export function brandOnDark(hex: string) {
   let out = hex;
   for (let mix = 0.02; mix < 1; mix += 0.02) {
     const next = `#${[1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16); return Math.round(c + (255 - c) * mix).toString(16).padStart(2, '0'); }).join('')}`;
-    if (contrast(next, BRAND_INK.secondary) < 4.6) break;
+    if (contrast(next, '#ffffff') < 4.6) break;
     out = next;
   }
   return out;
 }
-const brandColor =
-  // The club decides: a colour too light for the light text on it is only flagged in the settings (tooLight).
-  z.string().trim().toLowerCase().regex(/^#[0-9a-f]{6}$/, 'Format: #rrggbb.').nullable().optional();
-/** True when the light text OpenVerein puts on this colour falls below WCAG AA (4.5:1). */
-export const tooLight = (colour: string, ink: string) => contrast(colour, ink) < 4.5;
+const brandColor = z.string().trim().toLowerCase().regex(/^#[0-9a-f]{6}$/, 'Format: #rrggbb.').nullable().optional();
 
 export const organizationPatch = z.object({
   name: z.string().trim().min(2, 'Mindestens 2 Zeichen.').max(200).optional(),
   memberNumberPattern: numberPattern.optional(),
   noticeWeeks: z.number().int().min(0).max(104).optional(),
-  exitAt: z.enum(['any_day', 'month_end', 'quarter_end', 'half_year_end', 'year_end']).optional(),
+  exitAt: z.enum(['any_day', 'month_end', 'quarter_end', 'half_year_end', 'year_end', 'fiscal_year_end']).optional(),
   exitReasons: z.array(z.string().trim().min(1).max(200)).max(30).optional(),
   street: optText(200),
   postalCode: optText(20),
@@ -167,14 +166,21 @@ export const PORTAL_FEATURES = {
 } as const;
 export type PortalFeature = keyof typeof PORTAL_FEATURES;
 export const PORTAL_FEATURE_KEYS = Object.keys(PORTAL_FEATURES) as [PortalFeature, ...PortalFeature[]];
-/** The club setting when it has never been touched. On by default, except agent tokens (portal access for an AI agent) and the member directory (shows members to each other): both stay off until the club turns them on. */
-export const PORTAL_FEATURE_DEFAULTS: Record<PortalFeature, boolean> = { profile: true, profilePage: true, bank: true, invoices: true, mandate: true, documents: true, expenses: true, events: true, agents: false, resignation: true, contact: true, directory: false };
+/** Defaults for a new club. Profile maintenance, agent tokens and the directory require opt-in. */
+export const PORTAL_FEATURE_DEFAULTS: Record<PortalFeature, boolean> = { profile: true, profilePage: false, bank: true, invoices: true, mandate: true, documents: true, expenses: true, events: true, agents: false, resignation: true, contact: true, directory: false };
 export const portalFeatures = z.object(Object.fromEntries(PORTAL_FEATURE_KEYS.map((k) => [k, z.boolean()])) as Record<PortalFeature, z.ZodBoolean>);
 export const portalOverrides = z.partialRecord(z.enum(PORTAL_FEATURE_KEYS), z.enum(['allow', 'deny']));
 
-/** A member gets a function if one of their current groups allows it and none denies it; otherwise the club setting, and failing that the default. */
-export function resolvePortalFeatures(club: Partial<Record<string, boolean>>, groups: Partial<Record<string, string>>[]): Record<PortalFeature, boolean> {
-  // The profile page used to hang on `profile`: where `profilePage` was never stored, the old switch still decides.
-  const get = <T,>(o: Partial<Record<string, T>>, k: PortalFeature) => o[k] ?? (k === 'profilePage' ? o.profile : undefined);
-  return Object.fromEntries(PORTAL_FEATURE_KEYS.map((k) => [k, groups.some((g) => get(g, k) === 'deny') ? false : groups.some((g) => get(g, k) === 'allow') || (get(club, k) ?? PORTAL_FEATURE_DEFAULTS[k])])) as Record<PortalFeature, boolean>;
+/** A member gets a function if one of their current groups allows it and none denies it; otherwise the club setting, and failing that the default.
+ * Legacy callers without type information can only infer available types from an enabled club switch (DB constraint).
+ * Pass the actual type availability to evaluate group-only profile grants. */
+export function resolvePortalFeatures(club: Partial<Record<string, boolean>>, groups: Partial<Record<string, string>>[], hasProfileTypes = club.profilePage === true): Record<PortalFeature, boolean> {
+  const features = { ...PORTAL_FEATURE_DEFAULTS };
+  for (const key of PORTAL_FEATURE_KEYS) {
+    // Older group overrides governed both profile functions through the profile key.
+    const overrides = groups.map((group) => group[key] ?? (key === 'profilePage' ? group.profile : undefined));
+    features[key] = !overrides.includes('deny') && (overrides.includes('allow') || (club[key] ?? features[key]));
+  }
+  if (!hasProfileTypes) features.profilePage = false;
+  return features;
 }

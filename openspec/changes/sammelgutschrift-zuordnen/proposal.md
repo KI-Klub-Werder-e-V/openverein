@@ -9,7 +9,7 @@ Eine Sparkasse hat die Lastschrifteinzug-Datei als eigenen Sammelauftrag überno
 ## What Changes
 
 - Die automatische Zuordnung einer Sammelgutschrift prüft das **Zeitfenster** (Einzugsdatum bis zehn Tage danach) für Buchungsdatum **oder** Wertstellung.
-- Sie akzeptiert **Dateien mit zurückgegebenen Positionen**, wenn der Betrag genau stimmt: entweder die Summe aller Positionen (die Bank hat voll gutgeschrieben, die Rückgabe kommt einzeln) oder nur die der noch offenen (die Bank hat zurückgewiesene Positionen schon abgezogen). Beglichen werden die offenen Positionen; zurückgegebene Rechnungen bleiben offen.
+- Sie akzeptiert **Dateien mit zurückgegebenen Positionen**, wenn der Betrag genau die Summe aller Positionen ist (die Bank hat voll gutgeschrieben, die Rückgabe kommt einzeln). Eine Gutschrift nur über die übrigen Positionen wird nicht zugeordnet: Mit der eigenen Rücklastschrift hätte die Bank weniger bewegt, als beglichen würde. Beglichen werden die offenen Positionen; zurückgegebene Rechnungen bleiben offen. Die Zahlung der zurückgegebenen Position wird auf die Gutschrift gebucht und am Tag der Rücklastschrift zurückgebucht, damit jede Periode stimmt.
 - Neu: **Sammelgutschrift von Hand einer Einzugsdatei zuordnen.** `GET /bank-transactions/:id/collection-files` listet die Dateien des Kontos, die noch auf eine Gutschrift warten, mit Angabe, ob der Betrag passt. `POST /bank-transactions/:id/collection` ordnet zu. Es gelten dieselben Betragsregeln und Prüfungen wie in der automatischen Zuordnung, nur ohne Zeitfenster.
 - Die Abgleich-Ansicht bekommt bei Gutschriften den Eintrag „Einem Lastschrifteinzug zuordnen“.
 

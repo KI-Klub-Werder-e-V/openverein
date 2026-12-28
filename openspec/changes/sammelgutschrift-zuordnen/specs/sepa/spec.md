@@ -1,21 +1,25 @@
 ## ADDED Requirements
 
 ### Requirement: Sammelgutschrift einer Einzugsdatei
-Das System MUSS (SHALL) eine Gutschrift ohne Einzelreferenzen automatisch einer Lastschrift-Einzugsdatei zuordnen, wenn Buchungsdatum oder Wertstellung zwischen dem Einzugsdatum und zehn Tagen danach liegen und der Betrag genau der Summe aller Positionen oder der noch nicht zurückgegebenen Positionen entspricht. Es MUSS (SHALL) die offenen Positionen begleichen.
+Das System MUSS (SHALL) eine Gutschrift ohne Einzelreferenzen automatisch einer Lastschrift-Einzugsdatei zuordnen, wenn Buchungsdatum oder Wertstellung zwischen dem Einzugsdatum und zehn Tagen danach liegen und der Betrag genau der Summe aller Positionen der Datei entspricht, auch wenn Positionen schon zurückgegeben sind. Es MUSS (SHALL) die offenen Positionen begleichen.
 
 #### Scenario: Gutschrift mit Wertstellung am Einzugstag
 - **WHEN** eine Gutschrift in Höhe der Kontrollsumme vor dem Einzugsdatum gebucht ist und die Wertstellung auf dem Einzugsdatum liegt
 - **THEN** werden alle Positionen der Datei beglichen und ihre Rechnungen bezahlt
 
 #### Scenario: Rücklastschrift zuerst
-- **WHEN** eine Position der Datei zurückgegeben ist und danach eine Gutschrift in Höhe der Kontrollsumme oder der übrigen Positionen eingeht
+- **WHEN** eine Position der Datei zurückgegeben ist und danach eine Gutschrift in Höhe der Kontrollsumme eingeht
 - **THEN** werden die übrigen Positionen beglichen, und die Rechnung der zurückgegebenen Position bleibt offen
+
+#### Scenario: Zurückgegebene Position im Zeitraum
+- **WHEN** die Gutschrift vor dem Jahreswechsel gebucht ist und die Rücklastschrift danach
+- **THEN** steht die Zahlung der zurückgegebenen Position in der Periode der Gutschrift und ihre Rückbuchung am Tag der Rücklastschrift
 
 ### Requirement: Sammelgutschrift nur bei eindeutigem Treffer
 Das System DARF NICHT (SHALL NOT) eine Sammelgutschrift automatisch zuordnen, wenn mehr als eine Datei passt oder eine Position der Datei beglichen oder zurückgezogen ist. Zurückgegebene Positionen MÜSSEN (SHALL) unverändert bleiben.
 
 #### Scenario: Betrag passt nicht
-- **WHEN** der Betrag weder der Summe aller noch der der offenen Positionen entspricht
+- **WHEN** der Betrag nicht der Summe aller Positionen entspricht, auch nicht der der übrigen nach einer Rücklastschrift
 - **THEN** wird nichts zugeordnet, und die Gutschrift bleibt im Posteingang
 
 #### Scenario: Weder Buchungs- noch Wertstellungsdatum im Fenster

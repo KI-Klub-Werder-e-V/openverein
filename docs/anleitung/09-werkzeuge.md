@@ -1,6 +1,6 @@
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 406 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 407 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -284,7 +284,7 @@ Dieses Kapitel listet alle 406 Operationen, die ein KI-Assistent über den MCP-S
 | `postBankTransactionsIdUnmatch` | `POST /bank-transactions/{id}/unmatch` | Zuordnung aufheben: Zahlungen werden zurückgenommen, Einzugspositionen wieder offen | ja | `id`, `body` |
 | `postBankTransactionsIdReturn` | `POST /bank-transactions/{id}/return` | Rücklastschrift von Hand einer Einzugsposition zuordnen (wenn die Bank keine Referenz liefert) | ja | `id`, `body` |
 | `getBankTransactionsIdCollectionFiles` | `GET /bank-transactions/{id}/collection-files` | Einzugsdateien, zu denen eine Sammelgutschrift gehören kann (nicht abgerechnete Lastschriftdateien desselben Kontos), mit Angabe, ob der Betrag passt |  | `id` |
-| `postBankTransactionsIdCollection` | `POST /bank-transactions/{id}/collection` | Sammelgutschrift von Hand einer Einzugsdatei zuordnen: begleicht die noch offenen Positionen, wenn der Betrag zur Datei passt (ganze Datei oder nur die nicht zurückgegebenen Positionen) | ja | `id`, `body` |
+| `postBankTransactionsIdCollection` | `POST /bank-transactions/{id}/collection` | Sammelgutschrift von Hand einer Einzugsdatei zuordnen: begleicht die noch offenen Positionen, wenn der Betrag genau der Summe der ganzen Datei entspricht (zurückgegebene Positionen eingeschlossen) | ja | `id`, `body` |
 | `postBankTransactionsMatch` | `POST /bank-transactions/match` | Automatischen Abgleich für alle offenen Buchungen erneut laufen lassen | ja | `body` |
 | `getBankRules` | `GET /bank-rules` | Buchungsregeln für Kontobewegungen |  |  |
 | `postBankRules` | `POST /bank-rules` | Buchungsregel anlegen (Bedingungen → Konto, Sphäre, Kostenstelle oder zahlende Person) | ja | `body` |
@@ -370,6 +370,7 @@ Dieses Kapitel listet alle 406 Operationen, die ein KI-Assistent über den MCP-S
 | `getPortalExpenses` | `GET /portal/expenses` | Meine eingereichten Auslagen |  |  |
 | `getPortalDocuments` | `GET /portal/documents` | Dokumente, die der Verein mit Mitgliedern teilt |  |  |
 | `getPortalDocumentsId` | `GET /portal/documents/{id}` | Geteiltes Dokument herunterladen |  | `id` |
+| `putPortalDirectoryMemberIdVisibility` | `PUT /portal/directory/{memberId}/visibility` | Eigenen Eintrag im Mitgliederverzeichnis verbergen oder wieder zulassen | ja | `memberId`, `body` |
 | `getPortalDirectory` | `GET /portal/directory` | Mitgliederverzeichnis: aktuelle Mitglieder mit dem, was sie für Mitglieder freigeben |  |  |
 | `getPortalDonationReceipts` | `GET /portal/donation-receipts` | Meine Zuwendungsbestätigungen |  |  |
 | `getPortalDonationReceiptsIdPdf` | `GET /portal/donation-receipts/{id}/pdf` | Zuwendungsbestätigung als PDF |  | `id` |

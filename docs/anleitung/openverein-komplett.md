@@ -241,7 +241,7 @@ Auf derselben Seite siehst Du unter „Angemeldet“ alle Geräte, auf denen Du 
 **Abschnitt „Verein“**
 
 - „Name“: so steht der Verein überall.
-- „Vereinsfarben“: „Hauptfarbe“ (Navigationsleiste) und „Akzentfarbe“ (Buttons, Auswahl). Farbe wählen, dann „Übernehmen“. Bei sehr hellen Farben erscheint der Hinweis „Sehr hell: …“, weil die helle Schrift darauf schwer lesbar ist; übernehmen kannst Du sie trotzdem. Im dunklen Design hellt OpenVerein die Akzentfarbe bei Bedarf auf. Optional.
+- „Vereinsfarben“: „Hauptfarbe“ (Navigationsleiste) und „Akzentfarbe“ (Buttons, Auswahl). Farbe wählen, dann „Übernehmen“. Die Vorschau zeigt die passende Schriftfarbe. Ein Hinweis macht Dich auf schwachen Kontrast von Akzentschrift oder Markierungen aufmerksam. Optional.
 
 **Abschnitt „Briefkopf und Bankverbindung“** (Pflicht vor der ersten Rechnung)
 
@@ -265,7 +265,7 @@ Auf derselben Seite siehst Du unter „Angemeldet“ alle Geräte, auf denen Du 
 **Abschnitt „Mitgliedschaft“** (vor dem Import prüfen)
 
 - „Mitgliedsnummern“: Muster für neue Nummern, Vorgabe `{seq:4}` (also `0001`, `0002` …). Übernimmst Du Nummern aus dem alten Programm, stell das Muster **vor dem Import** auf deren Form ein. Beispiel: Die alten Nummern sind `1` bis `350`, dann nimm `{seq}`. Sonst bekommen neue Mitglieder Nummern in einer anderen Form.
-- „Kündigungsfrist“: Wochen und „zu jedem Tag“, „zum Monatsende“, „zum Quartalsende“, „zum Halbjahresende“ oder „zum Jahresende“, wie in Eurer Satzung.
+- „Kündigungsfrist“: Wochen und „zu jedem Tag“, „zum Monatsende“, „zum Quartalsende“, „zum Halbjahresende“, „zum Jahresende“ (31. Dezember) oder „zum Ende des Geschäftsjahres“, wie in Eurer Satzung. Das Geschäftsjahr stellst Du in der Buchhaltung unter „Wirtschaftsjahr“ ein. Beginnt es zum Beispiel im April, schlägt OpenVerein den 31. März vor.
 - „Glückwünsche“: Geburtstags- und Jubiläumsmails. Standard ist „keine Geburtstagsgrüße“.
 
 **Abschnitt „Mitgliederportal“**: Haken für das, was Mitglieder im Portal tun dürfen. Siehe [Kapitel 2](02-mitglieder-und-vereinsleben.md).
@@ -509,6 +509,7 @@ Ein **Zugang** ist eine Anmeldung für die Verwaltung. Eine Person, ein Zugang. 
 |---|---|---|---|---|
 | „Admin“ | alles | alles | keine | Pflicht |
 | „Kassenwart“ | Beiträge, Rechnungen, SEPA, Bank, Buchhaltung, Spenden, Kommunikation, Import und Export | Mitglieder, Gruppen, Dokumente, Termine, Einstellungen, Protokoll | keine | Pflicht |
+| „Vorstand“ | Mitglieder, Kommunikation, Dokumente, Termine | Gruppen, Beiträge, Rechnungen, Buchhaltung, Spenden | IBAN, Notizen | Pflicht |
 | „Abteilungsleitung“ | Mitglieder, Kommunikation, Termine | Gruppen, Beiträge, Rechnungen, Dokumente | IBAN | nein |
 | „Trainer:in“ | Kommunikation, Termine | Mitglieder, Gruppen, Dokumente | IBAN, Notizen | nein |
 | „Steuerberatung“ | nichts | Mitglieder, Beiträge, Rechnungen, SEPA, Bank, Buchhaltung, Spenden, Import und Export | IBAN, Notizen, Geburtsdatum, E-Mail, Telefon, Geschlecht | Pflicht |
@@ -516,7 +517,7 @@ Ein **Zugang** ist eine Anmeldung für die Verwaltung. Eine Person, ein Zugang. 
 
 Den genauen Stand siehst Du unter **Einstellungen → Rollen**. Klick auf eine Rolle, dann siehst Du jedes Modul mit „Kein Zugriff“, „Lesen“ oder „Schreiben“.
 
-Der zweite Faktor ist Pflicht für jede Rolle, die in Beiträge, Rechnungen, SEPA, Bank, Buchhaltung oder Spenden schreiben darf, und für „Steuerberatung“ und „Kassenprüfung“. Ohne ihn bleiben die Finanzbereiche für diese Person zu.
+Der zweite Faktor ist Pflicht für jede Rolle, die in Beiträge, Rechnungen, SEPA, Bank, Buchhaltung oder Spenden schreiben darf, und für „Vorstand“, „Steuerberatung“ und „Kassenprüfung“. Ohne ihn bleiben die Finanzbereiche für diese Person zu.
 
 ### 10.2 Zugang anlegen und einladen
 
@@ -922,20 +923,20 @@ Je Kalender:
 - **„ICS importieren“**: Termine aus einer Kalenderdatei übernehmen, z. B. den Hallenplan. Schon übernommene Termine werden übersprungen.
 - **„Öffentlich auf der Vereinswebsite zeigen (ohne Beschreibung und Teilnehmende)“** mit „Websites, die einbetten dürfen“. Geht nur bei Kalendern für alle.
 
-Persönliche Abo-Links je Mitglied kann OpenVerein noch nicht.
+Jedes Mitglied kann sich im Portal unter „Termine“ einen eigenen Abo-Link erzeugen (Abschnitt 8.2). Er zeigt die Termine, die für das Mitglied sichtbar sind, und gilt ohne Anmeldung weiter. Ein neuer Link, ein gesperrter Link oder eine geänderte E-Mail-Adresse macht den alten ungültig.
 
 ### 4.2 Termin anlegen
 
 1. **Termine → „Termin anlegen“**.
 2. „Titel“, „Kalender“, „Datum“, „Beginn“, „Ende“ oder „Ganztägig“, „Ort“.
 3. „Wiederholen“: „Nicht wiederholen“, „Jede Woche“, „Alle zwei Wochen“, „Jeden Monat am gleichen Tag“. Bei Wochen „An diesen Tagen“ wählen. „Bis (optional)“ leer lassen heißt: Die Serie läuft weiter.
-4. „Höchstens Teilnehmende“: leer heißt unbegrenzt. Weitere Zusagen kommen auf die Warteliste.
+4. „Rückmeldungen einsammeln (Zu-/Absagen)“ ist vorgewählt. Ohne Haken ist es ein fester Termin ohne Zu- und Absage und ohne Teilnehmerliste; die Felder darunter entfallen. Mit Haken: „Höchstens Teilnehmende“, leer heißt unbegrenzt. Weitere Zusagen kommen auf die Warteliste.
 5. „Teilnahmegebühr (optional)“, „Ermäßigt für Kinder (optional)“, „bis einschließlich Alter“. Mit Gebühr bekommt jede Zusage automatisch eine Rechnung ([Kapitel 3](03-beitraege-und-rechnungen.md)).
 6. „Beschreibung“ → „Anlegen“.
 
 Oben wechselst Du zwischen „Monat“ und „Liste“. „Geburtstage“ blendet Geburtstage ein.
 
-Einen Termin nachträglich ändern (Zeit, Ort, Titel) kann OpenVerein noch nicht. Sag ihn ab und leg ihn neu an.
+Einen Termin änderst Du nachträglich: Termin anklicken → „Bearbeiten …“. Bei einer Serie wählst Du „Nur diesen Termin“, „Diesen und alle folgenden“ oder „Die ganze Serie“. Das Datum ändert sich nur bei einem einzelnen Termin; eine Serie behält ihre Tage, solange Du die Wiederholung nicht änderst.
 
 ### 4.3 Zusagen, Warteliste, Anwesenheit
 
@@ -946,7 +947,7 @@ Termin anklicken. Vor dem Beginn heißt der Abschnitt „Rückmeldungen“, ab B
 - **Ab Beginn:** je Person „Anwesend“ oder „Nicht da“. Weitere Leute über „Anwesende hinzufügen“.
 - **Ohne Netz in der Halle:** Termin öffnen, solange Du noch Verbindung hast. Was Du danach einträgst, wartet auf dem Gerät („Eintrag wartet“) und wird gesendet, sobald wieder Netz da ist. Browser offen lassen.
 
-Rückmeldungen tragen Trainer:innen oder Vorstand ein. Mitglieder können im Portal nicht selbst zusagen. Das kann OpenVerein noch nicht.
+Rückmeldungen tragen Trainer:innen oder Vorstand ein. Mitglieder können im Portal unter „Termine“ auch selbst zu- oder absagen, mit Warteliste. Das gilt nur für kostenlose Termine mit Rückmeldung. Termine mit Teilnahmegebühr zeigt das Portal an, gebucht werden sie dort nicht (Abschnitt 8.2).
 
 ### 4.4 Absagen
 
@@ -975,6 +976,40 @@ Anhänge kann OpenVerein bei Rundmails noch nicht. Leg die Datei in einen freige
 
 - **Eigene Vorlage:** Text schreiben → „Als Vorlage speichern“ → Name → „Speichern“. Beim nächsten Mal „Vorlage“ → „Vorlage laden …“.
 - **Texte, die OpenVerein selbst verschickt** (Rechnungen, Mahnungen, Einladungen, Glückwünsche): **Einstellungen → „E-Mail“ → „Texte“ → „Bearbeiten“**. „Auf Standard zurücksetzen“ holt den Originaltext zurück.
+
+**Text nur für manche Personen (Bedingung):** Ein Textblock kann davon abhängen, was die Person im Mitgliederportal darf. Im Editor: „Bedingung einfügen …“ → die Funktion wählen, z. B. „Im Portal: Bankverbindung ändern“. Es erscheint ein Gerüst:
+
+```
+{{#wenn portal_bank}}
+Text, wenn es zutrifft.
+{{#sonst}}
+Text, wenn es nicht zutrifft.
+{{/wenn}}
+```
+
+- Der Text vor `{{#sonst}}` geht nur an Personen, auf die es zutrifft, der Text danach an alle anderen. `{{#sonst}}` ist freiwillig. Lass den Teil leer oder lösch ihn, wenn sonst nichts erscheinen soll.
+- In beiden Teilen kannst Du Platzhalter nutzen, z. B. `{{portal}}` für den Anmeldelink.
+- Setz die drei Marken jeweils in eine eigene Zeile oder einen eigenen Absatz. Dann bleibt keine Leerzeile zurück.
+- Bedingungen lassen sich nicht verschachteln. Im Betreff gehen sie nicht. Fehler lehnt „Speichern“ mit einer Meldung ab.
+- Geprüft wird nur die Person, die die Mail bekommt, nach ihrer E-Mail-Adresse. Es zählen die Schalter unter „Portal“ und die Regeln ihrer Gruppen. Gehört die Adresse keinem Mitglied (z. B. bei einer Einladung), gilt der Sonst-Teil. Die „Vorschau“ zeigt, was die gewählte Person bekäme.
+
+| Bedingung | trifft zu, wenn die Person … |
+|---|---|
+| `portal` | sich im Portal anmelden kann |
+| `portal_daten` | dort „Eigene Daten ändern“ darf |
+| `portal_profil` | „Profil pflegen“ darf |
+| `portal_bank` | „Bankverbindung ändern“ darf |
+| `portal_rechnungen` | „Rechnungen ansehen“ darf |
+| `portal_mandat` | „Lastschriftmandat anzeigen“ darf |
+| `portal_dokumente` | „Dokumente ansehen“ darf |
+| `portal_auslagen` | „Auslagen einreichen“ darf |
+| `portal_termine` | „Termine ansehen“ darf |
+| `portal_agenten` | „Agenten-Tokens“ nutzen darf |
+| `portal_kuendigen` | „Kündigen“ darf |
+| `portal_kontakt` | „Kontakt zum Verein anzeigen“ darf |
+| `portal_verzeichnis` | das „Mitgliederverzeichnis“ sehen darf |
+
+Die mitgelieferten Texte „SEPA-Mandat mitteilen“ und „Vorabankündigung“ weisen so auf die Änderung im Portal hin. Hast Du den Text schon geändert, bleibt er, wie er ist. Mit „Auf Standard zurücksetzen“ holst Du die neue Fassung.
 
 Glückwünsche schaltest Du unter **Einstellungen → „Verein“ → „Mitgliedschaft“ → „Glückwünsche“** ein: Geburtstag („zu runden Geburtstagen“ oder „zu jedem Geburtstag“) und „zu Vereinsjubiläen“.
 
@@ -1122,11 +1157,12 @@ Verschicke den Link selbst, z. B. per Rundmail (Abschnitt 5). Eine automatische 
 | „Mitgliedsbescheinigung“ | PDF |
 | „Kündigen …“ | Kündigung zum frühesten Termin laut Satzung |
 | „Rechnungen“ | PDF und GiroCode zum Bezahlen ([Kapitel 3](03-beitraege-und-rechnungen.md)) |
+| „Termine“ | Die Termine der Kalender, die für das Mitglied sichtbar sind (nach Gruppen). Zu- oder Absage bei kostenlosen Terminen mit Rückmeldung (Abschnitt 4.3), eigener Kalender-Abo-Link (Abschnitt 4.1) |
 | „Dokumente“ | Freigegebene Ordner und eigene Zuwendungsbestätigungen |
 | „Auslagen“ | Beleg einreichen zur Erstattung ([Kapitel 3](03-beitraege-und-rechnungen.md)) |
 | „Agenten“ | Zugang für KI-Assistenten, die für das Mitglied nachsehen |
 
-Termine, Zusagen und Gruppenlisten gibt es im Portal noch nicht.
+Gruppenlisten gibt es im Portal noch nicht.
 
 ### 8.3 Änderungen aus dem Portal prüfen
 
@@ -1146,6 +1182,7 @@ Eine neue IBAN führt zu einer Mandatsänderung ([Kapitel 4](04-bank-und-sepa.md
 - „Eigene Daten ändern“
 - „Bankverbindung ändern“
 - „Rechnungen ansehen“
+- „Termine ansehen“ (vorgewählt; ohne Haken fehlen im Portal der Reiter „Termine“ und die Zu- und Absage)
 - „Lastschriftmandat anzeigen“
 - „Kündigen“
 - „Kontakt zum Verein anzeigen“
@@ -2154,7 +2191,7 @@ OpenVerein ordnet **ohne Rückfrage** nur in diesen Fällen zu, in dieser Reihen
 
 1. **Gutschrift einer Lastschrift:** Die Bewegung trägt die End-to-End-Referenz (beginnt mit `OV`) einer Lastschrift aus OpenVerein, und der Betrag stimmt.
 2. **Rücklastschrift:** Eine Abbuchung trägt die End-to-End-Referenz einer eingezogenen Lastschrift (siehe 4.7, Schritt 8).
-3. **Sammelgutschrift:** Ein Eingang entspricht genau der Summe einer Lastschriftdatei mit mehreren Posten, auf demselben Konto. Buchungsdatum **oder** Wertstellung liegen am Einzugsdatum oder höchstens 10 Tage danach. Ist eine Position schon zurückgegeben, passt der Eingang auch, wenn er genau die Summe der übrigen Posten ist: Die offenen Posten werden beglichen, die zurückgegebene Rechnung bleibt offen.
+3. **Sammelgutschrift:** Ein Eingang entspricht genau der Summe einer Lastschriftdatei mit mehreren Posten, auf demselben Konto. Buchungsdatum **oder** Wertstellung liegen am Einzugsdatum oder höchstens 10 Tage danach. Ist eine Position schon zurückgegeben, passt der Eingang auch, wenn er trotzdem die Summe der ganzen Datei ist: Die offenen Posten werden beglichen, die zurückgegebene Rechnung bleibt offen. Die Zahlung der zurückgegebenen Position steht dann auf der Gutschrift und wird am Tag der Rücklastschrift zurückgebucht.
 4. **Rechnungsnummer und Betrag:** Im Verwendungszweck steht genau **eine** Rechnungsnummer, und der Betrag ist genau der offene Betrag dieser Rechnung. Auch Rechnungsnummern, die die Bank mit einem Zeilenumbruch zerreißt, werden gefunden.
 
 Alles andere ordnet OpenVerein nie selbst zu. Es macht nur Vorschläge.
@@ -2220,7 +2257,7 @@ Die Rechnung gilt nach dem Zuordnen als bezahlt bzw. teilweise bezahlt. Die Zahl
 | **Zahlung von Dritten** (z. B. Eltern zahlen für ihr Kind) | Wer zahlt, spielt keine Rolle. Steht die Rechnungsnummer im Verwendungszweck, kommt der Vorschlag trotzdem. Fehlt sie und gibt es keinen Vorschlag: Weg wie in der nächsten Zeile. |
 | **Rechnung steht nicht im Vorschlag** | „Zuordnen …“ → „Andere Rechnung suchen“ und nach Name, Nummer oder Betrag suchen. Deckt die gefundene Rechnung den Betrag nicht, führt die Auswahl in den Aufteilen-Dialog. |
 | **Rechnung steckt in einem laufenden Lastschrifteinzug** | Zuordnen wird abgelehnt: „Die Rechnung steckt in einem laufenden Lastschrifteinzug.“ Die Bank zieht sie ja ein. Warte die Gutschrift oder Rücklastschrift ab oder ziehe den Einzug zurück (4.7, Schritt 9). |
-| **Sammelgutschrift der Bank wird nicht zugeordnet** (die Bank schickt nur ihre eigene Sammlerreferenz, oder bucht vor dem Einzugstag) | „Zuordnen …“ → „Einem Lastschrifteinzug zuordnen“ und die Datei wählen. Das geht nur, wenn der Betrag genau zur Datei passt: Summe aller Posten oder Summe der noch nicht zurückgegebenen. Sonst zuerst die Abweichung klären, z. B. eine Bankgebühr oder eine fehlende Rücklastschrift. |
+| **Sammelgutschrift der Bank wird nicht zugeordnet** (die Bank schickt nur ihre eigene Sammlerreferenz, oder bucht vor dem Einzugstag) | „Zuordnen …“ → „Einem Lastschrifteinzug zuordnen“ und die Datei wählen. Das geht nur, wenn der Betrag genau zur Datei passt: Summe aller Posten der Datei, auch wenn einzelne schon zurückgegeben sind. Eine Gutschrift nur über die übrigen Posten ordnet OpenVerein nicht zu. Sonst zuerst die Abweichung klären, z. B. eine Bankgebühr oder eine fehlende Rücklastschrift. |
 | **Bewegung liegt im gesperrten Zeitraum** | Zahlungen lassen sich dort nicht buchen. Sperrdatum unter Buchhaltung → „Einstellungen“ prüfen. |
 
 Hinweis zu „Zahlung erfassen“: Eine dort erfasste Überweisung bucht OpenVerein auf das Konto „Bank (Standard)“ aus Buchhaltung → „Einstellungen“, nicht auf das Buchungskonto eines bestimmten Bankkontos. Bei mehreren Bankkonten prüfe das im Journal.
@@ -2766,7 +2803,7 @@ Ein Beleg ist eine Rechnung oder Quittung eines Lieferanten. Er durchläuft dies
 | „bezahlt“ | bezahlt und gebucht, Datum und Buchungsnummer stehen dabei | ja, am Zahltag |
 | „ungültig“ | zurückgezogen, bleibt gespeichert | eine Zahlung dazu ist storniert |
 
-Oben filterst Du nach „offen“, „bezahlt“, „ungültig“ oder „alle“. Das Symbol neben dem Lieferanten öffnet die Datei.
+Oben filterst Du nach „offen“, „bezahlt“, „ungültig“ oder „alle“. In der Spalte „Beleg“ öffnest Du die Datei mit „Beleg ansehen“ in einem neuen Tab. Dieselbe Spalte findest Du im Kassenbuch.
 
 ### Beleg erfassen
 
@@ -2857,7 +2894,7 @@ Mitglieder reichen Auslagen selbst im Mitgliederportal ein.
 
 **In der Verwaltung (Kasse):**
 
-1. Buchhaltung → „Belege“. Gibt es neue Auslagen, steht oben der Kasten „Eingereichte Auslagen“ mit Name, Zweck, Datum, Betrag und IBAN. Das Symbol öffnet den Beleg.
+1. Buchhaltung → „Belege“. Gibt es neue Auslagen, steht oben der Kasten „Eingereichte Auslagen“ mit Name, Zweck, Datum, Betrag und IBAN. Mit „Beleg ansehen“ öffnest Du den eingereichten Beleg.
 2. **Annehmen:** „Annehmen …“ → „Ausgabenkonto“ wählen → „Annehmen“. Daraus wird ein offener Beleg mit der Datei des Mitglieds.
 3. Überweise den Betrag im Online-Banking. Eine Überweisungsdatei für Auslagen erzeugt OpenVerein nicht. Das kann OpenVerein noch nicht.
 4. Den neuen Beleg mit „Bezahlt …“ von der Bank buchen (5.7) und die Abbuchung später im Abgleich abhaken.
@@ -3078,7 +3115,7 @@ Das ist zurzeit der einzige Weg, alle Belegdateien auf einmal herauszuholen.
 ### Was Du der Steuerberatung gibst
 
 - DATEV-Buchungsstapel des Jahres (ZIP aus „Export“).
-- Die Belege. Entweder einzeln aus „Belege“ (Symbol neben dem Lieferanten) oder aus dem Gesamtexport.
+- Die Belege. Entweder einzeln aus „Belege“ (Spalte „Beleg“) oder aus dem Gesamtexport.
 - Kassenbuch als PDF.
 - EÜR als CSV und den Kassenbericht als PDF.
 - Bei Bedarf das Z3-Paket.
@@ -3605,7 +3642,7 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 406 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 407 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -3889,7 +3926,7 @@ Dieses Kapitel listet alle 406 Operationen, die ein KI-Assistent über den MCP-S
 | `postBankTransactionsIdUnmatch` | `POST /bank-transactions/{id}/unmatch` | Zuordnung aufheben: Zahlungen werden zurückgenommen, Einzugspositionen wieder offen | ja | `id`, `body` |
 | `postBankTransactionsIdReturn` | `POST /bank-transactions/{id}/return` | Rücklastschrift von Hand einer Einzugsposition zuordnen (wenn die Bank keine Referenz liefert) | ja | `id`, `body` |
 | `getBankTransactionsIdCollectionFiles` | `GET /bank-transactions/{id}/collection-files` | Einzugsdateien, zu denen eine Sammelgutschrift gehören kann (nicht abgerechnete Lastschriftdateien desselben Kontos), mit Angabe, ob der Betrag passt |  | `id` |
-| `postBankTransactionsIdCollection` | `POST /bank-transactions/{id}/collection` | Sammelgutschrift von Hand einer Einzugsdatei zuordnen: begleicht die noch offenen Positionen, wenn der Betrag zur Datei passt (ganze Datei oder nur die nicht zurückgegebenen Positionen) | ja | `id`, `body` |
+| `postBankTransactionsIdCollection` | `POST /bank-transactions/{id}/collection` | Sammelgutschrift von Hand einer Einzugsdatei zuordnen: begleicht die noch offenen Positionen, wenn der Betrag genau der Summe der ganzen Datei entspricht (zurückgegebene Positionen eingeschlossen) | ja | `id`, `body` |
 | `postBankTransactionsMatch` | `POST /bank-transactions/match` | Automatischen Abgleich für alle offenen Buchungen erneut laufen lassen | ja | `body` |
 | `getBankRules` | `GET /bank-rules` | Buchungsregeln für Kontobewegungen |  |  |
 | `postBankRules` | `POST /bank-rules` | Buchungsregel anlegen (Bedingungen → Konto, Sphäre, Kostenstelle oder zahlende Person) | ja | `body` |
@@ -3975,6 +4012,7 @@ Dieses Kapitel listet alle 406 Operationen, die ein KI-Assistent über den MCP-S
 | `getPortalExpenses` | `GET /portal/expenses` | Meine eingereichten Auslagen |  |  |
 | `getPortalDocuments` | `GET /portal/documents` | Dokumente, die der Verein mit Mitgliedern teilt |  |  |
 | `getPortalDocumentsId` | `GET /portal/documents/{id}` | Geteiltes Dokument herunterladen |  | `id` |
+| `putPortalDirectoryMemberIdVisibility` | `PUT /portal/directory/{memberId}/visibility` | Eigenen Eintrag im Mitgliederverzeichnis verbergen oder wieder zulassen | ja | `memberId`, `body` |
 | `getPortalDirectory` | `GET /portal/directory` | Mitgliederverzeichnis: aktuelle Mitglieder mit dem, was sie für Mitglieder freigeben |  |  |
 | `getPortalDonationReceipts` | `GET /portal/donation-receipts` | Meine Zuwendungsbestätigungen |  |  |
 | `getPortalDonationReceiptsIdPdf` | `GET /portal/donation-receipts/{id}/pdf` | Zuwendungsbestätigung als PDF |  | `id` |

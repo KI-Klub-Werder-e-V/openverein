@@ -31,6 +31,7 @@ import { epcPayload, FONT, FONT_BOLD } from '../invoices/pdf.ts';
 import { RECEIVABLE_KINDS, storedPdf, type IssueSnapshot } from '../invoices/service.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { orgToday } from '../members/query.ts';
+import { fiscalStartMonth } from '../members/termination.ts';
 import { resolvePortalFeatures, type PortalFeature } from '../../shared/organization.ts';
 import { membershipCertificate } from '../members/certificate.ts';
 import { eligibleMembers, pollResults } from './polls.ts';
@@ -119,6 +120,14 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return s && { ...s, viaToken: false as const };
   }
 
+  // The directory opt-out itself must never prevent a member from opting back in.
+  function eligibleForDirectory(person: { kind: string; birth_date: string | null; anonymised_at: Date | null }, groups: Record<string, string>[], today: string) {
+    if (person.anonymised_at) return false;
+    if (person.kind === 'natural' && (!person.birth_date || ageOn(person.birth_date, today) < 18)) return false;
+    // Keep group exclusions from the legacy combined profile switch.
+    return !groups.some((g) => (g.profilePage ?? g.profile) === 'deny');
+  }
+
   async function portalUser(req: FastifyRequest, reply: FastifyReply) {
     const token = req.cookies[PORTAL_COOKIE];
     const s = await portalSession(req);
@@ -130,7 +139,9 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const members = await db
       .selectFrom('member')
       .innerJoin('person', 'person.id', 'member.person_id')
-      .select(['member.id as memberId', 'member.person_id as personId', 'member.status', 'member.membership_number', 'member.join_date', 'member.exit_date', 'member.notice_date', 'person.first_name', 'person.last_name', 'person.company_name', 'person.kind', 'person.email', 'person.phone', 'person.street', 'person.postal_code', 'person.city', 'person.country', 'person.custom'])
+      .leftJoin('member_profile', 'member_profile.member_id', 'member.id')
+      .select(['person.birth_date', 'person.anonymised_at', 'member_profile.hidden as profileHidden'])
+      .select(['member.id as memberId', 'member.directory_hidden', 'member.person_id as personId', 'member.status', 'member.membership_number', 'member.join_date', 'member.exit_date', 'member.notice_date', 'person.first_name', 'person.last_name', 'person.company_name', 'person.kind', 'person.email', 'person.phone', 'person.street', 'person.postal_code', 'person.city', 'person.country', 'person.custom'])
       .select(sql<boolean>`lower(coalesce(person.email, '')) <> lower(${s.email})`.as('viaHousehold'))
       .where('member.organization_id', '=', s.organization_id)
       .where((eb) => eb.or([
@@ -150,13 +161,21 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       throw new Problem(401, 'unauthenticated', 'Unter dieser Adresse gibt es keine aktuelle Mitgliedschaft mehr.');
     }
     // What each membership may do here: the club's switches, overridden by the member's current groups.
-    const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', s.organization_id).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
+    const org = await db.selectFrom('organization').select(['portal_features', 'profile_types']).where('id', '=', s.organization_id).executeTakeFirstOrThrow();
+    const club = org.portal_features as Record<string, boolean>;
     const today = await orgToday(db, s.organization_id);
     const overrides = members.length
       ? await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.portal_overrides'])
         .where('group_membership.member_id', 'in', members.map((m) => m.memberId)).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute()
       : [];
-    const withFeatures = members.map((m) => ({ ...m, features: resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>)) }));
+    const withFeatures = members.map((m) => {
+      const groups = overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>);
+      return {
+        ...m,
+        features: resolvePortalFeatures(club, groups, org.profile_types.length > 0),
+        directoryEligible: eligibleForDirectory(m, groups, today),
+      };
+    });
     return { session: s, organizationId: s.organization_id, email: s.email, members: withFeatures };
   }
   type PortalUser = Awaited<ReturnType<typeof portalUser>>;
@@ -310,6 +329,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const u = await portalUser(req, reply);
     const org = await db.selectFrom('organization').select(['name', 'email', 'notice_weeks', 'exit_at', 'is_demo']).where('id', '=', u.organizationId).executeTakeFirstOrThrow();
     const today = await orgToday(db, u.organizationId);
+    const fiscalMonth = await fiscalStartMonth(db, u.organizationId);
     const ids = u.members.map((m) => m.memberId);
     const groups = ids.length
       ? await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.name', 'club_group.color']).where('group_membership.member_id', 'in', ids).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute()
@@ -336,6 +356,8 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
         memberId: m.memberId,
         /** managed as the household's payer, not the member's own address */
         managed: m.viaHousehold,
+        directoryHidden: canManageDirectoryEntry(u, m, today) ? m.directory_hidden : null,
+        directoryHiddenByProfile: canViewDirectory(u, m, today) && m.directoryEligible && !!m.profileHidden,
         name: m.kind === 'organisation' ? m.company_name : [m.first_name, m.last_name].filter(Boolean).join(' '),
         firstName: m.first_name,
         lastName: m.last_name,
@@ -353,7 +375,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
         features: m.features,
         mandate: !m.features.mandate ? null : mandates.filter((x) => x.person_id === m.personId).map((x) => ({ reference: x.reference, ibanLast4: x.iban_last4, signedOn: x.signed_on, status: x.status, accountHolder: x.account_holder }))[0] ?? null,
         pending: pending.filter((p) => p.member_id === m.memberId).map((p) => ({ field: p.field, value: pendingText(p.field, p.new_value), requestedAt: p.requested_at.toISOString() })),
-        resignationProposal: m.status === 'resigned' ? null : proposeExitDate(today, org.notice_weeks, org.exit_at),
+        resignationProposal: m.status === 'resigned' ? null : proposeExitDate(today, org.notice_weeks, org.exit_at, fiscalMonth),
       })),
     };
   });
@@ -675,7 +697,30 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
   const inDirectory = (m: { status: string; exit_date: string | null }, today: string) => (m.status === 'active' || m.status === 'resigned') && (!m.exit_date || m.exit_date >= today);
   /** Only an own membership opens the directory: a household payer without one of their own does not see the club's members.
    *  Never through an agent token: other members' data must not go to an outside AI. */
-  const directoryViewer = (u: PortalUser, today: string) => !u.session.viaToken && u.members.some((m) => !m.viaHousehold && inDirectory(m, today) && m.features.directory);
+  const canViewDirectory = (u: PortalUser, m: PortalUser['members'][number], today: string) =>
+    !u.session.viaToken && !m.viaHousehold && inDirectory(m, today) && m.features.directory;
+  const directoryViewer = (u: PortalUser, today: string) => u.members.some((m) => canViewDirectory(u, m, today));
+  const canManageDirectoryEntry = (u: PortalUser, m: PortalUser['members'][number], today: string) =>
+    canViewDirectory(u, m, today) && m.directoryEligible && !m.profileHidden;
+
+  const directoryVisibility = z.object({ hidden: z.boolean() });
+  app.put('/portal/directory/:memberId/visibility', {
+    schema: { tags, summary: 'Eigenen Eintrag im Mitgliederverzeichnis verbergen oder wieder zulassen', security: [], params: memberParam, body: directoryVisibility, response: { 200: directoryVisibility } },
+  }, async (req, reply) => {
+    const u = await portalUser(req, reply);
+    const m = ownMember(u, req.params.memberId);
+    if (!canManageDirectoryEntry(u, m, await orgToday(db, u.organizationId))) {
+      throw new Problem(403, 'own-access', 'Du kannst die Sichtbarkeit dieses Eintrags nicht ändern.');
+    }
+    const { hidden } = req.body;
+    await db.transaction().execute(async (tx) => {
+      const changed = await tx.updateTable('member').set({ directory_hidden: hidden })
+        .where('organization_id', '=', u.organizationId).where('id', '=', m.memberId)
+        .where('directory_hidden', '!=', hidden).returning('id').executeTakeFirst();
+      if (changed) await audit(tx, u.organizationId, null, { action: 'portal.directory_visibility', entityType: 'member', entityId: m.memberId, diff: { directory_hidden: [!hidden, hidden] } });
+    });
+    return { hidden };
+  });
 
   app.get('/portal/directory', { schema: { tags, summary: 'Mitgliederverzeichnis: aktuelle Mitglieder mit dem, was sie für Mitglieder freigeben', security: [], response: { 200: z.array(directoryEntry) } } }, async (req, reply) => {
     const u = await portalUser(req, reply);
@@ -687,14 +732,16 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       .selectFrom('member')
       .innerJoin('person', 'person.id', 'member.person_id')
       .leftJoin('member_profile', 'member_profile.member_id', 'member.id')
-      .select(['member.id', 'member.status', 'member.exit_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.email', 'person.birth_date', 'member_profile.display_name', 'member_profile.bio', 'member_profile.place', 'member_profile.organisation', 'member_profile.contact_visibility', 'member_profile.approved_at'])
+      .select(['member.id', 'member.status', 'member.exit_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.email', 'person.birth_date', 'person.anonymised_at', 'member_profile.display_name', 'member_profile.bio', 'member_profile.place', 'member_profile.organisation', 'member_profile.contact_visibility', 'member_profile.approved_at'])
       .select(sql<{ label: string; url: string }[]>`coalesce((select jsonb_agg(jsonb_build_object('label', l.label, 'url', l.url) order by l.position) from member_profile_link l where l.profile_id = member_profile.id), '[]'::jsonb)`.as('links'))
       .where('member.organization_id', '=', u.organizationId)
       .where('member.status', 'in', ['active', 'resigned'])
+      .where('member.directory_hidden', '=', false)
       .where('person.anonymised_at', 'is', null)
       .where((eb) => eb.or([eb('member_profile.hidden', 'is', null), eb('member_profile.hidden', '=', false)]))
       .execute();
-    const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', u.organizationId).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
+    const org = await db.selectFrom('organization').select(['portal_features', 'profile_types']).where('id', '=', u.organizationId).executeTakeFirstOrThrow();
+    const club = org.portal_features as Record<string, boolean>;
     const memberships = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id')
       .select(['group_membership.member_id', 'club_group.name', 'club_group.color', 'club_group.visible_to_members', 'club_group.portal_overrides'])
       .where('group_membership.organization_id', '=', u.organizationId).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null)
@@ -703,12 +750,9 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return rows
       .filter((r) => {
         if (!inDirectory(r, today)) return false;
-        // Children stay out, whatever the groups say: their names are not for every adult member. A person without a
-        // birth date may be a child, so stays out too.
-        if (r.kind === 'natural' && (!r.birth_date || ageOn(r.birth_date, today) < 18)) return false;
-        const f = resolvePortalFeatures(club, (groupsOf.get(r.id) ?? []).map((g) => g.portal_overrides as Record<string, string>));
-        // Listed is who could open the directory, and who can hide themselves on the profile page.
-        return f.directory && f.profilePage;
+        const overrides = (groupsOf.get(r.id) ?? []).map((g) => g.portal_overrides as Record<string, string>);
+        if (!eligibleForDirectory(r, overrides, today)) return false;
+        return resolvePortalFeatures(club, overrides, org.profile_types.length > 0).directory;
       })
       .map((r) => {
         // Profile text only in the version the board approved; the contact address only where the member shares it with members.
@@ -808,7 +852,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       if (m.viaHousehold && m.email) throw new Problem(403, 'own-access', 'Kündigen kann nur das Mitglied selbst.', `${m.first_name ?? 'Das Mitglied'} hat eine eigene E-Mail-Adresse und kann sich selbst im Portal anmelden.`);
       const org = await db.selectFrom('organization').select(['notice_weeks', 'exit_at']).where('id', '=', u.organizationId).executeTakeFirstOrThrow();
       const today = await orgToday(db, u.organizationId);
-      const proposal = proposeExitDate(today, org.notice_weeks, org.exit_at);
+      const proposal = proposeExitDate(today, org.notice_weeks, org.exit_at, await fiscalStartMonth(db, u.organizationId));
       // A future member cannot leave before joining.
       const exit = m.join_date && m.join_date > proposal ? m.join_date : proposal;
       await db.transaction().execute(async (tx) => {
@@ -849,12 +893,13 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       ]))
       .where('member.status', 'in', [...CURRENT]).execute();
     if (!members.length) return { current: false, memberIds: [] as string[] };
-    const club = (await db.selectFrom('organization').select('portal_features').where('id', '=', orgId).executeTakeFirstOrThrow()).portal_features as Record<string, boolean>;
+    const org = await db.selectFrom('organization').select(['portal_features', 'profile_types']).where('id', '=', orgId).executeTakeFirstOrThrow();
+    const club = org.portal_features as Record<string, boolean>;
     const today = await orgToday(db, orgId);
     const overrides = await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.portal_overrides'])
       .where('group_membership.member_id', 'in', members.map((m) => m.memberId)).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute();
     // Only memberships with Termine switched on count: another household member's groups must not open calendars.
-    const on = members.filter((m) => resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>)).events);
+    const on = members.filter((m) => resolvePortalFeatures(club, overrides.filter((o) => o.member_id === m.memberId).map((o) => o.portal_overrides as Record<string, string>), org.profile_types.length > 0).events);
     return { current: true, memberIds: on.map((m) => m.memberId) };
   }
 

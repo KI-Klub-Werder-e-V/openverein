@@ -19,6 +19,15 @@ import { AccountSelect, LedgerLayout, RangePicker, useAccounts, useLedgerRange, 
 const problemText = (e: unknown) => (e instanceof ApiError ? (e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
 const useSettings = () => useQuery({ queryKey: ['ledger-settings'], queryFn: () => api<Settings>('/ledger/settings') });
 
+function ReceiptFileLink({ href, context }: { href: string; context: string }) {
+  return (
+    <a className="btn" href={href} target="_blank" rel="noreferrer">
+      <FileText size={16} aria-hidden /> Beleg ansehen
+      <span className="sr-only"> ({context}, öffnet in einem neuen Tab)</span>
+    </a>
+  );
+}
+
 export function Receipts({ me }: { me: Me }) {
   useTitle('Belege');
   const [params, setParams] = useSearchParams();
@@ -43,7 +52,7 @@ export function Receipts({ me }: { me: Me }) {
           <p className="empty">{status === 'open' ? 'Keine offenen Belege. Erfasse Rechnungen von Lieferanten hier; gebucht wird, wenn Du bezahlst.' : 'Keine Belege.'}</p>
         ) : (
           <SortTable className="table" aria-label="Belege">
-            <thead><tr><SortHead column="receiptDate" className="num">Datum</SortHead><SortHead column="supplier">Von</SortHead><SortHead column="account" className="hide-sm">Konto</SortHead><SortHead column="totalCents" className="num">Betrag</SortHead><SortHead column="status">Stand</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+            <thead><tr><SortHead column="receiptDate" className="num">Datum</SortHead><SortHead column="supplier">Von</SortHead><th scope="col">Beleg</th><SortHead column="account" className="hide-sm">Konto</SortHead><SortHead column="totalCents" className="num">Betrag</SortHead><SortHead column="status">Stand</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
               <SortedRows rows={list.data} by={{
                 receiptDate: r => r.receiptDate,
@@ -54,7 +63,8 @@ export function Receipts({ me }: { me: Me }) {
               }}>{(r) => (
                 <tr key={r.id}>
                   <td className="num">{formatDate(r.receiptDate)}</td>
-                  <td><span className="name">{r.supplier}</span>{r.number && <span className="meta"> · {r.number}</span>}{r.hasFile && <a href={`/api/v1/receipts/${r.id}/file`} target="_blank" rel="noreferrer" aria-label={`Beleg von ${r.supplier} öffnen`} style={{ marginLeft: 6 }}><FileText size={14} aria-hidden style={{ verticalAlign: '-2px' }} /></a>}</td>
+                  <td><span className="name">{r.supplier}</span>{r.number && <span className="meta"> · {r.number}</span>}</td>
+                  <td>{r.hasFile && <ReceiptFileLink href={`/api/v1/receipts/${r.id}/file`} context={r.supplier} />}</td>
                   <td className="hide-sm">{[...new Set(r.lines.map((l) => `${l.accountNumber} ${l.accountName}`))].join(', ')}</td>
                   <td className="num">{euro(r.totalCents)}</td>
                   <td>{r.status === 'paid' ? <span className="meta">bezahlt {formatDate(r.paidOn!)} · Nr. {r.journalNumber}</span> : r.status === 'void' ? <span className="meta">ungültig</span> : r.dueDate ? <span className="meta">fällig {formatDate(r.dueDate)}</span> : <span className="meta">offen</span>}</td>
@@ -338,21 +348,22 @@ export function CashBookPage({ me }: { me: Me }) {
       {book.data && (
         <div className="table-wrap">
           <table className="table" aria-label="Kassenbuch">
-            <thead><tr><th scope="col" className="num hide-sm">Nr.</th><th scope="col" className="num">Datum</th><th scope="col">Text</th><th scope="col" className="num hide-sm">Einnahme</th><th scope="col" className="num hide-sm">Ausgabe</th><th scope="col" className="num show-sm">Betrag</th><th scope="col" className="num">Bestand</th></tr></thead>
+            <thead><tr><th scope="col" className="num hide-sm">Nr.</th><th scope="col" className="num">Datum</th><th scope="col">Text</th><th scope="col">Beleg</th><th scope="col" className="num hide-sm">Einnahme</th><th scope="col" className="num hide-sm">Ausgabe</th><th scope="col" className="num show-sm">Betrag</th><th scope="col" className="num">Bestand</th></tr></thead>
             <tbody>
-              <tr><td className="hide-sm" /><td className="num">{formatDate(book.data.from)}</td><td className="muted">Anfangsbestand</td><td className="hide-sm" /><td className="hide-sm" /><td className="show-sm" /><td className="num">{euro(book.data.openingCents)}</td></tr>
+              <tr><td className="hide-sm" /><td className="num">{formatDate(book.data.from)}</td><td className="muted">Anfangsbestand</td><td /><td className="hide-sm" /><td className="hide-sm" /><td className="show-sm" /><td className="num">{euro(book.data.openingCents)}</td></tr>
               {book.data.rows.map((r) => (
                 <tr key={r.entryNumber}>
                   <td className="num hide-sm">{r.entryNumber}</td>
                   <td className="num">{formatDate(r.date)}</td>
-                  <td>{r.text}{r.receiptId && r.receiptHasFile && <a href={`/api/v1/receipts/${r.receiptId}/file`} target="_blank" rel="noreferrer" aria-label="Beleg öffnen" style={{ marginLeft: 6 }}><FileText size={14} aria-hidden style={{ verticalAlign: '-2px' }} /></a>}</td>
+                  <td>{r.text}</td>
+                  <td>{r.receiptId && r.receiptHasFile && <ReceiptFileLink href={`/api/v1/receipts/${r.receiptId}/file`} context={r.text} />}</td>
                   <td className="num hide-sm">{r.inCents ? euro(r.inCents) : ''}</td>
                   <td className="num hide-sm">{r.outCents ? euro(r.outCents) : ''}</td>
                   <td className="num show-sm">{euro(r.inCents - r.outCents)}</td>
                   <td className="num">{euro(r.balanceCents)}</td>
                 </tr>
               ))}
-              <tr><td className="hide-sm" /><td className="num">{formatDate(book.data.to)}</td><td><strong>Endbestand</strong></td><td className="hide-sm" /><td className="hide-sm" /><td className="show-sm" /><td className="num"><strong>{euro(book.data.closingCents)}</strong></td></tr>
+              <tr><td className="hide-sm" /><td className="num">{formatDate(book.data.to)}</td><td><strong>Endbestand</strong></td><td /><td className="hide-sm" /><td className="hide-sm" /><td className="show-sm" /><td className="num"><strong>{euro(book.data.closingCents)}</strong></td></tr>
             </tbody>
           </table>
         </div>
@@ -374,8 +385,11 @@ function ExpenseClaims({ canWrite }: { canWrite: boolean }) {
         {open.map((c) => (
           <li key={c.id} className="claim">
             <span>
-              <span className="name">{c.name}</span>: {c.purpose} <a href={`/api/v1/expense-claims/${c.id}/file`} target="_blank" rel="noreferrer" aria-label={`Beleg von ${c.name} öffnen`}><FileText size={14} aria-hidden style={{ verticalAlign: '-2px' }} /></a>
+              <span className="name">{c.name}</span>: {c.purpose}
               <span className="meta" style={{ display: 'block' }}>{formatDate(c.spentOn)} · Erstattung an {c.accountHolder}, <span style={{ whiteSpace: 'nowrap' }}>{c.iban.replace(/(.{4})(?=.)/g, '$1 ')}</span></span>
+              <span style={{ display: 'block', marginTop: 'var(--s-1)' }}>
+                <ReceiptFileLink href={`/api/v1/expense-claims/${c.id}/file`} context={c.name} />
+              </span>
             </span>
             <span className="claim-actions">
               <span className="num">{euro(c.amountCents)}</span>

@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 import { addDays, formatDate } from '../../shared/dates.ts';
@@ -52,7 +53,7 @@ export function personLines(p: { kind: string; first_name: string | null; last_n
  * Issues a draft: assigns the next gapless number in this transaction, freezes recipient and letterhead,
  * fixes the total from the lines and opens the receivable. Content is immutable afterwards (DB trigger).
  */
-export async function issueInvoice(tx: Db, organizationId: string, invoiceId: string, issueDate: string, dueDate?: string | null, opts: { paymentMethod?: PaymentMethod; household?: boolean } = {}) {
+export async function issueInvoice(tx: Db, organizationId: string, invoiceId: string, issueDate: string, dueDate?: string | null, opts: { paymentMethod?: PaymentMethod; household?: boolean; logo?: Buffer } = {}) {
   const inv = await tx.selectFrom('invoice').selectAll().where('id', '=', invoiceId).where('organization_id', '=', organizationId).forUpdate().executeTakeFirstOrThrow();
   if (inv.status !== 'draft') throw new Problem(409, 'not-draft', 'Die Rechnung ist bereits ausgestellt.');
   const lines = await tx.selectFrom('invoice_line').select(['total_cents', 'tax_rate', 'sphere', 'account_id']).where('invoice_id', '=', inv.id).execute();
@@ -146,6 +147,11 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
     })
     .where('id', '=', inv.id)
     .execute();
+  // Freeze branded invoices at issue, before the club can replace its logo.
+  if (org.logo_file_id) {
+    const logo = 'logo' in opts ? opts.logo : await loadPdfLogo(tx, organizationId);
+    await getOrRenderPdf(tx, organizationId, inv.id, logo);
+  }
   return { number, total };
 }
 
@@ -173,7 +179,11 @@ export async function refreshPayment(tx: Db, invoiceId: string) {
  * Returns the stored PDF, rendering it once from the issue snapshot on first request. The bytes never
  * change afterwards (the DB refuses a second write), so every download returns the same file.
  */
-export async function storedPdf(db: Db, organizationId: string, invoiceId: string) {
+export function storedPdf(db: Db, organizationId: string, invoiceId: string) {
+  return getOrRenderPdf(db, organizationId, invoiceId);
+}
+
+async function getOrRenderPdf(db: Db, organizationId: string, invoiceId: string, logo?: Buffer) {
   const inv = await db.selectFrom('invoice').selectAll().where('id', '=', invoiceId).where('organization_id', '=', organizationId).executeTakeFirst();
   if (!inv) throw new Problem(404, 'not-found', 'Rechnung nicht gefunden.');
   if (inv.status === 'draft' || !inv.number || !inv.issue_date) throw new Problem(409, 'not-issued', 'Entwürfe haben noch kein PDF.');
@@ -198,6 +208,7 @@ export async function storedPdf(db: Db, organizationId: string, invoiceId: strin
     : null;
 
   const pdf = await renderInvoicePdf({
+    logo,
     title: inv.kind === 'cancellation' && snap.cancelsNumber ? `Stornorechnung zu ${snap.cancelsNumber}:` : titles[inv.kind],
     number: inv.number,
     issueDate: inv.issue_date,
@@ -303,7 +314,7 @@ export async function insertLines(tx: Db, organizationId: string, invoiceId: str
  * Cancels an issued receivable with a cancellation document (own number range, same lines) and frees
  * its assessments so the periods can be billed again. Refused while payments are allocated to it.
  */
-export async function cancelInvoice(tx: Db, organizationId: string, invoiceId: string, issueDate: string, createdBy: string | null) {
+export async function cancelInvoice(tx: Db, organizationId: string, invoiceId: string, issueDate: string, createdBy: string | null, opts: { logo?: Buffer } = {}) {
   const inv = await tx.selectFrom('invoice').selectAll().where('id', '=', invoiceId).where('organization_id', '=', organizationId).forUpdate().executeTakeFirst();
   if (!inv) throw new Problem(404, 'not-found', 'Rechnung nicht gefunden.');
   if (!['open', 'partially_paid', 'paid', 'written_off'].includes(inv.status) || inv.kind === 'cancellation') {
@@ -322,7 +333,7 @@ export async function cancelInvoice(tx: Db, organizationId: string, invoiceId: s
     { organizationId, kind: 'cancellation', personId: inv.recipient_person_id, memberId: inv.member_id, cancelsInvoiceId: inv.id, feeRunId: inv.fee_run_id, createdBy },
     lines.map((l) => ({ text: l.text, quantity: Number(l.quantity), unitCents: l.unit_cents, taxRate: Number(l.tax_rate), discount: l.discount, accountId: l.account_id, sphere: l.sphere, costCenterId: l.cost_center_id })),
   );
-  const issued = await issueInvoice(tx, organizationId, cancelId, issueDate);
+  const issued = await issueInvoice(tx, organizationId, cancelId, issueDate, undefined, opts);
   await tx.updateTable('invoice').set({ status: 'cancelled', updated_at: new Date() }).where('id', '=', inv.id).execute();
   const assessmentIds = lines.map((l) => l.assessment_id).filter((x): x is string => !!x);
   if (assessmentIds.length) await tx.updateTable('assessment').set({ status: 'cancelled' }).where('id', 'in', assessmentIds).execute();

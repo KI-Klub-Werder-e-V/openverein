@@ -1,3 +1,4 @@
+import { drawPdfLogo } from '../pdfLogo.ts';
 import PDFDocument from 'pdfkit';
 import { formatDate } from '../../shared/dates.ts';
 import { euroInWords } from '../../shared/words.ts';
@@ -9,6 +10,7 @@ export const RECEIPT_TEMPLATE = 'BMF-Muster Geldzuwendung (Stand 2023)';
 export const RECEIPT_TEMPLATE_IN_KIND = 'BMF-Muster Sachzuwendung (Stand 2023)';
 
 export interface ReceiptPdf {
+  logo?: Buffer;
   number: string;
   issuedOn: string;
   donor: string[];
@@ -43,6 +45,7 @@ export function renderReceiptPdf(d: ReceiptPdf): Promise<Buffer> {
   const collective = d.items.length > 1;
   const total = d.items.reduce((s, i) => s + i.amountCents, 0);
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(18), left: mm(22), right: mm(20), bottom: mm(18) }, info: { Title: `Zuwendungsbestätigung ${d.number}`, Author: d.org.name } });
+  drawPdfLogo(doc, d.logo);
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const chunks: Buffer[] = [];

@@ -25,6 +25,16 @@ let stepUpInFlight: Promise<boolean> | null = null;
 export const setStepUpHandler = (h: typeof stepUpHandler) => {
   stepUpHandler = h;
 };
+let unauthorizedHandler: (() => void) | null = null;
+/** The admin app registers what happens when the session has run out ("unauthorized"): back to the sign-in page. */
+export const setUnauthorizedHandler = (h: typeof unauthorizedHandler) => {
+  unauthorizedHandler = h;
+};
+// Counts sign-outs: an answer to a request from an earlier session must not end the one that is open now.
+let session = 0;
+export const sessionEnded = () => {
+  session++;
+};
 // Several requests may need the step-up at once: they share one prompt.
 const openKeys = new Map<string, string>();
 // randomUUID needs a secure context; clubs on plain HTTP in the local network still get a random key.
@@ -48,6 +58,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const headers: Record<string, string> = body ? { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) } : {};
   // Optimistic concurrency: the server refuses with 412 when the record changed since it was read.
   if (init.ifMatch) headers['if-match'] = `"${init.ifMatch}"`;
+  const startedIn = session;
   let res: Response;
   try {
     res = await fetch(`/api/v1${path}`, { method, headers, body, credentials: 'same-origin' });
@@ -62,6 +73,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (res.ok && init.responseType === 'blob') return await res.blob() as T;
   const data = await res.json().catch(() => ({ title: 'Keine Antwort vom Server.', status: res.status, type: 'network' }));
   if (!res.ok) {
+    // A run-out session answers "unauthorized". A wrong password (invalid-credentials) and the silent "who am I?" are not that.
+    if (res.status === 401 && String((data as ApiProblem).type).endsWith('/unauthorized') && path !== '/auth/me' && startedIn === session) unauthorizedHandler?.();
     if (!retried && res.status === 403 && String((data as ApiProblem).type).endsWith('/step-up-required') && stepUpHandler && (await stepUp(data as ApiProblem))) return api<T>(path, init, true);
     throw new ApiError(data as ApiProblem);
   }
@@ -69,7 +82,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 }
 
 /** Uploads one file as raw bytes (the only non-JSON write the API accepts). */
-export async function uploadFile<T>(path: string, file: File, query: Record<string, string | undefined>): Promise<T> {
+export async function uploadFile<T>(path: string, file: File, query: Record<string, string | undefined>, retried = false): Promise<T> {
   // The name goes in a header, never in the URL (URLs end up in logs; names can be personal).
   const qs = new URLSearchParams(Object.entries(query).filter((e): e is [string, string] => !!e[1] && e[0] !== 'name'));
   let res: Response;
@@ -79,7 +92,11 @@ export async function uploadFile<T>(path: string, file: File, query: Record<stri
     throw new ApiError({ type: 'network', title: 'Keine Verbindung zum Server. Bitte prüfe Deine Internetverbindung.', status: 0 });
   }
   const data = await res.json().catch(() => ({ title: res.status === 413 ? 'Die Datei ist zu groß.' : 'Keine Antwort vom Server.', status: res.status, type: 'network' }));
-  if (!res.ok) throw new ApiError(data as ApiProblem);
+  if (!res.ok) {
+    // Like api(): a fresh second factor is asked for once, then the same file goes up again.
+    if (!retried && res.status === 403 && String((data as ApiProblem).type).endsWith('/step-up-required') && stepUpHandler && (await stepUp(data as ApiProblem))) return uploadFile<T>(path, file, query, true);
+    throw new ApiError(data as ApiProblem);
+  }
   return data as T;
 }
 

@@ -1,5 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { addBusinessDays } from '../src/server/sepa/pain.ts';
+import { syncAllocations } from '../src/server/ledger/service.ts';
+import { sql } from 'kysely';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
@@ -74,19 +76,48 @@ describe('Sammelgutschrift einer Einzugsdatei (Sparkasse bucht vor dem Einzugsta
     expect(await statuses(ids)).toEqual(['open', 'paid', 'paid']);
   });
 
-  it('matches a credit that comes after the return when the amount is the whole file or the items left', async () => {
-    for (const cents of [6000, 5000]) {
-      await reset(ctx.db);
-      adminCookie = (await setupClub(ctx.app)).cookie;
-      admin = client(ctx.app, { cookie: adminCookie });
-      await admin.patch('/organization', { creditorId: 'DE98ZZZ09999999999', iban: 'DE89370400440532013000', street: 'Sportplatzweg 1', postalCode: '12345', city: 'Musterstadt', prenotificationDays: 1 });
-      accountId = (await admin.post('/bank-accounts', { name: 'Vereinskonto', iban: 'DE89370400440532013000', bic: 'COBADEFFXXX', openingDate: '2026-01-01', openingBalanceCents: 0 })).body.id;
-      const { ids, date, first } = await einzug();
-      await csv([ret(date, 1000, first.endToEndId)]);
-      const r = await csv([credit(date, date, cents)]);
-      expect(r.body, `Betrag ${cents}`).toMatchObject({ imported: 1, autoMatched: 1 });
-      expect(await statuses(ids)).toEqual(['open', 'paid', 'paid']);
-    }
+  it('matches a credit for the whole file after the return, and books the returned item on the credit and its return', async () => {
+    const { ids, date, first } = await einzug();
+    const returnDay = addBusinessDays(date, 2);
+    await csv([ret(returnDay, 1000, first.endToEndId)]);
+    const r = await csv([credit(date, date, 6000)]);
+    expect(r.body).toMatchObject({ imported: 1, autoMatched: 1 });
+    expect(await statuses(ids)).toEqual(['open', 'paid', 'paid']);
+    // The returned item's payment sits in the credit's period and is reversed on the day of the return debit.
+    const rows = await ctx.db.selectFrom('allocation').select(['status', 'amount_cents', 'booked_on', 'reversed_at']).orderBy('amount_cents').execute();
+    expect(rows.map((a) => `${a.status}:${a.amount_cents}:${a.booked_on}`)).toEqual([`reversed:1000:${date}`, `confirmed:2000:${date}`, `confirmed:3000:${date}`]);
+    expect(rows[0]!.reversed_at!.toISOString().slice(0, 10)).toBe(returnDay);
+    // The ledger follows: three payments, one reversal, and the invoice stays open.
+    await syncAllocations(ctx.db, (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id);
+    const entries = await ctx.db.selectFrom('journal_entry').select(['source', 'reverses_id']).execute();
+    expect(entries.filter((e) => e.source === 'allocation' && !e.reverses_id)).toHaveLength(3);
+    expect(entries.filter((e) => e.reverses_id)).toHaveLength(1);
+    expect((await admin.get(`/invoices/${ids[0]}`)).body.status).toBe('open');
+  });
+
+  it('does not match the items left alone: with a return debit of its own the bank moved less than that', async () => {
+    const { ids, date, first } = await einzug();
+    await csv([ret(date, 1000, first.endToEndId)]);
+    const r = await csv([credit(date, date, 5000)]);
+    expect(r.body).toMatchObject({ imported: 1, autoMatched: 0 });
+    expect(await statuses(ids)).toEqual(['open', 'open', 'open']);
+    expect(await ctx.db.selectFrom('allocation').select('id').execute()).toHaveLength(0);
+    // Not by hand either.
+    const [tx] = await openTx();
+    const res = await admin.post(`/bank-transactions/${tx!.id}/collection`, { fileId: await fileId((await ctx.db.selectFrom('collection_file').select('run_id').executeTakeFirstOrThrow()).run_id) });
+    expect(res.status).toBe(409);
+    expect(res.body.type).toContain('amount-mismatch');
+  });
+
+  it('books the returned item only once when a settlement is undone and made again', async () => {
+    const { ids, date, fileId: file, first } = await einzug();
+    await csv([credit(before(date, 30), before(date, 30), 6000), ret(addBusinessDays(date, 2), 1000, first.endToEndId)]);
+    const c = (await openTx()).find((t) => t.amountCents > 0)!;
+    expect((await admin.post(`/bank-transactions/${c.id}/collection`, { fileId: file })).status).toBe(200);
+    expect((await admin.post(`/bank-transactions/${c.id}/unmatch`, {})).status).toBe(200);
+    expect((await admin.post(`/bank-transactions/${c.id}/collection`, { fileId: file })).status).toBe(200);
+    expect(await statuses(ids)).toEqual(['open', 'paid', 'paid']);
+    expect(await ctx.db.selectFrom('allocation').select('id').where('status', '=', 'reversed').where('amount_cents', '=', 1000).execute()).toHaveLength(1);
   });
 
   it('does not match an amount that fits neither the file nor its remaining items', async () => {
@@ -122,7 +153,7 @@ describe('Sammelgutschrift von Hand einer Einzugsdatei zuordnen', () => {
     expect(await statuses(ids)).toEqual(['open', 'open', 'open']);
   });
 
-  it('settles the remaining items of a file with a return, and refuses an amount that does not fit', async () => {
+  it('settles the remaining items of a file with a return', async () => {
     const { ids, date, fileId: file, first } = await einzug();
     await csv([credit(before(date, 3), before(date, 3), 6000), ret(addBusinessDays(date, 2), 1000, first.endToEndId)]);
     const [tx] = await openTx();
@@ -145,6 +176,26 @@ describe('Sammelgutschrift von Hand einer Einzugsdatei zuordnen', () => {
     expect(res.status).toBe(409);
     expect(res.body.type).toContain('amount-mismatch');
     expect(await statuses(ids)).toEqual(['open', 'open', 'open']);
+  });
+
+  it('offers the fitting file although more than 30 older ones are finished or wait', async () => {
+    const { ids, date, fileId: file, sum } = await einzug();
+    // 31 finished files of the same account: sent, but every item already settled.
+    await sql`
+      with src as (select r.* from collection_run r join collection_file f on f.run_id = r.id where f.id = ${file}::uuid),
+      runs as (
+        insert into collection_run (organization_id, bank_account_id, kind, status, collection_date)
+        select organization_id, bank_account_id, kind, 'submitted', collection_date + n from src, generate_series(1, 31) n
+        returning id, collection_date
+      )
+      insert into collection_file (organization_id, run_id, position, message_id, schema, xml_encrypted, sha256, item_count, control_sum_cents)
+      select f.organization_id, runs.id, 1, 'ALT-' || runs.id, f.schema, f.xml_encrypted, f.sha256 || runs.id, f.item_count, f.control_sum_cents from runs, collection_file f where f.id = ${file}::uuid`.execute(ctx.db);
+    await csv([credit(before(date, 30), before(date, 30), sum)]);
+    const [tx] = await openTx();
+    const cand = (await admin.get(`/bank-transactions/${tx!.id}/collection-files`)).body as { fileId: string; fits: boolean }[];
+    // The 31 files without an open item are not offered; the real one is.
+    expect(cand).toEqual([expect.objectContaining({ fileId: file, fits: true })]);
+    expect(ids).toHaveLength(3);
   });
 
   it('is closed to those who may not write bank data', async () => {

@@ -1,3 +1,4 @@
+import { drawPdfLogo } from './pdfLogo.ts';
 import PDFDocument from 'pdfkit';
 import { FONT, FONT_BOLD } from './invoices/pdf.ts';
 
@@ -6,6 +7,7 @@ export const INK = '#14202e';
 export const MUTED = '#5f6874';
 
 export interface LetterheadOrg {
+  logo?: Buffer;
   name: string;
   street: string | null;
   postalCode: string | null;
@@ -20,6 +22,7 @@ export interface LetterheadOrg {
  */
 export function letterhead(org: LetterheadOrg, recipientLines: string[], title: string, meta: [string, string | null][], docTitle?: string) {
   const doc = new PDFDocument({ bufferPages: true, size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(15) }, info: { Title: docTitle ?? title, Author: org.name } });
+  drawPdfLogo(doc, org.logo);
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const chunks: Buffer[] = [];

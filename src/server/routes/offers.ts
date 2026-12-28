@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { addDays, formatDate } from '../../shared/dates.ts';
@@ -137,6 +138,8 @@ export const offerRoutes: FastifyPluginAsyncZod = async (app) => {
       const number = await nextNumber(tx, actor.organizationId, 'offer', org.offer_number_pattern, issueDate, taken);
       const recipient = personLines(person);
       const pdf = await renderInvoicePdf({
+        documentType: 'offer',
+        logo: await loadPdfLogo(tx, actor.organizationId),
         title: 'Angebot', number, issueDate, dueDate: null, membershipNumber: member.membership_number, recipientLines: recipient.lines,
         coverText: o.cover_text, closingText: o.closing_text,
         lines: lines.map((l) => ({ text: l.text, quantity: Number(l.quantity), unitCents: Number(l.unit_cents), totalCents: Number(l.total_cents), taxRate: Number(l.tax_rate) })),

@@ -56,7 +56,7 @@ async function allocate(tx: Db, t: Tx, invoiceId: string, amountCents: number, m
  * must take the full item amount; otherwise nothing is booked and the transaction stays in the inbox,
  * so money that cannot be allocated never disappears into "matched".
  */
-export async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: AuditActor | null): Promise<boolean> {
+export async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: AuditActor | null, returnedIds: string[] = []): Promise<boolean> {
   const plan: { itemId: string; invoiceId: string; amount: number }[] = [];
   // Lock order: collection items, then their invoices, each in id order (as processReturn and every other invoice writer).
   await tx.selectFrom('collection_item').select('id').where('id', 'in', itemIds).orderBy('id').forUpdate().execute();
@@ -76,6 +76,7 @@ export async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: Audit
   }
   for (const p of plan) await allocate(tx, t, p.invoiceId, p.amount, t.amount_cents < 0 ? 'transfer' : 'direct_debit', actor, 'Einzugsposition (End-to-End-Referenz oder Sammelbuchung)', p.itemId);
   await tx.updateTable('collection_item').set({ status: 'settled' }).where('id', 'in', itemIds).execute();
+  await bookReturned(tx, t, returnedIds);
   // A settled item proves the bank processed its amendment (also when the run was never marked submitted).
   await sql`update sepa_mandate m set amendment_pending = false from collection_item ci where ci.id = any(${itemIds}::uuid[]) and ci.mandate_id = m.id and ci.amended_from_iban_encrypted is not null`.execute(tx);
   // One-off mandates are used up once collected.
@@ -90,18 +91,41 @@ export async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: Audit
 }
 
 /**
- * The items of a debit file that one bank credit settles, or null when the amount does not fit. Either the credit is
- * the whole file (items returned meanwhile were paid out and came back as their own return debits) or the bank left
- * the rejected items out and credited only the rest. Items in any other state (settled, withdrawn) never fit.
+ * What one bank credit settles in a debit file, or null when the amount does not fit. The credit must be the whole
+ * file: items returned meanwhile were paid out and came back as their own return debits, so the bank moved their amount
+ * twice. `settle` are the items still open, `returned` the ones sent back (booked on the credit, then reversed on the
+ * day of their return debit). A credit of only the remaining items never fits: it would pay more than the bank moved.
+ * Items in any other state (settled, withdrawn) never fit.
  */
-export async function fileSettlement(db: Db, organizationId: string, fileId: string, amountCents: number): Promise<string[] | null> {
+export async function fileSettlement(db: Db, organizationId: string, fileId: string, amountCents: number): Promise<{ settle: string[]; returned: string[] } | null> {
   const items = await db.selectFrom('collection_item').select(['id', 'status', 'amount_cents']).where('organization_id', '=', organizationId).where('file_id', '=', fileId).execute();
   if (!items.length || items.some((i) => i.status !== 'included' && i.status !== 'returned')) return null;
-  const included = items.filter((i) => i.status === 'included');
-  if (!included.length) return null;
-  const open = included.reduce((n, i) => n + i.amount_cents, 0);
-  const all = items.reduce((n, i) => n + i.amount_cents, 0);
-  return amountCents === all || amountCents === open ? included.map((i) => i.id) : null;
+  const settle = items.filter((i) => i.status === 'included');
+  if (!settle.length) return null;
+  if (amountCents !== items.reduce((n, i) => n + i.amount_cents, 0)) return null;
+  return { settle: settle.map((i) => i.id), returned: items.filter((i) => i.status === 'returned').map((i) => i.id) };
+}
+
+/**
+ * A credit for the whole file also carries the items already returned. Their payments are booked on the credit and
+ * reversed on the day of the return debit, so each period shows what the bank moved in it. The invoices stay open: the
+ * allocations are born reversed. Booking the same credit twice (settled, undone, settled again) adds them only once.
+ */
+async function bookReturned(tx: Db, t: Tx, returnedIds: string[]) {
+  if (!returnedIds.length) return;
+  const rows = await tx
+    .selectFrom('collection_item_invoice as l')
+    .innerJoin('return_debit as r', 'r.collection_item_id', 'l.item_id')
+    .innerJoin('bank_transaction as b', 'b.id', 'r.bank_transaction_id')
+    .select(['l.item_id', 'l.invoice_id', 'l.amount_cents', 'b.booking_date'])
+    .where('l.item_id', 'in', returnedIds)
+    .orderBy('l.item_id').orderBy('l.invoice_id')
+    .execute();
+  for (const r of rows) {
+    const done = await tx.selectFrom('allocation').select('id').where('bank_transaction_id', '=', t.id).where('collection_item_id', '=', r.item_id).where('invoice_id', '=', r.invoice_id).where('status', '=', 'reversed').executeTakeFirst();
+    if (done) continue;
+    await tx.insertInto('allocation').values({ organization_id: t.organization_id, invoice_id: r.invoice_id, amount_cents: r.amount_cents, booked_on: t.booking_date, method: 'direct_debit', bank_transaction_id: t.id, collection_item_id: r.item_id, status: 'reversed', reversed_at: new Date(`${r.booking_date}T12:00:00Z`), note: 'Zurückgegebene Position: Gutschrift und Rücklastschrift', created_by: null }).execute();
+  }
 }
 
 /** Return codes after which the mandate must not be used again without a look: account gone, holder dead, no mandate. */
@@ -196,12 +220,12 @@ export async function autoMatch(db: Db, organizationId: string, actor: AuditActo
         .where('collection_run.status', 'in', ['downloaded', 'submitted'])
         .where((eb) => (locked.value_date ? eb.or([window('booking_date'), window('value_date')]) : window('booking_date')))
         .execute();
-      const hits: string[][] = [];
+      const hits: { settle: string[]; returned: string[] }[] = [];
       for (const f of files) {
-        const ids = await fileSettlement(tx, organizationId, f.id, locked.amount_cents);
-        if (ids) hits.push(ids);
+        const hit = await fileSettlement(tx, organizationId, f.id, locked.amount_cents);
+        if (hit) hits.push(hit);
       }
-      if (hits.length === 1 && (await settleItems(tx, locked, hits[0]!, actor))) {
+      if (hits.length === 1 && (await settleItems(tx, locked, hits[0]!.settle, actor, hits[0]!.returned))) {
         matched++;
         return;
       }

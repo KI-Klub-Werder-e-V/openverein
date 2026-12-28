@@ -1,3 +1,4 @@
+import { conditionsForEmail } from './conditions.ts';
 import { renderMail } from './render.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { baseUrlOf } from '../tenant.ts';
@@ -216,7 +217,7 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
     }
   }
   const expense = d.recipient_filter as { expenseClaimId?: string } | null;
-  let { text, html } = renderMail(d.body, d.body_html, expense?.expenseClaimId && d.body_html ? {} : values);
+  let { text, html } = renderMail(d.body, d.body_html, expense?.expenseClaimId && d.body_html ? {} : values, await conditionsForEmail(db, d.organization_id, d.email));
   const unsubscribe = d.category === 'newsletter' && baseUrl ? `${baseUrl}/abmelden#${unsubscribeToken(d.id)}` : null;
   if (unsubscribe) {
     const footer = `\n\n--\nDu möchtest diese Rundschreiben nicht mehr bekommen? Abmelden: ${unsubscribe}`;

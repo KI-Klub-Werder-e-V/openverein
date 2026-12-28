@@ -47,6 +47,17 @@ export async function signIn(page: Page) {
   }
 }
 
+export async function enableProfileMaintenance(request: APIRequestContext) {
+  const types = await (await request.get('/api/v1/profile-types')).json();
+  if (!types.length) {
+    const saved = await request.put('/api/v1/profile-types', { data: { types: [{ key: 'team', label: 'Team' }] } });
+    if (!saved.ok()) throw new Error(await saved.text());
+  }
+  const { portalFeatures } = await (await request.get('/api/v1/organization')).json();
+  const saved = await request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: { portalFeatures: { ...portalFeatures, profilePage: true } } });
+  if (!saved.ok()) throw new Error(await saved.text());
+}
+
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
 
 /**

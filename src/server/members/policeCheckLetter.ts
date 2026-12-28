@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { sql } from 'kysely';
 import { formatDate } from '../../shared/dates.ts';
 import { fill } from '../../shared/mail.ts';
@@ -57,6 +58,7 @@ export async function letterOrg(db: Db, organizationId: string, withSignature = 
   const notice = o.exemption_kind === 'feststellung' ? 'Feststellungsbescheid' : 'Freistellungsbescheid';
   const number = o.exemption_tax_number ? `, Steuernummer ${o.exemption_tax_number}` : '';
   return {
+    logo: await loadPdfLogo(db, organizationId),
     name: o.name, street: o.street, postalCode: o.postal_code, city: o.city, isDemo: o.is_demo,
     exemption: o.exemption_office && o.exemption_date
       ? `Der Verein verfolgt ausschließlich und unmittelbar gemeinnützige Zwecke; das hat das Finanzamt ${o.exemption_office} mit ${notice} vom ${formatDate(o.exemption_date)}${number} festgestellt.`
