@@ -509,6 +509,7 @@ Ein **Zugang** ist eine Anmeldung für die Verwaltung. Eine Person, ein Zugang. 
 |---|---|---|---|---|
 | „Admin“ | alles | alles | keine | Pflicht |
 | „Kassenwart“ | Beiträge, Rechnungen, SEPA, Bank, Buchhaltung, Spenden, Kommunikation, Import und Export | Mitglieder, Gruppen, Dokumente, Termine, Einstellungen, Protokoll | keine | Pflicht |
+| „Vorstand“ | Mitglieder, Kommunikation, Dokumente, Termine | Gruppen, Beiträge, Rechnungen, Buchhaltung, Spenden | IBAN, Notizen | Pflicht |
 | „Abteilungsleitung“ | Mitglieder, Kommunikation, Termine | Gruppen, Beiträge, Rechnungen, Dokumente | IBAN | nein |
 | „Trainer:in“ | Kommunikation, Termine | Mitglieder, Gruppen, Dokumente | IBAN, Notizen | nein |
 | „Steuerberatung“ | nichts | Mitglieder, Beiträge, Rechnungen, SEPA, Bank, Buchhaltung, Spenden, Import und Export | IBAN, Notizen, Geburtsdatum, E-Mail, Telefon, Geschlecht | Pflicht |
@@ -516,7 +517,7 @@ Ein **Zugang** ist eine Anmeldung für die Verwaltung. Eine Person, ein Zugang. 
 
 Den genauen Stand siehst Du unter **Einstellungen → Rollen**. Klick auf eine Rolle, dann siehst Du jedes Modul mit „Kein Zugriff“, „Lesen“ oder „Schreiben“.
 
-Der zweite Faktor ist Pflicht für jede Rolle, die in Beiträge, Rechnungen, SEPA, Bank, Buchhaltung oder Spenden schreiben darf, und für „Steuerberatung“ und „Kassenprüfung“. Ohne ihn bleiben die Finanzbereiche für diese Person zu.
+Der zweite Faktor ist Pflicht für jede Rolle, die in Beiträge, Rechnungen, SEPA, Bank, Buchhaltung oder Spenden schreiben darf, und für „Vorstand“, „Steuerberatung“ und „Kassenprüfung“. Ohne ihn bleiben die Finanzbereiche für diese Person zu.
 
 ### 10.2 Zugang anlegen und einladen
 
