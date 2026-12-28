@@ -11,7 +11,7 @@ import { destroySession, insertSession, requireActor, setSessionCookie, sha256 }
 import type { AppUser, Db } from '../db.ts';
 import { Problem } from '../http/problem.ts';
 import { blindIndex, decrypt, encrypt } from '../crypto.ts';
-import { type Actor, level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
+import { type Actor, contactLevel, scopeOf, level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
 import { newSecret, otpauthUri, recoveryCodes, verifyCode } from '../auth/totp.ts';
 import { notifications, notificationSettings } from '../mail/notifications.ts';
 import { sendSystemMail } from '../mail/system.ts';
@@ -35,12 +35,18 @@ async function meOf(db: Db, user: AppUser, grants?: Grant[], session?: Actor['mf
   const org = await db.selectFrom('organization').selectAll().where('id', '=', user.organization_id).executeTakeFirstOrThrow();
   const g = grants ?? (await loadGrants(db, user.id));
   const actor = { kind: 'user' as const, id: user.id, userId: user.id, name: user.name, organizationId: org.id, grants: g };
+  const directoryLevel = contactLevel(actor);
   return {
     id: user.id,
     name: user.name,
     email: user.email,
     organization: { id: org.id, name: org.name, isDemo: org.is_demo, brandPrimary: org.brand_primary, brandSecondary: org.brand_secondary },
     permissions: Object.fromEntries(MODULES.map((m) => [m, level(actor, m)])),
+    contacts: {
+      level: directoryLevel,
+      invoice: directoryLevel !== 'none' && scopeOf(actor, 'invoices', 'write') === null,
+      mail: directoryLevel !== 'none' && scopeOf(actor, 'communication', 'write') === null,
+    },
     roles: g.map((x) => x.roleName),
     restricted: [...restrictedFields(actor)],
     // This session's second factor may come from the identity provider (#140) instead of TOTP or a passkey.

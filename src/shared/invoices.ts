@@ -30,15 +30,16 @@ export const lineInput = z.object({
   articleId: z.uuid().nullish(),
 });
 
-export const invoiceCreate = z.object({
-  memberId: z.uuid(),
+const draft = z.object({
   kind: z.enum(['other', 'credit_note']).default('other'),
   dueDate: z.iso.date().nullish(),
   coverText: z.string().trim().max(2000).nullish(),
   closingText: z.string().trim().max(2000).nullish(),
   lines: z.array(lineInput).min(1, 'Mindestens eine Position.').max(200),
 });
-export const invoicePatch = patchOf(invoiceCreate.omit({ memberId: true }));
+export const invoiceCreate = draft.extend({ memberId: z.uuid().optional(), contactId: z.uuid().optional() })
+  .refine(v => !!v.memberId !== !!v.contactId, 'Wähle genau ein Mitglied oder einen Kontakt.');
+export const invoicePatch = patchOf(draft);
 
 export const invoiceLine = z.object({ id: z.uuid(), position: z.number(), text: z.string(), quantity: z.number(), unitCents: z.number(), totalCents: z.number(), taxRate: z.number(), periodStart: z.string().nullable(), periodEnd: z.string().nullable() });
 export const allocationDto = z.object({ id: z.uuid(), amountCents: z.number(), bookedOn: z.string(), method: z.string(), note: z.string().nullable(), status: z.enum(['confirmed', 'reversed']) });

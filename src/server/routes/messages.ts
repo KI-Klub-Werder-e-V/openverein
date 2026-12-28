@@ -1,3 +1,4 @@
+import { activeContacts } from './externalContacts.ts';
 import { conditionsForEmail, exampleConditions } from '../mail/conditions.ts';
 import { conditionsInText, formattedBody, noConditionsInSubject, renderMail, storedMail, SUBJECT_NO_CONDITIONS } from '../mail/render.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -15,19 +16,21 @@ import { mailer, senderOf } from '../mail/transport.ts';
 import { baseUrlOf } from '../tenant.ts';
 import { applyScope, orgToday, scopePredicate } from '../members/query.ts';
 import { fieldsFor } from '../members/custom.ts';
-import { can, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
+import { can, requireClubWide, requirePermission, restrictedFields, scopeOf, type Actor } from '../policy.ts';
 
 const tags = ['communication'];
 const idParam = z.object({ id: z.uuid() });
 
 export const filter = z.object({
-  /** all current members, one group, or hand-picked members */
-  mode: z.enum(['all', 'group', 'members']),
+  /** all current members, one group, or hand-picked members or contacts */
+  mode: z.enum(['all', 'group', 'members', 'contacts']),
   groupId: z.uuid().optional(),
+  contactIds: z.array(z.uuid()).min(1).max(5000).optional(),
   memberIds: z.array(z.uuid()).max(5000).optional(),
 });
-const recipient = z.object({ memberId: z.uuid(), personId: z.uuid(), name: z.string(), email: z.string() });
-const excluded = z.object({ memberId: z.uuid(), name: z.string(), reason: z.string() });
+const recipient = z.object({ memberId: z.uuid().nullable(), contactId: z.uuid().optional(), personId: z.uuid(), name: z.string(), email: z.string() });
+const exclusion = z.object({ name: z.string(), reason: z.string() });
+const excluded = z.union([exclusion.extend({ memberId: z.uuid() }), exclusion.extend({ memberId: z.null(), contactId: z.uuid() })]);
 const recipientsResult = z.object({ recipients: z.array(recipient), excluded: z.array(excluded) });
 
 const messageInput = z.object({
@@ -89,7 +92,16 @@ export async function resolveRecipients(db: Db, actor: Actor, f: z.infer<typeof 
     );
   }
   if (f.mode === 'members') q = q.where('member.id', 'in', f.memberIds?.length ? f.memberIds : ['00000000-0000-0000-0000-000000000000']);
-  const rows = await q.orderBy('person.last_name').orderBy('person.first_name').execute();
+  const external = f.mode === 'contacts';
+  if (external) {
+    requireClubWide(actor, 'communication', 'write');
+    if (!f.contactIds?.length) throw new Problem(400, 'validation', 'Bitte wähle Kontakte aus.');
+  }
+  const rows = external
+    ? await activeContacts(db, actor).where('person.id', 'in', f.contactIds!)
+      .select(['person.id', 'person.id as person_id', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.email', 'person.preferred_channel'])
+      .orderBy('person.id').execute().then(rows => rows.map(r => ({ ...r, status: null, join_date: null, exit_date: null })))
+    : await q.orderBy('person.last_name').orderBy('person.first_name').execute();
   // Unsubscribing stops newsletters; club notices (invitations, invoices) stop only for undeliverable addresses.
   let sq = db.selectFrom('suppression').select('email_hash').where('organization_id', '=', actor.organizationId);
   if (category === 'notice') sq = sq.where('reason', 'in', ['bounce', 'manual']);
@@ -99,18 +111,19 @@ export async function resolveRecipients(db: Db, actor: Actor, f: z.infer<typeof 
   const seen = new Set<string>();
   for (const r of rows) {
     const name = displayName({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name });
-    const member = asOf ? !!r.join_date && r.join_date <= asOf && (!r.exit_date || r.exit_date >= asOf) : ['active', 'future', 'resigned'].includes(r.status);
+    const target = external ? { memberId: null, contactId: r.id } : { memberId: r.id };
+    const member = r.status === null || (asOf ? !!r.join_date && r.join_date <= asOf && (!r.exit_date || r.exit_date >= asOf) : ['active', 'future', 'resigned'].includes(r.status));
     const reason =
       !member ? 'kein aktuelles Mitglied'
       : !r.email ? 'keine E-Mail-Adresse'
       : category === 'newsletter' && r.preferred_channel === 'none' ? 'möchte keine Post'
       : suppressed.has(emailHash(r.email)) ? 'Adresse gesperrt (abgemeldet oder unzustellbar)'
-      : seen.has(r.email.toLowerCase()) ? 'gleiche Adresse wie ein anderes Mitglied'
+      : seen.has(r.email.toLowerCase()) ? (external ? 'gleiche Adresse wie ein anderer Kontakt' : 'gleiche Adresse wie ein anderes Mitglied')
       : null;
-    if (reason) out.push({ memberId: r.id, name, reason });
+    if (reason) out.push({ ...target, name, reason });
     else {
       seen.add(r.email!.toLowerCase());
-      recipients.push({ memberId: r.id, personId: r.person_id, name, email: r.email! });
+      recipients.push({ ...target, personId: r.person_id, name, email: r.email! });
     }
   }
   return { recipients, excluded: out };
@@ -141,13 +154,25 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
     return resolve(actor, req.body.filter, req.body.category);
   });
 
-  app.post('/messages/preview', { schema: { tags, summary: 'Betreff und Text für ein Mitglied einsetzen', body: z.object({ subject: z.string().max(200), body: z.string().max(50_000), bodyHtml: z.string().max(100_000).nullish(), memberId: z.uuid().optional() }), response: { 200: z.object({ subject: z.string(), body: z.string(), html: z.string() }) } } }, async (req) => {
+  app.post('/messages/preview', { schema: { tags, summary: 'Betreff und Text für ein Mitglied oder einen Kontakt einsetzen', body: z.object({ subject: z.string().max(200), body: z.string().max(50_000), bodyHtml: z.string().max(100_000).nullish(), memberId: z.uuid().optional(), contactId: z.uuid().optional() }), response: { 200: z.object({ subject: z.string(), body: z.string(), html: z.string() }) } } }, async (req) => {
     const actor = requireActor(req);
     if (req.body.memberId || !can(actor, 'settings', 'write')) requirePermission(actor, 'communication', 'write');
     const preview = (values: Parameters<typeof renderMail>[2], conditions: Parameters<typeof renderMail>[3]) => {
       const { text, html } = renderMail(req.body.body, req.body.bodyHtml, values, conditions);
       return { subject: fill(req.body.subject, values), body: text, html };
     };
+    if (req.body.contactId) {
+      requireClubWide(actor, 'communication', 'write');
+      const p = await activeContacts(db, actor).innerJoin('organization', 'organization.id', 'person.organization_id')
+        .select(['person.first_name', 'person.last_name', 'person.company_name', 'person.email', 'organization.name', 'organization.hostname'])
+        .where('person.id', '=', req.body.contactId).executeTakeFirst();
+      if (!p) throw notFound('Kontakt');
+      return preview({
+        vorname: p.first_name ?? p.company_name ?? '', nachname: p.last_name ?? '',
+        name: p.company_name ?? [p.first_name, p.last_name].filter(Boolean).join(' '),
+        mitgliedsnummer: '', verein: p.name, portal: `${baseUrlOf({ hostname: p.hostname })}/portal/anmelden`,
+      }, await conditionsForEmail(db, actor.organizationId, p.email));
+    }
     // A sample recipient meets the conditions the way the club's own switches say; a member the way they would get the mail.
     if (!req.body.memberId) return preview({ vorname: 'Mia', nachname: 'Muster', name: 'Mia Muster', verein: 'Beispielverein', mitgliedsnummer: '1001', betrag: '25,00 €', rechnungsnummer: 'R-1001', portal: 'https://example.org/portal', link: 'https://example.org/', code: '123456' }, await exampleConditions(db, actor.organizationId));
     const today = await orgToday(db, actor.organizationId);

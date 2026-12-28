@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, Coins, FileText, FolderOpen, HandHeart, Inbox, Landmark, LayoutGrid, ListChecks, type LucideIcon, Mail, Settings, Shapes, ShieldCheck, Users, Vote } from 'lucide-react';
+import { ContactRound, BookOpen, CalendarDays, Coins, FileText, FolderOpen, HandHeart, Inbox, Landmark, LayoutGrid, ListChecks, type LucideIcon, Mail, Settings, Shapes, ShieldCheck, Users, Vote } from 'lucide-react';
 import type { OverviewCounts } from '../../shared/auth.ts';
 
 export interface NavItem {
@@ -19,6 +19,7 @@ export const nav: NavItem[] = [
   { label: 'Übersicht', path: '/', icon: LayoutGrid, keywords: 'start dashboard home jetzt dran', group: 'top' },
   { label: 'Aufgaben', path: '/aufgaben', icon: ListChecks, keywords: 'todo erledigen zuständig frist tasks', group: 'top' },
   { label: 'Mitglieder', path: '/mitglieder', icon: Users, keywords: 'personen liste members', module: 'members', group: 'verein' },
+  { label: 'Kontakte', path: '/kontakte', icon: ContactRound, keywords: 'adressen firmen sponsoren', module: 'members', group: 'verein' },
   { label: 'Anträge', path: '/antraege', icon: Inbox, keywords: 'aufnahmeantrag online beitritt bewerbung applications', module: 'members', group: 'verein' },
   { label: 'Gruppen', path: '/gruppen', icon: Shapes, keywords: 'abteilungen mannschaften sparten groups', module: 'groups', group: 'verein' },
   { label: 'Führungszeugnisse', path: '/fuehrungszeugnisse', icon: ShieldCheck, keywords: 'nachweis 72a kinderschutz jugendschutz trainer übungsleiter', module: 'proofs', group: 'verein' },

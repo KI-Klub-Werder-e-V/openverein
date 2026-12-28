@@ -82,7 +82,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
     navigate('/anmelden');
   }, [qc, navigate]);
 
-  const items = useMemo(() => nav.filter((n) => !n.module || me.permissions[n.module] !== 'none'), [me.permissions]);
+  const items = useMemo(() => nav.filter((n) => n.path === '/kontakte' ? (me.contacts?.level ?? 'none') !== 'none' : !n.module || me.permissions[n.module] !== 'none'), [me.permissions, me.contacts]);
   const count = (n: NavItem) => (n.path === '/' ? waitingRows(counts).length : navCount(n.path, counts));
   const inGroup = (g: NavItem['group']) => items.filter((n) => n.group === g);
   const finance = inGroup('finanzen');

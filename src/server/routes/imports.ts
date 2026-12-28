@@ -378,7 +378,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     const source = r.sourceId ? { source_system: system, source_id: r.sourceId } : {};
     if (r.action === 'create' && r.personOnly) {
       const { gender, birthDate, firstName, lastName, companyName, postalCode, ...rest } = person;
-      const p = await tx.insertInto('person').values({ organization_id: actor.organizationId, ...rest, gender, birth_date: birthDate, first_name: firstName, last_name: lastName, company_name: companyName, postal_code: postalCode, contact_type: r.contactType!, import_run_id: runId, ...source }).returning('id').executeTakeFirstOrThrow();
+      const p = await tx.insertInto('person').values({ organization_id: actor.organizationId, ...rest, gender, birth_date: birthDate, first_name: firstName, last_name: lastName, company_name: companyName, postal_code: postalCode, contact_type: r.contactType!, contact_details: {}, import_run_id: runId, ...source }).returning('id').executeTakeFirstOrThrow();
       personId = p.id;
       await writeCustom(tx, actor, personId, r.custom, 'patch');
       await audit(tx, actor.organizationId, actor, { action: 'person.imported', entityType: 'person', entityId: personId, diff: { contactType: [null, r.contactType], source: [null, system] } });

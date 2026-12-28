@@ -1,3 +1,4 @@
+import { ContactPicker } from '../components/ContactPicker.tsx';
 import { NavBadge } from '../components/NavBadge.tsx';
 import { SortTable, SortHead, SortedRows, useTableSort } from '../components/SortTable.tsx';
 import { Fragment, useState, type FormEvent } from 'react';
@@ -304,6 +305,9 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
 /** Writes an invoice, or an offer (same lines, no due date or kind; valid until instead). */
 function CreateInvoice({ onClose, onCreated, offer = false }: { onClose: () => void; onCreated: (id: string) => void; offer?: boolean }) {
   const qc = useQueryClient();
+  const contactsAllowed = useMe().data?.contacts?.invoice;
+  const [external, setExternal] = useState(false);
+  const [contacts, setContacts] = useState<string[]>([]);
   const [member, setMember] = useState<MemberListItem | null>(null);
   const [term, setTerm] = useState('');
   const found = useQuery({ queryKey: ['member-pick', term], queryFn: () => api<{ items: MemberListItem[] }>(`/members?q=${encodeURIComponent(term)}&limit=6`), enabled: term.length >= 2 && !member });
@@ -315,11 +319,11 @@ function CreateInvoice({ onClose, onCreated, offer = false }: { onClose: () => v
 
   async function submit(e: FormEvent<HTMLFormElement>, issue: boolean) {
     e.preventDefault();
-    if (!member) return;
+    if (external ? !contacts.length : !member) return;
     const f = new FormData(e.currentTarget);
     setError(undefined);
     try {
-      const base = offer ? { memberId: member.id, validUntil: f.get('validUntil') || null } : { memberId: member.id, kind: f.get('kind'), dueDate: f.get('dueDate') || null };
+      const base = offer ? { memberId: member!.id, validUntil: f.get('validUntil') || null } : { ...(external ? { contactId: contacts[0] } : { memberId: member!.id }), kind: f.get('kind'), dueDate: f.get('dueDate') || null };
       const body = {
         ...base,
         coverText: f.get('coverText') || null,
@@ -340,7 +344,11 @@ function CreateInvoice({ onClose, onCreated, offer = false }: { onClose: () => v
     <Sheet title={offer ? 'Angebot schreiben' : 'Rechnung schreiben'} open onClose={onClose}>
       <form className="form" noValidate onSubmit={(e) => void submit(e, (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'issue')}>
         {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.detail ?? error.problem.title}</div>}
-        {member ? (
+        {!offer && contactsAllowed && <div className="segmented" role="group" aria-label="Empfängertyp">
+          <button type="button" aria-pressed={!external} onClick={() => setExternal(false)}>Mitglied</button>
+          <button type="button" aria-pressed={external} onClick={() => setExternal(true)}>Kontakt</button>
+        </div>}
+        {external ? <ContactPicker ids={contacts} select={setContacts} /> : member ? (
           <div className="field"><span className="label">An</span><div className="inline-edit">{displayName(member)} <span className="muted">Nr. {member.membershipNumber}</span><button type="button" className="btn btn-ghost" onClick={() => setMember(null)}>ändern</button></div></div>
         ) : (
           <div className="field">
@@ -388,8 +396,8 @@ function CreateInvoice({ onClose, onCreated, offer = false }: { onClose: () => v
         </fieldset>
         <div className="field"><label htmlFor="closing">Text unter den Positionen (optional)</label><textarea id="closing" name="closingText" className="textarea" /></div>
         <div className="actions-row">
-          <button className="btn btn-primary" value="issue" disabled={!member}>Ausstellen</button>
-          <button className="btn" value="draft" disabled={!member}>Als Entwurf speichern</button>
+          <button className="btn btn-primary" value="issue" disabled={external ? !contacts.length : !member}>Ausstellen</button>
+          <button className="btn" value="draft" disabled={external ? !contacts.length : !member}>Als Entwurf speichern</button>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Abbrechen</button>
         </div>
       </form>

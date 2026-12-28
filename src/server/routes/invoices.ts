@@ -1,3 +1,4 @@
+import { activeContacts } from './externalContacts.ts';
 import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { germanText, numberedText, ordered, translated } from '../tableSort.ts';
 import { mergeLetters, postalCodeOf } from '../letters.ts';
@@ -257,9 +258,14 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/invoices', { schema: { tags, summary: 'Rechnungsentwurf anlegen', body: invoiceCreate, response: { 201: invoiceDetail } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'invoices', 'write');
-    const { row } = await loadMemberRow(db, actor, req.body.memberId, 'write', 'invoices');
     const id = await db.transaction().execute(async (tx) => {
-      const id = await createDraft(tx, { organizationId: actor.organizationId, kind: req.body.kind, personId: row.person_id, memberId: row.id, dueDate: req.body.dueDate, coverText: req.body.coverText, closingText: req.body.closingText, createdBy: actor.userId }, req.body.lines);
+      const { memberId, contactId } = req.body;
+      if (contactId) requireClubWide(actor, 'invoices', 'write');
+      const personId = contactId
+        ? (await activeContacts(tx, actor).select('id').where('id', '=', contactId).forShare().executeTakeFirst())?.id
+        : (await loadMemberRow(tx, actor, memberId!, 'write', 'invoices')).row.person_id;
+      if (!personId) throw notFound('Kontakt');
+      const id = await createDraft(tx, { organizationId: actor.organizationId, kind: req.body.kind, personId, memberId: memberId ?? null, dueDate: req.body.dueDate, coverText: req.body.coverText, closingText: req.body.closingText, createdBy: actor.userId }, req.body.lines);
       await audit(tx, actor.organizationId, actor, { action: 'invoice.drafted', entityType: 'invoice', entityId: id });
       return id;
     });
