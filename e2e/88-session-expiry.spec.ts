@@ -53,3 +53,13 @@ test('session expiry: an unsafe return address is ignored', async ({ page }) => 
   await expect(page.getByRole('heading', { name: 'Anmelden', level: 1 })).toBeVisible();
   await expect(page.getByText(hint)).toHaveCount(0);
 });
+
+// The page is opened with a running session, so the sign-in page loads the club's name only after "Abmelden".
+test('signing out shows the sign-in page with the club name', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/v1/auth/logout', (r) => r.fulfill({ status: 204 })); // keep the session for later specs
+  await page.goto('/mitglieder');
+  await page.getByRole('button', { name: 'Abmelden' }).click();
+  await expect(page).toHaveURL(/\/anmelden$/);
+  await expect(page.locator('.auth-aside .brand')).toHaveText(/\S/);
+});

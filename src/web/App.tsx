@@ -99,13 +99,13 @@ function AdminApp() {
   }, [qc]);
 
   // Signed out, whoever noticed first (a refused request, "who am I?" or "Abmelden"): the next person to sign in on this
-  // screen must not see what was cached for this one.
+  // screen must not see what was cached for this one. What the sign-in page itself shows is public and stays.
   const signedIn = !!me.data;
   const wasSignedIn = useRef(false);
   useEffect(() => {
     if (wasSignedIn.current && !signedIn) {
       sessionEnded();
-      qc.removeQueries({ predicate: (q) => !['me', 'setup', 'config'].includes(String(q.queryKey[0])) });
+      qc.removeQueries({ predicate: (q) => !['me', 'setup', 'config', 'branding', 'oidc'].includes(String(q.queryKey[0])) });
     }
     wasSignedIn.current = signedIn;
   }, [qc, signedIn]);
