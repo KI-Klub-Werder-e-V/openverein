@@ -184,7 +184,7 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
       return toDto(after);
     });
 
-  app.post('/organization/logo', { bodyLimit: PROFILE_PHOTO_MAX, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }, schema: { tags: ['organization'], summary: 'Vereinslogo hochladen (JPG, PNG oder WebP, höchstens 2 MB; erscheint auf den Anmeldeseiten und im Portal)', response: { 200: organization } } }, async (req) => {
+  app.post('/organization/logo', { bodyLimit: PROFILE_PHOTO_MAX, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }, schema: { tags: ['organization'], summary: 'Vereinslogo hochladen (JPG, PNG oder WebP, höchstens 2 MB; für Anmeldeseiten, Mitgliederportal und neue PDF-Dokumente)', response: { 200: organization } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');

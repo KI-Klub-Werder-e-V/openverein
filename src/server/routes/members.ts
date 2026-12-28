@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { germanText, numberedText, ordered, translated } from '../tableSort.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { expressionBuilder, sql, type Expression } from 'kysely';
@@ -443,7 +444,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
         email: hiddenOf(r.id).has('email') ? null : r.email,
         address: [r.street, [r.postal_code, r.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
       })),
-      { club: org, title: 'Mitgliederliste', date: today.split('-').reverse().join('.'), showPhone: fieldState(actor, 'phone') !== 'hidden', showEmail: fieldState(actor, 'email') !== 'hidden', demo: (await db.selectFrom('organization').select('is_demo').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).is_demo },
+      { logo: await loadPdfLogo(db, actor.organizationId), club: org, title: 'Mitgliederliste', date: today.split('-').reverse().join('.'), showPhone: fieldState(actor, 'phone') !== 'hidden', showEmail: fieldState(actor, 'email') !== 'hidden', demo: (await db.selectFrom('organization').select('is_demo').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).is_demo },
     );
     await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { format: 'pdf', filter: req.query, rows: rows.length } });
     return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="mitglieder-${today}.pdf"`).header('cache-control', 'private, no-store').send(pdf);

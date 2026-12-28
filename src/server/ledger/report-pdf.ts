@@ -1,8 +1,10 @@
+import { drawPdfLogo } from '../pdfLogo.ts';
 import PDFDocument from 'pdfkit';
 import { SPHERE_LABEL } from '../../shared/ledger.ts';
 import { FONT, FONT_BOLD } from '../invoices/pdf.ts';
 
 interface Input {
+  logo?: Buffer;
   club: string;
   /** the fiscal year: first and last day and its name ("2025" or "2025/26") */
   year: { start: string; end: string; label: string };
@@ -21,6 +23,7 @@ const euro = (c: number) => (c / 100).toLocaleString('de-DE', { minimumFractionD
 /** Treasurer's report for the general assembly: balances, result by sphere, income and expenses by account. */
 export function treasurerReportPdf(d: Input): Promise<Buffer> {
   const doc = new PDFDocument({ bufferPages: true, size: 'A4', margins: { top: mm(20), left: mm(22), right: mm(20), bottom: mm(18) }, info: { Title: `Kassenbericht ${d.year.label}`, Author: d.club } });
+  drawPdfLogo(doc, d.logo);
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const left = mm(22);

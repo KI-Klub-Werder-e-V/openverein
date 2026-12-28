@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { germanText, numberedText, ordered, translated } from '../tableSort.ts';
 import { mergeLetters, postalCodeOf } from '../letters.ts';
 import { dunningLetterPdf } from '../invoices/dunning-pdf.ts';
@@ -208,11 +209,12 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
     requirePermission(actor, 'invoices', 'read');
     const letters: { pdf: Buffer; sortKey: string; postalCode: string }[] = [];
     const today = await orgToday(db, actor.organizationId);
+    const logo = await loadPdfLogo(db, actor.organizationId);
     for (const id of new Set(req.body.invoiceIds)) {
       const inv = await detail(actor, id); // scope check
       // Only what may be dunned by e-mail too: receivables (no credit notes), and none under a dunning pause.
       if (!['open', 'partially_paid'].includes(inv.status) || !inv.number || !DUNNABLE_KINDS.includes(inv.kind) || (inv.dunningHoldUntil && inv.dunningHoldUntil >= today)) continue;
-      const l = await dunningLetterPdf(db, actor.organizationId, id);
+      const l = await dunningLetterPdf(db, actor.organizationId, id, { logo });
       letters.push({ pdf: l.pdf, sortKey: l.number, postalCode: l.postalCode });
     }
     if (!letters.length) throw new Problem(409, 'nothing-open', 'Keine der Rechnungen ist noch offen.');

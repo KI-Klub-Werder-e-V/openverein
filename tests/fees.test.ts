@@ -1,5 +1,7 @@
+import sharp from 'sharp';
+import * as store from '../src/server/files/store.ts';
 import { createHash } from 'node:crypto';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runFeeSchedules } from '../src/server/routes/fees.ts';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
@@ -74,6 +76,30 @@ describe('fee run', () => {
     expect(again.body.members[0].skipped[0].reason).toContain('bereits berechnet');
     const posted2 = await admin.post(`/fee-runs/${again.body.id}/post`, {});
     expect(posted2.body.invoiceCount).toBe(0);
+  });
+
+  it('reads the logo once each for posting, printing reminders and cancelling a two-member run', async () => {
+    const { planId } = await setup();
+    const member = await admin.post('/members', { lastName: 'Zweitmitglied', joinDate: '2026-05-10' });
+    expect((await admin.post(`/members/${member.body.id}/fee-assignments`, { feePlanId: planId, validFrom: '2026-05-10' })).status).toBe(201);
+    const png = await sharp({ create: { width: 32, height: 24, channels: 3, background: '#308080' } }).png().toBuffer();
+    const upload = await ctx.app.inject({ method: 'POST', url: '/api/v1/organization/logo', headers: { cookie: adminCookie, 'content-type': 'application/octet-stream' }, payload: png });
+    expect(upload.statusCode).toBe(200);
+    const read = vi.spyOn(store, 'getBlob');
+    try {
+      const { posted } = await postRun();
+      expect(posted.body.invoiceCount).toBe(2);
+      expect(read).toHaveBeenCalledTimes(1);
+      read.mockClear();
+      const invoiceIds = (await ctx.db.selectFrom('invoice').select('id').execute()).map((inv) => inv.id);
+      expect((await admin.post('/invoices/dunning-letters.pdf', { invoiceIds })).status).toBe(200);
+      expect(read).toHaveBeenCalledTimes(1);
+      read.mockClear();
+      expect((await admin.post(`/fee-runs/${posted.body.id}/cancel`)).body.status).toBe('cancelled');
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('refuses to post a stale preview', async () => {

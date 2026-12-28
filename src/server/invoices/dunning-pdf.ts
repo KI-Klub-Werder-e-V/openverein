@@ -1,3 +1,5 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
+import { drawPdfLogo } from '../pdfLogo.ts';
 import PDFDocument from 'pdfkit';
 import { formatDate } from '../../shared/dates.ts';
 import type { Db } from '../db.ts';
@@ -12,7 +14,7 @@ const mm = (v: number) => (v * 72) / 25.4;
  * A printed reminder for an open invoice at its latest dunning level: address in the DIN 5008 window, the open
  * amount, the dunning fee invoice if any, and how to pay. Rendered on demand (the reminder itself is the event log).
  */
-export async function dunningLetterPdf(db: Db, organizationId: string, invoiceId: string): Promise<{ pdf: Buffer; postalCode: string; number: string; feeCents: number }> {
+export async function dunningLetterPdf(db: Db, organizationId: string, invoiceId: string, opts: { logo?: Buffer } = {}): Promise<{ pdf: Buffer; postalCode: string; number: string; feeCents: number }> {
   const today = await orgToday(db, organizationId);
   const inv = await db.selectFrom('invoice').selectAll().where('id', '=', invoiceId).where('organization_id', '=', organizationId).executeTakeFirstOrThrow();
   const org = await db.selectFrom('organization').selectAll().where('id', '=', organizationId).executeTakeFirstOrThrow();
@@ -21,6 +23,7 @@ export async function dunningLetterPdf(db: Db, organizationId: string, invoiceId
   const open = Number(inv.total_cents) - Number(inv.paid_cents);
   const payBy = formatDate(new Date(Date.parse(`${today}T00:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10));
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(20), left: mm(25), right: mm(20), bottom: mm(20) }, info: { Title: `${dun?.label ?? 'Zahlungserinnerung'} ${inv.number}`, Author: org.name } });
+  drawPdfLogo(doc, 'logo' in opts ? opts.logo : await loadPdfLogo(db, organizationId));
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
   const left = mm(25);

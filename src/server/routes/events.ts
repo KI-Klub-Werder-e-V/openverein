@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { randomBytes } from 'node:crypto';
 import { ageOn } from '../../shared/applications.ts';
 import { parseEventCsv } from '../events/csvImport.ts';
@@ -493,7 +494,11 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
         let billed = tx.selectFrom('participation').innerJoin('invoice', 'invoice.id', 'participation.invoice_id').select('invoice.id').where('participation.event_id', '=', e.id).where('invoice.status', '!=', 'cancelled');
         if (e.rrule && scope !== 'all' && date) billed = billed.where('participation.occurrence_date', scope === 'this' ? '=' : '>=', date);
         const today = await orgToday(tx, actor.organizationId);
-        for (const inv of await billed.execute()) await cancelInvoice(tx, actor.organizationId, inv.id, today, actor.userId);
+        const invoices = await billed.execute();
+        if (invoices.length) {
+          const logo = await loadPdfLogo(tx, actor.organizationId);
+          for (const inv of invoices) await cancelInvoice(tx, actor.organizationId, inv.id, today, actor.userId, { logo });
+        }
         if (!e.rrule || scope === 'all') {
           await tx.deleteFrom('event').where('id', '=', e.id).execute();
         } else {
