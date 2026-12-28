@@ -237,7 +237,7 @@ Auf derselben Seite siehst Du unter „Angemeldet“ alle Geräte, auf denen Du 
 **Abschnitt „Verein“**
 
 - „Name“: so steht der Verein überall.
-- „Vereinsfarben“: „Hauptfarbe“ (Navigationsleiste) und „Akzentfarbe“ (Buttons, Auswahl). Farbe wählen, dann „Übernehmen“. Bei sehr hellen Farben erscheint der Hinweis „Sehr hell: …“, weil die helle Schrift darauf schwer lesbar ist; übernehmen kannst Du sie trotzdem. Im dunklen Design hellt OpenVerein die Akzentfarbe bei Bedarf auf. Optional.
+- „Vereinsfarben“: „Hauptfarbe“ (Navigationsleiste) und „Akzentfarbe“ (Buttons, Auswahl). Farbe wählen, dann „Übernehmen“. Die Vorschau zeigt die passende Schriftfarbe. Ein Hinweis macht Dich auf schwachen Kontrast von Akzentschrift oder Markierungen aufmerksam. Optional.
 
 **Abschnitt „Briefkopf und Bankverbindung“** (Pflicht vor der ersten Rechnung)
 
@@ -261,7 +261,7 @@ Auf derselben Seite siehst Du unter „Angemeldet“ alle Geräte, auf denen Du 
 **Abschnitt „Mitgliedschaft“** (vor dem Import prüfen)
 
 - „Mitgliedsnummern“: Muster für neue Nummern, Vorgabe `{seq:4}` (also `0001`, `0002` …). Übernimmst Du Nummern aus dem alten Programm, stell das Muster **vor dem Import** auf deren Form ein. Beispiel: Die alten Nummern sind `1` bis `350`, dann nimm `{seq}`. Sonst bekommen neue Mitglieder Nummern in einer anderen Form.
-- „Kündigungsfrist“: Wochen und „zu jedem Tag“, „zum Monatsende“, „zum Quartalsende“, „zum Halbjahresende“ oder „zum Jahresende“, wie in Eurer Satzung.
+- „Kündigungsfrist“: Wochen und „zu jedem Tag“, „zum Monatsende“, „zum Quartalsende“, „zum Halbjahresende“, „zum Jahresende“ (31. Dezember) oder „zum Ende des Geschäftsjahres“, wie in Eurer Satzung. Das Geschäftsjahr stellst Du in der Buchhaltung unter „Wirtschaftsjahr“ ein. Beginnt es zum Beispiel im April, schlägt OpenVerein den 31. März vor.
 - „Glückwünsche“: Geburtstags- und Jubiläumsmails. Standard ist „keine Geburtstagsgrüße“.
 
 **Abschnitt „Mitgliederportal“**: Haken für das, was Mitglieder im Portal tun dürfen. Siehe [Kapitel 2](02-mitglieder-und-vereinsleben.md).

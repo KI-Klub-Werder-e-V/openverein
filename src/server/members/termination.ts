@@ -5,16 +5,23 @@ import type { Db } from '../db.ts';
 import { lockFees } from '../fees/lock.ts';
 import { can, type Actor } from '../policy.ts';
 
-const EXIT_AT_WORDS = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende' } as const;
+const EXIT_AT_WORDS = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende', fiscal_year_end: 'zum Ende des Geschäftsjahres' } as const;
 
 /** What a termination ended, with the previous end dates (stored on the member for an exact revoke). */
 export interface TerminationEnded { groups: { id: string; validTo: string | null }[]; fees: { id: string; validTo: string | null }[] }
 
+/** Month the fiscal year starts in (1 = calendar year); a club without ledger settings has the calendar year. */
+export async function fiscalStartMonth(db: Db, organizationId: string): Promise<number> {
+  const s = await db.selectFrom('ledger_setting').select('fiscal_year_start_month').where('organization_id', '=', organizationId).executeTakeFirst();
+  return s?.fiscal_year_start_month ?? 1;
+}
+
 /** Exit dates under the club's rule: statutory (with notice period) and goodwill (end of the current period, no notice). */
 export async function exitDates(db: Db, organizationId: string, noticeDate: string) {
   const org = await db.selectFrom('organization').select(['notice_weeks', 'exit_at', 'exit_reasons']).where('id', '=', organizationId).executeTakeFirstOrThrow();
-  const statutory = proposeExitDate(noticeDate, org.notice_weeks, org.exit_at);
-  const goodwill = proposeExitDate(noticeDate, 0, org.exit_at);
+  const month = await fiscalStartMonth(db, organizationId);
+  const statutory = proposeExitDate(noticeDate, org.notice_weeks, org.exit_at, month);
+  const goodwill = proposeExitDate(noticeDate, 0, org.exit_at, month);
   return { statutory, goodwill: goodwill < statutory ? goodwill : null, rule: `${org.notice_weeks} Wochen Frist ${EXIT_AT_WORDS[org.exit_at]}`, reasons: org.exit_reasons };
 }
 
