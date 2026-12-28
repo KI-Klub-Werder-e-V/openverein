@@ -241,7 +241,7 @@ Auf derselben Seite siehst Du unter „Angemeldet“ alle Geräte, auf denen Du 
 **Abschnitt „Verein“**
 
 - „Name“: so steht der Verein überall.
-- „Vereinsfarben“: „Hauptfarbe“ (Navigationsleiste) und „Akzentfarbe“ (Buttons, Auswahl). Farbe wählen, dann „Übernehmen“. Bei sehr hellen Farben erscheint der Hinweis „Sehr hell: …“, weil die helle Schrift darauf schwer lesbar ist; übernehmen kannst Du sie trotzdem. Im dunklen Design hellt OpenVerein die Akzentfarbe bei Bedarf auf. Optional.
+- „Vereinsfarben“: „Hauptfarbe“ (Navigationsleiste) und „Akzentfarbe“ (Buttons, Auswahl). Farbe wählen, dann „Übernehmen“. Die Vorschau zeigt die passende Schriftfarbe. Ein Hinweis macht Dich auf schwachen Kontrast von Akzentschrift oder Markierungen aufmerksam. Optional.
 
 **Abschnitt „Briefkopf und Bankverbindung“** (Pflicht vor der ersten Rechnung)
 
@@ -265,7 +265,7 @@ Auf derselben Seite siehst Du unter „Angemeldet“ alle Geräte, auf denen Du 
 **Abschnitt „Mitgliedschaft“** (vor dem Import prüfen)
 
 - „Mitgliedsnummern“: Muster für neue Nummern, Vorgabe `{seq:4}` (also `0001`, `0002` …). Übernimmst Du Nummern aus dem alten Programm, stell das Muster **vor dem Import** auf deren Form ein. Beispiel: Die alten Nummern sind `1` bis `350`, dann nimm `{seq}`. Sonst bekommen neue Mitglieder Nummern in einer anderen Form.
-- „Kündigungsfrist“: Wochen und „zu jedem Tag“, „zum Monatsende“, „zum Quartalsende“, „zum Halbjahresende“ oder „zum Jahresende“, wie in Eurer Satzung.
+- „Kündigungsfrist“: Wochen und „zu jedem Tag“, „zum Monatsende“, „zum Quartalsende“, „zum Halbjahresende“, „zum Jahresende“ (31. Dezember) oder „zum Ende des Geschäftsjahres“, wie in Eurer Satzung. Das Geschäftsjahr stellst Du in der Buchhaltung unter „Wirtschaftsjahr“ ein. Beginnt es zum Beispiel im April, schlägt OpenVerein den 31. März vor.
 - „Glückwünsche“: Geburtstags- und Jubiläumsmails. Standard ist „keine Geburtstagsgrüße“.
 
 **Abschnitt „Mitgliederportal“**: Haken für das, was Mitglieder im Portal tun dürfen. Siehe [Kapitel 2](02-mitglieder-und-vereinsleben.md).
@@ -2766,7 +2766,7 @@ Ein Beleg ist eine Rechnung oder Quittung eines Lieferanten. Er durchläuft dies
 | „bezahlt“ | bezahlt und gebucht, Datum und Buchungsnummer stehen dabei | ja, am Zahltag |
 | „ungültig“ | zurückgezogen, bleibt gespeichert | eine Zahlung dazu ist storniert |
 
-Oben filterst Du nach „offen“, „bezahlt“, „ungültig“ oder „alle“. Das Symbol neben dem Lieferanten öffnet die Datei.
+Oben filterst Du nach „offen“, „bezahlt“, „ungültig“ oder „alle“. In der Spalte „Beleg“ öffnest Du die Datei mit „Beleg ansehen“ in einem neuen Tab. Dieselbe Spalte findest Du im Kassenbuch.
 
 ### Beleg erfassen
 
@@ -2857,7 +2857,7 @@ Mitglieder reichen Auslagen selbst im Mitgliederportal ein.
 
 **In der Verwaltung (Kasse):**
 
-1. Buchhaltung → „Belege“. Gibt es neue Auslagen, steht oben der Kasten „Eingereichte Auslagen“ mit Name, Zweck, Datum, Betrag und IBAN. Das Symbol öffnet den Beleg.
+1. Buchhaltung → „Belege“. Gibt es neue Auslagen, steht oben der Kasten „Eingereichte Auslagen“ mit Name, Zweck, Datum, Betrag und IBAN. Mit „Beleg ansehen“ öffnest Du den eingereichten Beleg.
 2. **Annehmen:** „Annehmen …“ → „Ausgabenkonto“ wählen → „Annehmen“. Daraus wird ein offener Beleg mit der Datei des Mitglieds.
 3. Überweise den Betrag im Online-Banking. Eine Überweisungsdatei für Auslagen erzeugt OpenVerein nicht. Das kann OpenVerein noch nicht.
 4. Den neuen Beleg mit „Bezahlt …“ von der Bank buchen (5.7) und die Abbuchung später im Abgleich abhaken.
@@ -3078,7 +3078,7 @@ Das ist zurzeit der einzige Weg, alle Belegdateien auf einmal herauszuholen.
 ### Was Du der Steuerberatung gibst
 
 - DATEV-Buchungsstapel des Jahres (ZIP aus „Export“).
-- Die Belege. Entweder einzeln aus „Belege“ (Symbol neben dem Lieferanten) oder aus dem Gesamtexport.
+- Die Belege. Entweder einzeln aus „Belege“ (Spalte „Beleg“) oder aus dem Gesamtexport.
 - Kassenbuch als PDF.
 - EÜR als CSV und den Kassenbericht als PDF.
 - Bei Bedarf das Z3-Paket.
