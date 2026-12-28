@@ -4,7 +4,7 @@ Issue #233: Jeder Verein hat einen Vorstand (§ 26 BGB). Die Gruppe „Vorstand�
 
 ## What Changes
 
-- Eingebaute Rolle „Vorstand“ (`builtin_key` `board`), die jeder Verein mitbekommt, bestehend aus Migration `0149_vorstand_role.sql` und der erweiterten Seed-Funktion `ov_seed_builtin_roles`.
+- Eingebaute Rolle „Vorstand“ (`builtin_key` `board`), die jeder Verein mitbekommt, bestehend aus Migration `0159_vorstand_role.sql` und der erweiterten Seed-Funktion `ov_seed_builtin_roles`.
 - Rechte: Mitglieder lesen und schreiben; Gruppen lesen; Beiträge, Rechnungen und Buchungen lesen; Spenden lesen; Kommunikation, Dokumente (inkl. Protokolle) und Termine schreiben. Einstellungen, Audit, Importe, API, Bank, SEPA und Führungszeugnisse: kein Zugriff.
 - Ausgeblendete Felder: IBAN und interne Notizen.
 - Die Rolle ergänzt die Rolle Admin nicht und ersetzt sie nicht. Admin bleibt unverändert.
@@ -20,7 +20,7 @@ Issue #233: Jeder Verein hat einen Vorstand (§ 26 BGB). Die Gruppe „Vorstand�
 
 ## Impact
 
-- Migration `0149_vorstand_role.sql` (neue Funktion für die Rolle, Nachtrag für bestehende Vereine, Seed-Funktion erweitert).
+- Migration `0159_vorstand_role.sql` (neue Funktion für die Rolle, Nachtrag für bestehende Vereine, Seed-Funktion erweitert).
 - Tests: `tests/roles.test.ts`, Playwright `e2e/78-board-role.spec.ts`.
 - Keine Änderung an Oberfläche oder API außer dem neuen Eintrag in der Rollenliste.
 

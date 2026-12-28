@@ -1,6 +1,6 @@
 ## 1. Daten
 
-- [x] 1.1 Migration `migrations/0149_vorstand_role.sql`: Seed-Funktion um Rolle `board` erweitert, Nachtrag für bestehende Vereine
+- [x] 1.1 Migration `migrations/0159_vorstand_role.sql`: Seed-Funktion um Rolle `board` erweitert, Nachtrag für bestehende Vereine
 - [x] 1.2 Eigene Rolle „Vorstand“ vorhanden: keine eingebaute Rolle anlegen
 
 ## 2. Tests

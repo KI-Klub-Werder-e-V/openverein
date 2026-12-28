@@ -101,6 +101,12 @@ describe('built-in role Vorstand (#233)', () => {
     expect(seen.body.restricted).toEqual(expect.arrayContaining(['iban', 'note']));
     expect((await board.patch(`/members/${member.id}`, { city: 'Berlin' })).status).toBe(200);
 
+    // Without a note the board can create members; writing the hidden field stays refused.
+    expect((await board.post('/members', { lastName: 'Neu', firstName: 'Nina', joinDate: '2024-01-01' })).status).toBe(201);
+    expect((await board.post('/members', { lastName: 'Neu', firstName: 'Nils', joinDate: '2024-01-01', note: 'x' })).status).toBe(403);
+    // It reads bookkeeping and donations, so the second factor is mandatory.
+    expect((await board.get('/auth/me')).body.mfa.required).toBe(true);
+
     expect((await board.post('/roles', { name: 'Gremium', permissions: {}, restrictedFields: [] })).status).toBe(403);
     expect((await board.patch('/organization', { city: 'Berlin' })).status).toBe(403);
     expect((await board.post('/api-tokens', { name: 'Web', roleId: adminRole.id })).status).toBe(403);

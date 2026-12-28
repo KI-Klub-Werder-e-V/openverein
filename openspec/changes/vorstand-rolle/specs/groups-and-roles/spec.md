@@ -15,7 +15,7 @@ Das System MUSS (SHALL) je Modul `none`, `read` oder `write` vergeben (Mitgliede
 ## ADDED Requirements
 
 ### Requirement: Eingebaute Rolle Vorstand
-Das System MUSS (SHALL) die eingebaute Rolle Vorstand in jedem Verein anlegen, unabhängig davon, ob der Verein eine Gruppe „Vorstand“ hat, und DARF NICHT (SHALL NOT) sie automatisch vergeben.
+Das System MUSS (SHALL) die eingebaute Rolle Vorstand in jedem Verein anlegen, unabhängig davon, ob der Verein eine Gruppe „Vorstand“ hat, und DARF NICHT (SHALL NOT) sie automatisch vergeben. Die Rolle MUSS den zweiten Faktor verlangen.
 
 #### Scenario: Eingebaute Rolle Vorstand
 - **WHEN** ein Admin einem Vorstandsmitglied die eingebaute Rolle Vorstand gibt
