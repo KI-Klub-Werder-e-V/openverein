@@ -1,7 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { household, householdInput, householdRuleInput, householdSuggestion, tariffChange, tariffPreview } from '../../shared/households.ts';
+import { household, householdInput, householdNameMaxLength, householdRuleInput, householdSuggestion, tariffChange, tariffPreview } from '../../shared/households.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
@@ -257,7 +257,12 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const holder = holders.find((h) => own.some((m) => sameName(nameOf(m), h)))
         ?? [...new Set(holders)].sort((a, b) => holders.filter((h) => h === b).length - holders.filter((h) => h === a).length || a.localeCompare(b, 'de'))[0]
         ?? '';
+      const surnames = own.map((m) => m.kind === 'natural' ? m.last_name?.trim().normalize('NFC') : null);
+      const surname = surnames[0];
+      const familyName = `Familie ${surname}`;
+      const commonSurname = surname && surnames.every((s) => s?.toLocaleLowerCase('de') === surname.toLocaleLowerCase('de'));
       return {
+        suggestedName: commonSurname && familyName.length <= householdNameMaxLength ? familyName : 'Haushalt',
         memberIds: g.member_ids,
         accountHolder: holder,
         ibanLast4: own[0]?.iban_last4 ?? '',
