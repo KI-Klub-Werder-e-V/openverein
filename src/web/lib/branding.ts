@@ -23,9 +23,9 @@ export function brandTokens(primary?: string | null, secondary?: string | null) 
   const vars: Record<string, string> = {};
   if (primary) {
     const ink = brandInk(primary);
-    const raised = shade(primary, 255, 0.08);
+    const raised = shade(primary, ink === '#000000' ? 0 : 255, 0.08);
     Object.assign(vars, {
-      '--rail-focus': ink, '--rail-transition': '0ms', '--rail': primary, '--rail-ink': ink, '--rail-ink-muted': ink,
+      '--rail-transition': '0ms', '--rail': primary, '--rail-ink': ink, '--rail-ink-muted': ink,
       '--rail-raised': raised, '--rail-state-ink': brandInk(raised),
       '--rail-hover': raised, '--rail-control-hover': raised,
     });
@@ -34,11 +34,11 @@ export function brandTokens(primary?: string | null, secondary?: string | null) 
     const hover = shade(secondary, 0, 0.14);
     const ld = (light: string, dark: string) => CSS.supports('color', 'light-dark(#000, #fff)') ? `light-dark(${light}, ${dark})` : light;
     const night = brandOnDark(secondary);
+    const nightHover = brandOnDark(hover);
     const nightText = `color-mix(in oklab, ${night}, white 45%)`;
     Object.assign(vars, {
-      '--accent-disabled-opacity': '1', '--accent-disabled-border': 'dashed', '--accent-disabled-ink': 'currentColor',
-      '--accent-transition': '0ms', '--accent': secondary, '--accent-ink': brandInk(secondary),
-      '--accent-hover': hover, '--accent-hover-ink': brandInk(hover),
+      '--accent-transition': '0ms', '--accent': ld(secondary, night), '--accent-ink': ld(brandInk(secondary), brandInk(night)),
+      '--accent-hover': ld(hover, nightHover), '--accent-hover-ink': ld(brandInk(hover), brandInk(nightHover)),
       '--focus': ld(contrast(secondary, '#e8ebed') >= 3 ? secondary : 'var(--focus-light-default)', nightText),
       '--accent-text': ld(secondary, nightText),
       '--accent-soft': ld(`color-mix(in oklab, ${secondary}, white 88%)`, `color-mix(in oklab, ${night}, #17212c 78%)`),

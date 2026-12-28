@@ -10,3 +10,11 @@ Das System MUSS (SHALL) jede Vereinsfarbe im Format `#rrggbb` annehmen und auf i
 #### Scenario: Logo austauschen in der Demo
 - **WHEN** ein Admin in der Demo ein anderes Logo hochlädt
 - **THEN** zeigt die Einstellung sofort das neue Logo
+
+#### Scenario: Dunkler Akzent im dunklen Design
+- **WHEN** ein Verein eine dunkle Akzentfarbe verwendet
+- **THEN** heben sich Akzent und Hover im dunklen Design mit mindestens 3:1 von der Oberfläche ab und die Schrift richtet sich nach der dargestellten Farbe
+
+#### Scenario: Deaktivierter Primärbutton
+- **WHEN** der Mauszeiger über einem deaktivierten oder beschäftigten Primärbutton steht
+- **THEN** bleiben Fläche und Schrift gleich und die Deckkraft beträgt 0,55

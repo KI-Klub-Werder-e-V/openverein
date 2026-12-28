@@ -18,6 +18,11 @@ test('club colours: a very light colour is flagged but saved, and the logo can b
   await expect(nav).toHaveAttribute('aria-current', 'page');
   await expect(nav).toHaveCSS('color', 'rgb(0, 0, 0)');
   await page.goto('/einstellungen');
+  await rail.fill('#ffffff');
+  await railSettings.getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(page.locator('.rail')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await nav.hover();
+  await expect(nav).toHaveCSS('background-color', 'rgb(235, 235, 235)');
   await railSettings.getByRole('button', { name: 'Zurücksetzen' }).click();
   await expect(railSettings.getByRole('button', { name: 'Zurücksetzen' })).toHaveCount(0);
 
@@ -64,9 +69,19 @@ test('public application: submit button uses the club accent colour', async ({ p
     await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--accent').includes('#8a1c7c'));
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
-      await expect(submit).toHaveCSS('background-color', 'rgb(138, 28, 124)');
+      await page.mouse.move(0, 0);
+      const base = scheme === 'light' ? 'rgb(138, 28, 124)' : 'rgb(168, 87, 158)';
+      await expect(submit).toHaveCSS('background-color', base);
+      await submit.evaluate((button) => button.setAttribute('disabled', ''));
+      await submit.hover();
+      await expect(submit).toHaveCSS('opacity', '0.55');
+      await expect(submit).toHaveCSS('background-color', base);
+      await submit.evaluate((button) => button.removeAttribute('disabled'));
+      await expect(submit).toHaveCSS('background-color', scheme === 'light' ? 'rgb(119, 24, 107)' : 'rgb(160, 93, 151)');
       await expect(submit).toHaveCSS('color', 'rgb(255, 255, 255)');
     }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.mouse.move(0, 0);
     await page.setViewportSize({ width: 390, height: 844 });
     const changed = await page.request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: { brandSecondary: '#808080' } });
     expect(changed.status()).toBe(200);
