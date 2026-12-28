@@ -6,7 +6,12 @@
 export function safeReturnPath(value: string | null | undefined): string | null {
   if (!value || value.length > 2000) return null;
   if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\') || [...value].some((c) => c.charCodeAt(0) < 32)) return null;
-  if (value === '/anmelden' || value.startsWith('/anmelden?') || value.startsWith('/anmelden#')) return null;
+  // Compared the way the router matches: decoded, any case, trailing slashes ignored.
+  try {
+    if (/^\/anmelden\/*$/i.test(decodeURI(new URL(value, 'http://x').pathname))) return null;
+  } catch {
+    return null;
+  }
   return value;
 }
 

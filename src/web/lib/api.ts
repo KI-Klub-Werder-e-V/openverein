@@ -30,6 +30,11 @@ let unauthorizedHandler: (() => void) | null = null;
 export const setUnauthorizedHandler = (h: typeof unauthorizedHandler) => {
   unauthorizedHandler = h;
 };
+// Counts sign-outs: an answer to a request from an earlier session must not end the one that is open now.
+let session = 0;
+export const sessionEnded = () => {
+  session++;
+};
 // Several requests may need the step-up at once: they share one prompt.
 const openKeys = new Map<string, string>();
 // randomUUID needs a secure context; clubs on plain HTTP in the local network still get a random key.
@@ -53,6 +58,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const headers: Record<string, string> = body ? { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) } : {};
   // Optimistic concurrency: the server refuses with 412 when the record changed since it was read.
   if (init.ifMatch) headers['if-match'] = `"${init.ifMatch}"`;
+  const startedIn = session;
   let res: Response;
   try {
     res = await fetch(`/api/v1${path}`, { method, headers, body, credentials: 'same-origin' });
@@ -68,7 +74,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const data = await res.json().catch(() => ({ title: 'Keine Antwort vom Server.', status: res.status, type: 'network' }));
   if (!res.ok) {
     // A run-out session answers "unauthorized". A wrong password (invalid-credentials) and the silent "who am I?" are not that.
-    if (res.status === 401 && String((data as ApiProblem).type).endsWith('/unauthorized') && path !== '/auth/me') unauthorizedHandler?.();
+    if (res.status === 401 && String((data as ApiProblem).type).endsWith('/unauthorized') && path !== '/auth/me' && startedIn === session) unauthorizedHandler?.();
     if (!retried && res.status === 403 && String((data as ApiProblem).type).endsWith('/step-up-required') && stepUpHandler && (await stepUp(data as ApiProblem))) return api<T>(path, init, true);
     throw new ApiError(data as ApiProblem);
   }

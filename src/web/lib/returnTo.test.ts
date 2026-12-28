@@ -18,6 +18,8 @@ describe('safeReturnPath', () => {
   it('never returns to the sign-in page', () => {
     expect(safeReturnPath('/anmelden')).toBeNull();
     expect(safeReturnPath('/anmelden?zurueck=%2Fx')).toBeNull();
+    for (const v of ['/anmelden/', '/Anmelden', '/anmelden/?a=1', '/%61nmelden', '/x/../anmelden']) expect(safeReturnPath(v)).toBeNull();
+    expect(safeReturnPath('/anmeldungen')).toBe('/anmeldungen');
   });
 });
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, setUnauthorizedHandler } from './api.ts';
+import { api, ApiError, sessionEnded, setUnauthorizedHandler } from './api.ts';
 
 const problem = (status: number, type: string) => new Response(JSON.stringify({ type: `https://openverein.org/problems/${type}`, title: 'x', status }), { status, headers: { 'content-type': 'application/json' } });
 
@@ -32,6 +32,18 @@ describe('api() and a run-out session', () => {
     await expect(api('/auth/me')).rejects.toBeInstanceOf(ApiError);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(problem(403, 'forbidden')));
     await expect(api('/members')).rejects.toBeInstanceOf(ApiError);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late answer to a request from an earlier session', async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise<Response>((r) => { answer = r; })));
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    const late = api('/members');
+    sessionEnded();
+    answer(problem(401, 'unauthorized'));
+    await expect(late).rejects.toBeInstanceOf(ApiError);
     expect(handler).not.toHaveBeenCalled();
   });
 

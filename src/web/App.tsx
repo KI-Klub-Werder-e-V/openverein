@@ -1,11 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { PortalApp } from './portal/Portal.tsx';
 import { ApplicationForm } from './pages/ApplicationForm.tsx';
 import { PhoneSignature } from './components/MandateSignature.tsx';
 import { Shell } from './components/Shell.tsx';
-import { api, setUnauthorizedHandler } from './lib/api.ts';
+import { api, sessionEnded, setUnauthorizedHandler } from './lib/api.ts';
 import { signInFor, signOutOnPurpose } from './lib/returnTo.ts';
 import { useInstanceConfig, useMe } from './lib/session.tsx';
 import { Login } from './pages/Login.tsx';
@@ -92,12 +92,23 @@ function AdminApp() {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       if (!qc.getQueryData(['me'])) return; // already signed out (several requests fail at once)
+      void qc.cancelQueries({ queryKey: ['me'] }); // a late "who am I?" must not overwrite this
       qc.setQueryData(['me'], null);
-      // The next person to sign in on this screen must not see what was cached for this one.
-      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
     });
     return () => setUnauthorizedHandler(null);
   }, [qc]);
+
+  // Signed out, whoever noticed first (a refused request, "who am I?" or "Abmelden"): the next person to sign in on this
+  // screen must not see what was cached for this one.
+  const signedIn = !!me.data;
+  const wasSignedIn = useRef(false);
+  useEffect(() => {
+    if (wasSignedIn.current && !signedIn) {
+      sessionEnded();
+      qc.removeQueries({ predicate: (q) => !['me', 'setup', 'config'].includes(String(q.queryKey[0])) });
+    }
+    wasSignedIn.current = signedIn;
+  }, [qc, signedIn]);
 
   // Signed in again: the next sign-out through a run-out session brings the person back to the page once more.
   useEffect(() => {
