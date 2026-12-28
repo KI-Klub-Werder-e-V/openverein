@@ -13,6 +13,7 @@ export function StepUpPrompt() {
   const [viaOidc, setViaOidc] = useState(false);
   const [error, setError] = useState<string>();
   const dialog = useRef<HTMLDialogElement>(null);
+  const waiting = useRef<((ok: boolean) => void) | null>(null);
   const me = useMe();
   // Without TOTP or a passkey, the provider sign-in is the only way to confirm.
   const hasOwnFactor = (me.data?.mfa.totp ?? true) || !!me.data?.mfa.passkey;
@@ -20,6 +21,7 @@ export function StepUpPrompt() {
   useEffect(() => {
     setStepUpHandler((problem) => new Promise<boolean>((resolve) => {
       setViaOidc((problem as { via?: string }).via === 'oidc');
+      waiting.current = resolve;
       setPending(() => resolve);
     }));
     // Back from a failed confirmation at the identity provider.
@@ -29,7 +31,11 @@ export function StepUpPrompt() {
       setViaOidc(true);
       setPending(() => () => {});
     }
-    return () => setStepUpHandler(null);
+    return () => {
+      setStepUpHandler(null);
+      // Signed out while the prompt was open: answer it, or every later step-up would wait for this one.
+      waiting.current?.(false);
+    };
   }, []);
   useEffect(() => {
     if (pending) dialog.current?.showModal();

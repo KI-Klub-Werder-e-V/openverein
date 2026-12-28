@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { api, ApiError } from '../lib/api.ts';
+import { afterSignInTarget } from '../lib/returnTo.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import { AuthLayout } from './AuthLayout.tsx';
 import { useBranding } from '../lib/branding.ts';
@@ -52,7 +53,7 @@ const continuation = () => new URLSearchParams(location.search).get('weiter');
 export function AfterSignIn() {
   // Read on mount and cleared after: a second render (StrictMode) reads the same target.
   const [id] = useState(continuation);
-  const [to] = useState(() => (id && readReturns()[id]?.path) || '/');
+  const [to] = useState(() => afterSignInTarget(location.search, (id && readReturns()[id]?.path) || null));
   useEffect(() => void takeReturn(id), [id]);
   return <Navigate to={to} replace />;
 }
