@@ -18,3 +18,8 @@ Das System MUSS (SHALL) das hinterlegte Logo des ausstellenden Vereins auf den S
 
 - **WHEN** eine Rechnung mit Logo ausgestellt wird
 - **THEN** steht das Logo auf Seite eins größer links neben dem vollständigen Vereinsnamen und auf Folgeseiten im kompakten Kopf
+
+#### Scenario: Hinterlegte Logodatei unlesbar
+
+- **WHEN** die Logodatei fehlt, ihre Prüfsumme abweicht oder das Bild nicht dekodiert werden kann
+- **THEN** protokolliert das System den Fehler und erstellt das Dokument ohne Logo

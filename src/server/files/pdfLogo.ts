@@ -11,9 +11,13 @@ export async function loadPdfLogo(db: Db, organizationId: string): Promise<Buffe
     .select('file.sha256').where('organization.id', '=', organizationId)
     .where('file.mime_type', 'in', [...PROFILE_PHOTO_TYPES]).executeTakeFirst();
   if (!file?.sha256) return;
-  const bytes = await getBlob(file.sha256);
-  // Older uploads can have a valid file signature but undecodable pixels.
-  return sharp(bytes, { limitInputPixels: 40_000_000 }).autoOrient()
-    .resize({ width: 540, height: 180, fit: 'inside', withoutEnlargement: true })
-    .png().toBuffer().catch(() => undefined);
+  try {
+    const bytes = await getBlob(file.sha256);
+    return await sharp(bytes, { limitInputPixels: 40_000_000 }).autoOrient()
+      .resize({ width: 540, height: 180, fit: 'inside', withoutEnlargement: true })
+      .png().toBuffer();
+  } catch (error) {
+    console.warn('Vereinslogo für PDF konnte nicht geladen werden.', { organizationId, error });
+    return undefined;
+  }
 }

@@ -1,4 +1,7 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import * as pdfLogo from '../src/server/files/pdfLogo.ts';
+import * as applicationDocuments from '../src/server/applications/pdf.ts';
+import { config } from '../src/server/config.ts';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { joinDateFor } from '../src/server/routes/applications.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
 import { emailHash } from '../src/server/mail/worker.ts';
@@ -46,6 +49,24 @@ describe('applications', () => {
     const r = await ctx.app.inject({ url: '/api/v1/public/forms/mitmachen' });
     expect(r.statusCode, r.body).toBe(200);
     expect(r.json().feePlans).toEqual([{ id: planId, name: 'Jugend', householdMinMembers: null, householdMaxMembers: null, amountCents: 7500, interval: 'jährlich', ageBrackets, admissionFeeCents: 1000 }]);
+  });
+
+  it('renders the public demo confirmation without reading the uploaded logo', async () => {
+    const loadLogo = vi.spyOn(pdfLogo, 'loadPdfLogo');
+    const render = vi.spyOn(applicationDocuments, 'applicationPdf');
+    const previous = config.demoMode;
+    try {
+      config.demoMode = true;
+      const r = await submit({ ...person, birthDate: '1990-05-02', ...withPlan() });
+      expect(r.statusCode, r.body).toBe(201);
+      expect(render).toHaveBeenCalledWith(expect.objectContaining({ logo: undefined }));
+      expect(loadLogo).not.toHaveBeenCalled();
+    } finally {
+      config.demoMode = previous;
+      loadLogo.mockRestore();
+      render.mockRestore();
+      setMailer(null);
+    }
   });
 
   it('limits one client to 5 submissions an hour, so it cannot use up the club-wide cap', async () => {

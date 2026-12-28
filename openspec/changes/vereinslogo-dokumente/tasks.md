@@ -9,3 +9,9 @@
 - [x] 2.2 Dokumente rendern, visuell prüfen und Change strikt validieren.
 
 - [x] 2.3 Größeren Rechnungskopf neben dem Vereinsnamen mit langem Namen und Folgeseite prüfen.
+
+## 3. PR-Review
+
+- [x] 3.1 Speicher- und Bildfehler protokollieren und PDF ohne Logo ausstellen.
+- [x] 3.2 Logo für Sammelvorgänge einmal aufbereiten und PDFKit-Typ explizit importieren.
+- [x] 3.3 Regressionen für defekte Logos, Demo-Antragsbestätigungen und lange Vereinsnamen prüfen.

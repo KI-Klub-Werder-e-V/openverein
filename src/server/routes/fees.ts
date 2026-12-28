@@ -1,3 +1,4 @@
+import { loadPdfLogo } from '../files/pdfLogo.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { baseUrlOf } from '../tenant.ts';
 import { sql, type Selectable } from 'kysely';
@@ -758,6 +759,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
           }
           return out;
         };
+        const logo = await loadPdfLogo(tx, actor.organizationId);
         const perHousehold = new Map<string, Pending[]>();
         for (const m of current) {
           const lines = m.lines.filter((l) => !exclude.has(l.key));
@@ -770,7 +772,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
           }
           if (created.reduce((s, c) => s + c.unitCents, 0) === 0) continue;
           const invId = await createDraft(tx, { organizationId: actor.organizationId, kind: 'membership', personId: persons.get(m.memberId)!, memberId: m.memberId, dueDate: run.due_date, feeRunId: run.id, createdBy: actor.userId }, await withAssessments(created));
-          await issueInvoice(tx, actor.organizationId, invId, run.issue_date, run.due_date);
+          await issueInvoice(tx, actor.organizationId, invId, run.issue_date, run.due_date, { logo });
           invoices++;
         }
         // One invoice per household to the payer, with the family discount as its own line.
@@ -786,7 +788,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
           const payerMandate = await tx.selectFrom('sepa_mandate').select('id').where('person_id', '=', h.payerPersonId).where('status', '=', 'active').executeTakeFirst();
           const ownMethod = h.anchorMemberId ? (await tx.selectFrom('member').select('payment_method').where('id', '=', h.anchorMemberId).executeTakeFirstOrThrow()).payment_method : null;
           const paymentMethod = payerMandate ? 'direct_debit' : ownMethod === 'direct_debit' || !ownMethod ? 'transfer' : ownMethod;
-          await issueInvoice(tx, actor.organizationId, invId, run.issue_date, run.due_date, { paymentMethod, household: true });
+          await issueInvoice(tx, actor.organizationId, invId, run.issue_date, run.due_date, { paymentMethod, household: true, logo });
           invoices++;
         }
         await tx.updateTable('fee_run').set({ status: 'posted', posted_at: new Date() }).where('id', '=', run.id).execute();
@@ -817,9 +819,10 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
           const collected = await collectedInvoices(tx, run.id);
           if (collected) throw new Problem(409, 'run-collected', 'Der Lauf lässt sich nicht mehr aufheben.', `Für ${collected === 1 ? 'eine Rechnung' : `${collected} Rechnungen`} ist schon Geld eingegangen, eine Lastschrift läuft oder sie ist ausgebucht. Storniere stattdessen einzelne Rechnungen.`);
           const invoices = await tx.selectFrom('invoice').select(['id', 'status']).where('fee_run_id', '=', run.id).where('kind', '=', 'membership').execute();
+          const logo = await loadPdfLogo(tx, actor.organizationId);
           for (const inv of invoices) {
             if (inv.status === 'cancelled') continue;
-            await cancelInvoice(tx, actor.organizationId, inv.id, today, actor.userId);
+            await cancelInvoice(tx, actor.organizationId, inv.id, today, actor.userId, { logo });
             cancelled++;
           }
           // Assessments without an invoice (0 € lines) are freed as well.

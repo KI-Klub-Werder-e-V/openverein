@@ -1,6 +1,8 @@
+import type PDFDocument from 'pdfkit';
+
 /** Place the club mark in the existing top margin, including pages created by flowing text.
  * A data URI lets PDFKit reuse a single image object across the document. */
-export function drawPdfLogo(doc: PDFKit.PDFDocument, logo?: Buffer, firstPage?: { right: number; top: number; width: number; height: number }) {
+export function drawPdfLogo(doc: InstanceType<typeof PDFDocument>, logo?: Buffer, firstPage?: { right: number; top: number; width: number; height: number }) {
   if (!logo) return;
   const image = `data:image/png;base64,${logo.toString('base64')}`;
   const mm = 72 / 25.4;
