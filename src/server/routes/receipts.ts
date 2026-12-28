@@ -1,3 +1,4 @@
+import { renderMail } from '../mail/render.ts';
 import { uploadName } from '../http/upload.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import PDFDocument from 'pdfkit';
@@ -156,12 +157,12 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
     const c = await tx.selectFrom('expense_claim').innerJoin('person', 'person.id', 'expense_claim.person_id').select(['person.id as person_id', 'expense_claim.member_id', 'person.email', 'person.first_name', 'person.company_name', 'expense_claim.purpose', 'expense_claim.amount_cents']).where('expense_claim.id', '=', id).executeTakeFirst();
     if (!c?.email) return;
     const org = await tx.selectFrom('organization').select('name').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    const own = await tx.selectFrom('mail_template').select(['subject', 'body']).where('organization_id', '=', actor.organizationId).where('key', '=', 'expense_decided').executeTakeFirst();
+    const own = await tx.selectFrom('mail_template').select(['subject', 'body', 'body_html']).where('organization_id', '=', actor.organizationId).where('key', '=', 'expense_decided').executeTakeFirst();
     const t = own ?? SYSTEM_TEMPLATES.expense_decided;
     const betrag = (Number(c.amount_cents) / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
     const entscheidung = approved ? `„${c.purpose}“ ist angenommen. Wir überweisen Dir den Betrag.` : `„${c.purpose}“ ist abgelehnt.${reason ? ` Begründung: ${reason}` : ''}`;
     const v = { verein: org.name, vorname: c.first_name ?? c.company_name ?? '', betrag, entscheidung };
-    await createMessage(tx, actor, { kind: 'free', category: 'notice', subject: fill(t.subject, v), body: fill(t.body, v), filter: { expenseClaimId: id } }, [{ personId: c.person_id, memberId: c.member_id, email: c.email }]);
+    await createMessage(tx, actor, { kind: 'free', category: 'notice', subject: fill(t.subject, v), body: fill(t.body, v), bodyHtml: own?.body_html ? renderMail(t.body, own.body_html, v).html : null, filter: { expenseClaimId: id } }, [{ personId: c.person_id, memberId: c.member_id, email: c.email }]);
   }
 
   app.get('/expense-claims', { schema: { tags, summary: 'Eingereichte Auslagen von Mitgliedern (offene zuerst)', response: { 200: z.array(expenseClaim) } } }, async (req) => {

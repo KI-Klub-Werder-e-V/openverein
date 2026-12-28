@@ -31,6 +31,7 @@ describe('receipts', () => {
     const r = await create('RE-77', f.json().id);
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     expect(r.body.receipt).toMatchObject({ status: 'open', totalCents: 48000, hasFile: true });
+    expect((await admin.get('/overview/counts')).body.openReceipts).toBe(1);
     expect(r.body.warnings).toEqual([]);
     const copy = await upload('kopie.pdf', pdf);
     expect(copy.json().duplicateOf).toContain('Stadt Musterstadt');
@@ -44,6 +45,8 @@ describe('receipts', () => {
 
     const paid = await admin.post(`/receipts/${r.body.receipt.id}/pay`, { date: '2026-04-03', moneyAccountId: acc('1100') });
     expect(paid.body).toMatchObject({ status: 'paid', journalNumber: 1 });
+    // The duplicate remains open.
+    expect((await admin.get('/overview/counts')).body.openReceipts).toBe(1);
     // Posted receipts are frozen.
     await expect(ctx.db.updateTable('receipt_line').set({ gross_cents: 1 }).execute()).rejects.toThrow(/posted/);
     const file = await ctx.app.inject({ url: `/api/v1/receipts/${r.body.receipt.id}/file`, headers: { cookie } });

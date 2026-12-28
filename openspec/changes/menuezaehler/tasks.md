@@ -1,0 +1,2 @@
+- [x] 1.1 Berechtigten Belegzähler und Navigation umsetzen.
+- [x] 1.2 API, mobile Navigation und Aktualisierung nach Bearbeitung prüfen.

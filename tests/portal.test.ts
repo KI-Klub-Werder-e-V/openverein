@@ -180,7 +180,7 @@ describe('member portal', () => {
 
     // The member's own donation receipts, as PDF; a cancelled one stays listed but is not handed out.
     const year = new Date().getFullYear();
-    await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin' });
+    await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null });
     const person = (await admin.get(`/members/${m}`)).body.personId;
     await admin.patch('/organization', { street: 'Weg 1', postalCode: '12345', city: 'Musterstadt' });
     await admin.patch(`/members/${m}`, { street: 'Lindenweg 3', postalCode: '12345', city: 'Musterstadt' });
@@ -346,7 +346,7 @@ describe('member portal', () => {
     expect((await get('/portal/documents', cookie)).json()).toEqual([]);
     expect((await get('/portal/me', cookie)).json().documents).toBe(false);
     const year = new Date().getFullYear();
-    await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin' });
+    await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null });
     await admin.patch(`/members/${m.id}`, { street: 'Lindenweg 3', postalCode: '12345', city: 'Musterstadt' });
     const person = (await admin.get(`/members/${m.id}`)).body.personId;
     const d = await admin.post('/donations', { personId: person, date: `${year}-01-10`, amountCents: 5000 });

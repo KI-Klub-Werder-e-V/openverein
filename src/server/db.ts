@@ -85,6 +85,8 @@ export interface OrganizationTable {
   police_check_letter_activity: Generated<string>;
   police_check_letter_signature: Generated<boolean>;
   signature_file_id: string | null;
+  receipt_machine_notified_on: string | null;
+  signature_signer: string | null;
   hostname: string | null;
   oidc_enabled: Generated<boolean>;
   oidc_issuer: string | null;
@@ -120,6 +122,8 @@ export interface AppUserTable {
   totp_enabled_at: Date | null;
   totp_last_step: number | null;
   passkey_count: Generated<number>;
+  notification_events: Generated<string[]>;
+  notifications_paused: Generated<boolean>;
   overview_layout: Generated<unknown>;
 }
 
@@ -170,7 +174,7 @@ export interface AuditEventTable {
   at: Timestamp;
 }
 
-export type ExitAt = 'any_day' | 'month_end' | 'quarter_end' | 'half_year_end' | 'year_end';
+export type ExitAt = 'any_day' | 'month_end' | 'quarter_end' | 'half_year_end' | 'year_end' | 'fiscal_year_end';
 export type MemberStatus = 'applicant' | 'future' | 'active' | 'resigned' | 'former' | 'rejected';
 export type Level = 'none' | 'read' | 'write';
 
@@ -325,6 +329,8 @@ export interface FeePlanTable {
   id: Generated<string>;
   organization_id: string;
   name: string;
+  household_min_members: Generated<number | null>;
+  household_max_members: Generated<number | null>;
   line_text: Generated<string>;
   status: Generated<'active' | 'retired'>;
   created_at: Timestamp;
@@ -353,6 +359,7 @@ export interface FeeAssignmentTable {
   organization_id: string;
   member_id: string;
   fee_plan_id: string;
+  tariff_household_id: Generated<string | null>;
   is_main: Generated<boolean>;
   valid_from: string;
   valid_to: string | null;
@@ -734,6 +741,7 @@ export interface ParticipationTable {
 }
 
 export interface MessageTable {
+  body_html: string | null;
   id: Generated<string>;
   organization_id: string;
   kind: Generated<'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications' | 'police_check_letters'>;
@@ -768,6 +776,7 @@ export interface DeliveryTable {
 }
 
 export interface MailTemplateTable {
+  body_html: string | null;
   id: Generated<string>;
   organization_id: string;
   key: SystemTemplateKey | null;
@@ -878,6 +887,7 @@ export interface ApplicationTable {
   id: Generated<string>;
   organization_id: string;
   form_id: string;
+  household_request: Generated<unknown>;
   payload: unknown;
   consent: unknown;
   application_date: string;
@@ -1085,6 +1095,7 @@ export interface TaskTable {
   note: string | null;
   due_on: string | null;
   assignee_user_id: string | null;
+  assignee_group_id: string | null;
   member_id: string | null;
   done_at: Date | null;
   done_by: string | null;
@@ -1364,6 +1375,7 @@ export interface AssemblyTable {
   invited_at: Date | null;
   message_id: string | null;
   closed_at: Date | null;
+  eligible_count: number | null;
   created_at: Generated<Date>;
   kind: Generated<'general' | 'board'>;
   group_id: string | null;

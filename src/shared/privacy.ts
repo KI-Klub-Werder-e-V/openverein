@@ -7,11 +7,11 @@ export const CONSENT_SOURCE_LABEL = { form: 'Online-Antrag', portal: 'Mitglieder
 
 /** Retention shown in the settings; books and vouchers follow § 147 AO (vouchers 8 years since 2025, BEG IV). */
 export const RETENTION_CLASSES = [
-  { name: 'Bücher, Journal, Jahresabschlüsse', period: '10 Jahre', basis: '§ 147 Abs. 1 Nr. 1, Abs. 3 AO' },
-  { name: 'Buchungsbelege, Rechnungen, Zuwendungsbestätigungen', period: '8 Jahre', basis: '§ 147 Abs. 1 Nr. 4, Abs. 3 AO (seit 2025)' },
-  { name: 'Sonstige steuerlich bedeutsame Unterlagen, Geschäftsbriefe', period: '6 Jahre', basis: '§ 147 Abs. 1 Nr. 2, 3, 5 AO' },
-  { name: 'SEPA-Mandate', period: '14 Monate nach dem letzten Einzug', basis: 'SEPA-Regelwerk: Erstattungsanspruch bei fehlendem Mandat 13 Monate' },
-  { name: 'Mitgliedsdaten nach Austritt', period: 'Einstellbar (Standard 24 Monate)', basis: 'Art. 5 Abs. 1 lit. e, Art. 17 DSGVO: nur so lange wie erforderlich' },
+  { name: 'Bücher, Journal, Jahresabschlüsse', months: 120, period: '10 Jahre', basis: '§ 147 Abs. 1 Nr. 1, Abs. 3 AO' },
+  { name: 'Buchungsbelege, Rechnungen, Zuwendungsbestätigungen', months: 96, period: '8 Jahre', basis: '§ 147 Abs. 1 Nr. 4, Abs. 3 AO (seit 2025)' },
+  { name: 'Sonstige steuerlich bedeutsame Unterlagen, Geschäftsbriefe', months: 72, period: '6 Jahre', basis: '§ 147 Abs. 1 Nr. 2, 3, 5 AO' },
+  { name: 'SEPA-Mandate', months: 14, period: '14 Monate nach dem letzten Einzug', basis: 'SEPA-Regelwerk: Erstattungsanspruch bei fehlendem Mandat 13 Monate' },
+  { name: 'Mitgliedsdaten nach Austritt', months: null, period: 'Einstellbar (Standard 24 Monate)', basis: 'Art. 5 Abs. 1 lit. e, Art. 17 DSGVO: nur so lange wie erforderlich' },
 ] as const;
 
 export const consentInput = z.object({

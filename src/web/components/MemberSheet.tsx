@@ -377,8 +377,23 @@ function MembershipSection({ m, canWrite, patch, onChanged, reload }: { m: Membe
 function GroupsSection({ m, canWrite, onChanged }: { m: MemberDetail; canWrite: boolean; onChanged: () => Promise<void> }) {
   const { data: groups } = useGroups();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Membership | null>(null);
   const [error, setError] = useState<string>();
   const today = todayLocal();
+
+  async function saveDates(ms: Membership, e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const to = String(f.get('validTo') ?? '');
+    setError(undefined);
+    try {
+      await api(`/group-memberships/${ms.id}`, { method: 'PATCH', body: { validFrom: String(f.get('validFrom')), validTo: to || null } });
+      setEditing(null);
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? (err.problem.detail ?? err.problem.title) : String(err));
+    }
+  }
 
   async function add(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -405,8 +420,20 @@ function GroupsSection({ m, canWrite, onChanged }: { m: MemberDetail; canWrite: 
 
   return (
     <>
-      <CourtLines memberships={m.memberships} today={today} onEnd={canWrite ? (ms) => void end(ms) : undefined} />
+      <CourtLines memberships={m.memberships} today={today} onEnd={canWrite ? (ms) => void end(ms) : undefined} onEdit={canWrite ? (ms) => { setError(undefined); setEditing(ms); } : undefined} />
       {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {editing && (
+        <form className="inline-form" aria-label={`Zeitraum von ${editing.groupName}`} onSubmit={(e) => void saveDates(editing, e)}>
+          <div className="form-row">
+            <div className="field"><label htmlFor="editFrom">ab</label><input id="editFrom" name="validFrom" type="date" className="input" required defaultValue={editing.validFrom} /></div>
+            <div className="field"><label htmlFor="editTo">bis (leer = offen)</label><input id="editTo" name="validTo" type="date" className="input" defaultValue={editing.validTo ?? ''} /></div>
+          </div>
+          <div className="actions-row" style={{ marginTop: 0 }}>
+            <button className="btn btn-primary">Speichern</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>Abbrechen</button>
+          </div>
+        </form>
+      )}
       {canWrite && !adding && <button className="btn" onClick={() => setAdding(true)}>Gruppe hinzufügen</button>}
       {adding && (
         <form className="inline-form" onSubmit={add}>

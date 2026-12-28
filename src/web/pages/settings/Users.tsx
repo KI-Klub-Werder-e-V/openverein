@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FIELD_LABEL, LEVEL_LABEL, MODULE_LABEL, type Role, type User } from '../../../shared/access.ts';
@@ -96,19 +97,24 @@ export function Users({ me }: { me: Me }) {
         </form>
       )}
       <div className="table-wrap" style={{ marginTop: 'var(--s-4)' }}>
-        <table className="table" aria-label="Zugänge">
-          <thead><tr><th scope="col">Name</th><th scope="col" className="hide-sm">E-Mail</th><th scope="col">Rollen</th><th scope="col">Status</th></tr></thead>
+        <SortTable className="table" aria-label="Zugänge">
+          <thead><tr><SortHead column="name">Name</SortHead><SortHead column="email" className="hide-sm">E-Mail</SortHead><SortHead column="roles">Rollen</SortHead><SortHead column="status">Status</SortHead></tr></thead>
           <tbody>
-            {users.data?.map((u) => (
+            <SortedRows rows={users.data} by={{
+              name: u => u.name,
+              email: u => u.email,
+              roles: u => u.grants.map(g => g.roleName).join(', '),
+              status: u => u.status === 'disabled' ? 'gesperrt' : u.invited ? 'eingeladen' : 'aktiv',
+            }}>{(u) => (
               <tr key={u.id} data-href tabIndex={0} onClick={() => setOpen(u.id)} onKeyDown={(e) => e.key === 'Enter' && setOpen(u.id)}>
                 <td className="name">{u.name}</td>
                 <td className="hide-sm">{u.email}</td>
                 <td>{u.grants.map((g) => g.roleName + (g.scopeGroupIds ? ' (Gruppen)' : '')).join(', ')}</td>
                 <td>{u.status === 'disabled' ? <span className="pill">gesperrt</span> : u.invited ? <span className="pill">eingeladen</span> : 'aktiv'}</td>
               </tr>
-            ))}
+            )}</SortedRows>
           </tbody>
-        </table>
+        </SortTable>
       </div>
       <UserSheet user={users.data?.find((u) => u.id === open) ?? null} roles={roles.data ?? []} me={me} onClose={() => setOpen(null)} />
     </>

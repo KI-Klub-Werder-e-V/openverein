@@ -1,18 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { z } from 'zod';
 import { Link } from 'react-router';
 import { formatDate } from '../../shared/dates.ts';
-import { euro, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type FeeAdjustment, type Plan } from '../../shared/fees.ts';
+import { euro, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type memberFees, type Plan } from '../../shared/fees.ts';
 import type { InvoiceListItem } from '../../shared/invoices.ts';
 import { api, ApiError } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
 import { Field } from './Field.tsx';
 import { MoneyField } from './MoneyField.tsx';
 
-interface Fees {
-  paymentMethod: (typeof PAYMENT_METHODS)[number];
-  assignments: { id: string; feePlanId: string; planName: string; isMain: boolean; validFrom: string; validTo: string | null; firstPeriodStart: string | null; overrideCents: number | null; overrideReason: string | null; adjustments: FeeAdjustment[]; billed: boolean }[];
-}
+type Fees = z.infer<typeof memberFees>;
 interface Calc { lines: { key: string; text: string; amountCents: number; explanation: string; catchUp: boolean }[]; skipped: { reason: string }[]; totalCents: number }
 
 /** Fee assignments, payment method, a no-side-effect fee calculator and the member's invoices. */
@@ -90,7 +88,7 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
             {f.assignments.map((a) => (
               <li key={a.id} style={{ gridTemplateColumns: '1fr auto' }}>
                 <span>
-                  <strong>{a.planName}</strong> <span className="muted">{a.isMain ? 'Hauptbeitrag' : 'Zusatzbeitrag'} · ab {formatDate(a.validFrom)}{a.validTo && ` bis ${formatDate(a.validTo)}`}</span>
+                  <strong>{a.planName}</strong> <span className="muted">{a.householdTariff ? 'Haushaltstarif' : a.isMain ? 'Hauptbeitrag' : 'Zusatzbeitrag'} · ab {formatDate(a.validFrom)}{a.validTo && ` bis ${formatDate(a.validTo)}`}</span>
                   {a.overrideCents !== null && <div className="meta">Individuell {euro(a.overrideCents)}: {a.overrideReason}</div>}
                   {a.adjustments.length > 0 && (
                     <ul className="fee-adjustments" aria-label={`Pausen und Ermäßigungen ${a.planName}`}>
@@ -107,7 +105,7 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
                     </ul>
                   )}
                 </span>
-                {canWrite && (
+                {canWrite && !a.householdTariff && (
                   <span className="actions-inline">
                     {!a.billed && <button className="btn btn-ghost" onClick={() => { setError(undefined); setAdding(false); setAdjusting(null); setEditingA(editingA === a.id ? null : a.id); }}>Bearbeiten</button>}
                     {!a.billed && <button className="btn btn-ghost" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'DELETE', body: {} }))}>Löschen</button>}
@@ -145,7 +143,7 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
                 <div className="field">
                   <label htmlFor="fp">Beitragsart</label>
                   <select id="fp" name="feePlanId" className="select" style={{ width: '100%' }}>
-                    {plans.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.current && ` (${euro(p.current.amountCents)})`}</option>)}
+                    {plans.data?.filter((p) => !p.householdMinMembers).map((p) => <option key={p.id} value={p.id}>{p.name}{p.current && ` (${euro(p.current.amountCents)})`}</option>)}
                   </select>
                 </div>
                 <Field label="ab" name="validFrom" type="date" defaultValue={joinDate && joinDate > todayLocal() ? joinDate : (joinDate ?? todayLocal())} />

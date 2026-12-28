@@ -31,8 +31,13 @@ export const revenue = z.object({ accountId: z.uuid().nullable(), sphere: z.enum
 export const planCreate = z.object({
   name: z.string().trim().min(1, 'Pflichtfeld.').max(120),
   lineText: z.string().trim().min(1).max(200).default('{plan} {period_start}–{period_end}'),
+  householdMinMembers: z.number().int().min(2).max(30).nullish(),
+  householdMaxMembers: z.number().int().min(2).max(30).nullish(),
   version: versionInput,
-}).extend(revenueInput.shape);
+}).extend(revenueInput.shape).refine(
+  (p) => p.householdMaxMembers == null || p.householdMinMembers != null && p.householdMaxMembers >= p.householdMinMembers,
+  { path: ['householdMaxMembers'], message: 'Gib eine Mindestzahl an. Die Höchstzahl darf nicht kleiner sein.' },
+);
 export const planPatch = z.object({ name: z.string().trim().min(1).max(120).optional(), lineText: z.string().trim().min(1).max(200).optional() }).extend(revenueInput.shape);
 
 export const planVersion = versionInput.extend({ id: z.uuid() });
@@ -44,9 +49,15 @@ export const plan = z.object({
   versions: z.array(planVersion),
   current: planVersion.nullable(),
   assignedMembers: z.number(),
+  householdMinMembers: z.number().int().nullable(),
+  householdMaxMembers: z.number().int().nullable(),
   /** true once a non-cancelled assessment exists: prices are frozen, corrections go forward. */
   billed: z.boolean(),
 }).extend(revenue.shape);
+export function householdSizeLabel(minimum: number, maximum: number | null) {
+  if (maximum === minimum) return `genau ${minimum} Mitglieder`;
+  return maximum === null ? `ab ${minimum} Mitgliedern` : `${minimum}–${maximum} Mitglieder`;
+}
 export type Plan = z.infer<typeof plan>;
 
 export const assignmentInput = z.object({
@@ -74,6 +85,7 @@ export const assignment = z.object({
   id: z.uuid(),
   feePlanId: z.uuid(),
   planName: z.string(),
+  householdTariff: z.boolean().optional(),
   isMain: z.boolean(),
   validFrom: z.string(),
   validTo: z.string().nullable(),

@@ -43,6 +43,7 @@ export function navCount(path: string, c: OverviewCounts | undefined): number {
     case '/antraege': return c.applications ?? 0;
     case '/beitraege': return c.feeRunPreview ? 1 : 0;
     case '/rechnungen': return c.invoicesOverdue?.count ?? 0;
+    case '/buchhaltung': return c.openReceipts ?? 0;
     case '/bank': return c.bankUnmatched ?? 0;
     case '/fuehrungszeugnisse': return c.policeChecks ? c.policeChecks.missing + c.policeChecks.overdue + c.policeChecks.entry : 0;
     default: return 0;

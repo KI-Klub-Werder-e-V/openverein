@@ -1,3 +1,4 @@
+import { germanText, ordered, translated } from '../tableSort.ts';
 import { randomBytes } from 'node:crypto';
 import { baseUrlFor } from '../tenant.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -8,6 +9,7 @@ import {
   apiTokenCreate,
   auditEvent,
   auditQuery,
+  ACTION_LABEL,
   effectivePermissions,
   grantInput,
   inviteResult,
@@ -24,6 +26,7 @@ import type { Db, Level } from '../db.ts';
 import { CONSTRAINT_MESSAGES, forbidden, notFound, Problem } from '../http/problem.ts';
 import { visibleDiffKeys } from '../members/custom.ts';
 import { maskCustom, maskDiff, orgToday } from '../members/query.ts';
+import { accessInGroup } from '../tasks/group.ts';
 import { policeCheckRows } from '../members/policeChecks.ts';
 import { overviewCounts } from '../../shared/auth.ts';
 import { RECEIVABLE_KINDS } from '../invoices/service.ts';
@@ -433,13 +436,19 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!can(actor, 'proofs', 'read') || scopeOf(actor, 'proofs', 'read') !== null) q = q.where('entity_type', '!=', 'police_check');
     if (req.query.entityId) q = q.where('entity_id', '=', req.query.entityId);
     if (req.query.action) q = q.where('action', 'like', `${req.query.action.replace(/[%_]/g, '')}%`);
-    if (req.query.cursor) q = q.where('id', '<', req.query.cursor);
-    const rows = await q.orderBy('id', 'desc').limit(req.query.limit).execute();
+    const { sort, direction, cursor, limit } = req.query;
+    if (sort) {
+      // Sorted pages use an offset. Unsorted requests retain the existing ID cursor.
+      const key = { at: sql`at`, actor: germanText(sql`actor_label`), action: translated(sql`action`, ACTION_LABEL) }[sort];
+      q = q.orderBy(ordered(key, direction)).offset(cursor ?? 0);
+    } else if (cursor) q = q.where('id', '<', cursor);
+    const page = await q.orderBy('id', 'desc').limit(limit + 1).execute();
+    const rows = page.slice(0, limit);
     const hidden = restrictedFields(actor);
     const customKeys = await visibleDiffKeys(db, actor);
     return {
       items: rows.map((r) => ({ id: r.id, at: r.at.toISOString(), actor: r.actor_label, action: r.action, entityType: r.entity_type, entityId: r.entity_id, diff: maskCustom(maskDiff(r.diff, hidden), customKeys) })),
-      nextCursor: rows.length === req.query.limit ? rows[rows.length - 1]!.id : null,
+      nextCursor: page.length <= limit ? null : sort ? (cursor ?? 0) + limit : rows[limit - 1]!.id,
     };
   });
 
@@ -494,7 +503,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
       const count = sql<number>`count(*)::int`.as('n');
       const today = await orgToday(db, org);
       const o = await db.selectFrom('organization').select(['street', 'postal_code', 'city', 'email', 'creditor_id']).where('id', '=', org).executeTakeFirstOrThrow();
-      const [invoicesOverdue, bankUnmatched, feeRunPreview, applications, applicants, myTasks, groups, members, users, bankAccounts, checks] = await Promise.all([
+      const [invoicesOverdue, bankUnmatched, feeRunPreview, applications, applicants, myTasks, groups, members, users, bankAccounts, checks, openReceipts] = await Promise.all([
         sees('invoices')
           ? db.selectFrom('invoice').select([sql<number>`count(*)::int`.as('count'), sql<number>`coalesce(sum(total_cents - paid_cents), 0)::bigint`.as('openCents')])
               .where('organization_id', '=', org).where('status', 'in', ['open', 'partially_paid']).where('due_date', '<', today).where('kind', 'in', RECEIVABLE_KINDS)
@@ -507,16 +516,18 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
           : null,
         sees('members') ? n(db.selectFrom('application').select(count).where('organization_id', '=', org).where('status', '=', 'new')) : null,
         sees('members') ? n(db.selectFrom('member').select(count).where('organization_id', '=', org).where('status', '=', 'applicant')) : null,
-        actor.userId ? n(db.selectFrom('task').select(count).where('organization_id', '=', org).where('assignee_user_id', '=', actor.userId).where('done_at', 'is', null)) : 0,
+        actor.userId ? n(db.selectFrom('task').select(count).where('organization_id', '=', org).where('done_at', 'is', null).where((eb) => eb.or([eb('assignee_user_id', '=', actor.userId!), eb.and([eb('assignee_group_id', 'is not', null), accessInGroup(sql`${actor.userId}::uuid`, sql.ref('task.assignee_group_id'), today)])]))) : 0,
         sees('members') ? n(db.selectFrom('club_group').select(count).where('organization_id', '=', org).where('archived_at', 'is', null)) : null,
         sees('members') ? n(db.selectFrom('member').select(count).where('organization_id', '=', org).where('status', 'in', ['active', 'future', 'resigned'])) : null,
         level(actor, 'settings') === 'write' ? n(db.selectFrom('app_user').select(count).where('organization_id', '=', org).where('status', '=', 'active')) : null,
         sees('banking', 'write') ? n(db.selectFrom('bank_account').select(count).where('organization_id', '=', org).where('archived_at', 'is', null)) : null,
         sees('proofs') ? policeCheckRows(db, org, today, { scope: null }) : null,
+        sees('ledger') ? n(db.selectFrom('receipt').select(count).where('organization_id', '=', org).where('status', '=', 'open')) : null,
       ]);
       return {
         invoicesOverdue,
         bankUnmatched,
+        openReceipts,
         feeRunPreview: feeRunPreview && { id: feeRunPreview.id, until: String(feeRunPreview.until), warnings: feeRunPreview.warnings },
         applications,
         applicants,

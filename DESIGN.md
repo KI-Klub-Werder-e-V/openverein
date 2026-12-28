@@ -221,7 +221,7 @@ Dieselbe Halle bei Nacht: Der Boden wird dunkel (ground #0e151d, surface #17212c
 
 - Jede Farbe steht in `tokens.css` als `light-dark(hell, dunkel)`. Browser ohne `light-dark()` zeigen das helle Design. `tokens.test.ts` prüft Kontraste und die Übereinstimmung der hellen Werte.
 - Ein neuer Farbtoken braucht immer beide Werte.
-- **accent-text** ist der Akzent als Schrift oder dünnes Zeichen; `accent` bleibt Fläche unter weißer Schrift. Die Akzentfarbe des Vereins wird für das dunkle Design aufgehellt, soweit weiße Schrift darauf lesbar bleibt (`brandOnDark`).
+- **accent-text** ist der Akzent als Schrift oder dünnes Zeichen; `accent` bezeichnet die Aktionsfläche. Individuelle Vereinsflächen verwenden in beiden Designs die kontrastreichere Schrift aus Schwarz und Weiß.
 - Flächen in `ink` (Segment, Massenaktionen) kehren sich um; Schrift darauf ist `surface`, nie `#fff`.
 - **Papier bleibt hell:** Unterschriftenfeld, Logos, Ausdrucke und der eingebettete Kalender (`color-scheme: light`).
 

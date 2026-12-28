@@ -1,3 +1,4 @@
+import { renderMail } from './render.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { baseUrlOf } from '../tenant.ts';
 import { config } from '../config.ts';
@@ -12,6 +13,7 @@ import { activityOf } from '../../shared/policeChecks.ts';
 import { letterOrg, letterPeople, renderLetter } from '../members/policeCheckLetter.ts';
 import { addDays, formatDate } from '../../shared/dates.ts';
 import { orgToday } from '../members/query.ts';
+import { claimNotifications, sendNotifications } from './notificationWorker.ts';
 import { mailer, senderOf } from './transport.ts';
 
 export const unsubscribeToken = (deliveryId: string) => `${deliveryId}.${blindIndex(`unsubscribe:${deliveryId}`).slice(0, 32)}`;
@@ -43,6 +45,8 @@ const isSetupError = (err: unknown) => {
  * crashed and is retried. Delivery is at-least-once: a crash between SMTP accept and the status update resends.
  */
 export async function processQueue(db: Db, opts: { baseUrl?: string; limit?: number } = {}) {
+  await sql`delete from notification_queue where created_at <= now() - interval '1 day'
+    or (finished and claimed_at <= now() - interval '1 minute')`.execute(db);
   // Each club with its own rate and pause switch (several clubs under managed hosting).
   const orgs = await db.selectFrom('organization').select(['id', 'mail_per_minute', 'hostname']).where('mail_paused_reason', 'is', null).orderBy('created_at').execute();
   let sent = 0;
@@ -51,7 +55,7 @@ export async function processQueue(db: Db, opts: { baseUrl?: string; limit?: num
 }
 
 async function processClub(db: Db, org: { id: string; mail_per_minute: number }, opts: { baseUrl?: string; limit?: number }) {
-  const claimed = await db.transaction().execute(async (tx) => {
+  const { claimed, notices } = await db.transaction().execute(async (tx) => {
     // The budget is counted under the club's row lock, including claims still in flight, so several instances
     // together stay within the per-minute rate (Codex review of #7).
     await tx.selectFrom('organization').select('id').where('id', '=', org.id).forUpdate().execute();
@@ -59,8 +63,12 @@ async function processClub(db: Db, org: { id: string; mail_per_minute: number },
       .where((eb) => eb.or([eb.and([eb('status', '=', 'sent'), eb('sent_at', '>', sql<Date>`now() - interval '1 minute'`)]), eb.and([eb('status', '=', 'sending'), eb('claimed_at', '>', sql<Date>`now() - interval '1 minute'`)])]))
       .executeTakeFirstOrThrow();
     const perMinute = config.multiTenant ? Math.min(org.mail_per_minute, config.mailPerMinuteMax) : org.mail_per_minute;
-    const budget = Math.min(opts.limit ?? 30, perMinute - used.n);
-    if (budget <= 0) return [];
+    const recent = await sql<{ n: number }>`select count(*)::int as n from notification_queue
+      where organization_id = ${org.id} and claimed_at > now() - interval '1 minute'`.execute(tx);
+    const budget = Math.min(opts.limit ?? 30, perMinute - used.n - recent.rows[0]!.n);
+    if (budget <= 0) return { claimed: [], notices: [] };
+    // Reserve a small share for personal notices even during long mailing campaigns.
+    const notices = await claimNotifications(tx, org.id, Math.min(5, Math.ceil(budget / 3)));
     // Rows that crashed past their last attempt are given up instead of retried forever.
     await tx.updateTable('delivery').set({ status: 'failed', error: 'Versand abgebrochen (zu viele Versuche).' }).where('status', '=', 'sending').where('attempts', '>=', MAX_ATTEMPTS).where('claimed_at', '<', sql<Date>`now() - interval '10 minutes'`).execute();
     const rows = await sql<{ id: string }>`
@@ -69,11 +77,11 @@ async function processClub(db: Db, org: { id: string; mail_per_minute: number },
         and ((d.status = 'queued' and d.next_attempt_at <= now())
          or (d.status = 'sending' and d.claimed_at < now() - interval '10 minutes'))
       order by d.next_attempt_at
-      limit ${budget}
+      limit ${budget - notices.length}
       for update skip locked`.execute(tx);
-    if (rows.rows.length === 0) return [];
+    if (rows.rows.length === 0) return { claimed: [], notices };
     await tx.updateTable('delivery').set((eb) => ({ status: 'sending', claimed_at: new Date(), attempts: eb('attempts', '+', 1) })).where('id', 'in', rows.rows.map((r) => r.id)).execute();
-    return rows.rows.map((r) => r.id);
+    return { claimed: rows.rows.map((r) => r.id), notices };
   });
 
   for (const id of claimed) {
@@ -85,7 +93,8 @@ async function processClub(db: Db, org: { id: string; mail_per_minute: number },
       if (row?.status === 'failed') await finishMessage(db, row.message_id);
     }
   }
-  return claimed.length;
+  await sendNotifications(db, org.id, notices);
+  return claimed.length + notices.length;
 }
 
 async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
@@ -97,7 +106,7 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
     .leftJoin('member', 'member.id', 'delivery.member_id')
     .select([
       'delivery.id', 'delivery.email', 'delivery.attempts', 'delivery.invoice_id', 'delivery.donation_receipt_id', 'delivery.organization_id', 'delivery.message_id', 'delivery.member_id',
-      'message.kind as message_kind', 'message.subject', 'message.body', 'message.category', 'message.recipient_filter',
+      'message.kind as message_kind', 'message.subject', 'message.body', 'message.body_html', 'message.category', 'message.recipient_filter',
       'organization.name as org_name', 'organization.mail_from_name', 'organization.mail_from_address', 'organization.mail_reply_to',
       'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.custom', 'member.membership_number',
       'person.email as current_email', 'person.einvoice_format', 'person.einvoice_address',
@@ -206,9 +215,14 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
       values.unterschrieben = formatDate(notice.mandate.signedOn);
     }
   }
-  let text = fill(d.body, values);
+  const expense = d.recipient_filter as { expenseClaimId?: string } | null;
+  let { text, html } = renderMail(d.body, d.body_html, expense?.expenseClaimId && d.body_html ? {} : values);
   const unsubscribe = d.category === 'newsletter' && baseUrl ? `${baseUrl}/abmelden#${unsubscribeToken(d.id)}` : null;
-  if (unsubscribe) text += `\n\n--\nDu möchtest diese Rundschreiben nicht mehr bekommen? Abmelden: ${unsubscribe}`;
+  if (unsubscribe) {
+    const footer = `\n\n--\nDu möchtest diese Rundschreiben nicht mehr bekommen? Abmelden: ${unsubscribe}`;
+    text += footer;
+    html += textToHtml(footer.trimStart());
+  }
   const sender = senderOf({ name: d.org_name, mail_from_name: d.mail_from_name, mail_from_address: d.mail_from_address, mail_reply_to: d.mail_reply_to });
 
   let info: { messageId?: string };
@@ -219,7 +233,7 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
       to: d.email,
       subject: fill(d.subject, values),
       text,
-      html: textToHtml(text),
+      html,
       attachments,
       headers: unsubscribe ? { 'List-Unsubscribe': `<${baseUrl}/api/v1/unsubscribe/${unsubscribeToken(d.id)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined,
     });

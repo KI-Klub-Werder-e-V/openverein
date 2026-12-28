@@ -28,7 +28,7 @@ test('Hilfe: öffnet den Abschnitt zur aktuellen Seite, wechselt Kapitel und ste
   await expect(toChapterThree).toBeVisible();
 
   // A chapter that does not exist says so instead of spinning forever or staying blank.
-  await page.goto('/hilfe/9');
+  await page.goto('/hilfe/99');
   await expect(page.getByRole('alert')).toContainText('Dieses Kapitel gibt es nicht');
   await page.goto('/hilfe/abc');
   await expect(page.getByRole('alert')).toContainText('Dieses Kapitel gibt es nicht');

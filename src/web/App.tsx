@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { PortalApp } from './portal/Portal.tsx';
 import { ApplicationForm } from './pages/ApplicationForm.tsx';
+import { PhoneSignature } from './components/MandateSignature.tsx';
 import { Shell } from './components/Shell.tsx';
 import { api } from './lib/api.ts';
 import { useInstanceConfig, useMe } from './lib/session.tsx';
@@ -43,6 +44,7 @@ import { FullExport } from './pages/settings/FullExport.tsx';
 import { Webhooks } from './pages/settings/Webhooks.tsx';
 import { CustomFieldSettings } from './pages/settings/CustomFieldSettings.tsx';
 import { SecuritySettings } from './pages/settings/SecuritySettings.tsx';
+import { NotificationSettings } from './pages/settings/NotificationSettings.tsx';
 import { Applications } from './pages/Applications.tsx';
 import { BankAccounts, CollectionRunDetail, Collections } from './pages/Bank.tsx';
 import { BankRules, Reconciliation } from './pages/BankReconciliation.tsx';
@@ -66,7 +68,7 @@ import { StepUpPrompt } from './components/StepUp.tsx';
 /** The member portal is its own small app with its own sign-in; everything else is the admin app. */
 export function App() {
   const { pathname } = useLocation();
-  if (pathname.startsWith('/aufnahme/')) return <Routes><Route path="/aufnahme/:slug" element={<ApplicationForm />} /></Routes>;
+  if (pathname.startsWith('/aufnahme/')) return <Routes><Route path="/aufnahme/:slug/unterschrift" element={<PhoneSignature />} /><Route path="/aufnahme/:slug" element={<ApplicationForm />} /></Routes>;
   if (pathname.startsWith('/widget/termine/')) return <Routes><Route path="/widget/termine/:id" element={<CalendarWidget />} /></Routes>;
   return pathname.startsWith('/portal') ? <PortalApp /> : <AdminApp />;
 }
@@ -179,6 +181,7 @@ function AdminApp() {
           <Route path="webhooks" element={<Webhooks me={me.data} />} />
           <Route path="felder" element={<CustomFieldSettings me={me.data} />} />
           <Route path="sicherheit" element={<SecuritySettings me={me.data} />} />
+          <Route path="benachrichtigungen" element={<NotificationSettings me={me.data} />} />
           <Route path="zugaenge" element={<Users me={me.data} />} />
           <Route path="rollen" element={<Roles me={me.data} />} />
           <Route path="api" element={<ApiTokens me={me.data} />} />

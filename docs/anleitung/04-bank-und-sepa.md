@@ -384,7 +384,7 @@ Ein Formular zum Ausdrucken des Mandats gibt es im Mitglied **noch nicht**.
 | „Unterschrift fehlt“ | Erfasst, Papier liegt nicht vor | Nein |
 | „Aktiv“ | Gültig | Ja |
 | „Widerrufen“ | Von Hand widerrufen, durch neues Mandat ersetzt oder nach bestimmten Rücklastschriften | Nein |
-| „Abgelaufen“ | 36 Monate nicht benutzt (nächtliche Prüfung) oder Einmal-Mandat verbraucht | Nein |
+| „Abgelaufen“ | 36 Monate ohne Lastschrift (nächtliche Prüfung; zählt wird die letzte Lastschrift, nicht das Unterschriftsdatum; ein übernommenes Mandat ohne Datum zählt ab dem Import; das Datum trägst Du am Mandat unter „Letzte Lastschrift eintragen“ nach) oder Einmal-Mandat verbraucht | Nein |
 
 **Knöpfe im Abschnitt:**
 

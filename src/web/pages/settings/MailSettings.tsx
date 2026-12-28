@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Me } from '../../../shared/auth.ts';
 import type { SystemTemplateKey } from '../../../shared/mail.ts';
@@ -8,7 +8,12 @@ import { Sheet } from '../../components/Sheet.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
-export interface MailTemplate { id: string; key: SystemTemplateKey | null; name: string; subject: string; body: string; category: 'notice' | 'newsletter'; custom: boolean }
+import { MailPreview } from '../../components/MailPreview.tsx';
+import type { MailContent } from '../../components/MailEditor.tsx';
+import { PLACEHOLDERS } from '../../../shared/mail.ts';
+const MailEditor = lazy(() => import('../../components/MailEditor.tsx'));
+
+export interface MailTemplate { id: string; key: SystemTemplateKey | null; name: string; subject: string; body: string; bodyHtml?: string | null; category: 'notice' | 'newsletter'; custom: boolean }
 
 export function MailSettings({ me }: { me: Me }) {
   useTitle('E-Mail');
@@ -98,13 +103,22 @@ export function MailSettings({ me }: { me: Me }) {
           {unblock && <p role="status" className="meta">{unblock}</p>}
         </section>
       )}
-      <TemplateSheet template={editing} onClose={() => setEditing(null)} onSaved={() => void qc.invalidateQueries({ queryKey: ['mail-templates'] })} />
+      <TemplateSheet key={editing?.id} template={editing} onClose={() => setEditing(null)} onSaved={() => void qc.invalidateQueries({ queryKey: ['mail-templates'] })} />
     </>
   );
 }
 
 export function TemplateSheet({ template, onClose, onSaved }: { template: MailTemplate | null; onClose: () => void; onSaved: () => void }) {
   const [error, setError] = useState<string>();
+  const [content, setContent] = useState<MailContent>({ body: template?.body ?? '', bodyHtml: template?.bodyHtml });
+  const [html, setHtml] = useState('');
+  useEffect(() => {
+    if (!template) return;
+    let current = true;
+    const timer = setTimeout(() => void api<{ html: string }>('/messages/preview', { method: 'POST', body: { ...content, subject: template.subject } })
+      .then((r) => { if (current) setHtml(r.html); }, () => { if (current) setHtml(''); }), 180);
+    return () => { current = false; clearTimeout(timer); };
+  }, [template, content]);
   return (
     <Sheet title={template?.name ?? 'Vorlage'} open={!!template} onClose={onClose}>
       {template && (
@@ -112,14 +126,15 @@ export function TemplateSheet({ template, onClose, onSaved }: { template: MailTe
           e.preventDefault();
           const f = new FormData(e.currentTarget);
           setError(undefined);
-          void api(`/mail-templates/${template.id}`, { method: 'PUT', body: { name: f.get('name') ?? template.name, subject: f.get('subject'), body: f.get('body'), category: template.category } }).then(() => { onSaved(); onClose(); }, (err) => setError(err instanceof ApiError ? (err.problem.errors?.map((x) => x.message).join(' ') ?? err.problem.title) : 'Das hat nicht geklappt.'));
+          void api(`/mail-templates/${template.id}`, { method: 'PUT', body: { name: f.get('name') ?? template.name, subject: f.get('subject'), ...content, category: template.category } }).then(() => { onSaved(); onClose(); }, (err) => setError(err instanceof ApiError ? (err.problem.errors?.map((x) => x.message).join(' ') ?? err.problem.title) : 'Das hat nicht geklappt.'));
         }}>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           {!template.key && <div className="field"><label htmlFor="tname">Name</label><input id="tname" name="name" className="input" defaultValue={template.name} /></div>}
           <div className="field"><label htmlFor="tsubj">Betreff</label><input id="tsubj" name="subject" className="input" defaultValue={template.subject} /></div>
-          <div className="field"><label htmlFor="tbody">Text</label><textarea id="tbody" name="body" className="textarea" style={{ minHeight: 280 }} defaultValue={template.body} /></div>
+          <div className="field"><label htmlFor="tbody">Text</label><Suspense fallback={<p>Editor wird geladen …</p>}><MailEditor id="tbody" initial={content} onChange={setContent} placeholders={Object.keys(PLACEHOLDERS)} /></Suspense></div>
+          <h3>Vorschau mit Beispieldaten</h3><MailPreview html={html} />
           <div className="actions-row">
-            <button className="btn btn-primary">Speichern</button>
+            <button type="submit" className="btn btn-primary">Speichern</button>
             {template.custom && <button type="button" className="btn btn-ghost" onClick={() => void api(`/mail-templates/${template.id}`, { method: 'DELETE' }).then(() => { onSaved(); onClose(); })}>{template.key ? 'Auf Standard zurücksetzen' : 'Löschen'}</button>}
           </div>
         </form>

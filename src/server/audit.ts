@@ -1,3 +1,4 @@
+import { enqueueNotifications, notifications } from './mail/notifications.ts';
 import type { Db } from './db.ts';
 
 export interface AuditInput {
@@ -15,7 +16,7 @@ export interface AuditActor {
 
 /** Writes one audit event; call it inside the same transaction as the change. */
 export async function audit(db: Db, organizationId: string, actor: AuditActor | null, e: AuditInput) {
-  await db
+  const insert = db
     .insertInto('audit_event')
     .values({
       organization_id: organizationId,
@@ -25,8 +26,13 @@ export async function audit(db: Db, organizationId: string, actor: AuditActor | 
       entity_type: e.entityType,
       entity_id: e.entityId ?? null,
       diff: e.diff === undefined ? null : JSON.stringify(e.diff),
-    })
-    .execute();
+    });
+  if (!notifications.some((n) => n.action === e.action)) {
+    await insert.execute();
+    return;
+  }
+  const row = await insert.returning('id').executeTakeFirstOrThrow();
+  await enqueueNotifications(db, organizationId, row.id, e.action, actor?.userId ?? null);
 }
 
 /** Field-level before/after for the keys that changed. */

@@ -31,6 +31,28 @@ describe('member list columns and export (#164)', () => {
     expect(JSON.stringify(item)).not.toContain(IBAN);
   });
 
+  it('lists, sorts and exports exit reasons within the selected exit period', async () => {
+    for (const [lastName, exitReason, exitDate] of [
+      ['Amsel', 'Verstorben', '2024-12-31'], ['Becker', null, '2024-12-31'],
+      ['Zander', 'Umzug', '2024-12-31'], ['Früher', 'Umzug', '2023-12-31'],
+    ] as const) {
+      const member = await admin.post('/members', { firstName: 'Kim', lastName, joinDate: '2020-01-01' });
+      expect(member.status).toBe(201);
+      expect((await admin.post(`/members/${member.body.id}/resign`, { noticeDate: exitDate, exitDate, exitReason })).status).toBe(200);
+    }
+    const filter = 'status=former&exitFrom=2024-01-01&exitTo=2024-12-31';
+    for (const direction of ['asc', 'desc']) {
+      const result = await admin.get(`/members?${filter}&sort=exitReason&direction=${direction}`);
+      expect(result.status).toBe(200);
+      expect(result.body.items.map((row: { exitReason: string | null }) => row.exitReason)).toEqual(
+        direction === 'asc' ? ['Umzug', 'Verstorben', null] : ['Verstorben', 'Umzug', null]);
+    }
+    const csv = await admin.get(`/members/export.csv?${filter}&columns=exitReason`);
+    expect(String(csv.body).trim().replace(/^\uFEFF/, '').split('\r\n')).toEqual([
+      'Nachname;Vorname;Firma;Austrittsgrund', 'Amsel;Kim;;Verstorben', 'Becker;Kim;;', 'Zander;Kim;;Umzug',
+    ]);
+  });
+
   it('exports only the chosen columns in their order, with the full IBAN for those allowed to see it', async () => {
     const { shirt } = await setup();
     const res = await admin.get(`/members/export.csv?columns=${encodeURIComponent(`email,custom:${shirt},iban,unknown,email`)}`);

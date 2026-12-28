@@ -10,7 +10,7 @@ test('portal receipts: a member downloads their donation receipt in the portal',
   const member = await (await page.request.post('/api/v1/members', { headers: h(), data: { firstName: 'Sina', lastName: 'Spende', email, joinDate: '2024-01-01', street: 'Lindenweg 3', postalCode: '12345', city: 'Musterstadt' } })).json();
   // Club address and exemption data exist from earlier specs; set them again so this spec also runs alone.
   await page.request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: { street: 'Sportplatzweg 1', postalCode: '12345', city: 'Musterstadt' } });
-  await page.request.put('/api/v1/donations/settings', { data: { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin' } });
+  await page.request.put('/api/v1/donations/settings', { data: { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null } });
   const donation = await (await page.request.post('/api/v1/donations', { headers: h(), data: { personId: member.personId, date: `${year}-01-10`, amountCents: 5000 } })).json();
   const receipt = await (await page.request.post('/api/v1/donation-receipts', { headers: h(), data: { personId: member.personId, donationIds: [donation.id] } })).json();
   expect(receipt.number).toBeTruthy();

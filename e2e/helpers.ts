@@ -5,9 +5,11 @@ import { codeAt, currentStep } from '../src/server/auth/totp.ts';
 export const ADMIN = { email: 'erika@example.org', password: 'korrekt-pferd-batterie' };
 // The first spec sets up TOTP for the admin and leaves the session here for the specs after it.
 const STATE = 'test-results/.e2e-admin.json';
+const STEP_UP_MAX_AGE = 8 * 60_000;
+type AdminState = { secret: string; confirmedAt?: number; cookies: { name: string; value: string; domain: string; path: string }[] };
 
-export function saveAdmin(state: { secret: string; cookies: { name: string; value: string; domain: string; path: string }[] }) {
-  writeFileSync(STATE, JSON.stringify(state));
+export function saveAdmin(state: AdminState) {
+  writeFileSync(STATE, JSON.stringify({ ...state, confirmedAt: Date.now() }));
 }
 
 /** Signs in as the e2e admin: reuses the stored session, else logs in (with TOTP), else sets up the club. */
@@ -17,13 +19,32 @@ export async function signIn(page: Page) {
     await page.request.post('/api/v1/setup', { data: { clubName: 'TSV Musterstadt 1890 e.V.', name: 'Erika Mustermann', ...ADMIN } });
     return;
   }
-  const saved = existsSync(STATE) ? (JSON.parse(readFileSync(STATE, 'utf8')) as { secret: string; cookies: { name: string; value: string; domain: string; path: string }[] }) : null;
+  const saved = existsSync(STATE) ? (JSON.parse(readFileSync(STATE, 'utf8')) as AdminState) : null;
   if (saved) {
     await page.context().addCookies(saved.cookies);
-    if ((await page.request.get('/api/v1/auth/me')).ok()) return;
+    if ((await page.request.get('/api/v1/auth/me')).ok()) {
+      if (saved.confirmedAt && Date.now() - saved.confirmedAt < STEP_UP_MAX_AGE) return;
+      // Critical admin actions require a second-factor confirmation from the last ten minutes. Long-running
+      // browser checks can outlive that window, so renew it before handing the session to another spec.
+      for (let offset = 0; offset < 3; offset++) {
+        const renewed = await page.request.post('/api/v1/auth/step-up', { data: { code: codeAt(saved.secret, currentStep() + offset) } });
+        if (renewed.ok()) {
+          saveAdmin({ ...saved, cookies: (await page.context().cookies()).filter((cookie) => cookie.name === 'ov_session') });
+          return;
+        }
+      }
+    }
   }
   const r = await (await page.request.post('/api/v1/auth/login', { data: ADMIN })).json();
-  if (r.totpRequired && saved) await page.request.post('/api/v1/auth/login/totp', { data: { ticket: r.ticket, code: codeAt(saved.secret, currentStep() + 1) } });
+  if (r.totpRequired && saved) {
+    let loggedIn = false;
+    for (let offset = 0; offset < 3; offset++) {
+      const response = await page.request.post('/api/v1/auth/login/totp', { data: { ticket: r.ticket, code: codeAt(saved.secret, currentStep() + offset) } });
+      if (response.ok()) { loggedIn = true; break; }
+    }
+    if (!loggedIn) throw new Error('E2E-Admin konnte nicht mit dem zweiten Faktor angemeldet werden.');
+    saveAdmin({ ...saved, cookies: (await page.context().cookies()).filter((cookie) => cookie.name === 'ov_session') });
+  }
 }
 
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';

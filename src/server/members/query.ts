@@ -9,7 +9,7 @@ import { policeCheckRows, policeCheckWarning } from './policeChecks.ts';
 
 /** Drops custom-field values the viewer may not see today (sensitive, archived, deleted, not in their fields). */
 export const maskCustom = (diff: unknown, keys: Set<string>) => (diff && typeof diff === 'object' && !Array.isArray(diff) ? Object.fromEntries(Object.entries(diff).filter(([k]) => !k.startsWith('custom.') || keys.has(k))) : diff);
-import { level, restrictedFields, scopeOf, type Actor, type Module } from '../policy.ts';
+import { fieldsMixed, fieldState, level, restrictedFields, scopeOf, type Actor, type Module } from '../policy.ts';
 
 export async function orgToday(db: Db, organizationId: string) {
   const org = await db.selectFrom('organization').select('time_zone').where('id', '=', organizationId).executeTakeFirstOrThrow();
@@ -32,6 +32,45 @@ export function scopePredicate(groups: string[], today: string, mode: 'read' | '
 export function applyScope(actor: Actor, today: string, mode: 'read' | 'write', module: Module = 'members') {
   const groups = scopeOf(actor, module, mode);
   return (eb: ExpressionBuilder<Database, 'member'>) => (groups === null ? eb.val(true) : scopePredicate(groups, today, mode));
+}
+
+/**
+ * A list filter or search on a restricted field. `null`: nothing to add, the field is open for everyone the actor may read.
+ * `false`: no role opens it, the caller refuses. Otherwise the predicate for the members it is open for, so the
+ * result never answers for a member whose value the actor may not see.
+ */
+export function fieldPredicate(actor: Actor, field: string, today: string) {
+  const state = fieldState(actor, field);
+  if (state === 'visible') return null;
+  if (state === 'hidden') return false;
+  return scopePredicate(state.groups, today, 'read');
+}
+
+/**
+ * For listed members: which of the actor's restricted fields do show for them because a role that does not restrict
+ * the field covers their group. Only members and fields that differ from `restrictedFields` appear.
+ */
+export async function openedFields(db: Db, actor: Actor, today: string, memberIds: string[]) {
+  const mixed = fieldsMixed(actor);
+  const out = new Map<string, Set<string>>();
+  if (!mixed.size || !memberIds.length) return out;
+  const fields = [...mixed.keys()];
+  const rows = await db.selectFrom('member').select([
+    'member.id',
+    ...fields.map((f) => sql<boolean>`${scopePredicate(mixed.get(f)!, today, 'read')}`.as(`open_${f}`)),
+  ]).where('member.id', 'in', memberIds).execute() as unknown as Array<Record<string, unknown> & { id: string }>;
+  for (const r of rows) out.set(r.id, new Set(fields.filter((f) => r[`open_${f}`] === true)));
+  return out;
+}
+
+/** The fields hidden for one member: the strict set, minus what a role covering this member opens. */
+export function hiddenFor(strict: Set<string>, opened: Map<string, Set<string>>, memberId: string) {
+  const open = opened.get(memberId);
+  if (!open?.size) return strict;
+  const hidden = new Set(strict);
+  for (const f of open) hidden.delete(f);
+  if (open.has('email')) hidden.delete('einvoice_address');
+  return hidden;
 }
 
 export const memberColumns = [
@@ -136,7 +175,7 @@ export async function loadMemberRow(db: Db, actor: Actor, id: string, mode: 'rea
 
 export async function memberDetail(db: Db, actor: Actor, id: string, extraWarnings: string[] = []): Promise<MemberDetail> {
   const { row, today } = await loadMemberRow(db, actor, id);
-  const hidden = restrictedFields(actor);
+  const hidden = hiddenFor(restrictedFields(actor), await openedFields(db, actor, today, [row.id]), row.id);
   const groups = (await currentGroups(db, [row.id], today)).get(row.id) ?? [];
   const memberships = await db
     .selectFrom('group_membership')

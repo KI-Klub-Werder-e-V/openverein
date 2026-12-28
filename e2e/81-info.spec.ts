@@ -11,11 +11,11 @@ test('settings: installed version, update check and release notes', async ({ pag
     : r.fulfill({ json: { ...release, newer: asked === 2 } })));
   await page.goto('/einstellungen');
   await page.getByRole('navigation', { name: 'Einstellungen' }).getByRole('link', { name: 'Info' }).click();
-  await expect(page.locator('.facts')).toContainText(/Installierte Version\d+\.\d+\.\d+Letztes Update\d\d\.\d\d\.\d{4}/);
+  await expect(page.locator('section[aria-labelledby="info-title"] .facts')).toContainText(/Installierte Version\d+\.\d+\.\d+Letztes Update\d\d\.\d\d\.\d{4}/);
   expect(asked).toBe(0);
   await page.getByRole('button', { name: 'Auf Updates prüfen' }).click();
   await expect(page.getByRole('alert')).toContainText('GitHub antwortet gerade nicht.');
-  await expect(page.locator('.facts')).toBeVisible();
+  await expect(page.locator('section[aria-labelledby="info-title"] .facts')).toBeVisible();
   await page.getByRole('button', { name: 'Auf Updates prüfen' }).click();
   await expect(page.getByRole('heading', { name: 'Version 99.0.0 ist verfügbar' })).toBeVisible();
   await expect(page.getByText('./ovctl update')).toBeVisible();

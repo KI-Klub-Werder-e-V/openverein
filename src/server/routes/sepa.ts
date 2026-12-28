@@ -17,7 +17,7 @@ import { createMessage } from './messages.ts';
 import { type Actor, can, requirePermission, requireStepUp, restrictedFields, scopeOf } from '../policy.ts';
 import { isValidCreditorId } from '../../shared/iban.ts';
 import { addBusinessDays, isTargetDay, pain001, pain008, sepaText, splitIntoFiles } from '../sepa/pain.ts';
-import { addDays, formatDate } from '../../shared/dates.ts';
+import { addDays, addMonthsKeepDay, formatDate } from '../../shared/dates.ts';
 import { fillRemittance } from '../../shared/organization.ts';
 import { validateSepa } from '../sepa/validate.ts';
 import { effectivePaymentMethod, personLines, type IssueSnapshot } from '../invoices/service.ts';
@@ -155,6 +155,22 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
     });
   });
 
+  // Issue #229: a mandate taken over without the date of its last debit gets that date later. It is stored as imported
+  // history, so the next release of a run keeps it. An expired mandate comes back when that date is within 36 months.
+  app.post('/mandates/:id/last-collected', { schema: { tags, summary: 'Datum der letzten Lastschrift eines übernommenen Mandats eintragen; ein abgelaufenes Mandat wird wieder aktiv, wenn dieses Datum innerhalb von 36 Monaten liegt', params: idParam, body: z.object({ date: z.iso.date() }), response: { 200: mandate } } }, async (req) => {
+    const actor = requireActor(req);
+    return changeMandate(actor, req.params.id, (m, today) => {
+      if (m.type !== 'recurrent') throw new Problem(409, 'one-off', 'Bei einem Einmal-Mandat gibt es keine Folgelastschrift.');
+      if (m.status !== 'active' && m.status !== 'expired') throw new Problem(409, 'not-usable', 'Nur ein aktives oder abgelaufenes Mandat bekommt ein Datum der letzten Lastschrift.');
+      const date = req.body.date;
+      if (date < m.signed_on) throw new Problem(400, 'validation', 'Die letzte Lastschrift liegt vor der Unterschrift.', undefined, { errors: [{ field: 'date', message: 'Das Datum liegt vor der Unterschrift des Mandats.' }] });
+      if (date > today) throw new Problem(400, 'validation', 'Die letzte Lastschrift liegt in der Zukunft.', undefined, { errors: [{ field: 'date', message: 'Das Datum darf nicht in der Zukunft liegen.' }] });
+      const lastUse = [m.last_collected_on, date].filter((d): d is string => !!d).sort().at(-1)!;
+      const revive = m.status === 'expired' && lastUse >= addMonthsKeepDay(today, -36);
+      return { imported_first_collected: true, first_collected: true, imported_last_collected_on: date, last_collected_on: lastUse, ...(revive ? { status: 'active' } : {}) };
+    }, 'mandate.last_collected_set');
+  });
+
   // ---------- Asking for a mandate, telling a member its data (letter as PDF or by e-mail) ----------
 
   /**
@@ -265,9 +281,9 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
           }
           let messageId: string | null = null;
           if (send.length) {
-            const own = await tx.selectFrom('mail_template').select(['subject', 'body']).where('organization_id', '=', actor.organizationId).where('key', '=', k.template).executeTakeFirst();
+            const own = await tx.selectFrom('mail_template').select(['subject', 'body', 'body_html']).where('organization_id', '=', actor.organizationId).where('key', '=', k.template).executeTakeFirst();
             const text = own ?? SYSTEM_TEMPLATES[k.template];
-            messageId = await createMessage(tx, actor, { kind: k.messageKind, category: 'notice', subject: text.subject, body: text.body, filter: { memberIds: send.map((x) => x.memberId) } }, send);
+            messageId = await createMessage(tx, actor, { kind: k.messageKind, category: 'notice', subject: text.subject, body: text.body, bodyHtml: own?.body_html, filter: { memberIds: send.map((x) => x.memberId) } }, send);
             await auditLetters(tx, actor, k.action, send.map((x) => x.memberId), 'email');
           }
           return { messageId, sent: send.length, alreadyQueued, toPrint, withoutMandate: await withoutMandate(tx, actor, ids, all) };
@@ -414,10 +430,10 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
         }
         const messageIds: string[] = [];
         if (send.length) {
-          const own = await tx.selectFrom('mail_template').select(['subject', 'body']).where('organization_id', '=', actor.organizationId).where('key', '=', 'prenotification').executeTakeFirst();
+          const own = await tx.selectFrom('mail_template').select(['subject', 'body', 'body_html']).where('organization_id', '=', actor.organizationId).where('key', '=', 'prenotification').executeTakeFirst();
           const text = own ?? SYSTEM_TEMPLATES.prenotification;
           for (const b of batches) {
-            const messageId = await createMessage(tx, actor, { kind: 'prenotifications', category: 'notice', subject: text.subject, body: text.body, filter: { invoiceIds: b.map((x) => x.invoiceId) } }, b.map((x) => ({ personId: x.personId, memberId: x.memberId, email: x.email!, invoiceId: x.invoiceId })));
+            const messageId = await createMessage(tx, actor, { kind: 'prenotifications', category: 'notice', subject: text.subject, body: text.body, bodyHtml: own?.body_html, filter: { invoiceIds: b.map((x) => x.invoiceId) } }, b.map((x) => ({ personId: x.personId, memberId: x.memberId, email: x.email!, invoiceId: x.invoiceId })));
             const deliveries = new Map((await tx.selectFrom('delivery').select(['id', 'invoice_id']).where('message_id', '=', messageId).execute()).map((d) => [d.invoice_id!, d.id]));
             await recordPrenotifications(tx, actor, b, 'email', deliveries);
             messageIds.push(messageId);

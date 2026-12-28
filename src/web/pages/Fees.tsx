@@ -1,10 +1,12 @@
+import { NavBadge } from '../components/NavBadge.tsx';
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, useNavigate, useParams } from 'react-router';
 import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
-import { euro, INTERVAL_LABEL, type Plan } from '../../shared/fees.ts';
+import { euro, householdSizeLabel, INTERVAL_LABEL, type Plan } from '../../shared/fees.ts';
 import { RevenueFields, revenueText, useRevenueOptions } from '../components/RevenueFields.tsx';
 import { Field } from '../components/Field.tsx';
 import { InlineEdit } from '../components/InlineEdit.tsx';
@@ -22,7 +24,7 @@ export function FeesLayout({ children }: { children: React.ReactNode }) {
       <PageHead title="Beiträge" intro="Beitragsarten mit Preisverlauf und die Beitragsläufe, die daraus Rechnungen machen. Jeder Lauf zeigt erst eine Vorschau." />
       <nav className="subnav" aria-label="Beiträge">
         <NavLink to="/beitraege" end>Beitragsarten</NavLink>
-        <NavLink to="/beitraege/laeufe">Beitragsläufe</NavLink>
+        <NavLink to="/beitraege/laeufe">Beitragsläufe <NavBadge section="/beitraege" /></NavLink>
       </nav>
       {children}
     </div>
@@ -119,7 +121,7 @@ export function FeePlans({ me }: { me: Me }) {
     const f = new FormData(e.currentTarget);
     setError(undefined);
     try {
-      await api('/fee-plans', { method: 'POST', body: { name: f.get('name'), version: versionFrom(f), accountId: f.get('accountId') || null, sphere: f.get('sphere') || null, costCenterId: f.get('costCenterId') || null } });
+      await api('/fee-plans', { method: 'POST', body: { name: f.get('name'), householdMinMembers: f.get('householdMinMembers') ? Number(f.get('householdMinMembers')) : null, householdMaxMembers: f.get('householdMaxMembers') ? Number(f.get('householdMaxMembers')) : null, version: versionFrom(f), accountId: f.get('accountId') || null, sphere: f.get('sphere') || null, costCenterId: f.get('costCenterId') || null } });
       await qc.invalidateQueries({ queryKey: ['fee-plans'] });
       setCreating(false);
     } catch (err) {
@@ -138,6 +140,8 @@ export function FeePlans({ me }: { me: Me }) {
         <form className="inline-form" style={{ marginBottom: 'var(--s-5)', marginTop: 0 }} onSubmit={create} noValidate aria-label="Neue Beitragsart">
           {error && !error.problem.errors && <div className="alert alert-error" role="alert">{error.problem.detail ?? error.problem.title}</div>}
           <Field label="Name" name="name" placeholder="Erwachsene" autoFocus required error={error?.fieldError('name')} />
+          <Field label="Mindestzahl für einen Haushaltstarif" name="householdMinMembers" type="number" min={2} max={30} placeholder="Leer für Einzelbeiträge" error={error?.fieldError('householdMinMembers')} />
+          <Field label="Höchstzahl für einen Haushaltstarif" name="householdMaxMembers" type="number" min={2} max={30} placeholder="Leer für keine Höchstzahl" error={error?.fieldError('householdMaxMembers')} />
           <VersionFields error={error} />
           <RevenueFields me={me} defaultLabel={DEFAULT_ACCOUNT} />
           <div className="actions-row" style={{ marginTop: 0 }}>
@@ -153,19 +157,24 @@ export function FeePlans({ me }: { me: Me }) {
             <p>Lege an, was in Deiner Beitragsordnung steht, zum Beispiel „Erwachsene, 120 € jährlich“. Preiserhöhungen bekommen später einfach einen neuen Preis ab einem Datum.</p>
           </div>
         ) : (
-          <table className="table" aria-label="Beitragsarten">
-            <thead><tr><th scope="col">Beitrag</th><th scope="col" className="num">Betrag</th><th scope="col">Zeitraum</th><th scope="col" className="num hide-sm">Mitglieder</th></tr></thead>
+          <SortTable className="table" aria-label="Beitragsarten">
+            <thead><tr><SortHead column="name">Beitrag</SortHead><SortHead column="amount" className="num">Betrag</SortHead><SortHead column="interval">Zeitraum</SortHead><SortHead column="assignedMembers" className="num hide-sm">Mitglieder</SortHead></tr></thead>
             <tbody>
-              {plans.data?.map((p) => (
+              <SortedRows rows={plans.data} by={{
+                name: p => p.name,
+                amount: p => p.current?.amountCents,
+                interval: p => p.current ? INTERVAL_LABEL(p.current.intervalMonths) : null,
+                assignedMembers: p => p.assignedMembers,
+              }}>{(p) => (
                 <tr key={p.id} data-href tabIndex={0} onClick={() => navigate(`/beitraege/${p.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/beitraege/${p.id}`)}>
-                  <td><span className="name">{p.name}</span>{p.status === 'retired' && <span className="pill" style={{ marginLeft: 8 }}>stillgelegt</span>}</td>
+                  <td><span className="name">{p.name}</span>{p.householdMinMembers && <span className="meta"> · Haushalt, {householdSizeLabel(p.householdMinMembers, p.householdMaxMembers)}</span>}{p.status === 'retired' && <span className="pill" style={{ marginLeft: 8 }}>stillgelegt</span>}</td>
                   <td className="num">{p.current ? euro(p.current.amountCents) : '—'}</td>
                   <td>{p.current ? INTERVAL_LABEL(p.current.intervalMonths) : '—'}</td>
                   <td className="num hide-sm">{p.assignedMembers}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       <PlanSheet me={me} plan={plans.data?.find((p) => p.id === id) ?? null} canWrite={canWrite} onClose={() => navigate('/beitraege')} />

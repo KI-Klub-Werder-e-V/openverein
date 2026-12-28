@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Role } from '../../../shared/access.ts';
@@ -75,10 +76,16 @@ export function ApiTokens({ me }: { me: Me }) {
         {tokens.data?.length === 0 ? (
           <div className="empty-state"><h3>Noch keine API-Schlüssel.</h3><p>Die Oberfläche nutzt dieselbe API. Alles, was Du hier klickst, geht also auch per Skript.</p></div>
         ) : (
-          <table className="table" aria-label="API-Schlüssel">
-            <thead><tr><th scope="col">Name</th><th scope="col" className="hide-sm">Kennung</th><th scope="col">Rolle</th><th scope="col" className="hide-sm">Gültig bis</th><th scope="col" className="hide-sm">Zuletzt genutzt</th><th scope="col" /></tr></thead>
+          <SortTable className="table" aria-label="API-Schlüssel">
+            <thead><tr><SortHead column="name">Name</SortHead><SortHead column="prefix" className="hide-sm">Kennung</SortHead><SortHead column="roleName">Rolle</SortHead><SortHead column="expiresAt" className="hide-sm">Gültig bis</SortHead><SortHead column="lastUsedAt" className="hide-sm">Zuletzt genutzt</SortHead><th scope="col" /></tr></thead>
             <tbody>
-              {tokens.data?.map((t) => (
+              <SortedRows rows={tokens.data} by={{
+                name: t => t.name,
+                prefix: t => t.prefix,
+                roleName: t => t.roleName,
+                expiresAt: t => Date.parse(t.expiresAt),
+                lastUsedAt: t => t.lastUsedAt ? Date.parse(t.lastUsedAt) : null,
+              }}>{(t) => (
                 <tr key={t.id}>
                   <td className="name">{t.name}</td>
                   <td className="hide-sm num">ov_{t.prefix}_…</td>
@@ -87,9 +94,9 @@ export function ApiTokens({ me }: { me: Me }) {
                   <td className="hide-sm num">{t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleDateString('de-DE') : '—'}</td>
                   <td className="r">{t.revoked ? <span className="pill">widerrufen</span> : canWrite && <button className="btn btn-ghost btn-danger" onClick={() => void revoke(t.id)}>Widerrufen</button>}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
     </>

@@ -1,5 +1,6 @@
+import { germanText, numberedText, ordered, translated } from '../tableSort.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { sql, type Expression } from 'kysely';
+import { expressionBuilder, sql, type Expression } from 'kysely';
 import { z } from 'zod';
 import { csvCell } from '../../shared/csv.ts';
 import { proposeExitDate } from '../../shared/dates.ts';
@@ -28,17 +29,18 @@ import { lockFees } from '../fees/lock.ts';
 import { memberListPdf, vcard } from '../members/lists.ts';
 import { membershipCertificate } from '../members/certificate.ts';
 import { requireActor } from '../auth/session.ts';
-import type { Db } from '../db.ts';
+import type { Database, Db } from '../db.ts';
 import { forbidden, Problem } from '../http/problem.ts';
 import { nextNumber } from '../members/numbers.ts';
-import { applyScope, currentGroups, loadMemberRow, memberColumns, memberDetail, orgToday, toListItem } from '../members/query.ts';
+import { applyScope, currentGroups, fieldPredicate, hiddenFor, loadMemberRow, memberColumns, memberDetail, openedFields, orgToday, toListItem } from '../members/query.ts';
+import { feeDueToday } from '../fees/liability.ts';
 import { statusForJoin } from '../members/status.ts';
-import { endWithMembership, exitDates, restoreAfterRevoke, terminationPreview as terminationPreviewFor, type TerminationEnded } from '../members/termination.ts';
+import { endWithMembership, exitDates, fiscalStartMonth, restoreAfterRevoke, terminationPreview as terminationPreviewFor, type TerminationEnded } from '../members/termination.ts';
 import { fieldsFor, seesSensitive, writeCustom } from '../members/custom.ts';
 import { assertIfMatch, setETag, versionOf } from '../http/concurrency.ts';
 import { customText } from '../../shared/customFields.ts';
 import { PAYMENT_METHOD_LABEL } from '../../shared/fees.ts';
-import { can, ibanActor, requirePermission, restrictedFields, scopeOf, seesIban, seesMoney, type Actor } from '../policy.ts';
+import { can, fieldState, ibanActor, requirePermission, restrictedFields, scopeOf, seesIban, seesMoney, type Actor } from '../policy.ts';
 import { decrypt, maskIban } from '../crypto.ts';
 
 const idParam = z.object({ id: z.uuid() });
@@ -73,8 +75,9 @@ function personValues(body: Record<string, unknown>) {
 }
 
 /** A user may not write a field their roles hide from them. */
-function assertWritable(actor: Actor, body: Record<string, unknown>) {
-  const hidden = restrictedFields(actor);
+function assertWritable(actor: Actor, body: Record<string, unknown>, opened?: Set<string>) {
+  // `opened`: the fields a role covering this member opens, although others of the actor's roles restrict them elsewhere.
+  const hidden = new Set([...restrictedFields(actor)].filter((f) => !opened?.has(f) && !(f === 'einvoice_address' && opened?.has('email'))));
   for (const [api, col] of Object.entries(PERSON_COLUMNS)) {
     if (body[api] !== undefined && hidden.has(col)) throw forbidden(`members.field.${col}`);
   }
@@ -90,7 +93,7 @@ async function undeliverablePeople(db: Db, organizationId: string) {
 
 const listFilter = async (db: Db, q: z.infer<typeof memberListQuery>, actor: Actor, today: string) => {
   // The e-mail facet reveals addresses (field right) and delivery problems (communication); see listQuery for the others.
-  if (q.email && restrictedFields(actor).has('email')) throw forbidden('members.field.email');
+  if (q.email && fieldPredicate(actor, 'email', today) === false) throw forbidden('members.field.email');
   if (q.email === 'undeliverable' && !can(actor, 'communication', 'read')) throw forbidden('communication:read');
   const undeliverable = q.email === 'present' || q.email === 'undeliverable' ? await undeliverablePeople(db, actor.organizationId) : [];
   return listQuery(q, actor, today, undeliverable)(db);
@@ -113,7 +116,12 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
     );
   }
   // Facets reveal what they filter on: each needs the right to see that data (403, never a silently wider list).
-  if ((q.ageFrom !== undefined || q.ageTo !== undefined) && restrictedFields(actor).has('birth_date')) throw forbidden('members.field.birth_date');
+  // A field that only some of the actor's roles open narrows the list to the members those roles cover.
+  const ageOpen = q.ageFrom !== undefined || q.ageTo !== undefined ? fieldPredicate(actor, 'birth_date', today) : null;
+  if (ageOpen === false) throw forbidden('members.field.birth_date');
+  if (ageOpen) query = query.where(ageOpen);
+  const emailOpen = q.email ? fieldPredicate(actor, 'email', today) : null;
+  if (emailOpen) query = query.where(emailOpen);
   // A money facet also narrows the list to that module's scope, so it never answers for members outside it.
   for (const [on, m] of [[q.mandate, 'sepa'], [q.openBalance, 'invoices'], [q.paymentMethod, 'fees'], [q.fee, 'fees']] as const) {
     if (!on) continue;
@@ -142,45 +150,8 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
   if (q.email === 'undeliverable') query = query.where(blocked);
   if (q.openBalance) query = query.where(sql<boolean>`exists (select 1 from invoice i where (i.member_id = member.id or i.recipient_person_id = person.id) and i.status in ('open', 'partially_paid') and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)})`);
   if (q.fee === 'active' || q.fee === 'none') {
-    // Beitragspflicht = a fee falls due today: some current assignment (main or add-on) of a recurring plan, not
-    // paused today, whose effective amount is > 0 — override, else the age bracket matching the age today, else the
-    // plan's current base amount, less a reduction running today (as src/server/fees/engine.ts `reduce`). The engine
-    // takes age and price at the start of each billing period; this filter takes them today. Household discounts,
-    // which only apply on the invoice, are not considered. A one-off plan, or no price version today → no fee.
-    const owes = sql<boolean>`exists (
-      select 1 from fee_assignment fa
-      cross join lateral (
-        select pv.amount_cents, pv.age_brackets, pv.interval_months from fee_plan_version pv
-        where pv.fee_plan_id = fa.fee_plan_id and pv.valid_from <= ${today}::date
-        order by pv.valid_from desc limit 1
-      ) v
-      cross join lateral (
-        select coalesce(
-          fa.override_cents,
-          (select (b->>'amountCents')::int from jsonb_array_elements(v.age_brackets) b
-            where person.birth_date is not null
-              and ((extract(year from ${today}::date) - extract(year from person.birth_date))
-                   - case when to_char(${today}::date, 'MM-DD') >= to_char(person.birth_date, 'MM-DD') then 0 else 1 end)
-                  <= (b->>'upToAge')::int
-            order by (b->>'upToAge')::int asc limit 1),
-          v.amount_cents
-        ) as cents
-      ) a
-      left join lateral (
-        select r.reduction_cents, r.reduction_percent from fee_adjustment r
-        where r.assignment_id = fa.id and r.kind = 'reduction' and ${today}::date between r.starts_on and r.ends_on
-        order by r.starts_on desc limit 1
-      ) red on true
-      where fa.member_id = member.id and v.interval_months is not null
-        and member.status not in ('applicant', 'rejected') and (member.exit_date is null or member.exit_date >= ${today}::date)
-        and greatest(coalesce(fa.first_period_start, fa.valid_from), fa.valid_from) <= ${today}::date and (fa.valid_to is null or fa.valid_to >= ${today}::date)
-        and not exists (select 1 from fee_adjustment pa where pa.assignment_id = fa.id and pa.kind = 'pause' and ${today}::date between pa.starts_on and pa.ends_on)
-        and case
-          when red.reduction_percent is not null then round(a.cents * (100 - red.reduction_percent) / 100.0)
-          when red.reduction_cents is not null then greatest(0, a.cents - red.reduction_cents)
-          else a.cents
-        end > 0
-    )`;
+    // Beitragspflicht = a fee actually falls due today (shared with the dashboard; see fees/liability.ts).
+    const owes = feeDueToday(today);
     query = query.where(q.fee === 'active' ? owes : sql<boolean>`not ${owes}`);
   } else if (q.fee) {
     // A fee plan id: members with a current assignment (main or add-on) of that plan, regardless of amount.
@@ -205,7 +176,8 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
     const plainLike = sql<string>`'%' || lower(unaccent(${escaped})) || '%'`;
     const name = sql<string>`lower(unaccent(coalesce(person.last_name, '') || ' ' || coalesce(person.first_name, '') || ' ' || coalesce(person.company_name, '')))`;
     const nameRev = sql<string>`lower(unaccent(coalesce(person.first_name, '') || ' ' || coalesce(person.last_name, '')))`;
-    const emailVisible = !restrictedFields(actor).has('email');
+    const emailOpenFor = fieldPredicate(actor, 'email', today);
+    const emailVisible = emailOpenFor !== false;
     query = query.where((eb) =>
       eb.or([
         eb(name, 'like', plainLike),
@@ -214,7 +186,7 @@ const listQuery = (q: z.infer<typeof memberListQuery>, actor: Actor, today: stri
         sql<boolean>`word_similarity(${plain}, ${name}) > 0.5`,
         eb(sql`lower(member.membership_number)`, 'like', like),
         eb(sql`lower(person.city)`, 'like', like),
-        ...(emailVisible ? [eb(sql`lower(person.email)`, 'like', like)] : []),
+        ...(emailVisible ? [emailOpenFor ? eb.and([emailOpenFor, eb(sql`lower(person.email)`, 'like', like)]) : eb(sql`lower(person.email)`, 'like', like)] : []),
       ]),
     );
   }
@@ -246,6 +218,12 @@ function invoiceInScope(actor: Actor, today: string) {
 /** The active mandate's encrypted IBAN; the household payer's mandate counts for its members. */
 const mandateIban = sql<string | null>`(select s.iban_encrypted from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id) order by s.signed_on desc limit 1)`;
 
+const currentFee = (today: string) => sql<string | null>`(select p.name from fee_assignment a join fee_plan p on p.id = a.fee_plan_id
+  where a.member_id = member.id and a.valid_from <= ${today} and (a.valid_to is null or a.valid_to >= ${today})
+  order by a.is_main desc, a.valid_from, a.id limit 1)`;
+
+const hasMandate = sql<boolean>`exists (select 1 from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id))`;
+
 type ExportMoney = Partial<MemberListItem> & { iban?: string | null };
 
 /** Fee, payment, mandate, IBAN and open amount for the list columns, each only with the right to see it; the export gets the full IBAN. */
@@ -265,8 +243,8 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string, iba
     sql<boolean>`${applyScope(ibanActor(actor), today, 'read', 'sepa')(eb)}`.as('in_iban'),
     'member.payment_method',
     // The main fee running today; the household payer's mandate counts for its members (as in the warnings).
-    eb.selectFrom('fee_assignment as a').innerJoin('fee_plan as p', 'p.id', 'a.fee_plan_id').select('p.name').whereRef('a.member_id', '=', 'member.id').where('a.valid_from', '<=', today).where((w) => w.or([w('a.valid_to', 'is', null), w('a.valid_to', '>=', today)])).orderBy('a.is_main', 'desc').orderBy('a.valid_from').limit(1).as('fee_plan'),
-    sql<boolean>`exists (select 1 from sepa_mandate s where s.status = 'active' and s.person_id = coalesce((select h.payer_person_id from household h where h.id = member.household_id), member.person_id))`.as('has_mandate'),
+    currentFee(today).as('fee_plan'),
+    hasMandate.as('has_mandate'),
     openOfMember(actor, today).as('open_cents'),
     mandateIban.as('iban_encrypted'),
   ]).where('member.id', 'in', ids).execute();
@@ -282,6 +260,47 @@ async function listMoney(db: Db, actor: Actor, ids: string[], today: string, iba
   return out;
 }
 
+/** Apply the same column permissions and per-member scopes as listMoney, before pagination. */
+function memberSortKey(sort: NonNullable<z.infer<typeof memberListQuery>['sort']>, actor: Actor, today: string, fields: Awaited<ReturnType<typeof fieldsFor>>) {
+  const hidden = restrictedFields(actor);
+  if (hidden.has(sort === 'birth' ? 'birth_date' : sort)) throw forbidden('members.field.' + sort);
+  if ((sort === 'fee' || sort === 'payment') && !seesMoney(actor, 'fees')) throw forbidden('fees:read');
+  if (sort === 'open' && !seesMoney(actor, 'invoices')) throw forbidden('invoices:read');
+  const eb = expressionBuilder<Database, 'member'>();
+  const fees = applyScope(actor, today, 'read', 'fees')(eb);
+  const invoices = applyScope(actor, today, 'read', 'invoices')(eb);
+  const sepa = applyScope(actor, today, 'read', 'sepa')(eb);
+  switch (sort) {
+    case 'name': return germanText(sql`case when person.kind = 'organisation' then person.company_name else concat_ws(', ', person.last_name, person.first_name) end`);
+    case 'number':
+    case 'nr': return numberedText(sql`member.membership_number`);
+    case 'joinDate':
+    case 'join': return sql`member.join_date`;
+    case 'exit': return sql`member.exit_date`;
+    case 'exitReason': return germanText(sql`member.exit_reason`);
+    case 'birth': return sql`person.birth_date`;
+    case 'postal': return germanText(sql`person.postal_code`);
+    case 'email': case 'phone': case 'city': case 'country': case 'street': return germanText(sql.ref('person.' + sort));
+    case 'status': return translated(sql`member.status`, STATUS_LABEL);
+    case 'groups': return germanText(sql`(select string_agg(g.name, ', ' order by g.name) from group_membership gm
+      join club_group g on g.id = gm.group_id where gm.member_id = member.id and g.archived_at is null
+      and gm.valid_from <= ${today} and (gm.valid_to is null or gm.valid_to >= ${today}))`);
+    case 'fee': return germanText(sql`case when ${fees} then ${currentFee(today)} end`);
+    case 'payment': return germanText(sql`case when ${fees} then case when member.payment_method = 'direct_debit'
+      and ${seesMoney(actor, 'sepa')} and ${sepa} and not ${hasMandate} then 'Mandat fehlt'
+      else ${translated(sql`member.payment_method`, PAYMENT_METHOD_LABEL)} end end`);
+    case 'open': return sql`case when ${invoices} then balances.cents end`;
+    default: {
+      const custom = fields.find(f => sort === 'custom:' + f.id);
+      if (!custom) throw forbidden('members.field.custom');
+      const value = sql`person.custom ->> ${custom.id}::text`;
+      if (custom.type === 'number') return sql`nullif(${value}, '')::numeric`;
+      if (custom.type === 'checkbox') return sql`case ${value} when 'true' then 'Ja' when 'false' then 'Nein' end`;
+      return germanText(value);
+    }
+  }
+}
+
 export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
 
@@ -292,21 +311,39 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     // shortcut: the cursor is an opaque offset; switch to keyset pagination if lists grow past ~50k rows.
     const raw = req.query.cursor ? Buffer.from(req.query.cursor, 'base64url').toString() : '0';
     const offset = /^\d{1,9}$/.test(raw) ? Number(raw) : 0;
-    const order = { name: ['person.last_name', 'person.first_name', 'person.company_name'], number: ['member.membership_number'], joinDate: ['member.join_date'] }[req.query.sort];
+    const fields = await fieldsFor(db, actor);
+    const hidden = restrictedFields(actor);
+    const { sort, direction } = req.query;
     let query = (await listFilter(db, req.query, actor, today)).select([...memberColumns, sql<number>`count(*) over()`.as('total')]);
-    for (const col of order) query = query.orderBy(sql.ref(col), (ob) => ob.asc().nullsLast());
+    if (!sort) {
+      query = query.orderBy('person.last_name').orderBy('person.first_name').orderBy('person.company_name');
+    } else {
+      if (sort === 'open') {
+        // Aggregate once, not once per candidate. An invoice can belong to both the
+        // member and the household payer, but must count only once on each row.
+        const balances = sql<{ mid: string; cents: number }>`(
+          select m.id as mid, coalesce(sum(i.total_cents - i.paid_cents)
+            filter (where i.status in ('open', 'partially_paid')), 0) as cents
+          from invoice i join member m on m.id = i.member_id or m.person_id = i.recipient_person_id
+          where i.organization_id = ${actor.organizationId} and i.status in ('open', 'partially_paid', 'paid')
+            and i.kind in ('membership', 'other', 'dunning_fee') and ${invoiceInScope(actor, today)}
+          group by m.id
+        )`;
+        query = query.leftJoin(balances.as('balances'), 'balances.mid', 'member.id');
+      }
+      query = query.orderBy(ordered(memberSortKey(sort, actor, today, fields), direction));
+    }
     const rows = await query.orderBy('member.id').limit(req.query.limit).offset(offset).execute();
     const groups = await currentGroups(db, rows.map((r) => r.id), today);
-    const hidden = restrictedFields(actor);
     const total = Number(rows[0]?.total ?? (offset === 0 ? 0 : (await (await listFilter(db, req.query, actor, today)).select(sql<number>`count(*)`.as('n')).executeTakeFirstOrThrow()).n));
     const next = offset + rows.length < total ? Buffer.from(String(offset + rows.length)).toString('base64url') : null;
     const money = await listMoney(db, actor, rows.map((r) => r.id), today);
+    const opened = await openedFields(db, actor, today, rows.map((r) => r.id));
     const openTotalCents = offset === 0 && seesMoney(actor, 'invoices')
       ? await openTotal(db, actor, today, (await listFilter(db, req.query, actor, today)).where(applyScope(actor, today, 'read', 'invoices')).select(['member.id as mid', 'member.person_id as pid']))
       : undefined;
-    const fields = await fieldsFor(db, actor);
     const custom = (r: (typeof rows)[number]) => Object.fromEntries(fields.flatMap((f) => { const v = customText(f.type, (r.custom as Record<string, unknown>)[f.id]); return v ? [[f.id, String(v)]] : []; }));
-    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hidden), custom: custom(r), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
+    return { items: rows.map((r) => ({ ...toListItem(r, groups.get(r.id) ?? [], hiddenFor(hidden, opened, r.id)), exitReason: r.exit_reason, custom: custom(r), ...money.get(r.id) })), total, nextCursor: next, openTotalCents };
   });
 
   app.get('/members/ids', { schema: { tags, summary: 'Alle Treffer eines Filters auswählen: IDs (höchstens 5.000) und die ersten fünf Namen zur Bestätigung', querystring: memberListQuery.omit({ cursor: true, limit: true }), response: { 200: z.object({ ids: z.array(z.uuid()), total: z.number(), sample: z.array(z.string()) }) } } }, async (req) => {
@@ -325,6 +362,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const hidden = restrictedFields(actor);
     const rows = await (await listFilter(db, { ...req.query, limit: 0 }, actor, today)).select(memberColumns).orderBy('person.last_name').orderBy('person.first_name').execute();
     const groups = await currentGroups(db, rows.map((r) => r.id), today);
+    const opened = await openedFields(db, actor, today, rows.map((r) => r.id));
     const chosen = req.query.columns?.split(',').filter(Boolean);
     // shortcut: one `in` list of all exported ids; page it if a club exports more than ~30k members at once.
     // Finance data only for finance columns, and IBANs decrypted only when asked for.
@@ -345,6 +383,7 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       birth: ['Geburtsdatum', 'birth_date', (r) => r.birth_date],
       join: ['Eintritt', '', (r) => r.join_date],
       exit: ['Austritt', '', (r) => r.exit_date],
+      exitReason: ['Austrittsgrund', '', (r) => r.exit_reason],
       groups: ['Gruppen', '', (r) => (groups.get(r.id) ?? []).map((g) => g.name).join(', ')],
       ...(seesMoney(actor, 'fees') ? { fee: ['Beitrag', '', (r) => m(r)?.feePlan], payment: ['Zahlung', '', (r) => m(r)?.paymentMethod && PAYMENT_METHOD_LABEL[m(r)!.paymentMethod!]] } satisfies Record<string, Col> : {}),
       ...(seesMoney(actor, 'invoices') ? { open: ['Offen (Euro)', '', (r) => m(r)?.openCents !== undefined ? (m(r)!.openCents! / 100).toFixed(2).replace('.', ',') : ''] } satisfies Record<string, Col> : {}),
@@ -370,8 +409,11 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       ['Gruppen', '', (r) => (groups.get(r.id) ?? []).map((g) => g.name).join(', ')],
       ...(await fieldsFor(db, actor)).map((f): [string, string, (r: (typeof rows)[number]) => unknown] => [f.label, '', (r) => customText(f.type, (r.custom as Record<string, unknown>)[f.id])]),
     ];
-    const visible = columns.filter(([, field]) => !field || !hidden.has(field));
-    const lines = [visible.map(([h]) => csvCell(h)).join(';'), ...rows.map((r) => visible.map(([, , get]) => csvCell(get(r))).join(';'))];
+    // A column stays if some role opens it; each row shows it only if a role covering that member does. The IBAN is
+    // decided per row already (listMoney), so it keeps its value as it is.
+    const visible = columns.filter(([, field]) => !field || fieldState(actor, field) !== 'hidden');
+    const cell = ([, field, get]: Col, r: (typeof rows)[number]) => (field && field !== 'iban' && hiddenFor(hidden, opened, r.id).has(field) ? '' : get(r));
+    const lines = [visible.map(([h]) => csvCell(h)).join(';'), ...rows.map((r) => visible.map((c) => csvCell(cell(c, r))).join(';'))];
     await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { filter: req.query, columns: visible.map(([h]) => h), rows: rows.length } });
     reply.header('content-type', 'text/csv; charset=utf-8').header('cache-control', 'private, no-store').header('content-disposition', `attachment; filename="mitglieder-${today}.csv"`);
     return '﻿' + lines.join('\r\n') + '\r\n';
@@ -383,23 +425,25 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const rows = await (await listFilter(db, { ...query, limit: 0 }, actor, today)).select(memberColumns).orderBy('person.last_name').orderBy('person.first_name').execute();
     const groups = await currentGroups(db, rows.map((r) => r.id), today);
     const org = await db.selectFrom('organization').select('name').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    return { today, rows, groups, org: org.name, hidden: restrictedFields(actor) };
+    const strict = restrictedFields(actor);
+    const opened = await openedFields(db, actor, today, rows.map((r) => r.id));
+    return { today, rows, groups, org: org.name, hidden: strict, hiddenOf: (id: string) => hiddenFor(strict, opened, id) };
   }
 
   app.get('/members/export.pdf', { schema: { tags, summary: 'Gefilterte Mitgliederliste als PDF zum Drucken (gesperrte Felder fehlen)', querystring: exportQuery } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
-    const { today, rows, groups, org, hidden } = await exportRows(actor, req.query);
+    const { today, rows, groups, org, hiddenOf } = await exportRows(actor, req.query);
     const pdf = await memberListPdf(
       rows.map((r) => ({
         number: r.membership_number,
         name: displayName({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name }),
         groups: (groups.get(r.id) ?? []).map((g) => g.name).join(', '),
-        phone: hidden.has('phone') ? null : r.phone,
-        email: hidden.has('email') ? null : r.email,
+        phone: hiddenOf(r.id).has('phone') ? null : r.phone,
+        email: hiddenOf(r.id).has('email') ? null : r.email,
         address: [r.street, [r.postal_code, r.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
       })),
-      { club: org, title: 'Mitgliederliste', date: today.split('-').reverse().join('.'), showPhone: !hidden.has('phone'), showEmail: !hidden.has('email'), demo: (await db.selectFrom('organization').select('is_demo').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).is_demo },
+      { club: org, title: 'Mitgliederliste', date: today.split('-').reverse().join('.'), showPhone: fieldState(actor, 'phone') !== 'hidden', showEmail: fieldState(actor, 'email') !== 'hidden', demo: (await db.selectFrom('organization').select('is_demo').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).is_demo },
     );
     await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { format: 'pdf', filter: req.query, rows: rows.length } });
     return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="mitglieder-${today}.pdf"`).header('cache-control', 'private, no-store').send(pdf);
@@ -408,8 +452,8 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/members/export.vcf', { schema: { tags, summary: 'Gefilterte Mitglieder als vCard 4.0 (eine Datei, gesperrte Felder fehlen)', querystring: exportQuery } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
-    const { today, rows, org, hidden } = await exportRows(actor, req.query);
-    const cards = rows.map((r) => vcard({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name, email: hidden.has('email') ? null : r.email, phone: hidden.has('phone') ? null : r.phone, street: r.street, postalCode: r.postal_code, city: r.city, country: r.country, birthDate: hidden.has('birth_date') ? null : r.birth_date, org }));
+    const { today, rows, org, hiddenOf } = await exportRows(actor, req.query);
+    const cards = rows.map((r) => vcard({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name, email: hiddenOf(r.id).has('email') ? null : r.email, phone: hiddenOf(r.id).has('phone') ? null : r.phone, street: r.street, postalCode: r.postal_code, city: r.city, country: r.country, birthDate: hiddenOf(r.id).has('birth_date') ? null : r.birth_date, org }));
     await audit(db, actor.organizationId, actor, { action: 'member.export', entityType: 'member', diff: { format: 'vcf', filter: req.query, rows: rows.length } });
     return reply.header('content-type', 'text/vcard; charset=utf-8').header('content-disposition', `attachment; filename="mitglieder-${today}.vcf"`).header('cache-control', 'private, no-store').send(cards.join('\r\n') + '\r\n');
   });
@@ -418,16 +462,17 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
     const org = await db.selectFrom('organization').select(['notice_weeks', 'exit_at']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    const at = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende' }[org.exit_at];
-    return { exitDate: proposeExitDate(req.query.noticeDate, org.notice_weeks, org.exit_at), rule: `${org.notice_weeks} Wochen Frist ${at}` };
+    const at = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende', fiscal_year_end: 'zum Ende des Geschäftsjahres' }[org.exit_at];
+    return { exitDate: proposeExitDate(req.query.noticeDate, org.notice_weeks, org.exit_at, await fiscalStartMonth(db, actor.organizationId)), rule: `${org.notice_weeks} Wochen Frist ${at}` };
   });
 
   app.get('/members/:id/certificate.pdf', { schema: { tags, summary: 'Mitgliedsbescheinigung als PDF (Stand heute)', params: idParam } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
-    await loadMemberRow(db, actor, req.params.id, 'read');
-    // The birth date appears only for users who may see it.
-    const { pdf } = await membershipCertificate(db, actor.organizationId, req.params.id, { birthDate: !restrictedFields(actor).has('birth_date') });
+    const { row, today } = await loadMemberRow(db, actor, req.params.id, 'read');
+    // The birth date appears only for users who may see it, for this member.
+    const hidden = hiddenFor(restrictedFields(actor), await openedFields(db, actor, today, [row.id]), row.id);
+    const { pdf } = await membershipCertificate(db, actor.organizationId, req.params.id, { birthDate: !hidden.has('birth_date') });
     await audit(db, actor.organizationId, actor, { action: 'member.certificate', entityType: 'member', entityId: req.params.id });
     return reply.header('content-type', 'application/pdf').header('content-disposition', 'attachment; filename="Mitgliedsbescheinigung.pdf"').header('cache-control', 'private, no-store').send(pdf);
   });
@@ -462,8 +507,8 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
       const actor = requireActor(req);
       requirePermission(actor, 'members', 'write');
       const body = req.body;
-      assertWritable(actor, body);
       const { row, today } = await loadMemberRow(db, actor, req.params.id, 'write');
+      assertWritable(actor, body, (await openedFields(db, actor, today, [row.id])).get(row.id));
       const postalProblem = postalCodeProblem(body.postalCode ?? row.postal_code, body.country ?? row.country);
       if ((body.postalCode !== undefined || body.country !== undefined) && postalProblem) {
         throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'postalCode', message: postalProblem }] });

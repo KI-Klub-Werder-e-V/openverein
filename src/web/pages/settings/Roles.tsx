@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { copyName, FIELD_LABEL, LEVEL_LABEL, MODULE_LABEL, type Role } from '../../../shared/access.ts';
@@ -71,18 +72,21 @@ export function Roles({ me }: { me: Me }) {
       {me.permissions.settings === 'write' && <SecondFactorHint me={me} what="Rollen anlegen und ändern" />}
       {error && !current && <div className="alert alert-error" role="alert">{error}</div>}
       <div className="table-wrap">
-        <table className="table" aria-label="Rollen">
-          <thead><tr><th scope="col">Rolle</th><th scope="col" className="hide-sm">Schreibt in</th><th scope="col" /></tr></thead>
+        <SortTable className="table" aria-label="Rollen">
+          <thead><tr><SortHead column="name">Rolle</SortHead><SortHead column="writes" className="hide-sm">Schreibt in</SortHead><th scope="col" /></tr></thead>
           <tbody>
-            {roles.data?.map((r) => (
+            <SortedRows rows={roles.data} by={{
+              name: r => r.name,
+              writes: r => Object.entries(r.permissions).filter(([, l]) => l === 'write').map(([m]) => MODULE_LABEL[m]).join(', ') || 'nur lesen',
+            }}>{(r) => (
               <tr key={r.id} data-href tabIndex={0} onClick={() => show(r.id)} onKeyDown={(e) => e.key === 'Enter' && show(r.id)}>
                 <td><span className="name">{r.name}</span>{r.builtin && <span className="pill" style={{ marginLeft: 8 }}>eingebaut</span>}</td>
                 <td className="hide-sm muted">{Object.entries(r.permissions).filter(([, l]) => l === 'write').map(([m]) => MODULE_LABEL[m]).join(', ') || 'nur lesen'}</td>
                 <td className="r">{canWrite && <button className="btn btn-ghost row-actions" onClick={(e) => { e.stopPropagation(); void copy(r); }}>Kopieren</button>}</td>
               </tr>
-            ))}
+            )}</SortedRows>
           </tbody>
-        </table>
+        </SortTable>
       </div>
       <Sheet title={current?.name ?? 'Rolle'} open={!!current} onClose={() => show(null)}>
         {current && (

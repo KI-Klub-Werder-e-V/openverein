@@ -1,0 +1,2 @@
+- [x] Positionen eines Mitglieds gruppieren und Summenzeile anzeigen (`src/web/pages/FeeRuns.tsx`, `app.css`)
+- [x] E2E-Test `e2e/86-fee-run-member-sum.spec.ts`

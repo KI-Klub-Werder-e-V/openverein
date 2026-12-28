@@ -29,7 +29,7 @@ const accounts = async () => {
   return (n: string) => list.find((a) => a.number === n)!.id;
 };
 const donor = { lastName: 'Spender', firstName: 'Sina', street: 'Weg 3', postalCode: '12345', city: 'Musterstadt' };
-const settings = { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${new Date().getFullYear() - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin' };
+const settings = { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${new Date().getFullYear() - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null };
 
 async function formerMember(lastName: string) {
   const m = (await admin.post('/members', { lastName, firstName: 'Paula', email: `${lastName.toLowerCase()}@example.org`, joinDate: '2015-01-01' })).body;

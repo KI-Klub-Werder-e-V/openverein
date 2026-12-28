@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -43,10 +44,16 @@ export function PrivacySettings({ me }: { me: Me }) {
         <h2 id="retention" style={{ marginBottom: 'var(--s-2)' }}>Aufbewahrung</h2>
         <p className="muted" style={{ maxWidth: '72ch', marginBottom: 'var(--s-4)' }}>Was wie lange aufbewahrt wird. Fristen laufen ab dem Ende des Kalenderjahres, in dem die Unterlage entstanden ist. Gelöscht wird nur nach Deiner Prüfung.</p>
         <div className="table-wrap">
-          <table className="table" aria-label="Aufbewahrungsfristen">
-            <thead><tr><th scope="col">Was</th><th scope="col">Wie lange</th><th scope="col" className="hide-sm">Grundlage</th></tr></thead>
-            <tbody>{RETENTION_CLASSES.map((r) => <tr key={r.name}><td>{r.name}</td><td>{r.period}</td><td className="hide-sm muted">{r.basis}</td></tr>)}</tbody>
-          </table>
+          <SortTable className="table" aria-label="Aufbewahrungsfristen">
+            <thead><tr><SortHead column="name">Was</SortHead><SortHead column="period">Wie lange</SortHead><SortHead column="basis" className="hide-sm">Grundlage</SortHead></tr></thead>
+            <tbody>
+              <SortedRows rows={RETENTION_CLASSES} by={{
+                name: r => r.name,
+                period: r => r.months ?? review.data?.eraseAfterMonths ?? 24,
+                basis: r => r.basis,
+              }}>{(r) => <tr key={r.name}><td>{r.name}</td><td>{r.period}</td><td className="hide-sm muted">{r.basis}</td></tr>}</SortedRows>
+            </tbody>
+          </SortTable>
         </div>
       </section>
 
@@ -68,10 +75,14 @@ export function PrivacySettings({ me }: { me: Me }) {
             <p className="empty">Niemand ist fällig.</p>
           ) : (
             <div className="table-wrap">
-              <table className="table" aria-label="Zur Löschung fällig">
-                <thead><tr><th scope="col">Name</th><th scope="col" className="num">Ausgetreten</th><th scope="col">Stand</th></tr></thead>
+              <SortTable className="table" aria-label="Zur Löschung fällig">
+                <thead><tr><SortHead column="name">Name</SortHead><SortHead column="exitDate" className="num">Ausgetreten</SortHead><SortHead column="status">Stand</SortHead></tr></thead>
                 <tbody>
-                  {review.data.items.map((i) => (
+                  <SortedRows rows={review.data.items} by={{
+                    name: i => i.name,
+                    exitDate: i => i.exitDate,
+                    status: i => i.blockers.join(' ') || 'fällig',
+                  }}>{(i) => (
                     <tr key={i.personId}>
                       <td><span className="name">{i.name}</span></td>
                       <td className="num">{formatDate(i.exitDate)}</td>
@@ -79,9 +90,9 @@ export function PrivacySettings({ me }: { me: Me }) {
                         {i.blockers.length ? <span className="muted">{i.blockers.join(' ')}</span> : me.permissions.members === 'write' ? <button className="btn btn-ghost" aria-label={`${i.name} anonymisieren`} onClick={() => void anonymise(i)}>Anonymisieren</button> : <span className="muted">fällig</span>}
                       </td>
                     </tr>
-                  ))}
+                  )}</SortedRows>
                 </tbody>
-              </table>
+              </SortTable>
             </div>
           )}
           <p className="muted" style={{ marginTop: 'var(--s-4)' }}>Auskunft und Einwilligungen einzelner Personen findest Du in der <Link to="/mitglieder">Mitgliederliste</Link> im Abschnitt Datenschutz.</p>

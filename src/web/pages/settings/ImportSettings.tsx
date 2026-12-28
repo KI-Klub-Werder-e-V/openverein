@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Me } from '../../../shared/auth.ts';
@@ -260,10 +261,13 @@ export function ImportSettings({ me }: { me: Me }) {
           <p className="muted" style={{ marginBottom: 'var(--s-3)', maxWidth: '70ch' }}>Ordne jede Netxp-Beitragsart, die am Stichtag noch läuft, einer Beitragsart in OpenVerein zu. Wiederhole danach den Probelauf.</p>
           {!activePlans.length && <div className="alert alert-warn" role="status">Es gibt noch keine Beitragsart. Leg sie zuerst unter Beiträge an.</div>}
           <div className="table-wrap" style={{ maxWidth: 720 }}>
-            <table className="table fee-map" aria-label="Zuordnung der Beitragsarten">
-              <thead><tr><th scope="col">Beitrag in Netxp</th><th scope="col" className="num">laufend</th><th scope="col">wird zu</th><th scope="col">Hauptbeitrag</th></tr></thead>
+            <SortTable className="table fee-map" aria-label="Zuordnung der Beitragsarten">
+              <thead><tr><SortHead column="name">Beitrag in Netxp</SortHead><SortHead column="running" className="num">laufend</SortHead><th scope="col">wird zu</th><th scope="col">Hauptbeitrag</th></tr></thead>
               <tbody>
-                {feeList.filter((f) => f.running > 0).map((f) => {
+                <SortedRows rows={feeList.filter((f) => f.running > 0)} by={{
+                  name: f => f.name,
+                  running: f => f.running,
+                }}>{(f) => {
                   const choice = feeChoices[f.name] ?? null;
                   return (
                     <tr key={f.name}>
@@ -278,9 +282,9 @@ export function ImportSettings({ me }: { me: Me }) {
                       <td data-label="Hauptbeitrag"><input type="checkbox" aria-label={`${f.name} ist Hauptbeitrag`} disabled={!choice} checked={!!choice?.isMain} onChange={(e) => { setFeeChoices({ ...feeChoices, [f.name]: { ...choice!, isMain: e.target.checked } }); invalidate(); }} /></td>
                     </tr>
                   );
-                })}
+                }}</SortedRows>
               </tbody>
-            </table>
+            </SortTable>
           </div>
           {feeList.some((f) => f.running === 0) && <p className="meta" style={{ marginTop: 'var(--s-3)', maxWidth: '70ch' }}>Laufen am Stichtag bei niemandem mehr und werden nicht übernommen: {feeList.filter((f) => f.running === 0).map((f) => f.name).join(', ')}.</p>}
         </section>
@@ -320,10 +324,12 @@ export function ImportSettings({ me }: { me: Me }) {
           <h2 id="map">Spalten</h2>
           <p className="muted" style={{ marginBottom: 'var(--s-3)' }}>Erkannte Spalten sind zugeordnet. Prüf sie und wiederhole den Probelauf, wenn Du etwas änderst.{!!customTargets.length && ' Unter „Eigene Felder“ stehen auch die Felder, die Du selbst angelegt hast.'}</p>
           <div className="table-wrap" style={{ maxWidth: 720 }}>
-            <table className="table" aria-label="Spaltenzuordnung">
-              <thead><tr><th scope="col">Spalte in der Datei</th><th scope="col">wird zu</th></tr></thead>
+            <SortTable className="table" aria-label="Spaltenzuordnung">
+              <thead><tr><SortHead column="column">Spalte in der Datei</SortHead><th scope="col">wird zu</th></tr></thead>
               <tbody>
-                {headers.map((h) => (
+                <SortedRows rows={headers} by={{
+                  column: h => h,
+                }}>{(h) => (
                   <tr key={h}>
                     <td>{h}</td>
                     <td>
@@ -338,9 +344,9 @@ export function ImportSettings({ me }: { me: Me }) {
                       </select>
                     </td>
                   </tr>
-                ))}
+                )}</SortedRows>
               </tbody>
-            </table>
+            </SortTable>
           </div>
 
           {!preview && <div className="actions-row"><button className="btn btn-primary" disabled={busy} onClick={() => void run(true)}>Probelauf mit dieser Zuordnung</button></div>}
@@ -464,10 +470,15 @@ function CampaiReport({ me }: { me: Me }) {
           </div>
           <p className="meta">Stand {new Date(`${result.today}T12:00:00`).toLocaleDateString('de-DE')}{result.files.length ? ` · Dateien: ${result.files.join(', ')}` : ''}</p>
           <div className="table-wrap">
-            <table className="table" aria-label="Kontrollsummen">
-              <thead><tr><th scope="col">Bereich</th><th scope="col" className="num">Campai</th><th scope="col" className="num">OpenVerein</th><th scope="col" className="num">Differenz</th></tr></thead>
+            <SortTable className="table" aria-label="Kontrollsummen">
+              <thead><tr><SortHead column="label">Bereich</SortHead><SortHead column="campaiCount" className="num">Campai</SortHead><SortHead column="ovCount" className="num">OpenVerein</SortHead><SortHead column="diff" className="num">Differenz</SortHead></tr></thead>
               <tbody>
-                {result.lines.map((l) => {
+                <SortedRows rows={result.lines} by={{
+                  label: l => l.label,
+                  campaiCount: l => l.campaiCount,
+                  ovCount: l => l.ovCount,
+                  diff: l => l.campaiCount - l.ovCount,
+                }}>{(l) => {
                   const diff = l.campaiCount - l.ovCount;
                   const centsDiff = l.campaiCents !== null && l.ovCents !== null ? l.campaiCents - l.ovCents : null;
                   return (
@@ -482,9 +493,9 @@ function CampaiReport({ me }: { me: Me }) {
                       <td className="num" data-label="Differenz"><strong>{diff === 0 ? 'stimmt' : diff > 0 ? `${diff} fehlen` : `${-diff} mehr`}</strong>{centsDiff ? <div className="meta">{euro(centsDiff)}</div> : null}</td>
                     </tr>
                   );
-                })}
+                }}</SortedRows>
               </tbody>
-            </table>
+            </SortTable>
           </div>
           <div className="report-sign">
             <p>Kassenwart:in<span>Datum, Unterschrift</span></p>

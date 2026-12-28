@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { Fragment, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -45,19 +46,25 @@ export function Groups({ me }: { me: Me }) {
             {canWrite && <button className="btn btn-primary" onClick={() => setCreating(true)}>Erste Gruppe anlegen</button>}
           </div>
         ) : (
-          <table className="table" aria-label="Gruppen">
+          <SortTable className="table" aria-label="Gruppen">
             <thead>
               <tr>
-                <th scope="col">Name</th>
-                <th scope="col" className="num">Kürzel</th>
-                <th scope="col" className="hide-sm">Art</th>
-                <th scope="col" className="num">Mitglieder</th>
-                <th scope="col" className="hide-sm">Sichtbar</th>
+                <SortHead column="name">Name</SortHead>
+                <SortHead column="shortCode" className="num">Kürzel</SortHead>
+                <SortHead column="kind" className="hide-sm">Art</SortHead>
+                <SortHead column="memberCount" className="num">Mitglieder</SortHead>
+                <SortHead column="visible" className="hide-sm">Sichtbar</SortHead>
               </tr>
             </thead>
             <tbody>
               {isPending && <tr><td colSpan={5}><div className="skeleton" style={{ width: '40%' }} /></td></tr>}
-              {groups?.map((g) => (
+              <SortedRows rows={groups} by={{
+                name: g => g.name,
+                shortCode: g => g.shortCode,
+                kind: g => KIND_LABEL[g.kind],
+                memberCount: g => g.memberCount,
+                visible: g => g.visibleToMembers ? 'Für Mitglieder' : 'Nur Verwaltung',
+              }}>{(g) => (
                 <tr key={g.id} data-href tabIndex={0} onClick={() => navigate(`/gruppen/${g.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/gruppen/${g.id}`)}>
                   <td><span className="name"><GroupBadge name={g.name} color={g.color} /></span>{g.archived && <span className="pill" style={{ marginLeft: 8 }}>archiviert</span>}</td>
                   <td className="num">{g.shortCode}</td>
@@ -65,9 +72,9 @@ export function Groups({ me }: { me: Me }) {
                   <td className="num"><Link to={`/mitglieder?gruppe=${g.id}`} onClick={(e) => e.stopPropagation()}>{g.memberCount}</Link></td>
                   <td className="hide-sm">{g.visibleToMembers ? 'Für Mitglieder' : 'Nur Verwaltung'}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       <GroupSheet group={groups?.find((g) => g.id === id) ?? null} canWrite={canWrite} onClose={() => navigate('/gruppen')} />

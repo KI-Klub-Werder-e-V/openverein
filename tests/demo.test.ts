@@ -83,6 +83,8 @@ describe('demo mode', () => {
       expect((await admin.get('/auth/me')).body.organization.brandPrimary).toBe('#0b3d2e');
       expect((await admin.patch('/organization', { brandSecondary: '#ffee88' })).status).toBe(200);
       expect((await ctx.app.inject({ url: '/api/v1/public/branding' })).json().brandSecondary).toBeNull();
+      // Same for the portal's manifest: the public demo installs as the product, not as somebody's club.
+      expect((await ctx.app.inject({ url: '/api/v1/public/portal.webmanifest' })).json()).toMatchObject({ name: 'Mitgliederportal', short_name: 'Verein' });
       expect((await admin.patch('/organization', { portalName: 'Klubraum' })).status).toBe(403);
       // The logo can be replaced and removed; the demo shows it to signed-in visitors only, and other uploads stay locked.
       const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4IScHAAK2AQU0pnWqAAAAAElFTkSuQmCC', 'base64');

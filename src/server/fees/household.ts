@@ -79,7 +79,7 @@ export interface PreviewHousehold {
 }
 
 /** Groups previewed members by household and computes each family discount on the membership fees of the run. */
-export async function previewHouseholds(db: import('../db.ts').Db, organizationId: string, members: { memberId: string; lines: { slot: string; amountCents: number; key: string }[] }[], date: string, exclude: Set<string> = new Set()): Promise<PreviewHousehold[]> {
+export async function previewHouseholds(db: import('../db.ts').Db, organizationId: string, members: { memberId: string; lines: { slot: string; assignmentId?: string; amountCents: number; key: string }[] }[], date: string, exclude: Set<string> = new Set()): Promise<PreviewHousehold[]> {
   const ids = members.map((m) => m.memberId);
   if (!ids.length) return [];
   const rows = await db
@@ -99,7 +99,10 @@ export async function previewHouseholds(db: import('../db.ts').Db, organizationI
   const ruleRows = byHousehold.size ? await db.selectFrom('household_rule').selectAll().where('household_id', 'in', [...byHousehold.keys()]).where('valid_from', '<=', date).orderBy('valid_from', 'desc').execute() : [];
   const rules = new Map<string, (typeof ruleRows)[number]>();
   for (const rule of ruleRows) if (!rules.has(rule.household_id)) rules.set(rule.household_id, rule);
-  const linesOf = new Map(members.map((m) => [m.memberId, m.lines.filter((l) => l.slot === 'main' && !exclude.has(l.key))]));
+  const assignments = [...new Set(members.flatMap((m) => m.lines.map((l) => l.assignmentId).filter((id): id is string => !!id)))];
+  const tariffIds = new Set((assignments.length ? await db.selectFrom('fee_assignment').select('id')
+    .where('id', 'in', assignments).where('tariff_household_id', 'is not', null).execute() : []).map((a) => a.id));
+  const linesOf = new Map(members.map((m) => [m.memberId, m.lines.filter((l) => l.slot === 'main' && !exclude.has(l.key) && (!l.assignmentId || !tariffIds.has(l.assignmentId)))]));
   const out: PreviewHousehold[] = [];
   for (const [householdId, hm] of byHousehold) {
     const rule = rules.get(householdId);

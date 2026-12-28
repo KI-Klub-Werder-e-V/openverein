@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
-import { client, reset, setupClub, testApp } from './helpers.ts';
+import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -218,4 +218,75 @@ describe('messages', () => {
     const del = await ctx.db.selectFrom('delivery').select(['status', 'error']).where('invoice_id', '=', d.body.id).executeTakeFirstOrThrow();
     expect(del).toMatchObject({ status: 'skipped', error: 'Adresse inzwischen geändert' });
   });
+});
+
+it('renders sanitized, personalized HTML and plain text in preview and both mail paths', async () => {
+  const { sendSystemMail } = await import('../src/server/mail/system.ts');
+  const id = await member('Beispiel', 'rich@example.org');
+  const content = { subject: 'Vereinspost', body: 'Fallback', bodyHtml: '<h2>Einladung</h2><p><strong>{{vorname}}</strong></p><ol><li>Training</li></ol><p><a href="https://example.org/">Termine</a></p>' };
+  const draft = await admin.post('/messages/preview', { ...content, memberId: id });
+  expect(draft.body.html).toContain('<strong>Eva</strong>');
+  const m = await admin.post('/messages', { ...content, filter: { mode: 'members', memberIds: [id] } });
+  expect(m.status, JSON.stringify(m.body)).toBe(201);
+  expect(m.body.body).toContain('Training');
+  expect(await processQueue(ctx.db)).toBe(1);
+  const stored = await admin.put('/mail-templates/application_received', { ...content, name: 'Eingang' });
+  expect(stored.status).toBe(200);
+  expect(stored.body.bodyHtml).toContain('<ol>');
+  const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();
+  expect(await sendSystemMail(ctx.db, org.id, 'application_received', 'system@example.org', { vorname: '<Beispiel>' })).toBe(true);
+  for (const [email, name] of [['rich@example.org', 'Eva'], ['system@example.org', '&lt;Beispiel&gt;']] as const) {
+    const [item] = await inbox(email);
+    const mail = await (await fetch(`${MAILPIT}/api/v1/message/${item!.ID}`)).json();
+    expect(mail.HTML).toContain('<strong>' + name + '</strong>');
+    expect(mail.HTML).toContain('<ol>');
+    expect(mail.Text).toContain('Training');
+    expect(mail.Text).toContain('https://example.org/');
+    if (email === 'rich@example.org') expect(mail.HTML.trim()).toBe(draft.body.html);
+  }
+  expect((await admin.put('/mail-templates/application_received', { name: 'Standard', subject: 'Text', body: 'Hallo <Verein> {{vorname}}' })).body)
+    .toMatchObject({ body: 'Hallo <Verein> {{vorname}}', bodyHtml: null });
+});
+
+it('limits stored mail markup to the supported elements, attributes and absolute links', async () => {
+  const bodyHtml = '<section><p style="color:red" class="other"><em>Hallo</em> <a href="/extern">Info</a><img src="https://example.org/bild"></p></section>';
+  const template = await admin.post('/mail-templates', { name: 'Sicher', subject: 'Probe', body: 'Hallo', bodyHtml });
+  expect(template.body.bodyHtml).toBe('<p><em>Hallo</em> <a>Info</a></p>');
+  expect((await admin.post('/mail-templates', { name: 'Leer', subject: 'Probe', body: 'leer', bodyHtml: '<p></p>' })).status).toBe(400);
+});
+
+it('links stored URL placeholders in sentences, headings and custom link labels', async () => {
+  const subject = 'Portal';
+  const content = { name: 'Eingang', subject, body: 'Portal',
+    bodyHtml: '<p>Zum Portal: <span data-mail-field="">{{portal}}</span>.</p><h2>{{link}}</h2><p><a href="{{portal}}">Mitgliederportal öffnen</a></p><p><a href="https://example.org/"><strong>{{portal}}</strong></a></p>',
+  };
+  const saved = await admin.put('/mail-templates/application_received', content);
+  expect(saved.status).toBe(200);
+  expect(saved.body.bodyHtml).toContain('href="{{portal}}"');
+  const draft = await admin.post('/messages/preview', { subject, body: saved.body.body, bodyHtml: saved.body.bodyHtml });
+  expect(draft.status).toBe(200);
+  expect(draft.body.html).toBe('<p>Zum Portal: <a href="https://example.org/portal">https://example.org/portal</a>.</p><h2><a href="https://example.org/">https://example.org/</a></h2><p><a href="https://example.org/portal">Mitgliederportal öffnen</a></p><p><a href="https://example.org/"><strong>https://example.org/portal</strong></a></p>');
+  const { sendSystemMail } = await import('../src/server/mail/system.ts');
+  const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();
+  expect(await sendSystemMail(ctx.db, org.id, 'application_received', 'portal@example.org', { portal: 'https://example.org/portal', link: 'https://example.org/' })).toBe(true);
+  const [item] = await inbox('portal@example.org');
+  const mail = await (await fetch(`${MAILPIT}/api/v1/message/${item!.ID}`)).json();
+  expect(mail.HTML.trim()).toBe(draft.body.html);
+  expect(mail.Text).toContain('Mitgliederportal öffnen');
+});
+
+it('requires communication write access for a personalized preview', async () => {
+  const memberId = await member('Beispiel', null);
+  const keys = Object.keys(((await admin.get('/roles')).body as { permissions: Record<string, string> }[])[0]!.permissions);
+  for (const [name, permissions, exampleStatus] of [
+    ['Post lesen', { communication: 'read' }, 403],
+    ['Vorlagen pflegen', { settings: 'write', communication: 'read' }, 200],
+  ] as const) {
+    const role = await admin.post('/roles', { name, permissions: { ...Object.fromEntries(keys.map((key) => [key, 'none'])), ...permissions } });
+    expect(role.status).toBe(201);
+    const actor = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, name) });
+    const data = { subject: 'Hallo', body: 'Hallo {{vorname}}' };
+    expect((await actor.post('/messages/preview', data)).status).toBe(exampleStatus);
+    expect((await actor.post('/messages/preview', { ...data, memberId })).status).toBe(403);
+  }
 });

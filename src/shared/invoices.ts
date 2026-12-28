@@ -81,6 +81,8 @@ export const invoiceDetail = invoiceListItem.extend({
 export type InvoiceDetail = z.infer<typeof invoiceDetail>;
 
 export const invoiceQuery = z.object({
+  sort: z.enum(['number', 'recipient', 'kind', 'due', 'status', 'amount', 'open']).optional(),
+  direction: z.enum(['asc', 'desc']).optional(),
   status: z.enum(['draft', 'open', 'overdue', 'paid', 'cancelled', 'written_off', 'all']).default('all'),
   memberId: z.uuid().optional(),
   feeRunId: z.uuid().optional(),

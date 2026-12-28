@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -86,25 +87,32 @@ export function Documents({ me }: { me: Me }) {
             <p>{canWrite ? 'Zieh Dateien hierher oder nutze „Hochladen“. Bis 20 MB je Datei.' : 'Hier erscheinen Dateien, sobald jemand sie ablegt.'}</p>
           </div>
         ) : (
-          <table className="table" aria-label={current ? `Ordner ${current.name}` : 'Dokumente'}>
-            <thead><tr><th scope="col">Name</th><th scope="col" className="hide-sm">Aufbewahrung</th><th scope="col" className="num hide-sm">Größe</th><th scope="col" className="num">Geändert</th></tr></thead>
+          <SortTable className="table" aria-label={current ? `Ordner ${current.name}` : 'Dokumente'}>
+            <thead><tr><SortHead column="name">Name</SortHead><SortHead column="retention" className="hide-sm">Aufbewahrung</SortHead><SortHead column="sizeBytes" className="num hide-sm">Größe</SortHead><SortHead column="createdAt" className="num">Geändert</SortHead></tr></thead>
             <tbody>
-              {children.map((f) => (
+              <SortedRows rows={children} by={{
+                name: f => f.name,
+              }}>{(f) => (
                 <tr key={f.id} data-href tabIndex={0} onClick={() => open(f.id)} onKeyDown={(e) => e.key === 'Enter' && open(f.id)}>
                   <td><span className="file-name"><FolderIcon size={16} aria-hidden /> <span className="name">{f.name}</span>{f.restricted && <Lock size={12} aria-label="eingeschränkt" />}</span></td>
                   <td className="hide-sm" /><td className="hide-sm" /><td />
                 </tr>
-              ))}
-              {files.data?.map((f) => (
+              )}</SortedRows>
+              <SortedRows rows={files.data} by={{
+                name: f => f.name,
+                retention: f => f.retentionClass === 'document' ? null : RETENTION_LABEL[f.retentionClass],
+                sizeBytes: f => f.sizeBytes,
+                createdAt: f => Date.parse(f.createdAt),
+              }}>{(f) => (
                 <tr key={f.id} data-href tabIndex={0} aria-selected={f.id === fileId} onClick={() => navigate(`/dokumente/${f.id}${folderId ? `?ordner=${folderId}` : ''}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/dokumente/${f.id}${folderId ? `?ordner=${folderId}` : ''}`)}>
                   <td><span className="file-name"><FileText size={16} aria-hidden /> <span className="name">{f.name}</span>{f.version > 1 && <span className="meta">v{f.version}</span>}{f.legalHold && <Lock size={12} aria-label="Löschsperre" />}</span></td>
                   <td className="hide-sm">{f.retentionClass === 'document' ? '' : RETENTION_LABEL[f.retentionClass].split(' (')[0]}</td>
                   <td className="num hide-sm">{bytes(f.sizeBytes)}</td>
                   <td className="num">{date(f.createdAt)}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {dragging && <p className="meta" role="status">Loslassen zum Hochladen{current ? ` in „${current.name}“` : ''}.</p>}

@@ -23,10 +23,18 @@ export function periodEnd(date: string, months: 1 | 3 | 6 | 12): string {
   return isoDate(new Date(Date.UTC(d.getUTCFullYear(), endMonth, 0)));
 }
 
-export type ExitAt = 'any_day' | 'month_end' | 'quarter_end' | 'half_year_end' | 'year_end';
+export type ExitAt = 'any_day' | 'month_end' | 'quarter_end' | 'half_year_end' | 'year_end' | 'fiscal_year_end';
+
+/** Last day of the fiscal year (starting on the first of `startMonth`, 1–12) that contains `date`. */
+export function fiscalYearEnd(date: string, startMonth: number): string {
+  const d = parse(date);
+  const m = d.getUTCMonth();
+  const left = 11 - ((m - (startMonth - 1) + 12) % 12); // months still to come in this fiscal year
+  return isoDate(new Date(Date.UTC(d.getUTCFullYear(), m + left + 1, 0)));
+}
 
 /** Earliest exit date allowed by the notice rule: notice date + notice weeks, rounded up to the period end. */
-export function proposeExitDate(noticeDate: string, noticeWeeks: number, exitAt: ExitAt): string {
+export function proposeExitDate(noticeDate: string, noticeWeeks: number, exitAt: ExitAt, fiscalStartMonth = 1): string {
   const earliest = addDays(noticeDate, noticeWeeks * 7);
   switch (exitAt) {
     case 'any_day': return earliest;
@@ -34,6 +42,7 @@ export function proposeExitDate(noticeDate: string, noticeWeeks: number, exitAt:
     case 'quarter_end': return periodEnd(earliest, 3);
     case 'half_year_end': return periodEnd(earliest, 6);
     case 'year_end': return periodEnd(earliest, 12);
+    case 'fiscal_year_end': return fiscalYearEnd(earliest, fiscalStartMonth);
   }
 }
 

@@ -708,6 +708,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
             if (live && personId) seenLive.add(personId);
             mandate = { reference: ref, signedOn: signedOn!, iban, bic, accountHolder, status: status!, used: used || !!lastCollected, lastCollected };
             if (status === 'pending_evidence') notes.push('Unterschrift fehlt: Das Mandat wird erst eingezogen, wenn die Unterschrift vorliegt.');
+            // Without the last debit the 36-month rule starts at the import, not at the signature (see members/status.ts).
+            if (used && !lastCollected && status === 'active') notes.push('Ohne Datum der letzten Lastschrift gilt das Mandat ab dem Import als genutzt. Trag „Letzte Lastschrift am“ ein, sobald Du es weißt.');
             if (status === 'final' || status === 'revoked') notes.push('Wird als früheres Mandat übernommen und nicht eingezogen.');
           }
         }

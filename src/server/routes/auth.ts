@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { acceptInviteBody, loginBody, loginTicket, me, passwordChangeBody, passwordForgotBody, passwordResetBody, setupBody, totpCode, overviewLayout } from '../../shared/auth.ts';
+import { acceptInviteBody, loginBody, loginTicket, me, notificationChange, notificationResponse, passwordChangeBody, passwordForgotBody, passwordResetBody, setupBody, totpCode, overviewLayout } from '../../shared/auth.ts';
 import { config } from '../config.ts';
 import { DEMO_SEED_KEY } from '../demo/login.ts';
 import { audit } from '../audit.ts';
@@ -13,6 +13,7 @@ import { Problem } from '../http/problem.ts';
 import { blindIndex, decrypt, encrypt } from '../crypto.ts';
 import { type Actor, level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
 import { newSecret, otpauthUri, recoveryCodes, verifyCode } from '../auth/totp.ts';
+import { notifications, notificationSettings } from '../mail/notifications.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { baseUrlOf } from '../tenant.ts';
 import { authenticationOptions, registrationOptions, verifyAssertion, verifyRegistration } from '../auth/webauthn.ts';
@@ -460,6 +461,41 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     if (actor.kind !== 'user') throw new Problem(400, 'not-a-user', 'API-Schlüssel haben kein Benutzerkonto.');
     return meOf(db, await db.selectFrom('app_user').selectAll().where('id', '=', actor.id).executeTakeFirstOrThrow(), actor.grants, actor.mfa);
+  });
+
+  app.get('/auth/me/notifications', { schema: { tags: ['auth'], summary: 'Eigene E-Mail-Benachrichtigungen', response: { 200: notificationResponse } } }, async (req) => {
+    const actor = requireActor(req);
+    requirePerson(actor);
+    return notificationSettings(db, actor);
+  });
+
+  app.put('/auth/me/notifications', { schema: {
+    tags: ['auth'], summary: 'Eine eigene Benachrichtigung oder die Versandpause ändern',
+    body: notificationChange, response: { 200: notificationResponse },
+  } }, async (req) => {
+    const actor = requireActor(req);
+    requirePerson(actor);
+    const change = req.body;
+    if ('action' in change && !notifications.some((n) => n.action === change.action && n.allowed(actor))) {
+      throw new Problem(403, 'forbidden', 'Diese Benachrichtigung ist für Deinen Zugang nicht verfügbar.');
+    }
+    return db.transaction().execute(async (tx) => {
+      const user = await tx.selectFrom('app_user').select('notification_events').where('id', '=', actor.id)
+        .where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
+      const events = new Set(user.notification_events);
+      if ('action' in change) {
+        if (change.enabled) events.add(change.action);
+        else events.delete(change.action);
+      }
+      await tx.updateTable('app_user').where('id', '=', actor.id)
+        .set('paused' in change ? { notifications_paused: change.paused } : { notification_events: [...events] }).execute();
+      if ('paused' in change ? change.paused : !change.enabled) {
+        await sql`delete from notification_queue where user_id = ${actor.id} and not finished
+          ${'action' in change ? sql`and event_id in (select id from audit_event where action = ${change.action})` : sql``}`.execute(tx);
+      }
+      await audit(tx, actor.organizationId, actor, { action: 'notifications.updated', entityType: 'app_user', entityId: actor.id });
+      return notificationSettings(tx, actor);
+    });
   });
 
   app.put('/auth/me/overview', { schema: { tags: ['auth'], summary: 'Eigene Übersicht anordnen: Reihenfolge und ausgeblendete Abschnitte', body: overviewLayout, response: { 200: me } } }, async (req) => {

@@ -1,3 +1,4 @@
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink } from 'react-router';
@@ -45,10 +46,15 @@ export function Inventory({ me }: { me: Me }) {
       {overdue > 0 && <div className="alert alert-warn" role="status" style={{ marginBottom: 'var(--s-4)' }}>{overdue === 1 ? 'Eine Ausleihe ist' : `${overdue} Ausleihen sind`} überfällig.</div>}
       <div className="table-wrap">
         {items.data?.length === 0 ? <p className="empty">Noch nichts im Inventar.</p> : (
-          <table className="table" aria-label="Inventar">
-            <thead><tr><th scope="col">Gegenstand</th><th scope="col" className="hide-sm">Ort</th><th scope="col" className="num">Verfügbar</th><th scope="col">Ausgeliehen an</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+          <SortTable className="table" aria-label="Inventar">
+            <thead><tr><SortHead column="name">Gegenstand</SortHead><SortHead column="location" className="hide-sm">Ort</SortHead><SortHead column="available" className="num">Verfügbar</SortHead><SortHead column="loans">Ausgeliehen an</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
-              {items.data?.map((i) => (
+              <SortedRows rows={items.data} by={{
+                name: i => i.name,
+                location: i => i.location,
+                available: i => i.available,
+                loans: i => i.loans.map(l => l.memberName).join(', '),
+              }}>{(i) => (
                 <tr key={i.id}>
                   <td><span className="name">{i.name}</span>{i.category && <span className="meta"> · {i.category}</span>}{i.serial && <span className="meta"> · Nr. {i.serial}</span>}</td>
                   <td className="hide-sm">{i.location ?? '–'}</td>
@@ -63,9 +69,9 @@ export function Inventory({ me }: { me: Me }) {
                   </td>
                   <td>{canWrite && i.available > 0 && <button className="btn btn-ghost" aria-label={`${i.name} ausleihen`} onClick={() => setLending(i)}>Ausleihen …</button>}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       {adding && <AddItem onClose={() => setAdding(false)} />}

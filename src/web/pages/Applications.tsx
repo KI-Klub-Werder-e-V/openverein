@@ -1,3 +1,7 @@
+import { NavBadge } from '../components/NavBadge.tsx';
+import { MemberPick } from './Households.tsx';
+import type { ApplicationData } from '../../shared/applications.ts';
+import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -12,7 +16,7 @@ export interface Application {
   id: string;
   formTitle: string;
   status: 'new' | 'accepted' | 'rejected' | 'spam';
-  data: { firstName: string; lastName: string; birthDate: string; email: string; phone?: string; street: string; postalCode: string; city: string; guardian?: { name: string; email: string; phone?: string } | null; mandate?: { accountHolder: string; iban: string } | null; note?: string };
+  data: { household?: ApplicationData['household']; firstName: string; lastName: string; birthDate: string; email: string; phone?: string; street: string; postalCode: string; city: string; guardian?: { name: string; email: string; phone?: string } | null; mandate?: { accountHolder: string; iban: string } | null; note?: string };
   consent: { text: string; version: number; acceptedAt: string };
   groups: { id: string; name: string }[];
   feePlan: { id: string; name: string } | null;
@@ -48,7 +52,7 @@ export function Applications({ me }: { me: Me }) {
       <PageHead title="Aufnahmeanträge" intro={<>Anträge aus dem Online-Formular. Die Formulare richtest Du unter <Link to="/einstellungen/aufnahme">Einstellungen → Aufnahme</Link> ein.</>} />
       <div className="toolbar">
         <div className="segmented" role="group" aria-label="Status">
-          {TABS.map(([k, label]) => <button key={k} aria-pressed={status === k} onClick={() => { setSelected([]); setParams(k === 'new' ? {} : { status: k }); }}>{label}</button>)}
+          {TABS.map(([k, label]) => <button key={k} aria-pressed={status === k} onClick={() => { setSelected([]); setParams(k === 'new' ? {} : { status: k }); }}>{label}{k === 'new' && <NavBadge section="/antraege" />}</button>)}
         </div>
         {canWrite && (status === 'new' || status === 'spam') && selected.length > 0 && <button className="btn" onClick={() => void markSpam()}>{status === 'spam' ? `${selected.length} zurückholen` : `${selected.length} als Spam markieren`}</button>}
       </div>
@@ -56,10 +60,15 @@ export function Applications({ me }: { me: Me }) {
         {data?.length === 0 ? (
           <div className="empty-state"><h3>{status === 'new' ? 'Keine neuen Anträge.' : 'Hier ist nichts.'}</h3><p>{status === 'new' ? 'Neue Anträge aus dem Formular erscheinen hier.' : ''}</p></div>
         ) : (
-          <table className="table" aria-label="Anträge">
-            <thead><tr>{canWrite && (status === 'new' || status === 'spam') && <th scope="col" style={{ width: 40 }}><span className="sr-only">Auswahl</span></th>}<th scope="col">Name</th><th scope="col" className="hide-sm">Gruppen</th><th scope="col" className="hide-sm">Hinweise</th><th scope="col" className="num">Eingang</th></tr></thead>
+          <SortTable className="table" aria-label="Anträge">
+            <thead><tr>{canWrite && (status === 'new' || status === 'spam') && <th scope="col" style={{ width: 40 }}><span className="sr-only">Auswahl</span></th>}<SortHead column="name">Name</SortHead><SortHead column="groups" className="hide-sm">Gruppen</SortHead><SortHead column="notes" className="hide-sm">Hinweise</SortHead><SortHead column="createdAt" className="num">Eingang</SortHead></tr></thead>
             <tbody>
-              {data?.map((a) => (
+              <SortedRows rows={data} by={{
+                name: a => a.data.lastName + ', ' + a.data.firstName,
+                groups: a => a.groups.map(g => g.name).join(', '),
+                notes: a => [a.duplicates.length ? 'vielleicht schon Mitglied' : '', a.data.mandate ? 'Lastschrift' : ''].join(' '),
+                createdAt: a => Date.parse(a.createdAt),
+              }}>{(a) => (
                 <tr key={a.id} data-href tabIndex={0} aria-selected={a.id === id} onClick={() => navigate(`/antraege/${a.id}${status === 'new' ? '' : `?status=${status}`}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/antraege/${a.id}`)}>
                   {canWrite && (status === 'new' || status === 'spam') && (
                     <td onClick={(e) => e.stopPropagation()}>
@@ -71,9 +80,9 @@ export function Applications({ me }: { me: Me }) {
                   <td className="hide-sm">{a.duplicates.length > 0 && <span style={{ color: 'var(--warn)' }}>vielleicht schon Mitglied</span>}{a.data.mandate && <span className="muted">{a.duplicates.length ? ' · ' : ''}Lastschrift</span>}</td>
                   <td className="num">{new Date(a.createdAt).toLocaleDateString('de-DE')}</td>
                 </tr>
-              ))}
+              )}</SortedRows>
             </tbody>
-          </table>
+          </SortTable>
         )}
       </div>
       <ApplicationSheet application={data?.find((a) => a.id === id) ?? null} canWrite={canWrite} onClose={() => navigate(status === 'new' ? '/antraege' : `/antraege?status=${status}`)} />
@@ -87,6 +96,9 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
   const [mode, setMode] = useState<'reject' | null>(null);
   const [reason, setReason] = useState('');
   const [joinDate, setJoinDate] = useState('');
+  const [tariffFrom, setTariffFrom] = useState('');
+  const [linked, setLinked] = useState<{ id: string; name: string }>();
+  const household = a?.data.household;
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -94,7 +106,7 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
     setBusy(true);
     setError(undefined);
     try {
-      const r = await api<{ memberId: string }>(`/applications/${a!.id}/accept`, { method: 'POST', body: { ignoreDuplicates, ...(joinDate ? { joinDate } : {}) } });
+      const r = await api<{ memberId: string }>(`/applications/${a!.id}/accept`, { method: 'POST', body: { ignoreDuplicates, ...(joinDate ? { joinDate } : {}), ...(household && tariffFrom ? { tariffFrom } : {}), ...(household?.mode === 'join' && linked ? { householdMemberId: linked.id } : {}) } });
       navigate(`/mitglieder/${r.memberId}`);
       void qc.invalidateQueries({ queryKey: ['applications'] });
     } catch (err) {
@@ -117,7 +129,7 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
   }
 
   return (
-    <Sheet title={a ? `${a.data.firstName} ${a.data.lastName}` : 'Antrag'} open={!!a} onClose={() => { setMode(null); setError(undefined); onClose(); }}>
+    <Sheet title={a ? `${a.data.firstName} ${a.data.lastName}` : 'Antrag'} open={!!a} onClose={() => { setMode(null); setError(undefined); setLinked(undefined); setTariffFrom(''); setJoinDate(''); onClose(); }}>
       {a && (
         <>
           <p className="meta" style={{ marginTop: 'calc(-1 * var(--s-3))', marginBottom: 'var(--s-4)' }}>{a.formTitle} · eingegangen {new Date(a.createdAt).toLocaleString('de-DE')}</p>
@@ -134,6 +146,10 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
             {a.data.guardian && (<><dt>Erziehungsberechtigt</dt><dd>{a.data.guardian.name}<div className="meta">{a.data.guardian.email}{a.data.guardian.phone && ` · ${a.data.guardian.phone}`}</div></dd></>)}
             <dt>Gruppen</dt><dd>{a.groups.map((g) => g.name).join(', ') || '—'}</dd>
             <dt>Beitrag</dt><dd>{a.feePlan?.name ?? '—'}</dd>
+            {household?.mode === 'join' && <><dt>Haushaltsanschluss</dt><dd>{household.reference}</dd></>}
+            {household?.mode === 'new' && <><dt>Weitere Mitglieder</dt><dd><ul>
+              {household.people.map((p, index) => <li key={index}>{p.firstName} {p.lastName}, {formatDate(p.birthDate)} · {p.email}{p.guardian ? ` · Erziehungsberechtigt: ${p.guardian.name}` : ''}</li>)}
+            </ul>{a.data.firstName} {a.data.lastName} zahlt.</dd></>}
             <dt>Lastschrift</dt><dd>{a.data.mandate ? <>{a.data.mandate.accountHolder}<div className="meta">{a.data.mandate.iban}</div>{a.signedAt && <div className="meta">online unterschrieben am {new Date(a.signedAt).toLocaleString('de-DE')}</div>}</> : 'nein'}</dd>
             {a.data.note && (<><dt>Anmerkung</dt><dd>{a.data.note}</dd></>)}
             <dt>Einwilligung</dt><dd className="meta">Version {a.consent.version}: {a.consent.text}</dd>
@@ -152,8 +168,17 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
                   <label htmlFor="jd">Eintritt <span className="meta">(leer = nach Vereinsregel)</span></label>
                   <input id="jd" type="date" className="input" value={joinDate} onChange={(e) => setJoinDate(e.target.value)} />
                 </div>
+                {household?.mode === 'join' && <div className="field">
+                  {linked && <p>Gewählt: {linked.name}</p>}
+                  <MemberPick label="Bestehendes Mitglied für den Haushalt suchen" onPick={(m) => setLinked({ id: m.id, name: [m.firstName, m.lastName].filter(Boolean).join(' ') })} />
+                </div>}
+                {household && <div className="field">
+                  <label htmlFor="tariff-date">Haushaltstarif ab <span className="meta">(leer = ab Eintritt)</span></label>
+                  <input id="tariff-date" type="date" className="input" value={tariffFrom} onChange={(e) => setTariffFrom(e.target.value)} />
+                  <p className="hint">Beim Wechsel enden die bisherigen Hauptbeiträge. Bereits abgerechnete Zeiträume bleiben erhalten.</p>
+                </div>}
                 <div className="actions-row">
-                  <button className="btn btn-primary" aria-busy={busy} disabled={busy} onClick={() => void accept(a.duplicates.length > 0)}>{a.duplicates.length ? 'Trotzdem aufnehmen' : 'Aufnehmen'}</button>
+                  <button className="btn btn-primary" aria-busy={busy} disabled={busy || household?.mode === 'join' && !linked} onClick={() => void accept(a.duplicates.length > 0)}>{a.duplicates.length ? 'Trotzdem aufnehmen' : 'Aufnehmen'}</button>
                   <button className="btn" onClick={() => setMode('reject')}>Ablehnen …</button>
                 </div>
               </>

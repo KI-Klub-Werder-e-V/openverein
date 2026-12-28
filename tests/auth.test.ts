@@ -97,7 +97,9 @@ describe('audit log', () => {
     await setupClub(ctx.app);
     await expect(ctx.db.updateTable('audit_event').set({ action: 'tampered' }).execute()).rejects.toThrow(/append-only/);
     await expect(ctx.db.deleteFrom('audit_event').execute()).rejects.toThrow(/append-only/);
-    await expect(sql`truncate audit_event`.execute(ctx.db)).rejects.toThrow(/append-only/);
+    // PostgreSQL checks referencing tables before firing the TRUNCATE trigger.
+    await expect(sql`truncate audit_event`.execute(ctx.db)).rejects.toThrow(/cannot truncate a table referenced in a foreign key constraint/);
+    await expect(sql`truncate audit_event, notification_queue`.execute(ctx.db)).rejects.toThrow(/append-only/);
   });
 });
 

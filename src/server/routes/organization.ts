@@ -3,7 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { organization, organizationPatch, resolvePortalFeatures } from '../../shared/organization.ts';
 import { audit, diffOf } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
-import { requirePermission, type Actor } from '../policy.ts';
+import { requirePermission, requirePerson, requireStepUp, type Actor } from '../policy.ts';
 import type { Database, Db } from '../db.ts';
 import type { Selectable } from 'kysely';
 import { z } from 'zod';
@@ -64,6 +64,7 @@ const toDto = (o: Selectable<Database['organization']>) => ({
   hasLogo: o.logo_file_id !== null,
   logoUrl: o.logo_file_id ? `/api/v1/public/logo?v=${o.logo_file_id}` : null,
   hasSignature: o.signature_file_id !== null,
+  signatureSigner: o.signature_file_id ? o.signature_signer : null,
 });
 
 /** API field → column; only fields present in the body are written. */
@@ -111,6 +112,12 @@ const COLUMNS = {
   portalName: 'portal_name',
 } as const;
 
+/**
+ * Where invoices, payment slips, dunning letters and the creditor identification point to. Changing them redirects
+ * money, so it takes a person with a fresh second factor: the same bar as the PayPal credentials and the SEPA file.
+ */
+const PAYMENT_COLUMNS = ['iban', 'bic', 'bank_name', 'creditor_id'] as const;
+
 export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
 
@@ -140,6 +147,11 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
       return db.transaction().execute(async (tx) => {
         const before = await tx.selectFrom('organization').selectAll().where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
         assertIfMatch(req, versionOf(before.updated_at as Date));
+        // Only a real change asks for it: saving the value that is already there does not.
+        if (PAYMENT_COLUMNS.some((c) => c in values && (values[c] ?? null) !== (before[c] ?? null))) {
+          requirePerson(actor);
+          requireStepUp(actor);
+        }
         const after = await tx
           .updateTable('organization')
           .set({ ...values, updated_at: new Date() })
@@ -203,7 +215,7 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
       const before = await tx.selectFrom('organization').selectAll().where('id', '=', organizationId).forUpdate().executeTakeFirstOrThrow();
       if (!create && !before.signature_file_id) return toDto(before);
       const id = create ? await create(tx) : null;
-      const after = await tx.updateTable('organization').set({ signature_file_id: id, updated_at: new Date() }).where('id', '=', organizationId).returningAll().executeTakeFirstOrThrow();
+      const after = await tx.updateTable('organization').set({ signature_file_id: id, signature_signer: null, updated_at: new Date() }).where('id', '=', organizationId).returningAll().executeTakeFirstOrThrow();
       const kept = before.signature_file_id ? !(await dropFile(tx, before.signature_file_id)) : false;
       await audit(tx, organizationId, actor, { action: id ? 'organization.signature_set' : 'organization.signature_deleted', entityType: 'file', entityId: id ?? before.signature_file_id!, ...(kept ? { diff: { previousKept: [null, true] } } : {}) });
       return toDto(after);
@@ -212,6 +224,9 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/organization/signature', { bodyLimit: PROFILE_PHOTO_MAX, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }, schema: { tags: ['organization'], summary: 'Unterschrift des Vorstands hinterlegen (PNG oder JPG; erscheint auf Schreiben des Vereins)', response: { 200: organization } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
+    // The signature goes onto donation receipts: replacing or removing it takes a person with a fresh second factor.
+    requirePerson(actor);
+    requireStepUp(actor);
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');
     const type = imageTypeOf(req.body);
     // No WebP, unlike the logo: the signature is printed into PDFs, and pdfkit's doc.image() reads PNG and JPEG
@@ -225,9 +240,23 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     );
   });
 
+  app.put('/organization/signature/signer', { schema: { tags: ['organization'], summary: 'Name der Person, der die hinterlegte Unterschrift gehört; er steht auf Bestätigungen neben ihr', body: z.object({ signer: z.string().trim().min(3).max(120) }), response: { 200: organization } } }, async (req) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'settings', 'write');
+    return db.transaction().execute(async (tx) => {
+      const before = await tx.selectFrom('organization').selectAll().where('id', '=', actor.organizationId).forUpdate().executeTakeFirstOrThrow();
+      if (!before.signature_file_id) throw new Problem(409, 'no-signature', 'Es ist noch keine Unterschrift hinterlegt. Lade zuerst die Unterschrift hoch.');
+      const after = await tx.updateTable('organization').set({ signature_signer: req.body.signer, updated_at: new Date() }).where('id', '=', actor.organizationId).returningAll().executeTakeFirstOrThrow();
+      await audit(tx, actor.organizationId, actor, { action: 'organization.signature_signer_set', entityType: 'organization', entityId: actor.organizationId, diff: { signer: [before.signature_signer, req.body.signer] } });
+      return toDto(after);
+    });
+  });
+
   app.delete('/organization/signature', { schema: { tags: ['organization'], summary: 'Hinterlegte Unterschrift entfernen', response: { 200: organization } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'settings', 'write');
+    requirePerson(actor);
+    requireStepUp(actor);
     return setSignature(actor);
   });
 
@@ -258,6 +287,28 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     // The public demo keeps OpenVerein's own look: its sign-in pages are the product's front door, not a club's.
     if (!o || config.demoMode) return { name: null, portalName: null, brandPrimary: null, brandSecondary: null, logoUrl: null };
     return { name: o.name, portalName: o.portal_name, brandPrimary: o.brand_primary, brandSecondary: o.brand_secondary, logoUrl: o.sha256 ? `/api/v1/public/logo?v=${o.logo_file_id}` : null };
+  });
+
+  // The portal's manifest, so the icon on the phone's home screen carries the club's name instead of a fixed
+  // "Verein". Android labels it with `short_name`. The icon stays the product's SVG: iOS shows no icon at all for
+  // an SVG (WebKit bug), and a club logo would have to be rasterised on the server — both belong to their own slice.
+  app.get('/public/portal.webmanifest', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags: ['public'], summary: 'Manifest des Mitgliederportals (Name und Farbe des Vereins)', security: [], response: { 200: z.looseObject({}) } } }, async (req, reply) => {
+    const org = await tenantForRequest(db, req);
+    const o = org && !config.demoMode ? await brandingOf(org.id) : null;
+    const name = o?.portal_name ?? o?.name ?? null;
+    reply.header('cache-control', 'no-cache').header('content-type', 'application/manifest+json');
+    return {
+      name: name ? `Mitgliederportal ${name}` : 'Mitgliederportal',
+      // Shown under the icon, where Android cuts off after about twelve characters: the club's own wording wins.
+      short_name: name ?? 'Verein',
+      start_url: '/portal',
+      scope: '/portal',
+      display: 'standalone',
+      background_color: o?.brand_primary ?? '#12355b',
+      theme_color: o?.brand_primary ?? '#12355b',
+      lang: 'de',
+      icons: [{ src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+    };
   });
 
   app.get('/public/logo', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } }, schema: { tags: ['public'], summary: 'Logo des Vereins', security: [], querystring: z.object({ v: z.string().max(64).optional() }) } }, async (req, reply) => {
