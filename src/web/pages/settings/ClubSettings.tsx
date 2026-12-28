@@ -1,9 +1,10 @@
-import { useState, type ChangeEvent } from 'react';
+import { useState, type CSSProperties, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Me } from '../../../shared/auth.ts';
-import { BRAND_INK, tooLight as isTooLight, PORTAL_FEATURE_DEFAULTS, PORTAL_FEATURE_KEYS, PORTAL_FEATURES, type Organization } from '../../../shared/organization.ts';
+import { contrast, PORTAL_FEATURE_DEFAULTS, PORTAL_FEATURE_KEYS, PORTAL_FEATURES, type Organization } from '../../../shared/organization.ts';
 import { INVOICE_TEXT_PLACEHOLDERS } from '../../../shared/invoices.ts';
+import { brandTokens } from '../../lib/branding.ts';
 import { InlineEdit } from '../../components/InlineEdit.tsx';
 import { PaypalSettings } from './PaypalSettings.tsx';
 import { SignaturePad } from '../../components/SignaturePad.tsx';
@@ -159,9 +160,9 @@ export function ClubSettings({ me }: { me: Me }) {
           <dd>{org.timeZone}</dd>
           <dt>Vereinsfarben</dt>
           <dd>
-            <BrandColor label="Hauptfarbe" hint="Navigationsleiste" value={org.brandPrimary} fallback="#12355b" /* --rail in tokens.css */ ink={BRAND_INK.primary} disabled={!canWrite} onSave={(brandPrimary) => save({ brandPrimary })} />
-            <BrandColor label="Akzentfarbe" hint="Buttons, Auswahl, Fokus" value={org.brandSecondary} fallback="#bf3a13" /* --accent in tokens.css */ ink={BRAND_INK.secondary} disabled={!canWrite} onSave={(brandSecondary) => save({ brandSecondary })} />
-            <p className="meta">Gilt für alle, die OpenVerein für Deinen Verein nutzen. Auf den Farben steht helle Schrift; bei sehr hellen Farben weisen wir Dich darauf hin.</p>
+            <BrandColor label="Hauptfarbe" hint="Navigationsleiste" value={org.brandPrimary} fallback="#12355b" /* --rail in tokens.css */ kind="rail" disabled={!canWrite} onSave={(brandPrimary) => save({ brandPrimary })} />
+            <BrandColor label="Akzentfarbe" hint="Buttons, Auswahl, Fokus" value={org.brandSecondary} fallback="#bf3a13" /* --accent in tokens.css */ kind="accent" disabled={!canWrite} onSave={(brandSecondary) => save({ brandSecondary })} />
+            <p className="meta">Gilt für alle, die OpenVerein für Deinen Verein nutzen. Die Schriftfarbe passt sich automatisch an.</p>
           </dd>
         </dl>
       </section>
@@ -287,10 +288,14 @@ export function ClubSettings({ me }: { me: Me }) {
 }
 
 /** One club colour: the browser's native colour picker, applied with a button so the picker does not save on every drag. */
-function BrandColor({ label, hint, value, fallback, ink, disabled, onSave }: { label: string; hint: string; value: string | null; fallback: string; ink: string; disabled: boolean; onSave: (v: string | null) => Promise<void> }) {
+function BrandColor({ label, hint, value, fallback, kind, disabled, onSave }: { label: string; hint: string; value: string | null; fallback: string; kind: 'rail' | 'accent'; disabled: boolean; onSave: (v: string | null) => Promise<void> }) {
   const [draft, setDraft] = useState(value ?? fallback);
   const [error, setError] = useState<string | null>(null);
-  const tooLight = isTooLight(draft, ink);
+  const custom = value !== null || draft !== fallback;
+  const rail = kind === 'rail';
+  const tokens = custom ? brandTokens(rail ? draft : null, rail ? null : draft) : {};
+  const weakLight = contrast(draft, '#e8ebed') < 4.5;
+  const weakDark = contrast(draft, '#1f2b38') < 3;
   const run = (v: string | null) => {
     setError(null);
     onSave(v).then(() => setDraft(v ?? fallback), (e: unknown) => setError(e instanceof ApiError ? e.message : 'Speichern fehlgeschlagen.'));
@@ -299,10 +304,13 @@ function BrandColor({ label, hint, value, fallback, ink, disabled, onSave }: { l
     <div className="brand-color">
       <input type="color" className="color-input" aria-label={label} disabled={disabled} value={draft} onChange={(e) => setDraft(e.target.value)} />
       <span className="brand-color-label">{label}<span className="meta">{hint} · <code>{draft}</code></span></span>
+      <span style={tokens as CSSProperties}>
+        <span className={rail ? 'brand-preview-rail' : 'btn btn-primary'}>Vorschau</span>
+      </span>
       {!disabled && draft !== (value ?? fallback) && <button className="btn" onClick={() => run(draft)}>Übernehmen</button>}
       {!disabled && value && <button className="btn btn-ghost" onClick={() => run(null)}>Zurücksetzen</button>}
       {error && <span className="field-error" role="alert" style={{ flexBasis: '100%' }}>{error}</span>}
-      {!error && tooLight && <span className="field-warn" role="status" style={{ flexBasis: '100%' }}>Sehr hell: Die helle Schrift darauf ist schwer lesbar. Du kannst die Farbe trotzdem nehmen.</span>}
+      {!error && custom && !rail && (weakLight || weakDark) && <span className="field-warn" role="status" style={{ flexBasis: '100%' }}>Wenig Kontrast: {weakLight && 'Akzentfarbene Schrift kann im hellen Design schwer lesbar sein.'} {weakDark && 'Akzentmarkierungen können im dunklen Design schwer erkennbar sein.'} Du kannst die Farbe trotzdem nehmen.</span>}
     </div>
   );
 }
