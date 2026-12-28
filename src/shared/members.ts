@@ -41,7 +41,7 @@ const personBase = z.object({
   city: optText(100),
   country: z.string().length(2).toUpperCase(),
   preferredChannel: z.enum(['email', 'letter', 'none']),
-  note: optText(4000),
+  note: optText(4000).optional(),
   /** e-invoice (XRechnung) for business or public recipients */
   einvoiceFormat: z.enum(['none', 'xrechnung']).optional(),
   buyerReference: optText(100).optional(),

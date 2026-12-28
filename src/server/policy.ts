@@ -36,9 +36,9 @@ export interface Actor {
 
 /** Modules whose data or writes need the second factor (spec auth: finance roles). */
 export const FINANCE_MODULES: Module[] = ['fees', 'invoices', 'sepa', 'banking', 'ledger', 'donations'];
-const MFA_ROLES = ['tax_adviser', 'cash_auditor'];
+const MFA_ROLES = ['tax_adviser', 'cash_auditor', 'board'];
 
-/** Whether these grants oblige the user to use TOTP: write access to finance, or the tax-adviser / cash-auditor roles. */
+/** Whether these grants oblige the user to use TOTP: write access to finance, or the tax-adviser / cash-auditor / board roles. */
 export const mfaRequired = (grants: Grant[]) => grants.some((g) => MFA_ROLES.includes(g.builtinKey ?? '') || FINANCE_MODULES.some((m) => g.permissions[m] === 'write'));
 
 const STEP_UP_MS = 10 * 60_000;
