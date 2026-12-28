@@ -449,7 +449,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         const memberId = await insertMember(
           tx,
           actor,
-          { kind: 'natural', firstName: data.firstName, lastName: data.lastName, birthDate: data.birthDate, email: data.guardian?.email ?? data.email, phone: data.phone ?? data.guardian?.phone ?? null, street: data.street, postalCode: data.postalCode, city: data.city, country: 'DE', preferredChannel: 'email', note: data.guardian ? `Erziehungsberechtigt: ${data.guardian.name}${data.note ? `\n${data.note}` : ''}` : (data.note ?? null), joinDate, applicationDate: a.application_date, groupIds: req.body?.groupIds ?? data.groupIds, companyName: null },
+          { kind: 'natural', firstName: data.firstName, lastName: data.lastName, birthDate: data.birthDate, gender: data.gender ?? null, email: data.guardian?.email ?? data.email, phone: data.phone ?? data.guardian?.phone ?? null, street: data.street, postalCode: data.postalCode, city: data.city, country: 'DE', preferredChannel: 'email', note: data.guardian ? `Erziehungsberechtigt: ${data.guardian.name}${data.note ? `\n${data.note}` : ''}` : (data.note ?? null), joinDate, applicationDate: a.application_date, groupIds: req.body?.groupIds ?? data.groupIds, companyName: null },
           today,
           'member.created_from_application',
         );
@@ -472,7 +472,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
           } else {
             for (const p of data.household.people) {
               memberIds.push(await insertMember(tx, actor, {
-                ...p, kind: 'natural', email: p.guardian?.email ?? p.email, phone: p.guardian?.phone ?? null,
+                ...p, kind: 'natural', gender: p.gender ?? null, email: p.guardian?.email ?? p.email, phone: p.guardian?.phone ?? null,
                 street: data.street, postalCode: data.postalCode, city: data.city, country: 'DE',
                 preferredChannel: 'email', note: p.guardian ? `Erziehungsberechtigt: ${p.guardian.name}` : null,
                 joinDate, applicationDate: a.application_date, groupIds: [], companyName: null,
