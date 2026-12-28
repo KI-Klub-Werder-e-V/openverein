@@ -31,6 +31,7 @@ import { epcPayload, FONT, FONT_BOLD } from '../invoices/pdf.ts';
 import { RECEIVABLE_KINDS, storedPdf, type IssueSnapshot } from '../invoices/service.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { orgToday } from '../members/query.ts';
+import { fiscalStartMonth } from '../members/termination.ts';
 import { resolvePortalFeatures, type PortalFeature } from '../../shared/organization.ts';
 import { membershipCertificate } from '../members/certificate.ts';
 import { eligibleMembers, pollResults } from './polls.ts';
@@ -310,6 +311,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const u = await portalUser(req, reply);
     const org = await db.selectFrom('organization').select(['name', 'email', 'notice_weeks', 'exit_at', 'is_demo']).where('id', '=', u.organizationId).executeTakeFirstOrThrow();
     const today = await orgToday(db, u.organizationId);
+    const fiscalMonth = await fiscalStartMonth(db, u.organizationId);
     const ids = u.members.map((m) => m.memberId);
     const groups = ids.length
       ? await db.selectFrom('group_membership').innerJoin('club_group', 'club_group.id', 'group_membership.group_id').select(['group_membership.member_id', 'club_group.name', 'club_group.color']).where('group_membership.member_id', 'in', ids).where('group_membership.valid_from', '<=', today).where((eb) => eb.or([eb('group_membership.valid_to', 'is', null), eb('group_membership.valid_to', '>=', today)])).where('club_group.archived_at', 'is', null).execute()
@@ -353,7 +355,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
         features: m.features,
         mandate: !m.features.mandate ? null : mandates.filter((x) => x.person_id === m.personId).map((x) => ({ reference: x.reference, ibanLast4: x.iban_last4, signedOn: x.signed_on, status: x.status, accountHolder: x.account_holder }))[0] ?? null,
         pending: pending.filter((p) => p.member_id === m.memberId).map((p) => ({ field: p.field, value: pendingText(p.field, p.new_value), requestedAt: p.requested_at.toISOString() })),
-        resignationProposal: m.status === 'resigned' ? null : proposeExitDate(today, org.notice_weeks, org.exit_at),
+        resignationProposal: m.status === 'resigned' ? null : proposeExitDate(today, org.notice_weeks, org.exit_at, fiscalMonth),
       })),
     };
   });
@@ -808,7 +810,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       if (m.viaHousehold && m.email) throw new Problem(403, 'own-access', 'Kündigen kann nur das Mitglied selbst.', `${m.first_name ?? 'Das Mitglied'} hat eine eigene E-Mail-Adresse und kann sich selbst im Portal anmelden.`);
       const org = await db.selectFrom('organization').select(['notice_weeks', 'exit_at']).where('id', '=', u.organizationId).executeTakeFirstOrThrow();
       const today = await orgToday(db, u.organizationId);
-      const proposal = proposeExitDate(today, org.notice_weeks, org.exit_at);
+      const proposal = proposeExitDate(today, org.notice_weeks, org.exit_at, await fiscalStartMonth(db, u.organizationId));
       // A future member cannot leave before joining.
       const exit = m.join_date && m.join_date > proposal ? m.join_date : proposal;
       await db.transaction().execute(async (tx) => {

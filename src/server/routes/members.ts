@@ -35,7 +35,7 @@ import { nextNumber } from '../members/numbers.ts';
 import { applyScope, currentGroups, fieldPredicate, hiddenFor, loadMemberRow, memberColumns, memberDetail, openedFields, orgToday, toListItem } from '../members/query.ts';
 import { feeDueToday } from '../fees/liability.ts';
 import { statusForJoin } from '../members/status.ts';
-import { endWithMembership, exitDates, restoreAfterRevoke, terminationPreview as terminationPreviewFor, type TerminationEnded } from '../members/termination.ts';
+import { endWithMembership, exitDates, fiscalStartMonth, restoreAfterRevoke, terminationPreview as terminationPreviewFor, type TerminationEnded } from '../members/termination.ts';
 import { fieldsFor, seesSensitive, writeCustom } from '../members/custom.ts';
 import { assertIfMatch, setETag, versionOf } from '../http/concurrency.ts';
 import { customText } from '../../shared/customFields.ts';
@@ -462,8 +462,8 @@ export const memberRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
     const org = await db.selectFrom('organization').select(['notice_weeks', 'exit_at']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    const at = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende' }[org.exit_at];
-    return { exitDate: proposeExitDate(req.query.noticeDate, org.notice_weeks, org.exit_at), rule: `${org.notice_weeks} Wochen Frist ${at}` };
+    const at = { any_day: 'zu jedem Tag', month_end: 'zum Monatsende', quarter_end: 'zum Quartalsende', half_year_end: 'zum Halbjahresende', year_end: 'zum Jahresende', fiscal_year_end: 'zum Ende des Geschäftsjahres' }[org.exit_at];
+    return { exitDate: proposeExitDate(req.query.noticeDate, org.notice_weeks, org.exit_at, await fiscalStartMonth(db, actor.organizationId)), rule: `${org.notice_weeks} Wochen Frist ${at}` };
   });
 
   app.get('/members/:id/certificate.pdf', { schema: { tags, summary: 'Mitgliedsbescheinigung als PDF (Stand heute)', params: idParam } }, async (req, reply) => {
