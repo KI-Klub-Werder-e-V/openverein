@@ -1,3 +1,4 @@
+import { conditionsForEmail } from './conditions.ts';
 import { renderMail } from './render.ts';
 import { fill, SYSTEM_TEMPLATES, type PlaceholderValues, type SystemTemplateKey } from '../../shared/mail.ts';
 import type { Db } from '../db.ts';
@@ -14,7 +15,7 @@ export async function sendSystemMail(db: Db, organizationId: string, key: System
   const t = own ?? SYSTEM_TEMPLATES[key];
   const v = { verein: org.name, portal: `${baseUrlOf(org)}/portal/anmelden`, ...values };
   const sender = senderOf(org);
-  const { text, html } = renderMail(t.body, own?.body_html, v);
+  const { text, html } = renderMail(t.body, own?.body_html, v, await conditionsForEmail(db, organizationId, to));
   try {
     await mailer().sendMail({ from: { name: sender.name, address: sender.address }, replyTo: sender.replyTo ?? undefined, to, subject: fill(t.subject, v), text, html, attachments });
     return true;

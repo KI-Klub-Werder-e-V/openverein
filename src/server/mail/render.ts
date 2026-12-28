@@ -1,7 +1,7 @@
 import sanitizeHtml from 'sanitize-html';
 import { convert } from 'html-to-text';
 import { z } from 'zod';
-import { fill, textToHtml, type PlaceholderValues } from '../../shared/mail.ts';
+import { applyConditions, checkConditions, fill, textToHtml, type Conditions, type PlaceholderValues } from '../../shared/mail.ts';
 
 function safeHref(value: string) {
   if (!/^(https?:\/\/|mailto:)/i.test(value) || /\s/u.test(value) || Array.from(value).some((c) => c.charCodeAt(0) < 32)) return false;
@@ -29,15 +29,28 @@ function plain(html: string) {
 }
 
 export const formattedBody = z.string().max(100_000).transform((html) => sanitizeHtml(html, options))
-  .refine((html) => plain(html).trim().length > 0, 'Bitte einen Text schreiben.').nullish();
+  .refine((html) => plain(html).trim().length > 0, 'Bitte einen Text schreiben.')
+  .superRefine((html, ctx) => {
+    const why = checkConditions(html, true);
+    if (why) ctx.addIssue({ code: 'custom', message: why });
+  }).nullish();
 
-export function renderMail(body: string, formatted: string | null | undefined, values: PlaceholderValues) {
+/** Zod check for the plain text of a mail: conditions must be well formed (and belong in the text, not the subject). */
+export const conditionsInText = (text: string, ctx: z.RefinementCtx) => {
+  const why = checkConditions(text);
+  if (why) ctx.addIssue({ code: 'custom', message: why });
+};
+export const noConditionsInSubject = (subject: string) => !/\{\{\s*(?:#wenn|#sonst|\/wenn)/.test(subject);
+export const SUBJECT_NO_CONDITIONS = 'Bedingungen gehören in den Text, nicht in den Betreff.';
+
+/** Conditions are met per recipient (see `conditionsForEmail`); without any, every condition counts as not met. */
+export function renderMail(body: string, formatted: string | null | undefined, values: PlaceholderValues, conditions: Conditions = {}) {
   if (!formatted) {
-    const text = fill(body, values);
+    const text = fill(applyConditions(body, conditions), values);
     return { text, html: textToHtml(text) };
   }
   // Work on canonical markup so text split across removed editor spans is joined before substitution.
-  const source = sanitizeHtml(formatted, options);
+  const source = applyConditions(sanitizeHtml(formatted, options), conditions, true);
   const escaped = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)]));
   let insideAnchor = false;
