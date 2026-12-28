@@ -8,6 +8,7 @@ import { displayName, type MemberDetail, type Membership, type TerminationPrevie
 import { euro, INTERVAL_LABEL } from '../../shared/fees.ts';
 import { api, ApiError } from '../lib/api.ts';
 import { todayLocal, useGroups } from '../lib/hooks.ts';
+import { CopyButton } from './CopyButton.tsx';
 import { CourtLines } from './CourtLines.tsx';
 import { Field } from './Field.tsx';
 import { GroupBadge } from './GroupBadge.tsx';
@@ -165,13 +166,13 @@ export function MemberSheet({ id, onClose, canWrite, permissions = {} }: { id: s
                     {m.email !== undefined && (
                       <>
                         <dt>E-Mail</dt>
-                        <dd>{canWrite ? <InlineEdit label="E-Mail" type="email" field="email" value={m.email} onSave={(v) => patch({ email: v })} /> : m.email}</dd>
+                        <dd className="contact-value">{canWrite ? <InlineEdit label="E-Mail" type="email" field="email" value={m.email} onSave={(v) => patch({ email: v })} /> : m.email}{m.email && <CopyButton label="E-Mail" text={m.email} />}</dd>
                       </>
                     )}
                     {m.phone !== undefined && (
                       <>
                         <dt>Telefon</dt>
-                        <dd>{canWrite ? <InlineEdit label="Telefon" type="tel" value={m.phone} onSave={(v) => patch({ phone: v })} /> : m.phone}</dd>
+                        <dd className="contact-value">{canWrite ? <InlineEdit label="Telefon" type="tel" value={m.phone} onSave={(v) => patch({ phone: v })} /> : m.phone}{m.phone && <CopyButton label="Telefon" text={m.phone} />}</dd>
                       </>
                     )}
                     <dt>Anschrift</dt>

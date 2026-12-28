@@ -140,7 +140,7 @@ describe('mandate notices', () => {
     expect(sent.body).toMatchObject({ sent: 1, alreadyQueued: 0, toPrint: [{ memberId: b.id, reason: 'bevorzugt Brief' }], withoutMandate: [{ memberId: none, name: 'Eva Ohne' }] });
     expect((await admin.post('/mandate-notices/send', { memberIds: [a.id] })).body).toMatchObject({ sent: 0, alreadyQueued: 1 });
 
-    expect(await processQueue(ctx.db)).toBe(1);
+    expect(await processQueue(ctx.db, { baseUrl: 'https://verein.example' })).toBe(1);
     const [mail] = await inbox('alpha@example.org');
     expect(mail).toMatchObject({ Subject: expect.stringContaining('Dein SEPA-Lastschriftmandat'), Attachments: 0 });
     const msg = await (await fetch(`${MAILPIT}/api/v1/message/${mail!.ID}`)).json();
@@ -150,6 +150,7 @@ describe('mandate notices', () => {
     expect(msg.Text).toContain('Unterschrieben am: 15.01.2024');
     expect(msg.Text).not.toContain('0532013000');
     expect(msg.Text).not.toMatch(/\{\{/);
+    expect(msg.Text).toContain('Mitgliederportal eintragen: https://verein.example/portal/anmelden');
     expect((await requested('mandate.notified')).map(([m, ch]) => `${m === a.id ? 'a' : 'b'}:${ch}`)).toEqual(['a:email']);
   });
 
