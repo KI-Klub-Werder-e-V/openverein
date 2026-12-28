@@ -120,13 +120,35 @@ describe('household suggestions', () => {
   const OTHER = 'DE75512108001245126199';
 
   /** Member with a direct-debit mandate on the given account. */
-  async function withMandate(firstName: string, iban: string, holder: string) {
-    const m = (await admin.post('/members', { firstName, lastName: 'Konto', street: 'Weg 1', postalCode: '12345', city: 'Musterstadt', joinDate: '2026-01-01' })).body;
+  async function withMandate(firstName: string, iban: string, holder: string, lastName = 'Konto') {
+    const m = (await admin.post('/members', { firstName, lastName, street: 'Weg 1', postalCode: '12345', city: 'Musterstadt', joinDate: '2026-01-01' })).body;
     await admin.patch(`/members/${m.id}/payment-method`, { paymentMethod: 'direct_debit' });
     const r = await admin.post(`/members/${m.id}/mandates`, { signedOn: '2026-01-15', accountHolder: holder, iban });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     return m;
   }
+
+  it('uses the entire common surname independently of multiple or external account holders', async () => {
+    await withMandate('Thomas', IBAN, 'von Muster-Test Thomas', 'von Muster-Test');
+    const julia = await withMandate('Julia', IBAN, 'J. Beispiel und A. Extern', 'von Muster-Test');
+    expect((await admin.get('/households/suggestions')).body[0].suggestedName).toBe('Familie von Muster-Test');
+    await admin.patch(`/members/${julia.id}`, { lastName: 'Beispiel' });
+    expect((await admin.get('/households/suggestions')).body[0].suggestedName).toBe('Haushalt');
+  });
+
+  it('renames with members write alone, validates the name and audits the change', async () => {
+    const m = await withMandate('Eva', IBAN, 'Eva Konto');
+    const created = await admin.post('/households', { name: 'Alter Name', payerPersonId: m.personId, memberIds: [m.id] });
+    const path = `/households/${created.body.id}`;
+    const reader = await userWith('Leserecht', [{ permissions: { members: 'read' } }]);
+    expect((await reader.patch(path, { name: 'Versuch' })).status).toBe(403);
+    const writer = await userWith('Schreibrecht', [{ permissions: { members: 'write' } }]);
+    for (const name of ['   ', 'x'.repeat(101)]) expect((await writer.patch(path, { name })).status).toBe(400);
+    expect((await writer.patch(path, { name: ' Neuer Name ' })).status).toBe(200);
+    expect((await admin.get('/households')).body).toEqual([{ ...created.body, name: 'Neuer Name' }]);
+    const events = await ctx.db.selectFrom('audit_event').select('diff').where('action', '=', 'household.updated').where('entity_id', '=', created.body.id).execute();
+    expect(events).toEqual([{ diff: expect.objectContaining({ name: ['Alter Name', 'Neuer Name'] }) }]);
+  });
 
   it('groups members paying from one account, names the holder, and shows only the last four digits', async () => {
     const mum = await withMandate('Mara', IBAN, 'Mara Konto');

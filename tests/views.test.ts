@@ -65,15 +65,16 @@ describe('member facets and saved views', () => {
     expect((await trainer.del(`/member-views/${own.body.id}`)).status).toBe(204);
   });
 
-  it('keeps honours views in their own scope and shares only the anniversary filter', async () => {
+  it('keeps honours views in their own scope and shares both milestone selections', async () => {
     const roles = (await admin.get('/roles')).body as { id: string; name: string }[];
     const trainerRole = roles.find((r) => r.name === 'Trainer:in')!;
     const list = '/member-views?scope=honours';
     const saved = await admin.post(list, {
-      name: 'Vereinsehrungen', params: 'jahr=2027&jubilaeen=75,25,50,25', sharedRoleId: trainerRole.id,
+      name: 'Vereinsehrungen', params: 'jahr=2027&jubilaeen=75,25,50,25&geburtstage=100,18,18', sharedRoleId: trainerRole.id,
     });
     expect(saved.status).toBe(201);
-    expect(new URLSearchParams(saved.body.params).toString()).toBe('jubilaeen=25%2C50%2C75');
+    expect(Object.fromEntries(new URLSearchParams(saved.body.params))).toEqual({ jubilaeen: '25,50,75', geburtstage: '18,100' });
+    expect((await admin.post(list, { name: 'Alter', params: 'geburtstage=31' })).status).toBe(400);
     const privateView = await admin.post(list, { name: 'Privat', params: 'jubilaeen=100' });
     expect(privateView.status).toBe(201);
     expect((await admin.post(list, { name: 'Ungültig', params: 'jubilaeen=19' })).status).toBe(400);
