@@ -181,8 +181,8 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
           invoiceIds: z.array(z.uuid()).max(5000).optional(),
           feeRunId: z.uuid().optional(),
           template: z.enum(['invoice', 'dunning']).default('invoice'),
-          subject: z.string().trim().min(1).max(200).optional(),
-          body: z.string().trim().min(1).max(20_000).optional(),
+          subject: z.string().trim().min(1).max(200).refine(noConditionsInSubject, SUBJECT_NO_CONDITIONS).optional(),
+          body: z.string().trim().min(1).max(20_000).superRefine(conditionsInText).optional(),
           bodyHtml: formattedBody,
           /** Without it, invoices that already went out by e-mail with this text (for dunning: at their current level) are left out. */
           resend: z.boolean().default(false),

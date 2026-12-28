@@ -4,7 +4,7 @@
 - [x] 1.3 Versand, Systemtexte und Vorschau
 - [x] 1.4 Prüfung beim Speichern (Text, formatierter Text, Betreff)
 - [x] 1.5 Editor: „Bedingung einfügen“
-- [x] 1.6 Mitgelieferte Texte „SEPA-Mandat bestätigt“ und „Vorabankündigung“
+- [x] 1.6 Mitgelieferte Texte „SEPA-Mandat mitteilen“ und „Vorabankündigung“
 - [x] 1.7 Anleitung
 
 ## 2. Prüfung

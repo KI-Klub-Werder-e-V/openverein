@@ -9,7 +9,7 @@ Der Hinweis „Du kannst Deine Bankverbindung im Portal selbst ändern“ passt 
 - Geprüft wird nur die Person, die die Mail bekommt, nach ihrer E-Mail-Adresse (wie bei der Portal-Anmeldung): Vereinsschalter und Gruppenregeln der eigenen Mitgliedschaft. Wer nur als Zahler:in eines Haushalts Zugang hat, bekommt die Vereinsschalter. Ohne Zugang oder ohne bekannte Mitgliedschaft gilt jede Bedingung als nicht erfüllt.
 - Beim Speichern werden Fehler abgelehnt (offener Block, unbekannte Bedingung, Verschachtelung, mehrfaches `{{#sonst}}`, bei formatierten Texten Blöcke, die Markup zerschneiden). Im Betreff gibt es keine Bedingungen.
 - Im Editor fügt „Bedingung einfügen …“ ein fertiges Gerüst ein. Die Vorschau zeigt, was die gewählte Person bekäme.
-- Die mitgelieferten Texte „SEPA-Mandat bestätigt“ und „Vorabankündigung“ bekommen den Portal-Hinweis. Vereine mit eigenem Text behalten ihren.
+- Die mitgelieferten Texte „SEPA-Mandat mitteilen“ und „Vorabankündigung“ bekommen den Portal-Hinweis. Vereine mit eigenem Text behalten ihren.
 
 Nicht enthalten: Verschachtelung, Bedingungen über Mitgliedsdaten (Status, Beitrag, Gruppen), Bedingungen im Betreff.
 

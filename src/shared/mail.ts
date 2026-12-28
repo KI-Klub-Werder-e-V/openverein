@@ -79,6 +79,9 @@ function balanced(html: string) {
 
 /** Why the conditions in a text cannot be used, or null if they are fine (or absent). `html` for the formatted version. */
 export function checkConditions(text: string, html = false): string | null {
+  // A marker with a typo would otherwise go out as visible text.
+  const typo = [...text.matchAll(/\{\{\s*(?:#|\/)[^{}]*\}\}/g)].find((m) => !new RegExp(`^${MARK}$`).test(m[0]));
+  if (typo) return `„${typo[0]}“ ist keine gültige Marke. Möglich: „{{#wenn bedingung}}“, „{{#sonst}}“ und „{{/wenn}}“.`;
   const t = alone(text, html);
   const marks = marksOf(t);
   let from: Mark | null = null;

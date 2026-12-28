@@ -357,7 +357,7 @@ Text, wenn es nicht zutrifft.
 | `portal_kontakt` | „Kontakt zum Verein anzeigen“ darf |
 | `portal_verzeichnis` | das „Mitgliederverzeichnis“ sehen darf |
 
-Die mitgelieferten Texte „SEPA-Mandat bestätigt“ und „Vorabankündigung“ weisen so auf die Änderung im Portal hin. Hast Du den Text schon geändert, bleibt er, wie er ist. Mit „Auf Standard zurücksetzen“ holst Du die neue Fassung.
+Die mitgelieferten Texte „SEPA-Mandat mitteilen“ und „Vorabankündigung“ weisen so auf die Änderung im Portal hin. Hast Du den Text schon geändert, bleibt er, wie er ist. Mit „Auf Standard zurücksetzen“ holst Du die neue Fassung.
 
 Glückwünsche schaltest Du unter **Einstellungen → „Verein“ → „Mitgliedschaft“ → „Glückwünsche“** ein: Geburtstag („zu runden Geburtstagen“ oder „zu jedem Geburtstag“) und „zu Vereinsjubiläen“.
 
