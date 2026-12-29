@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { fieldFeedback } from './Field.tsx';
+import { useId, useState, type FormEvent } from 'react';
 import { ApiError } from '../lib/api.ts';
 
 interface Props {
@@ -18,6 +19,8 @@ export function InlineEdit({ label, value, onSave, type = 'text', display, field
   const [draft, setDraft] = useState(value ?? '');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+
+  const feedback = fieldFeedback(useId(), error);
 
   if (!editing) {
     return (
@@ -48,11 +51,11 @@ export function InlineEdit({ label, value, onSave, type = 'text', display, field
     'aria-label': label,
     value: draft,
     autoFocus: true,
-    'aria-invalid': error ? true : undefined,
+    ...feedback.attributes,
   } as const;
 
   return (
-    <form className="inline-edit" style={{ flexWrap: 'wrap' }} onSubmit={submit} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setEditing(false))}>
+    <form className="inline-edit" onSubmit={submit} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setEditing(false))}>
       {type === 'textarea' ? (
         <textarea className="textarea" {...common} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && submit(e)} />
       ) : (
@@ -60,7 +63,7 @@ export function InlineEdit({ label, value, onSave, type = 'text', display, field
       )}
       <button className="btn btn-primary" aria-busy={busy}>Speichern</button>
       <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)}>Abbrechen</button>
-      {error && <span className="error" role="alert" style={{ flexBasis: '100%' }}>{error}</span>}
+      {feedback.message}
     </form>
   );
 }

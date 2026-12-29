@@ -1,9 +1,9 @@
+import { CreateButton } from '../components/ListActions.tsx';
 import { NavBadge } from '../components/NavBadge.tsx';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, useNavigate, useParams } from 'react-router';
-import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro, householdSizeLabel, INTERVAL_LABEL, type Plan } from '../../shared/fees.ts';
@@ -134,7 +134,7 @@ export function FeePlans({ me }: { me: Me }) {
       <div className="toolbar">
         <label className="check"><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} /> Stillgelegte zeigen</label>
         <span style={{ flex: 1 }} />
-        {canWrite && !creating && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Beitragsart anlegen</button>}
+        {canWrite && !creating && <CreateButton onClick={() => setCreating(true)}>Beitragsart anlegen</CreateButton>}
       </div>
       {creating && (
         <form className="inline-form" style={{ marginBottom: 'var(--s-5)', marginTop: 0 }} onSubmit={create} noValidate aria-label="Neue Beitragsart">

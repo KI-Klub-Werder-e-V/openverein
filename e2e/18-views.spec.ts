@@ -42,8 +42,11 @@ test('member list: filter chip by age, save the view, open it again from the pic
 test('member list: update the selected view only when its filters changed and after confirmation', async ({ page }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1280, height: 620 });
-  const saved = await page.request.post('/api/v1/member-views', { data: { name: 'Jugend aktualisieren', params: 'alter_bis=16' } });
-  const other = await page.request.post('/api/v1/member-views', { data: { name: 'Vergleichsansicht', params: '' } });
+  const suffix = randomUUID().slice(0, 8);
+  const name = `Jugend aktualisieren ${suffix}`;
+  const otherName = `Vergleichsansicht ${suffix}`;
+  const saved = await page.request.post('/api/v1/member-views', { data: { name, params: 'alter_bis=16' } });
+  const other = await page.request.post('/api/v1/member-views', { data: { name: otherName, params: '' } });
   expect(saved.status()).toBe(201);
   expect(other.status()).toBe(201);
   const { id } = await saved.json();
@@ -52,7 +55,7 @@ test('member list: update the selected view only when its filters changed and af
   await page.goto('/mitglieder');
   const picker = page.getByText('Ansicht', { exact: true });
   await picker.click();
-  await page.getByRole('list', { name: 'Gespeicherte Ansichten' }).getByRole('button', { name: /^Jugend aktualisieren\b(?!.*löschen)/ }).click();
+  await page.getByRole('list', { name: 'Gespeicherte Ansichten' }).getByRole('button', { name: new RegExp('^' + name + '(?!.*löschen)') }).click();
   await expect(page).toHaveURL(/alter_bis=16/);
   await picker.click();
   await expect(page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true })).toHaveCount(0);
@@ -68,7 +71,7 @@ test('member list: update the selected view only when its filters changed and af
     .toBeLessThanOrEqual(await update.evaluate(button => button.getBoundingClientRect().top));
   await update.click();
   const confirmation = page.getByRole('form', { name: 'Aktualisierung bestätigen' });
-  await expect(confirmation).toContainText('„Jugend aktualisieren“');
+  await expect(confirmation).toContainText(`„${name}“`);
   await expect(confirmation).toBeInViewport({ ratio: 1 });
   await confirmation.getByRole('button', { name: 'Abbrechen' }).click();
   expect(await (await page.request.get('/api/v1/member-views')).json()).toEqual(expect.arrayContaining([
@@ -77,11 +80,11 @@ test('member list: update the selected view only when its filters changed and af
 
   await page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true }).click();
   await confirmation.getByRole('button', { name: 'Ansicht aktualisieren', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Ansicht „Jugend aktualisieren“ wurde aktualisiert.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: `Ansicht „${name}“ wurde aktualisiert.` })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ansicht aktualisieren', exact: true })).toHaveCount(0);
   expect(await (await page.request.get('/api/v1/member-views')).json()).toEqual(expect.arrayContaining([
     expect.objectContaining({ id, params: '' }),
-    expect.objectContaining({ id: otherId, name: 'Vergleichsansicht', params: '' }),
+    expect.objectContaining({ id: otherId, name: otherName, params: '' }),
   ]));
 });
 

@@ -1,3 +1,4 @@
+import { CreateButton } from '../../components/ListActions.tsx';
 import { SortTable, SortHead, SortedRows } from '../../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -100,7 +101,7 @@ export function CustomFieldSettings({ me }: { me: Me }) {
           <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Feld anlegen</button><button type="button" className="btn btn-ghost" onClick={() => setAdding(false)}>Abbrechen</button></div>
         </form>
       ) : (
-        <div className="actions-row"><button className="btn" onClick={() => setAdding(true)}>Feld hinzufügen</button></div>
+        <div className="actions-row"><CreateButton secondary onClick={() => setAdding(true)}>Feld hinzufügen</CreateButton></div>
       ))}
     </section>
   );
