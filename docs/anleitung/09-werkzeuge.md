@@ -1,6 +1,6 @@
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 405 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 407 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -314,6 +314,8 @@ Dieses Kapitel listet alle 405 Operationen, die ein KI-Assistent über den MCP-S
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
 | `postMessagesRecipients` | `POST /messages/recipients` | Empfänger:innen ermitteln (mit Ausschlüssen und Gründen) | ja | `body` |
+| `postMessagesLetterRecipients` | `POST /messages/letter-recipients` | Briefempfänger:innen und Ausschlüsse ermitteln | ja | `body` |
+| `postMessagesLettersPdf` | `POST /messages/letters.pdf` | Entwurf als Einzel- oder Serienbrief drucken | ja | `body` |
 | `postMessagesPreview` | `POST /messages/preview` | Betreff und Text für ein Mitglied einsetzen | ja | `body` |
 | `postMessages` | `POST /messages` | E-Mail an die Empfänger:innen senden (über die Warteschlange) | ja | `body` |
 | `getMessages` | `GET /messages` | Versendete E-Mails |  |  |

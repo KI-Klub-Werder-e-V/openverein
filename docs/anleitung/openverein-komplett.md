@@ -972,6 +972,14 @@ Termin → „Termin absagen …“. Bei Serien: „Nur diesen“, „Diesen und
 
 Anhänge kann OpenVerein bei Rundmails noch nicht. Leg die Datei in einen freigegebenen Ordner (Abschnitt 6) und verweise darauf.
 
+**Ergänzende Briefe beim Senden:** Fehlt Mitgliedern die E-Mail-Adresse, siehst Du vor dem Versand einen Hinweis. Nach „Ja, senden“ erstellt OpenVerein für diese Mitglieder automatisch ein gemeinsames PDF mit Deiner Nachricht. Öffne es über „PDF ansehen“ oder lade es direkt herunter. „Ausblenden“ schließt nur den Hinweis. Unter „Gesendete E-Mails“ kannst Du die Nachricht öffnen und die Briefe mit aktuellen Anschriften und aktuellem Datum erneut erstellen. Bei früheren Nachrichten ohne gespeicherte Briefauswahl prüfe die rekonstruierte Auswahl vor dem Druck. Bei einem Fehler kannst Du „Nur PDF erneut erstellen“ wählen. Die E-Mail wird dabei kein zweites Mal verschickt.
+
+Mitglieder ohne vollständige Postanschrift oder mit „Keine Post“ erhalten keinen Brief. Auch doppelte oder gesperrte E-Mail-Adressen lösen keinen automatischen Brief aus. Hat niemand eine E-Mail-Adresse, nutze den manuellen Export.
+
+**Brief als PDF:** Wähle vor dem Senden „Brief als PDF“. Die Vorschau zeigt Dir, wer einen Brief bekommen kann, auch ohne E-Mail-Adresse. Mitglieder ohne vollständige Anschrift oder mit „Keine Post“ werden ausgelassen. Prüfe auch die Absenderanschrift in den Vereinseinstellungen.
+
+Unter „Vorschau für“ wechselst Du zwischen den Mitgliedern. Die Anrede schreibst Du mit Platzhaltern wie `Hallo {{vorname}},` direkt im Text. Der Brief übernimmt die Textfassung einschließlich Links. Lade den angezeigten Einzelbrief oder alle Briefe als eine PDF-Datei herunter. Drucke den Stapel einseitig in Originalgröße auf A4. Jeder Brief beginnt auf einer neuen Seite. Dein Entwurf bleibt für den E-Mail-Versand erhalten.
+
 ### 5.2 Vorlagen
 
 - **Eigene Vorlage:** Text schreiben → „Als Vorlage speichern“ → Name → „Speichern“. Beim nächsten Mal „Vorlage“ → „Vorlage laden …“.
@@ -3640,7 +3648,7 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 405 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 407 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -3954,6 +3962,8 @@ Dieses Kapitel listet alle 405 Operationen, die ein KI-Assistent über den MCP-S
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
 | `postMessagesRecipients` | `POST /messages/recipients` | Empfänger:innen ermitteln (mit Ausschlüssen und Gründen) | ja | `body` |
+| `postMessagesLetterRecipients` | `POST /messages/letter-recipients` | Briefempfänger:innen und Ausschlüsse ermitteln | ja | `body` |
+| `postMessagesLettersPdf` | `POST /messages/letters.pdf` | Entwurf als Einzel- oder Serienbrief drucken | ja | `body` |
 | `postMessagesPreview` | `POST /messages/preview` | Betreff und Text für ein Mitglied einsetzen | ja | `body` |
 | `postMessages` | `POST /messages` | E-Mail an die Empfänger:innen senden (über die Warteschlange) | ja | `body` |
 | `getMessages` | `GET /messages` | Versendete E-Mails |  |  |

@@ -1,3 +1,7 @@
+import { formatDate, todayIn } from '../../shared/dates.ts';
+import { loadPdfLogo } from '../files/pdfLogo.ts';
+import { personLines } from '../invoices/service.ts';
+import { letterhead, mm } from '../letterhead.ts';
 import { conditionsForEmail, exampleConditions } from '../mail/conditions.ts';
 import { conditionsInText, formattedBody, noConditionsInSubject, renderMail, storedMail, SUBJECT_NO_CONDITIONS } from '../mail/render.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -28,7 +32,8 @@ export const filter = z.object({
 });
 const recipient = z.object({ memberId: z.uuid(), personId: z.uuid(), name: z.string(), email: z.string() });
 const excluded = z.object({ memberId: z.uuid(), name: z.string(), reason: z.string() });
-const recipientsResult = z.object({ recipients: z.array(recipient), excluded: z.array(excluded) });
+const withoutEmail = z.array(z.object({ memberId: z.uuid(), name: z.string(), letterProblem: z.string().nullable() }));
+const recipientsResult = z.object({ withoutEmail, recipients: z.array(recipient), excluded: z.array(excluded) });
 
 const messageInput = z.object({
   bodyHtml: formattedBody,
@@ -38,7 +43,11 @@ const messageInput = z.object({
   filter,
 });
 
+const savedSelection = filter.extend({ letterMemberIds: z.array(z.uuid()).optional() }).strict();
+const letterHistory = z.object({ memberIds: z.array(z.uuid()), reconstructed: z.boolean() });
+
 const messageDto = z.object({
+  letterCount: z.number(),
   bodyHtml: z.string().nullable(),
   id: z.uuid(),
   kind: z.enum(['free', 'invoices', 'donation_receipts', 'mandate_forms', 'mandate_notices', 'prenotifications', 'police_check_letters']),
@@ -68,15 +77,10 @@ async function dnsHints(address: string) {
 
 const TEMPLATE_KEYS = Object.keys(SYSTEM_TEMPLATES) as [SystemTemplateKey, ...SystemTemplateKey[]];
 
-/** Recipients with their e-mail, and everyone left out with the reason. Former members never get mail. */
-/** `asOf`: membership (and group membership) on that day instead of today, e.g. the day of an assembly. */
-export async function resolveRecipients(db: Db, actor: Actor, f: z.infer<typeof filter>, category: 'notice' | 'newsletter', asOf?: string) {
-  if (restrictedFields(actor).has('email')) throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', 'Du darfst keine E-Mail-Adressen sehen.', { permission: 'members.field.email' });
-  const today = await orgToday(db, actor.organizationId);
+function selectedMembers(db: Db, actor: Actor, f: z.infer<typeof filter>, today: string, asOf?: string) {
   let q = db
     .selectFrom('member')
     .innerJoin('person', 'person.id', 'member.person_id')
-    .select(['member.id', 'member.person_id', 'member.status', 'member.join_date', 'member.exit_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.email', 'person.preferred_channel'])
     .where('member.organization_id', '=', actor.organizationId)
     // Sending reaches only members the actor may write to (current group members, not last year's).
     .where(applyScope(actor, today, 'write', 'communication'));
@@ -89,6 +93,16 @@ export async function resolveRecipients(db: Db, actor: Actor, f: z.infer<typeof 
     );
   }
   if (f.mode === 'members') q = q.where('member.id', 'in', f.memberIds?.length ? f.memberIds : ['00000000-0000-0000-0000-000000000000']);
+  return q;
+}
+
+/** Recipients with their e-mail, and everyone left out with the reason. Former members never get mail. */
+/** `asOf`: membership (and group membership) on that day instead of today, e.g. the day of an assembly. */
+export async function resolveRecipients(db: Db, actor: Actor, f: z.infer<typeof filter>, category: 'notice' | 'newsletter', asOf?: string) {
+  if (restrictedFields(actor).has('email')) throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', 'Du darfst keine E-Mail-Adressen sehen.', { permission: 'members.field.email' });
+  const today = await orgToday(db, actor.organizationId);
+  const q = selectedMembers(db, actor, f, today, asOf)
+    .select(['member.id', 'member.person_id', 'member.status', 'member.join_date', 'member.exit_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.email', 'person.preferred_channel']);
   const rows = await q.orderBy('person.last_name').orderBy('person.first_name').execute();
   // Unsubscribing stops newsletters; club notices (invitations, invoices) stop only for undeliverable addresses.
   let sq = db.selectFrom('suppression').select('email_hash').where('organization_id', '=', actor.organizationId);
@@ -96,10 +110,12 @@ export async function resolveRecipients(db: Db, actor: Actor, f: z.infer<typeof 
   const suppressed = new Set((await sq.execute()).map((s) => s.email_hash));
   const recipients: z.infer<typeof recipient>[] = [];
   const out: z.infer<typeof excluded>[] = [];
+  const missingEmail: { memberId: string; name: string }[] = [];
   const seen = new Set<string>();
   for (const r of rows) {
     const name = displayName({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name });
     const member = asOf ? !!r.join_date && r.join_date <= asOf && (!r.exit_date || r.exit_date >= asOf) : ['active', 'future', 'resigned'].includes(r.status);
+    if (member && !r.email) missingEmail.push({ memberId: r.id, name });
     const reason =
       !member ? 'kein aktuelles Mitglied'
       : !r.email ? 'keine E-Mail-Adresse'
@@ -113,7 +129,7 @@ export async function resolveRecipients(db: Db, actor: Actor, f: z.infer<typeof 
       recipients.push({ memberId: r.id, personId: r.person_id, name, email: r.email! });
     }
   }
-  return { recipients, excluded: out };
+  return { recipients, excluded: out, missingEmail };
 }
 
 
@@ -130,15 +146,97 @@ export async function createMessage(tx: Db, actor: Actor, v: { kind: 'free' | 'i
   await audit(tx, actor.organizationId, actor, { action: 'message.sent', entityType: 'message', entityId: m.id, diff: { subject: [null, v.subject], recipients: [null, recipients.length], category: [null, v.category] } });
   return m.id;
 }
+
+const letterSelection = messageInput.pick({ filter: true });
+
+async function letterRecipients(db: Db, actor: Actor, input: z.infer<typeof letterSelection>, sentAt?: Date) {
+  requirePermission(actor, 'communication', 'write');
+  requirePermission(actor, 'members', 'read');
+  const today = await orgToday(db, actor.organizationId);
+  const asOf = sentAt ? todayIn((await db.selectFrom('organization').select('time_zone').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).time_zone, sentAt) : undefined;
+  let query = selectedMembers(db, actor, input.filter, today, asOf).where(applyScope(actor, today, 'read'));
+  if (sentAt) query = query.where('member.created_at', '<=', sentAt);
+  const rows = await query
+    .select(['member.id', 'member.membership_number', 'member.status', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name',
+      'person.street', 'person.postal_code', 'person.city', 'person.country', 'person.preferred_channel', 'person.custom', 'person.email'])
+    .orderBy('person.postal_code').orderBy('person.last_name').orderBy('person.first_name').orderBy('member.id').execute();
+  const recipients: typeof rows = [];
+  const skipped: z.infer<typeof excluded>[] = [];
+  for (const r of rows) {
+    const reason = !['active', 'future', 'resigned'].includes(r.status) ? 'kein aktuelles Mitglied'
+      : r.preferred_channel === 'none' ? 'möchte keine Post'
+      : !r.street?.trim() || !r.postal_code?.trim() || !r.city?.trim() ? 'Anschrift unvollständig'
+      : null;
+    if (reason) skipped.push({ memberId: r.id, name: personLines(r).name, reason });
+    else recipients.push(r);
+  }
+  return { recipients, excluded: skipped, today };
+}
+
 export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
 
-  const resolve = (actor: Actor, f: z.infer<typeof filter>, category: 'notice' | 'newsletter') => resolveRecipients(db, actor, f, category);
+  const resolve = async (actor: Actor, f: z.infer<typeof filter>, category: 'notice' | 'newsletter') => {
+    const { recipients, excluded, missingEmail } = await resolveRecipients(db, actor, f, category);
+    const problems = new Map<string, string | null>();
+    if (missingEmail.length && can(actor, 'members', 'read')) {
+      const selection = await letterRecipients(db, actor, { filter: { mode: 'members', memberIds: missingEmail.map((m) => m.memberId) } });
+      for (const r of selection.recipients) if (!r.email) problems.set(r.id, null);
+      for (const r of selection.excluded) problems.set(r.memberId, r.reason);
+    }
+    const withoutEmail = missingEmail.map((m) => ({
+      ...m, letterProblem: problems.has(m.memberId) ? problems.get(m.memberId)! : 'Anschrift nicht verfügbar',
+    }));
+    return { recipients, excluded, withoutEmail };
+  };
 
   app.post('/messages/recipients', { schema: { tags, summary: 'Empfänger:innen ermitteln (mit Ausschlüssen und Gründen)', body: z.object({ filter, category: z.enum(['notice', 'newsletter']).default('notice') }), response: { 200: recipientsResult } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'communication', 'write');
     return resolve(actor, req.body.filter, req.body.category);
+  });
+
+  app.post('/messages/letter-recipients', { schema: { tags, summary: 'Briefempfänger:innen und Ausschlüsse ermitteln', body: letterSelection,
+    response: { 200: z.object({ recipients: z.array(z.object({ memberId: z.uuid(), name: z.string(), number: z.string() })), excluded: z.array(excluded) }) } } }, async (req) => {
+    const { recipients, excluded } = await letterRecipients(db, requireActor(req), req.body);
+    return { recipients: recipients.map((r) => ({ memberId: r.id, name: personLines(r).name, number: r.membership_number })), excluded };
+  });
+
+  app.post('/messages/letters.pdf', { schema: { tags, summary: 'Entwurf als Einzel- oder Serienbrief drucken',
+    body: messageInput.pick({ subject: true, body: true, bodyHtml: true }).extend({ onlyWithoutEmail: z.boolean().optional(), memberIds: z.array(z.uuid()).min(1).max(5000, 'Bitte wähle höchstens 5.000 Briefe auf einmal aus.') }) } }, async (req, reply) => {
+    const actor = requireActor(req);
+    const { subject, body, bodyHtml, memberIds } = req.body;
+    const { recipients, today } = await letterRecipients(db, actor, { filter: { mode: 'members', memberIds } });
+    if (req.body.onlyWithoutEmail && restrictedFields(actor).has('email')) throw new Problem(403, 'forbidden', 'Du darfst keine E-Mail-Adressen sehen.');
+    if (recipients.length !== new Set(memberIds).size || (req.body.onlyWithoutEmail && recipients.some((r) => r.email))) throw new Problem(400, 'letter-selection', 'Bitte prüfe die Briefauswahl erneut.');
+    const org = await db.selectFrom('organization').select(['name', 'street', 'postal_code as postalCode', 'city', 'is_demo as isDemo', 'hostname'])
+      .where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
+    if (!org.street?.trim() || !org.postalCode?.trim() || !org.city?.trim()) throw new Problem(400, 'sender-address', 'Bitte ergänze die Anschrift des Vereins in den Einstellungen.');
+    const sender = { ...org, logo: await loadPdfLogo(db, actor.organizationId) };
+    const fields = await fieldsFor(db, actor);
+    const conditional = (bodyHtml || body).includes('#wenn') && !restrictedFields(actor).has('email');
+    // Bound the total work even if many placeholders expand into long text.
+    let remainingCharacters = 5_000_000;
+    let document: ReturnType<typeof letterhead> | undefined;
+    for (const r of recipients) {
+      const { name, lines } = personLines(r);
+      const values = { name, vorname: r.first_name ?? r.company_name ?? '', nachname: r.last_name ?? '', mitgliedsnummer: r.membership_number,
+        verein: org.name, portal: `${baseUrlOf(org)}/portal/anmelden`, ...customPlaceholders(fields, r.custom) };
+      const title = fill(subject, values);
+      const conditions = conditional ? await conditionsForEmail(db, actor.organizationId, r.email) : {};
+      const { text } = renderMail(body, bodyHtml, values, conditions);
+      remainingCharacters -= title.length + text.length;
+      if (remainingCharacters < 0) throw new Problem(400, 'letter-size', 'Der Briefstapel ist zu groß. Bitte wähle weniger Mitglieder aus.');
+      if (!document) document = letterhead(sender, lines, title, [['Ort', org.city], ['Datum', formatDate(today)]], 'Vereinspost');
+      else document.nextLetter(lines, title);
+      const { doc, left, width } = document;
+      doc.font('text').fontSize(11).text(text, left, doc.y + mm(6), { width, lineGap: 3 });
+    }
+    if (!document) throw new Problem(400, 'no-recipients', 'Bitte wähle mindestens ein Mitglied aus.');
+    document.doc.end();
+    const pdf = await document.done;
+    await audit(db, actor.organizationId, actor, { action: 'message.letters', entityType: 'message', diff: { count: recipients.length } });
+    return reply.type('application/pdf').header('cache-control', 'private, no-store').header('content-disposition', 'inline; filename="Vereinspost.pdf"').send(pdf);
   });
 
   app.post('/messages/preview', { schema: { tags, summary: 'Betreff und Text für ein Mitglied einsetzen', body: z.object({ subject: z.string().max(200), body: z.string().max(50_000), bodyHtml: z.string().max(100_000).nullish(), memberId: z.uuid().optional() }), response: { 200: z.object({ subject: z.string(), body: z.string(), html: z.string() }) } } }, async (req) => {
@@ -161,14 +259,16 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
 
 
 
-  app.post('/messages', { schema: { tags, summary: 'E-Mail an die Empfänger:innen senden (über die Warteschlange)', body: messageInput, response: { 201: messageDto } } }, async (req, reply) => {
+  app.post('/messages', { schema: { tags, summary: 'E-Mail an die Empfänger:innen senden (über die Warteschlange)', body: messageInput, response: { 201: messageDto.extend({ withoutEmail }) } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'communication', 'write');
-    const { recipients } = await resolve(actor, req.body.filter, req.body.category);
+    const { recipients, withoutEmail } = await resolve(actor, req.body.filter, req.body.category);
     if (recipients.length === 0) throw new Problem(400, 'no-recipients', 'Niemand würde diese E-Mail bekommen.', 'Prüfe die Auswahl und die ausgeschlossenen Mitglieder.');
-    const id = await db.transaction().execute((tx) => createMessage(tx, actor, { kind: 'free', ...req.body }, recipients.map((r) => ({ personId: r.personId, memberId: r.memberId, email: r.email }))));
+    const letterMemberIds = withoutEmail.filter((r) => !r.letterProblem).map((r) => r.memberId);
+    const selection = { ...req.body.filter, letterMemberIds };
+    const id = await db.transaction().execute((tx) => createMessage(tx, actor, { kind: 'free', ...req.body, filter: selection }, recipients.map((r) => ({ personId: r.personId, memberId: r.memberId, email: r.email }))));
     reply.status(201);
-    return dto(actor, id);
+    return { ...await dto(actor, id), withoutEmail };
   });
 
   app.post(
@@ -361,6 +461,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
     return {
       id: m.id,
       kind: m.kind,
+      letterCount: (m.recipient_filter as { letterMemberIds?: string[] } | null)?.letterMemberIds?.length ?? 0,
       category: m.category,
       subject: m.subject,
       body: m.body, bodyHtml: m.body_html,
@@ -388,11 +489,12 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
     return Promise.all(ids.map((r) => dto(actor, r.id)));
   });
 
-  app.get('/messages/:id', { schema: { tags, summary: 'Nachricht mit Zustellprotokoll', params: idParam, response: { 200: messageDto.extend({ deliveries: z.array(deliveryDto) }) } } }, async (req) => {
+  app.get('/messages/:id', { schema: { tags, summary: 'Nachricht mit Zustellprotokoll', params: idParam, response: { 200: messageDto.extend({ deliveries: z.array(deliveryDto), letters: letterHistory.nullable() }) } } }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'communication', 'read');
     const m = await dto(actor, req.params.id);
-    const row = await db.selectFrom('message').select('created_by').where('id', '=', req.params.id).executeTakeFirstOrThrow();
+    const row = await db.selectFrom('message').select(['created_by', 'created_at', 'recipient_filter'])
+      .where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirstOrThrow();
     if (scopeOf(actor, 'communication', 'read') !== null && row.created_by !== actor.userId) throw notFound('Nachricht');
     const hide = restrictedFields(actor).has('email');
     const deliveries = await db
@@ -403,7 +505,20 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       .where('delivery.message_id', '=', req.params.id)
       .orderBy('person.last_name')
       .execute();
-    return { ...m, deliveries: deliveries.map((d) => ({ id: d.id, memberId: d.member_id, name: displayName({ kind: d.kind, firstName: d.first_name, lastName: d.last_name, companyName: d.company_name }), email: hide ? '•••' : d.email, status: d.status, error: hide ? (d.error ? 'Fehler (Details nur mit Recht auf E-Mail-Adressen)' : null) : d.error, sentAt: d.sent_at?.toISOString() ?? null, invoiceNumber: d.number })) };
+    let letters: z.infer<typeof letterHistory> | null = null;
+    const saved = savedSelection.safeParse(row.recipient_filter);
+    if (m.kind === 'free' && saved.success && !hide && can(actor, 'communication', 'write') && can(actor, 'members', 'read')) {
+      const ids = saved.data.letterMemberIds;
+      if (ids === undefined || ids.length) {
+        // Older messages only recorded the filter. Never include a member who already received the mail.
+        const selection = ids ? await letterRecipients(db, actor, { filter: { mode: 'members', memberIds: ids } })
+          : await letterRecipients(db, actor, { filter: saved.data }, row.created_at);
+        const mailed = new Set(deliveries.map((d) => d.member_id));
+        const memberIds = selection.recipients.filter((r) => !mailed.has(r.id) && (ids !== undefined || !r.email)).map((r) => r.id);
+        if (memberIds.length) letters = { memberIds, reconstructed: ids === undefined };
+      }
+    }
+    return { ...m, letters, deliveries: deliveries.map((d) => ({ id: d.id, memberId: d.member_id, name: displayName({ kind: d.kind, firstName: d.first_name, lastName: d.last_name, companyName: d.company_name }), email: hide ? '•••' : d.email, status: d.status, error: hide ? (d.error ? 'Fehler (Details nur mit Recht auf E-Mail-Adressen)' : null) : d.error, sentAt: d.sent_at?.toISOString() ?? null, invoiceNumber: d.number })) };
   });
 
   app.get('/members/:id/deliveries', { schema: { tags, summary: 'E-Mails an ein Mitglied', params: idParam, response: { 200: z.array(z.object({ messageId: z.uuid(), subject: z.string(), status: z.string(), at: z.string() })) } } }, async (req) => {

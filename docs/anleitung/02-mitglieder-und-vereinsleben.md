@@ -320,6 +320,14 @@ Termin → „Termin absagen …“. Bei Serien: „Nur diesen“, „Diesen und
 
 Anhänge kann OpenVerein bei Rundmails noch nicht. Leg die Datei in einen freigegebenen Ordner (Abschnitt 6) und verweise darauf.
 
+**Ergänzende Briefe beim Senden:** Fehlt Mitgliedern die E-Mail-Adresse, siehst Du vor dem Versand einen Hinweis. Nach „Ja, senden“ erstellt OpenVerein für diese Mitglieder automatisch ein gemeinsames PDF mit Deiner Nachricht. Öffne es über „PDF ansehen“ oder lade es direkt herunter. „Ausblenden“ schließt nur den Hinweis. Unter „Gesendete E-Mails“ kannst Du die Nachricht öffnen und die Briefe mit aktuellen Anschriften und aktuellem Datum erneut erstellen. Bei früheren Nachrichten ohne gespeicherte Briefauswahl prüfe die rekonstruierte Auswahl vor dem Druck. Bei einem Fehler kannst Du „Nur PDF erneut erstellen“ wählen. Die E-Mail wird dabei kein zweites Mal verschickt.
+
+Mitglieder ohne vollständige Postanschrift oder mit „Keine Post“ erhalten keinen Brief. Auch doppelte oder gesperrte E-Mail-Adressen lösen keinen automatischen Brief aus. Hat niemand eine E-Mail-Adresse, nutze den manuellen Export.
+
+**Brief als PDF:** Wähle vor dem Senden „Brief als PDF“. Die Vorschau zeigt Dir, wer einen Brief bekommen kann, auch ohne E-Mail-Adresse. Mitglieder ohne vollständige Anschrift oder mit „Keine Post“ werden ausgelassen. Prüfe auch die Absenderanschrift in den Vereinseinstellungen.
+
+Unter „Vorschau für“ wechselst Du zwischen den Mitgliedern. Die Anrede schreibst Du mit Platzhaltern wie `Hallo {{vorname}},` direkt im Text. Der Brief übernimmt die Textfassung einschließlich Links. Lade den angezeigten Einzelbrief oder alle Briefe als eine PDF-Datei herunter. Drucke den Stapel einseitig in Originalgröße auf A4. Jeder Brief beginnt auf einer neuen Seite. Dein Entwurf bleibt für den E-Mail-Versand erhalten.
+
 ### 5.2 Vorlagen
 
 - **Eigene Vorlage:** Text schreiben → „Als Vorlage speichern“ → Name → „Speichern“. Beim nächsten Mal „Vorlage“ → „Vorlage laden …“.

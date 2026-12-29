@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { PDFDocument } from 'pdf-lib';
 import { expect, test } from '@playwright/test';
 import { signIn } from './helpers.ts';
 
@@ -42,4 +44,92 @@ test('formatiert eine Vorlage und lädt sie mit intaktem Platzhalter in die Komm
   await page.goto('/kommunikation');
   await page.getByLabel('Vorlage', { exact: true }).selectOption({ label: name });
   await expect(page.locator('#body strong')).toHaveText('Hallo {{vorname}}');
+});
+
+test('personalisiert Briefe ohne E-Mail und lädt Einzelbrief und Stapel aus demselben Entwurf', async ({ page }) => {
+  await signIn(page);
+  const address = { street: 'Uferweg 5', postalCode: '14542', city: 'Werder' };
+  const sender = await page.request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: address });
+  expect(sender.ok(), await sender.text()).toBe(true);
+  const group = await (await page.request.post('/api/v1/groups', { data: { name: 'Briefgruppe', shortCode: 'BRF' } })).json();
+  for (const lastName of ['Adler', 'Bär', 'Fehlt']) {
+    const member = await page.request.post('/api/v1/members', { data: {
+      firstName: 'Lina', lastName, joinDate: '2024-01-01', groupIds: [group.id], ...(lastName === 'Fehlt' ? {} : address),
+    } });
+    expect(member.ok(), await member.text()).toBe(true);
+  }
+  await page.goto('/kommunikation');
+  await page.getByRole('button', { name: 'Eine Gruppe' }).click();
+  await page.getByRole('combobox', { name: 'Gruppe' }).selectOption(group.id);
+  await page.getByLabel('Betreff').fill('Einladung für {{name}}');
+  await expect(page.getByRole('button', { name: 'An 0 senden' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Brief als PDF' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Briefvorschau' });
+  await dialog.getByText('1 ausgelassen').click();
+  await expect(dialog.getByText(/Lina Fehlt.*Anschrift unvollständig/)).toBeVisible();
+  const frame = dialog.locator('iframe');
+  await expect(frame).toHaveAttribute('src', /^blob:/);
+  const before = await frame.getAttribute('src');
+  await dialog.getByLabel('Vorschau für').selectOption({ index: 1 });
+  await expect(frame).toHaveAttribute('src', /^blob:/);
+  await expect(frame).not.toHaveAttribute('src', before!);
+  for (const action of [dialog.getByText('Einzelbrief herunterladen'), dialog.getByText('Alle 2 Briefe herunterladen')]) {
+    const pending = page.waitForEvent('download');
+    await action.click();
+    const download = await pending;
+    expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+    expect(await download.failure()).toBeNull();
+  }
+  await dialog.getByLabel('Schließen').click();
+  await expect(page.getByLabel('Betreff')).toHaveValue('Einladung für {{name}}');
+});
+
+test('erstellt beim Gruppenversand automatisch genau vier Briefe und wiederholt nur den PDF-Abruf', async ({ page }) => {
+  await signIn(page);
+  const address = { street: 'Am Markt 1', postalCode: '14542', city: 'Werder' };
+  expect((await page.request.patch('/api/v1/organization', { headers: { 'if-match': '*' }, data: address })).ok()).toBe(true);
+  const group = await (await page.request.post('/api/v1/groups', { data: { name: 'Gemischte Gruppe', shortCode: 'MIX' } })).json();
+  const ids: string[] = [];
+  for (const lastName of ['Adler', 'Bär', 'Dachs', 'Fuchs', 'Mail', 'Doppelt']) {
+    const email = ids.length < 4 ? null : 'gruppe@example.org';
+    const result = await page.request.post('/api/v1/members', { data: {
+      firstName: 'Lina', lastName, joinDate: '2024-01-01', groupIds: [group.id], email, ...address,
+    } });
+    expect(result.ok(), await result.text()).toBe(true);
+    ids.push((await result.json()).id);
+  }
+  let sends = 0;
+  page.on('request', (req) => { if (req.method() === 'POST' && req.url().endsWith('/api/v1/messages')) sends++; });
+  await page.route('**/api/v1/messages/letters.pdf', (route) => route.fulfill({ status: 500, json: { title: 'PDF-Fehler' } }), { times: 1 });
+  await page.goto('/kommunikation');
+  await page.getByRole('button', { name: 'Eine Gruppe' }).click();
+  await page.getByRole('combobox', { name: 'Gruppe' }).selectOption(group.id);
+  await expect(page.getByText('4 Mitglieder haben keine E-Mail-Adresse.')).toBeVisible();
+  await expect(page.getByText(/automatisch ein PDF mit 4 Briefen/)).toBeVisible();
+  await page.getByLabel('Betreff').fill('Training für {{vorname}}');
+  await page.getByRole('button', { name: 'An 1 senden' }).click();
+  await page.getByRole('button', { name: 'Ja, senden' }).click();
+  await expect(page.getByRole('button', { name: 'Nur PDF erneut erstellen' })).toBeVisible();
+  const pdf = page.waitForRequest('**/api/v1/messages/letters.pdf');
+  await page.getByRole('button', { name: 'Nur PDF erneut erstellen' }).click();
+  const request = (await pdf).postDataJSON();
+  expect(request.subject).toBe('Training für {{vorname}}');
+  expect(request.onlyWithoutEmail).toBe(true);
+  expect(request.memberIds.sort()).toEqual(ids.slice(0, 4).sort());
+  const pending = page.waitForEvent('download');
+  await page.getByRole('link', { name: '4 Briefe als PDF herunterladen' }).click();
+  expect(await (await pending).failure()).toBeNull();
+  await page.getByRole('button', { name: 'Ausblenden', exact: true }).click();
+  await page.reload();
+  const row = page.getByRole('table', { name: 'Gesendete E-Mails' }).getByRole('row', { name: /Training für/ });
+  await expect(row).toContainText('4 Briefe');
+  await row.click();
+  await page.getByRole('button', { name: '4 Briefe ansehen und herunterladen' }).click();
+  const preview = page.getByRole('dialog', { name: 'Briefvorschau' });
+  await expect(preview.locator('iframe')).toHaveAttribute('src', /^blob:/);
+  const again = page.waitForEvent('download');
+  await preview.getByRole('button', { name: 'Alle 4 Briefe herunterladen' }).click();
+  const document = await PDFDocument.load(await readFile(await (await again).path()));
+  expect(document.getPageCount()).toBe(4);
+  expect(sends).toBe(1);
 });

@@ -3,6 +3,7 @@ import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
+import { AutomaticLetters, type LetterJob, MessageLetters } from '../components/MessageLetters.tsx';
 import { MailPreview } from '../components/MailPreview.tsx';
 const MailEditor = lazy(() => import('../components/MailEditor.tsx'));
 import { useCustomFields } from '../components/CustomFields.tsx';
@@ -14,8 +15,8 @@ import { useGroups } from '../lib/hooks.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import type { MailTemplate } from './settings/MailSettings.tsx';
 
-interface Recipients { recipients: { memberId: string; name: string; email: string }[]; excluded: { memberId: string; name: string; reason: string }[] }
-interface Message { id: string; kind: 'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications' | 'police_check_letters'; category: 'notice' | 'newsletter'; subject: string; body: string; bodyHtml?: string | null; status: 'sending' | 'sent'; createdBy: string; createdAt: string; counts: { total: number; sent: number; queued: number; failed: number } }
+interface Recipients { withoutEmail: { memberId: string; name: string; letterProblem: string | null }[]; recipients: { memberId: string; name: string; email: string }[]; excluded: { memberId: string; name: string; reason: string }[] }
+interface Message { letterCount: number; id: string; kind: 'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications' | 'police_check_letters'; category: 'notice' | 'newsletter'; subject: string; body: string; bodyHtml?: string | null; status: 'sending' | 'sent'; createdBy: string; createdAt: string; counts: { total: number; sent: number; queued: number; failed: number } }
 interface Delivery { id: string; memberId: string | null; name: string; email: string; status: string; error: string | null; sentAt: string | null; invoiceNumber: string | null }
 
 const DELIVERY_LABEL: Record<string, string> = { queued: 'Wartet', sending: 'Wird gesendet', sent: 'Zugestellt an den Mailserver', failed: 'Fehlgeschlagen', bounced: 'Unzustellbar', skipped: 'Ausgelassen' };
@@ -35,6 +36,8 @@ export function Communication({ me }: { me: Me }) {
   const [category, setCategory] = useState<'notice' | 'newsletter'>('notice');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('Hallo {{vorname}},\n\n\n\nViele Grüße\n{{verein}}');
+  const [jobs, setJobs] = useState<LetterJob[]>([]);
+  const [letters, setLetters] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [showExcluded, setShowExcluded] = useState(false);
   const [error, setError] = useState<ApiError>();
@@ -74,7 +77,9 @@ export function Communication({ me }: { me: Me }) {
     setSending(true);
     setError(undefined);
     try {
-      const m = await api<Message>('/messages', { method: 'POST', body: { subject, body, bodyHtml, category, filter } });
+      const m = await api<Message & Pick<Recipients, 'withoutEmail'>>('/messages', { method: 'POST', body: { subject, body, bodyHtml, category, filter } });
+      const memberIds = m.withoutEmail.filter((r) => !r.letterProblem).map((r) => r.memberId);
+      if (memberIds.length) setJobs((current) => [...current, { id: m.id, subject, body, bodyHtml, memberIds }]);
       setDone(`Unterwegs an ${m.counts.total} Empfänger:innen. Den Stand siehst Du unten.`);
       setConfirming(false);
       setSubject('');
@@ -87,10 +92,13 @@ export function Communication({ me }: { me: Me }) {
     }
   }
 
+  const missing = recipients.data?.withoutEmail ?? [];
+  const blocked = missing.filter((r) => r.letterProblem);
+  const printable = missing.length - blocked.length;
   const count = recipients.data?.recipients.length ?? 0;
   return (
     <div className="page">
-      <PageHead title="Kommunikation" intro="E-Mails an Mitglieder, über den Mailserver des Vereins. Wer keine Adresse hat oder nicht mehr Mitglied ist, wird angezeigt und ausgelassen." />
+      <PageHead title="Kommunikation" intro="Schreibe Deinen Mitgliedern eine E-Mail oder lade denselben Text als personalisierten PDF-Brief herunter." />
       <CommunicationNav />
       {org.data?.mailPausedReason && (
         <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-5)', maxWidth: '80ch' }}>
@@ -101,6 +109,7 @@ export function Communication({ me }: { me: Me }) {
         <section className="compose" aria-label="Neue E-Mail">
           <div className="compose-form">
             {done && <div className="alert alert-ok" role="status">{done}</div>}
+            {jobs.map((job) => <AutomaticLetters key={job.id} job={job} onClose={() => setJobs((current) => current.filter((j) => j.id !== job.id))} />)}
             {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((e) => e.message).join(' ') ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
             <div className="field">
               <span className="label">An</span>
@@ -119,8 +128,17 @@ export function Communication({ me }: { me: Me }) {
               </div>
               {recipients.data && (
                 <p className="meta">
-                  {count} Empfänger:innen{recipients.data.excluded.length > 0 && <>, {recipients.data.excluded.length} ausgelassen <button className="linklike" onClick={() => setShowExcluded((s) => !s)}>{showExcluded ? 'ausblenden' : 'anzeigen'}</button></>}
+                  {count} E-Mail-Empfänger:innen{recipients.data.excluded.length > 0 && <>, {recipients.data.excluded.length} ausgelassen <button className="linklike" onClick={() => setShowExcluded((s) => !s)}>{showExcluded ? 'ausblenden' : 'anzeigen'}</button></>}
                 </p>
+              )}
+              {missing.length > 0 && (
+                <div className="alert alert-warn" role="note">
+                  <strong>{missing.length === 1 ? '1 Mitglied hat' : `${missing.length} Mitglieder haben`} keine E-Mail-Adresse.</strong>{' '}
+                  {printable > 0 && (count > 0
+                    ? `Beim Senden wird automatisch ein PDF mit ${printable === 1 ? '1 Brief' : `${printable} Briefen`} für diese Mitglieder erstellt.`
+                    : 'Nutze „Brief als PDF“, um die Briefe zu erstellen.')}
+                  {blocked.length > 0 && <ul>{blocked.map((r) => <li key={r.memberId}>{r.name} – kein Brief möglich: {r.letterProblem}</li>)}</ul>}
+                </div>
               )}
               {showExcluded && <ul className="timeline">{recipients.data?.excluded.map((x) => <li key={x.memberId} style={{ gridTemplateColumns: '1fr auto' }}><span>{x.name}</span><span className="muted">{x.reason}</span></li>)}</ul>}
             </div>
@@ -160,6 +178,10 @@ export function Communication({ me }: { me: Me }) {
               ) : (
                 <>
                   <button className="btn btn-primary" disabled={!subject.trim() || !body.trim() || count === 0} onClick={() => setConfirming(true)}>An {count} senden</button>
+                  {me.permissions.members && me.permissions.members !== 'none' && (
+                    <button className="btn" disabled={!ready || !subject.trim() || !body.trim()} onClick={() => setLetters(true)}>Brief als PDF</button>
+                  )}
+                  {letters && <MessageLetters draft={{ subject, body, bodyHtml }} filter={filter} onClose={() => setLetters(false)} />}
                   {naming === null ? (
                     <button className="btn btn-ghost" disabled={!subject.trim() || !body.trim()} onClick={() => setNaming(subject)}>Als Vorlage speichern</button>
                   ) : (
@@ -203,7 +225,7 @@ export function Communication({ me }: { me: Me }) {
                   sent: m => m.counts.sent,
                 }}>{(m) => (
                   <tr key={m.id} data-href tabIndex={0} onClick={() => navigate(`/kommunikation/${m.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/kommunikation/${m.id}`)}>
-                    <td><span className="name">{m.subject}</span>{m.kind === 'invoices' && <span className="pill" style={{ marginLeft: 8 }}>Rechnungen</span>}{m.kind === 'donation_receipts' && <span className="pill" style={{ marginLeft: 8 }}>Zuwendungsbestätigungen</span>}{(m.kind === 'mandate_forms' || m.kind === 'mandate_notices') && <span className="pill" style={{ marginLeft: 8 }}>SEPA-Mandat</span>}{m.kind === 'prenotifications' && <span className="pill" style={{ marginLeft: 8 }}>Vorabankündigung</span>}{m.kind === 'police_check_letters' && <span className="pill" style={{ marginLeft: 8 }}>Führungszeugnis</span>}{m.category === 'newsletter' && <span className="pill" style={{ marginLeft: 8 }}>Rundschreiben</span>}</td>
+                    <td><span className="name">{m.subject}</span>{canWrite && m.letterCount > 0 && <span className="pill" style={{ marginLeft: 'var(--s-2)' }}>{m.letterCount === 1 ? '1 Brief' : `${m.letterCount} Briefe`}</span>}{m.kind === 'invoices' && <span className="pill" style={{ marginLeft: 8 }}>Rechnungen</span>}{m.kind === 'donation_receipts' && <span className="pill" style={{ marginLeft: 8 }}>Zuwendungsbestätigungen</span>}{(m.kind === 'mandate_forms' || m.kind === 'mandate_notices') && <span className="pill" style={{ marginLeft: 8 }}>SEPA-Mandat</span>}{m.kind === 'prenotifications' && <span className="pill" style={{ marginLeft: 8 }}>Vorabankündigung</span>}{m.kind === 'police_check_letters' && <span className="pill" style={{ marginLeft: 8 }}>Führungszeugnis</span>}{m.category === 'newsletter' && <span className="pill" style={{ marginLeft: 8 }}>Rundschreiben</span>}</td>
                     <td className="hide-sm">{m.createdBy}</td>
                     <td className="num hide-sm">{new Date(m.createdAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</td>
                     <td className="num">{m.counts.sent} / {m.counts.total}{m.counts.failed > 0 && <span style={{ color: 'var(--danger)' }}> · {m.counts.failed} Fehler</span>}{m.status === 'sending' && <span className="muted"> · läuft</span>}</td>
@@ -214,21 +236,33 @@ export function Communication({ me }: { me: Me }) {
           )}
         </div>
       </section>
-      <MessageSheet id={id ?? null} canWrite={canWrite} onClose={() => navigate('/kommunikation')} />
+      <MessageSheet key={id} id={id ?? null} canWrite={canWrite} onClose={() => navigate('/kommunikation')} />
     </div>
   );
 }
 
 function MessageSheet({ id, onClose, canWrite }: { id: string | null; onClose: () => void; canWrite: boolean }) {
   const qc = useQueryClient();
+  const [showLetters, setShowLetters] = useState(false);
   const [bouncing, setBouncing] = useState<string | null>(null);
-  const { data } = useQuery({ queryKey: ['message', id], queryFn: () => api<Message & { deliveries: Delivery[] }>(`/messages/${id}`), enabled: !!id, refetchInterval: (q) => (q.state.data?.status === 'sending' ? 3000 : false) });
+  const { data } = useQuery({ queryKey: ['message', id], queryFn: () => api<Message & { deliveries: Delivery[]; letters: { memberIds: string[]; reconstructed: boolean } | null }>(`/messages/${id}`), enabled: !!id, refetchInterval: (q) => (q.state.data?.status === 'sending' ? 3000 : false) });
   return (
     <Sheet title={data?.subject ?? 'Nachricht'} open={!!id} onClose={onClose}>
       {data && (
         <>
           <p className="meta" style={{ marginTop: 'calc(-1 * var(--s-3))', marginBottom: 'var(--s-4)' }}>{data.createdBy} · {new Date(data.createdAt).toLocaleString('de-DE')} · {data.counts.sent} von {data.counts.total} zugestellt</p>
           <section className="sheet-section">{data.bodyHtml ? <MailPreview html={data.bodyHtml} /> : <p style={{ whiteSpace: 'pre-wrap' }}>{data.body}</p>}</section>
+          {data.letters && (
+            <section className="sheet-section">
+              <h3>Briefpost</h3>
+              {data.letters.reconstructed && <p className="alert alert-warn">Für diese ältere Nachricht wurde die Briefauswahl aus den verfügbaren Daten rekonstruiert. Bitte prüfe die Empfänger vor dem Druck.</p>}
+              {data.letterCount > data.letters.memberIds.length && <p>Ein Teil der ursprünglichen Briefe ist derzeit nicht verfügbar.</p>}
+              <p>Die Briefe werden mit den aktuellen Anschriften und dem heutigen Datum erstellt. Es wird keine E-Mail versendet.</p>
+              <button className="btn" onClick={() => setShowLetters(true)}>{data.letters.memberIds.length === 1 ? '1 Brief' : `${data.letters.memberIds.length} Briefe`} ansehen und herunterladen</button>
+              {showLetters && <MessageLetters draft={{ subject: data.subject, body: data.body, bodyHtml: data.bodyHtml }} filter={{ mode: 'members', memberIds: data.letters.memberIds }} onClose={() => setShowLetters(false)} />}
+            </section>
+          )}
+          {data.letterCount > 0 && !data.letters && canWrite && <p>Die Briefe sind mit den aktuellen Berechtigungen oder Mitgliederdaten nicht verfügbar.</p>}
           <section className="sheet-section" aria-labelledby="dl">
             <h3 id="dl">Zustellung</h3>
             <ul className="timeline">
