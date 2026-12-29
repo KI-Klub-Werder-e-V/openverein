@@ -1,8 +1,9 @@
-import { SortTable, SortHead, useTableSort } from '../components/SortTable.tsx';
+import { CreateButton, LoadMore } from '../components/ListActions.tsx';
+import { LoadingRows, SortTable, SortHead, useTableSort } from '../components/SortTable.tsx';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowRight, ChevronDown, Coins, Download, Landmark, Mail, Plus, Search, Shapes, Wallet, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, Coins, Download, Landmark, Mail, Search, Shapes, Wallet, X } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { displayName, type MemberDetail, type MemberListItem } from '../../shared/members.ts';
@@ -179,7 +180,7 @@ export function Members({ me }: { me: Me }) {
                 {(me.permissions.imports ?? 'none') === 'write' && <Link to="/einstellungen/import">Mitglieder importieren</Link>}
               </div>
             </details>
-            {canWrite && <button className="btn btn-primary" onClick={() => setCreating(true)} aria-keyshortcuts="n"><Plus size={16} aria-hidden /> Mitglied anlegen</button>}
+            {canWrite && <CreateButton onClick={() => setCreating(true)} aria-keyshortcuts="n">Mitglied anlegen</CreateButton>}
           </>
         }
       />
@@ -252,7 +253,7 @@ export function Members({ me }: { me: Me }) {
               <>
                 <h3>Noch keine Mitglieder.</h3>
                 <p>Lege das erste Mitglied an. Später kannst Du Deine bisherige Liste auch importieren.</p>
-                {canWrite && <button className="btn btn-primary" onClick={() => setCreating(true)}>Mitglied anlegen</button>}
+                {canWrite && <CreateButton onClick={() => setCreating(true)}>Mitglied anlegen</CreateButton>}
               </>
             )}
           </div>
@@ -272,7 +273,7 @@ export function Members({ me }: { me: Me }) {
               </tr>
             </thead>
             <tbody>
-              {!list.data && Array.from({ length: 6 }, (_, i) => <tr key={i}><td colSpan={colCount}><div className="skeleton" style={{ width: `${40 + (i % 3) * 15}%` }} /></td></tr>)}
+              {list.isPending && <LoadingRows columns={colCount} count={6} />}
               {rows.map((r) => (
                 <tr key={r.id} data-href tabIndex={0} aria-selected={selected.has(r.id)} onClick={(e) => !(e.target as HTMLElement).closest('input') && open(r.id)} onKeyDown={(e) => rowKeys(e, r.id)}>
                   {canSelect && <td className="cb"><input type="checkbox" aria-label={`${displayName(r)} auswählen`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
@@ -292,13 +293,12 @@ export function Members({ me }: { me: Me }) {
         </div>
       )}
       {list.data && rows.length > 0 && (
-        <div className="table-foot">
+        <LoadMore query={list}>
           <span>
             {rows.length < total ? `${rows.length} von ${total} angezeigt` : `${total} ${total === 1 ? 'Mitglied' : 'Mitglieder'}`}
             {openTotal !== undefined && `, offen zusammen ${euro(openTotal)}`}
           </span>
-          {list.hasNextPage && <button className="btn" onClick={() => void list.fetchNextPage()} aria-busy={list.isFetchingNextPage}>Weitere laden</button>}
-        </div>
+        </LoadMore>
       )}
 
       <MemberSheet id={openId ?? null} onClose={close} canWrite={canWrite} permissions={me.permissions} />

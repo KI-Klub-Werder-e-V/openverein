@@ -6,16 +6,26 @@ interface Props extends InputHTMLAttributes<HTMLInputElement> {
   error?: string;
 }
 
-/** Labelled input; errors are announced and linked with aria-describedby. */
+/** Always describe the control with the message that is actually visible. */
+export function fieldFeedback(id: string, error?: string, hint?: string) {
+  const messageId = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
+  return {
+    attributes: { 'aria-invalid': error ? true : undefined, 'aria-describedby': messageId },
+    message: error
+      ? <span id={messageId} className="error" role="alert">{error}</span>
+      : hint && <span id={messageId} className="hint">{hint}</span>,
+  };
+}
+
 export function Field({ label, hint, error, ...input }: Props) {
-  const id = useId();
-  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
+  const generated = useId();
+  const id = input.id ?? generated;
+  const feedback = fieldFeedback(id, error, hint);
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <input id={id} className="input" aria-invalid={error ? true : undefined} aria-describedby={describedBy} {...input} />
-      {hint && !error && <span id={`${id}-hint`} className="hint">{hint}</span>}
-      {error && <span id={`${id}-error`} className="error" role="alert">{error}</span>}
+      <input className="input" {...feedback.attributes} {...input} id={id} />
+      {feedback.message}
     </div>
   );
 }

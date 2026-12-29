@@ -1,14 +1,14 @@
-import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
+import { CreateButton } from '../components/ListActions.tsx';
+import { LoadingRows, SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useSearchParams } from 'react-router';
-import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import type { Donation, DonationSettings, Receipt } from '../../shared/donations.ts';
 import type { Organization } from '../../shared/organization.ts';
 import { euro } from '../../shared/fees.ts';
-import { Field } from '../components/Field.tsx';
+import { Field, fieldFeedback } from '../components/Field.tsx';
 import { MoneyField } from '../components/MoneyField.tsx';
 import { PageHead } from '../components/PageHead.tsx';
 import { Sheet } from '../components/Sheet.tsx';
@@ -97,7 +97,7 @@ export function Donations({ me }: { me: Me }) {
   }
 
   return (
-    <DonationsLayout me={me} action={<button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Spende erfassen</button>}>
+    <DonationsLayout me={me} action={<CreateButton onClick={() => setCreating(true)}>Spende erfassen</CreateButton>}>
       <div className="toolbar">
         {picker}
         {canWrite && open.length > 0 && <button className="btn" onClick={() => void annual()}>Jahresbestätigungen {year} ausstellen</button>}
@@ -111,6 +111,7 @@ export function Donations({ me }: { me: Me }) {
           <SortTable className="table" aria-label="Spenden">
             <thead><tr><SortHead column="date">Datum</SortHead><SortHead column="donorName">Spender:in</SortHead><SortHead column="amountCents" className="num">Betrag</SortHead><SortHead column="journalNumber" className="hide-sm">Buchung</SortHead><SortHead column="receipt">Bestätigung</SortHead></tr></thead>
             <tbody>
+              {list.isPending && <LoadingRows columns={5} />}
               <SortedRows rows={list.data} by={{
                 date: d => d.date,
                 donorName: d => d.donorName,
@@ -183,6 +184,7 @@ function CreateDonation({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const descriptionFeedback = fieldFeedback('inKindDescription', fieldError('inKind'));
   return (
     <Sheet title="Spende erfassen" open onClose={onClose}>
       <form className="form" noValidate onSubmit={(e) => void submit(e)}>
@@ -220,8 +222,8 @@ function CreateDonation({ onClose }: { onClose: () => void }) {
           <>
             <div className="field">
               <label htmlFor="inKindDescription">Genaue Bezeichnung (Alter, Zustand, Kaufpreis usw.)</label>
-              <textarea id="inKindDescription" name="inKindDescription" className="textarea" maxLength={1000} aria-invalid={!!fieldError('inKind') || undefined} />
-              {fieldError('inKind') && <span className="error">{fieldError('inKind')}</span>}
+              <textarea id="inKindDescription" name="inKindDescription" className="textarea" maxLength={1000} {...descriptionFeedback.attributes} />
+              {descriptionFeedback.message}
             </div>
             <div className="field">
               <label htmlFor="inKindSource">Herkunft laut Spender:in</label>
@@ -296,6 +298,7 @@ export function DonationReceipts({ me }: { me: Me }) {
           <SortTable className="table" aria-label="Zuwendungsbestätigungen">
             <thead><tr><SortHead column="number">Nummer</SortHead><SortHead column="donorName">Spender:in</SortHead><SortHead column="kind" className="hide-sm">Art</SortHead><SortHead column="issuedOn" className="hide-sm">Ausgestellt</SortHead><SortHead column="totalCents" className="num">Betrag</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
+              {list.isPending && <LoadingRows columns={6} />}
               <SortedRows rows={list.data} by={{
                 number: r => r.number,
                 donorName: r => r.donorName,

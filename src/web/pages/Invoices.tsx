@@ -1,9 +1,10 @@
+import { CreateButton, LoadMore } from '../components/ListActions.tsx';
 import { NavBadge } from '../components/NavBadge.tsx';
-import { SortTable, SortHead, SortedRows, useTableSort } from '../components/SortTable.tsx';
+import { LoadingRows, SortTable, SortHead, SortedRows, useTableSort } from '../components/SortTable.tsx';
 import { Fragment, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
-import { FileDown, Plus, Search } from 'lucide-react';
+import { FileDown, Search } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro } from '../../shared/fees.ts';
@@ -82,7 +83,7 @@ export function Invoices({ me }: { me: Me }) {
   };
 
   return (
-    <InvoicesLayout actions={canWrite && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Rechnung schreiben</button>}>
+    <InvoicesLayout actions={canWrite && <CreateButton onClick={() => setCreating(true)}>Rechnung schreiben</CreateButton>}>
       <div className="toolbar" role="search">
         <form className="search" onSubmit={(e) => { e.preventDefault(); set('q', q); }}>
           <Search size={16} aria-hidden />
@@ -108,6 +109,7 @@ export function Invoices({ me }: { me: Me }) {
           <SortTable controller={sorting} className="table" aria-label="Rechnungen">
             <thead><tr><SortHead column="number">Nummer</SortHead><SortHead column="recipient">Empfänger:in</SortHead><SortHead column="kind" className="hide-sm">Art</SortHead><SortHead column="due" className="num hide-sm">Fällig</SortHead><SortHead column="status">Status</SortHead><SortHead column="amount" className="num hide-sm">Betrag</SortHead><SortHead column="open" className="num">Offen</SortHead></tr></thead>
             <tbody>
+              {list.isPending && <LoadingRows columns={7} />}
               {rows.map((r) => (
                 <tr key={r.id} data-href tabIndex={0} onClick={() => navigate({ pathname: `/rechnungen/${r.id}`, search: params.toString() })} onKeyDown={(e) => e.key === 'Enter' && navigate({ pathname: `/rechnungen/${r.id}`, search: params.toString() })}>
                   <td className="name" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.number ?? 'Entwurf'}</td>
@@ -123,7 +125,7 @@ export function Invoices({ me }: { me: Me }) {
           </SortTable>
         )}
       </div>
-      {list.hasNextPage && <div className="table-foot"><span /><button className="btn" onClick={() => void list.fetchNextPage()}>Weitere laden</button></div>}
+      <LoadMore query={list} />
       <InvoiceSheet id={id ?? null} canWrite={canWrite} onClose={() => navigate({ pathname: '/rechnungen', search: params.toString() })} />
       {creating && <CreateInvoice onClose={() => setCreating(false)} onCreated={(nid) => { setCreating(false); navigate(`/rechnungen/${nid}`); }} />}
     </InvoicesLayout>
@@ -540,7 +542,7 @@ export function Offers({ me }: { me: Me }) {
   const list = useQuery({ queryKey: ['offers'], queryFn: () => api<Offer[]>('/offers') });
   const [creating, setCreating] = useState(false);
   return (
-    <InvoicesLayout actions={canWrite && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Angebot schreiben</button>}>
+    <InvoicesLayout actions={canWrite && <CreateButton onClick={() => setCreating(true)}>Angebot schreiben</CreateButton>}>
       <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Zum Beispiel für die Vermietung des Vereinsheims. Ein Angebot ist keine Forderung und wird nicht gebucht; nimmt jemand an, machst Du daraus mit einem Klick einen Rechnungsentwurf.</p>
       <div className="table-wrap">
         {list.data?.length === 0 ? (
