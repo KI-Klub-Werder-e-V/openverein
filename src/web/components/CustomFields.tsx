@@ -1,3 +1,4 @@
+import { fieldFeedback } from './Field.tsx';
 import { Fragment, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { customText, type CustomField } from '../../shared/customFields.ts';
@@ -34,24 +35,24 @@ export function CustomInputs({ fields, values = {}, error, only }: { fields: Cus
         const err = error?.fieldError(name(f));
         const v = values[f.id];
         const label = <label htmlFor={id}>{f.label}{f.required ? '' : ' (optional)'}</label>;
-        const msg = err && <span className="error" role="alert">{err}</span>;
+        const feedback = fieldFeedback(id, err);
         switch (f.type) {
           case 'checkbox':
-            return <label key={f.id} className="check"><input id={id} type="checkbox" name={name(f)} defaultChecked={v === true} /> {f.label}</label>;
+            return <div key={f.id} className="field"><label className="check"><input id={id} type="checkbox" name={name(f)} defaultChecked={v === true} {...feedback.attributes} /> {f.label}</label>{feedback.message}</div>;
           case 'multiline':
-            return <div key={f.id} className="field">{label}<textarea id={id} name={name(f)} className="textarea" defaultValue={(v as string) ?? ''} aria-invalid={!!err} />{msg}</div>;
+            return <div key={f.id} className="field">{label}<textarea id={id} name={name(f)} className="textarea" defaultValue={(v as string) ?? ''} {...feedback.attributes} />{feedback.message}</div>;
           case 'select':
-            return <div key={f.id} className="field">{label}<select id={id} name={name(f)} className="select" style={{ width: '100%' }} defaultValue={(v as string) ?? ''} aria-invalid={!!err}><option value="">–</option>{f.options.map((o) => <option key={o}>{o}</option>)}</select>{msg}</div>;
+            return <div key={f.id} className="field">{label}<select id={id} name={name(f)} className="select" style={{ width: '100%' }} defaultValue={(v as string) ?? ''} {...feedback.attributes}><option value="">–</option>{f.options.map((o) => <option key={o}>{o}</option>)}</select>{feedback.message}</div>;
           case 'multiselect':
             return (
-              <fieldset key={f.id} className="field" style={{ border: 0, padding: 0, margin: 0 }} aria-invalid={!!err || undefined}>
+              <fieldset key={f.id} className="field" style={{ border: 0, padding: 0, margin: 0 }} {...feedback.attributes}>
                 <legend className="label" style={{ marginBottom: 'var(--s-1)' }}>{f.label}{f.required ? '' : ' (optional)'}</legend>
                 {f.options.map((o) => <label key={o} className="check"><input type="checkbox" name={name(f)} value={o} defaultChecked={Array.isArray(v) && v.includes(o)} /> {o}</label>)}
-                {msg}
+                {feedback.message}
               </fieldset>
             );
           default:
-            return <div key={f.id} className="field">{label}<input id={id} name={name(f)} className={`input${f.type === 'number' ? ' num' : ''}`} type={f.type === 'date' ? 'date' : 'text'} inputMode={f.type === 'number' ? 'decimal' : undefined} defaultValue={v === undefined || v === null ? '' : String(v)} aria-invalid={!!err} />{msg}</div>;
+            return <div key={f.id} className="field">{label}<input id={id} name={name(f)} className={`input${f.type === 'number' ? ' num' : ''}`} type={f.type === 'date' ? 'date' : 'text'} inputMode={f.type === 'number' ? 'decimal' : undefined} defaultValue={v === undefined || v === null ? '' : String(v)} {...feedback.attributes} />{feedback.message}</div>;
         }
       })}
     </>

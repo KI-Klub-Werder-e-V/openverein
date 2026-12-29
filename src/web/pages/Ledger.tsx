@@ -1,3 +1,4 @@
+import { CreateButton } from '../components/ListActions.tsx';
 import { NavBadge } from '../components/NavBadge.tsx';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -9,7 +10,7 @@ import { csvQuoted } from '../../shared/csv.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro } from '../../shared/fees.ts';
 import { ACCOUNT_KIND_LABEL, fiscalYear, fiscalYearOf, SPHERE_LABEL, SPHERES } from '../../shared/ledger.ts';
-import { Field } from '../components/Field.tsx';
+import { Field, fieldFeedback } from '../components/Field.tsx';
 import { InlineEdit } from '../components/InlineEdit.tsx';
 import { PageHead } from '../components/PageHead.tsx';
 import { Sheet } from '../components/Sheet.tsx';
@@ -75,7 +76,7 @@ export function Journal({ me }: { me: Me }) {
   const selected = entries.data?.find((e) => e.id === id) ?? null;
 
   return (
-    <LedgerLayout me={me} action={<button className="btn btn-primary" onClick={() => setBooking(true)}><Plus size={16} aria-hidden /> Buchen</button>}>
+    <LedgerLayout me={me} action={<CreateButton onClick={() => setBooking(true)}>Buchen</CreateButton>}>
       {ready && <RangePicker from={from} to={to} month={month} onChange={set} />}
       {entries.data?.length === 1000 && <div className="alert alert-warn" role="status" style={{ marginBottom: 'var(--s-4)' }}>Es werden die neuesten 1.000 Buchungen gezeigt. Wähle einen kürzeren Zeitraum, um alle zu sehen.</div>}
       <div className="table-wrap">
@@ -242,7 +243,7 @@ function BookingSheet({ onClose }: { onClose: () => void }) {
             {lines.map((i, n) => (
               <fieldset key={i} className="booking-line" aria-label={`Position ${n + 1}`}>
                 <div className="form-row">
-                  <div className="field"><label htmlFor={`amount-${i}`}>Betrag brutto</label><input id={`amount-${i}`} name={`amount-${i}`} className="input num" inputMode="decimal" aria-invalid={!!error?.fieldError(`lines.${n}.grossCents`)} /></div>
+                  <Field label="Betrag brutto" id={`amount-${i}`} name={`amount-${i}`} className="input num" inputMode="decimal" error={error?.fieldError(`lines.${n}.grossCents`)} />
                   <AccountSelect label={kind === 'income' ? 'Einnahmenkonto' : 'Ausgabenkonto'} name={`account-${i}`} accounts={targets} error={error?.fieldError(`lines.${n}.accountId`)} />
                 </div>
                 <div className="form-row">
@@ -278,6 +279,7 @@ export function AccountSelect({ label, name, accounts, defaultValue, error }: { 
   // The default (from settings, which may load later) fills an untouched select; a choice the user made stays,
   // whatever arrives afterwards (a remount would have reset it, and the booking gone to the wrong account).
   const [value, setValue] = useState(defaultValue ?? '');
+  const feedback = fieldFeedback(name, error);
   const touched = useRef(false);
   useEffect(() => {
     if (!touched.current) setValue(defaultValue ?? '');
@@ -285,11 +287,11 @@ export function AccountSelect({ label, name, accounts, defaultValue, error }: { 
   return (
     <div className="field">
       <label htmlFor={name}>{label}</label>
-      <select id={name} name={name} className="select" value={accounts.some((a) => a.id === value) ? value : ''} onChange={(e) => { touched.current = true; setValue(e.target.value); }} aria-invalid={!!error}>
+      <select id={name} name={name} className="select" value={accounts.some((a) => a.id === value) ? value : ''} onChange={(e) => { touched.current = true; setValue(e.target.value); }} {...feedback.attributes}>
         <option value="" disabled>Konto wählen</option>
         {accounts.map((a) => <option key={a.id} value={a.id}>{a.number} {a.name}</option>)}
       </select>
-      {error && <span className="error">{error}</span>}
+      {feedback.message}
     </div>
   );
 }
@@ -393,7 +395,7 @@ export function Accounts({ me }: { me: Me }) {
     }
   }
   return (
-    <LedgerLayout me={me} action={<button className="btn" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Konto anlegen</button>}>
+    <LedgerLayout me={me} action={<CreateButton secondary onClick={() => setAdding(true)}>Konto anlegen</CreateButton>}>
       <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '72ch' }}>Ein schlanker Kontenplan für Vereine. Trag in der Spalte DATEV die Kontonummer aus dem Kontenrahmen Deiner Steuerberatung ein (zum Beispiel SKR 42 oder SKR 49); ohne sie geht kein DATEV-Export. Solange auf ein Konto nichts gebucht ist, kannst Du Nummer und Art noch ändern. Benutzte Konten werden nie gelöscht, nur stillgelegt.</p>
       {adding && (
         <form className="inline-form" noValidate onSubmit={add} style={{ maxWidth: 720, marginBottom: 'var(--s-4)' }}>
@@ -476,12 +478,14 @@ function TaxRates({ canWrite, accounts }: { canWrite: boolean; accounts: Account
       setRowError(err instanceof ApiError ? (err.problem.errors?.[0]?.message ?? err.problem.title) : 'Das hat nicht geklappt.');
     }
   }
+  const output = fieldFeedback('tr-out', error?.fieldError('outputAccountId'));
+  const input = fieldFeedback('tr-in', error?.fieldError('inputAccountId'));
   return (
     <section aria-labelledby="tax-rates" style={{ marginTop: 'var(--s-7)' }}>
       <div className="toolbar">
         <h2 id="tax-rates" style={{ margin: 0 }}>Steuersätze</h2>
         <span style={{ flex: 1 }} />
-        {canWrite && !adding && <button className="btn" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Steuersatz anlegen</button>}
+        {canWrite && !adding && <CreateButton secondary onClick={() => setAdding(true)}>Steuersatz anlegen</CreateButton>}
       </div>
       <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '72ch' }}>Gilt ein Satz nicht mehr, setz sein Ende. Der Satz selbst ändert sich nie, damit gebuchte Zeilen stimmen.</p>
       {adding && (
@@ -496,8 +500,8 @@ function TaxRates({ canWrite, accounts }: { canWrite: boolean; accounts: Account
             <Field label="Gültig bis (optional)" name="validTo" type="date" error={error?.fieldError('validTo')} />
           </div>
           <div className="form-row">
-            <div className="field"><label htmlFor="tr-out">Umsatzsteuerkonto</label><select id="tr-out" name="output" className="select"><option value="">keins</option>{taxAccounts.map((a) => <option key={a.id} value={a.id}>{a.number} {a.name}</option>)}</select>{error?.fieldError('outputAccountId') && <p className="error">{error.fieldError('outputAccountId')}</p>}</div>
-            <div className="field"><label htmlFor="tr-in">Vorsteuerkonto</label><select id="tr-in" name="input" className="select"><option value="">keins</option>{taxAccounts.map((a) => <option key={a.id} value={a.id}>{a.number} {a.name}</option>)}</select></div>
+            <div className="field"><label htmlFor="tr-out">Umsatzsteuerkonto</label><select id="tr-out" name="output" className="select" {...output.attributes}><option value="">keins</option>{taxAccounts.map((a) => <option key={a.id} value={a.id}>{a.number} {a.name}</option>)}</select>{output.message}</div>
+            <div className="field"><label htmlFor="tr-in">Vorsteuerkonto</label><select id="tr-in" name="input" className="select" {...input.attributes}><option value="">keins</option>{taxAccounts.map((a) => <option key={a.id} value={a.id}>{a.number} {a.name}</option>)}</select>{input.message}</div>
           </div>
           <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Anlegen</button><button type="button" className="btn btn-ghost" onClick={() => setAdding(false)}>Abbrechen</button></div>
         </form>
