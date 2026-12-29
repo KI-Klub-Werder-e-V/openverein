@@ -10,3 +10,4 @@
 
 - [x] 2.1 Schmale und breite Ansichten im Browser prüfen und erkannte Seitenüberläufe korrigieren.
 - [x] 2.2 Typecheck, Lint, Build, gezielte Tests, Review und Strict-Validierung durchführen und Ergebnisse berichten.
+- [x] 2.3 Bestätigung im Ansichtenmenü bei 1280 × 620 Pixeln vollständig sichtbar halten und den Wiederholungsversuch prüfen.
