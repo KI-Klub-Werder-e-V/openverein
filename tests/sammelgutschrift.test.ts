@@ -52,6 +52,15 @@ const csv = (rows: string[]) => admin.post(`/bank-accounts/${accountId}/imports`
 const credit = (booked: string, value: string, cents: number) => `${booked};${value};DATUM 17.12.2026, 10.01 UHR ANZAHL 3;SPARKASSE;DE00000000000000000000;${eur(cents)};`;
 const ret = (date: string, cents: number, e2e: string) => `${date};${date};RÜCKLASTSCHRIFT AM04;ZAHLER;DE02120300000000202051;-${eur(cents)};${e2e}`;
 const statuses = async (ids: string[]) => Promise.all(ids.map(async (id) => (await admin.get(`/invoices/${id}`)).body.status as string));
+const e2eCredit = (date: string, cents: number, e2e: string) => `${date};${date};EINZUG;ZAHLER;DE02120300000000202051;${eur(cents)};${e2e}`;
+/** Ledger money accounts against the matched bank movements, after a sync. */
+async function balances() {
+  await syncAllocations(ctx.db, (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id);
+  const r = await sql<{ bank: number; journal: number }>`select
+    (select coalesce(sum(amount_cents), 0)::int from bank_transaction where status = 'matched') as bank,
+    (select coalesce(sum(l.debit_cents - l.credit_cents), 0)::int from journal_line l join ledger_account a on a.id = l.account_id where a.kind = 'money') as journal`.execute(ctx.db);
+  return r.rows[0]!;
+}
 const openTx = async () => ((await admin.get('/bank-transactions')).body as { id: string; amountCents: number }[]);
 
 describe('Sammelgutschrift einer Einzugsdatei (Sparkasse bucht vor dem Einzugstag)', () => {
@@ -178,24 +187,66 @@ describe('Sammelgutschrift von Hand einer Einzugsdatei zuordnen', () => {
     expect(await statuses(ids)).toEqual(['open', 'open', 'open']);
   });
 
-  it('offers the fitting file although more than 30 older ones are finished or wait', async () => {
-    const { ids, date, fileId: file, sum } = await einzug();
-    // 31 finished files of the same account: sent, but every item already settled.
+  it.each([['only settled items', false], ['an open and a settled item', true]])('offers the fitting file although 31 closer ones of the same sum have %s', async (_n, open) => {
+    const { date, fileId: file, sum } = await einzug();
+    // 31 files of the same account and sum, collected closer to the credit; none of them can take a credit any more.
     await sql`
       with src as (select r.* from collection_run r join collection_file f on f.run_id = r.id where f.id = ${file}::uuid),
       runs as (
         insert into collection_run (organization_id, bank_account_id, kind, status, collection_date)
-        select organization_id, bank_account_id, kind, 'submitted', collection_date + n from src, generate_series(1, 31) n
-        returning id, collection_date
-      )
-      insert into collection_file (organization_id, run_id, position, message_id, schema, xml_encrypted, sha256, item_count, control_sum_cents)
-      select f.organization_id, runs.id, 1, 'ALT-' || runs.id, f.schema, f.xml_encrypted, f.sha256 || runs.id, f.item_count, f.control_sum_cents from runs, collection_file f where f.id = ${file}::uuid`.execute(ctx.db);
+        select organization_id, bank_account_id, kind, 'submitted', collection_date - n from src, generate_series(1, 31) n
+        returning id
+      ), files as (
+        insert into collection_file (organization_id, run_id, position, message_id, schema, xml_encrypted, sha256, item_count, control_sum_cents)
+        select f.organization_id, runs.id, 1, 'ALT-' || runs.id, f.schema, f.xml_encrypted, f.sha256 || runs.id, f.item_count, f.control_sum_cents from runs, collection_file f where f.id = ${file}::uuid
+        returning id, run_id
+      ), src_items as (select i.*, row_number() over (order by i.amount_cents) as n from collection_item i where i.file_id = ${file}::uuid)
+      insert into collection_item
+      select (jsonb_populate_record(null::collection_item, to_jsonb(i) - 'n' || jsonb_build_object('id', gen_random_uuid(), 'run_id', f.run_id, 'file_id', f.id,
+        'end_to_end_id', left(md5(f.id::text || i.id::text), 32), 'status', case when ${open} and i.n > 1 then 'included' else 'settled' end))).*
+      from files f, src_items i`.execute(ctx.db);
     await csv([credit(before(date, 30), before(date, 30), sum)]);
     const [tx] = await openTx();
     const cand = (await admin.get(`/bank-transactions/${tx!.id}/collection-files`)).body as { fileId: string; fits: boolean }[];
-    // The 31 files without an open item are not offered; the real one is.
     expect(cand).toEqual([expect.objectContaining({ fileId: file, fits: true })]);
-    expect(ids).toHaveLength(3);
+  });
+
+  it('refuses the file when a returned item was already paid by a credit of its own, so the return is booked once', async () => {
+    const { ids, date, fileId: file, first } = await einzug();
+    await csv([e2eCredit(date, 1000, first.endToEndId)]);
+    await csv([ret(addBusinessDays(date, 1), 1000, first.endToEndId)]);
+    const r = await csv([credit(addBusinessDays(date, 2), addBusinessDays(date, 2), 6000)]);
+    expect(r.body).toMatchObject({ imported: 1, autoMatched: 0 });
+    const [tx] = await openTx();
+    expect((await admin.get(`/bank-transactions/${tx!.id}/collection-files`)).body[0].fits).toBe(false);
+    expect((await admin.post(`/bank-transactions/${tx!.id}/collection`, { fileId: file })).status).toBe(409);
+    expect(await statuses(ids)).toEqual(['open', 'open', 'open']);
+    expect(await balances()).toEqual({ bank: 0, journal: 0 });
+  });
+
+  it('takes the right credit after a wrong one was undone, and the ledger equals the bank', async () => {
+    const { ids, date, fileId: file, first } = await einzug();
+    await csv([credit(before(date, 30), before(date, 30), 6000), credit(before(date, 29), before(date, 29), 6000), ret(addBusinessDays(date, 2), 1000, first.endToEndId)]);
+    const [wrong, right] = (await openTx()).filter((t) => t.amountCents > 0);
+    expect((await admin.post(`/bank-transactions/${wrong!.id}/collection`, { fileId: file })).status).toBe(200);
+    expect(await balances()).toEqual({ bank: 5000, journal: 5000 });
+    expect((await admin.post(`/bank-transactions/${wrong!.id}/unmatch`, {})).status).toBe(200);
+    // The wrong one is matched elsewhere first: it still does not block the file.
+    const other = await debitor('Andere', IBANS[0]!, 6000);
+    expect((await admin.post(`/bank-transactions/${wrong!.id}/allocate`, { allocations: [{ invoiceId: other, amountCents: 6000 }] })).status).toBe(200);
+    expect((await admin.post(`/bank-transactions/${right!.id}/collection`, { fileId: file })).status).toBe(200);
+    expect(await statuses(ids)).toEqual(['open', 'paid', 'paid']);
+    expect(await balances()).toEqual({ bank: 11000, journal: 11000 });
+    const ev = await ctx.db.selectFrom('audit_event').select('entity_id').where('action', '=', 'invoice.returned_payment_booked').execute();
+    expect(ev.map((e) => e.entity_id)).toEqual([ids[0], ids[0]]);
+  });
+
+  it('says so when every item of the file came back', async () => {
+    const { date, fileId: file, run } = await einzug();
+    await csv(run.items.map((i: { amountCents: number; endToEndId: string }) => ret(date, i.amountCents, i.endToEndId)));
+    await csv([credit(date, date, 6000)]);
+    const tx = (await openTx()).find((t) => t.amountCents > 0)!;
+    expect((await admin.post(`/bank-transactions/${tx.id}/collection`, { fileId: file })).body.type).toContain('nothing-open');
   });
 
   it('is closed to those who may not write bank data', async () => {

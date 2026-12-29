@@ -338,7 +338,7 @@ function InvoiceSearch({ t, onPick }: { t: BankTx; onPick: (inv: InvoiceListItem
   );
 }
 
-/** Outgoing movement → supplier receipt: same amount first; an open receipt is paid on the booking date. */
+/** Batch credit of the bank → the debit file it pays. */
 function CollectionPicker({ t, act }: { t: BankTx; act: Act }) {
   const res = useQuery({ queryKey: ['collection-files', t.id], queryFn: () => api<CollectionFileCandidate[]>(`/bank-transactions/${t.id}/collection-files`) });
   return (
@@ -350,7 +350,7 @@ function CollectionPicker({ t, act }: { t: BankTx; act: Act }) {
             <li key={f.fileId}>
               <span className="inv">Einzug vom {formatDate(f.collectionDate)} <span className="num">· {f.messageId} · {f.openCount} von {f.itemCount} Positionen offen · Summe {euro(f.controlSumCents)}</span></span>
               <ul className="reasons">
-                {f.fits ? <li><Check size={14} aria-hidden className="ok" /> Betrag passt genau</li> : <li data-no>Betrag passt nicht zur Datei</li>}
+                {f.fits ? <li><Check size={14} aria-hidden className="ok" /> Betrag passt genau</li> : <li data-no>Gutschrift passt nicht zur Datei</li>}
                 {f.returnedCount > 0 && <li>{f.returnedCount} Position{f.returnedCount === 1 ? ' ist' : 'en sind'} schon zurückgegeben</li>}
               </ul>
               {f.fits && <button className="btn btn-primary" onClick={() => void act(`/bank-transactions/${t.id}/collection`, { fileId: f.fileId }, `Gutschrift dem Einzug vom ${formatDate(f.collectionDate)} zugeordnet.`)}>Zuordnen</button>}
@@ -362,6 +362,7 @@ function CollectionPicker({ t, act }: { t: BankTx; act: Act }) {
   );
 }
 
+/** Outgoing movement → supplier receipt: same amount first; an open receipt is paid on the booking date. */
 function ReceiptPicker({ t, act }: { t: BankTx; act: Act }) {
   const [q, setQ] = useState('');
   const [term, setTerm] = useState('');

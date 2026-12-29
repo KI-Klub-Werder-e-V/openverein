@@ -76,7 +76,7 @@ export async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: Audit
   }
   for (const p of plan) await allocate(tx, t, p.invoiceId, p.amount, t.amount_cents < 0 ? 'transfer' : 'direct_debit', actor, 'Einzugsposition (End-to-End-Referenz oder Sammelbuchung)', p.itemId);
   await tx.updateTable('collection_item').set({ status: 'settled' }).where('id', 'in', itemIds).execute();
-  await bookReturned(tx, t, returnedIds);
+  await bookReturned(tx, t, returnedIds, actor);
   // A settled item proves the bank processed its amendment (also when the run was never marked submitted).
   await sql`update sepa_mandate m set amendment_pending = false from collection_item ci where ci.id = any(${itemIds}::uuid[]) and ci.mandate_id = m.id and ci.amended_from_iban_encrypted is not null`.execute(tx);
   // One-off mandates are used up once collected.
@@ -95,15 +95,30 @@ export async function settleItems(tx: Db, t: Tx, itemIds: string[], actor: Audit
  * file: items returned meanwhile were paid out and came back as their own return debits, so the bank moved their amount
  * twice. `settle` are the items still open, `returned` the ones sent back (booked on the credit, then reversed on the
  * day of their return debit). A credit of only the remaining items never fits: it would pay more than the bank moved.
- * Items in any other state (settled, withdrawn) never fit.
+ * Items in any other state (settled, withdrawn) never fit. Nor does a file with a returned item that another credit
+ * already paid: its return debit is booked against that payment and must not be booked a second time. A credit that was
+ * taken off the file again does not count, also when it has been matched elsewhere since (it has payments of its own).
  */
-export async function fileSettlement(db: Db, organizationId: string, fileId: string, amountCents: number): Promise<{ settle: string[]; returned: string[] } | null> {
+export async function fileSettlement(db: Db, organizationId: string, fileId: string, credit: { id: string; amount_cents: number }): Promise<{ settle: string[]; returned: string[] } | null> {
   const items = await db.selectFrom('collection_item').select(['id', 'status', 'amount_cents']).where('organization_id', '=', organizationId).where('file_id', '=', fileId).execute();
   if (!items.length || items.some((i) => i.status !== 'included' && i.status !== 'returned')) return null;
   const settle = items.filter((i) => i.status === 'included');
   if (!settle.length) return null;
-  if (amountCents !== items.reduce((n, i) => n + i.amount_cents, 0)) return null;
-  return { settle: settle.map((i) => i.id), returned: items.filter((i) => i.status === 'returned').map((i) => i.id) };
+  if (credit.amount_cents !== items.reduce((n, i) => n + i.amount_cents, 0)) return null;
+  const returned = items.filter((i) => i.status === 'returned').map((i) => i.id);
+  if (returned.length) {
+    const paidElsewhere = await db
+      .selectFrom('allocation as a')
+      .innerJoin('bank_transaction as b', 'b.id', 'a.bank_transaction_id')
+      .select('a.id')
+      .where('a.collection_item_id', 'in', returned)
+      .where('b.id', '!=', credit.id)
+      .where('b.status', '=', 'matched')
+      .where((eb) => eb.not(eb.exists(eb.selectFrom('allocation as c').select('c.id').whereRef('c.bank_transaction_id', '=', 'b.id').where('c.status', '=', 'confirmed'))))
+      .executeTakeFirst();
+    if (paidElsewhere) return null;
+  }
+  return { settle: settle.map((i) => i.id), returned };
 }
 
 /**
@@ -111,7 +126,7 @@ export async function fileSettlement(db: Db, organizationId: string, fileId: str
  * reversed on the day of the return debit, so each period shows what the bank moved in it. The invoices stay open: the
  * allocations are born reversed. Booking the same credit twice (settled, undone, settled again) adds them only once.
  */
-async function bookReturned(tx: Db, t: Tx, returnedIds: string[]) {
+async function bookReturned(tx: Db, t: Tx, returnedIds: string[], actor: AuditActor | null) {
   if (!returnedIds.length) return;
   const rows = await tx
     .selectFrom('collection_item_invoice as l')
@@ -124,7 +139,8 @@ async function bookReturned(tx: Db, t: Tx, returnedIds: string[]) {
   for (const r of rows) {
     const done = await tx.selectFrom('allocation').select('id').where('bank_transaction_id', '=', t.id).where('collection_item_id', '=', r.item_id).where('invoice_id', '=', r.invoice_id).where('status', '=', 'reversed').executeTakeFirst();
     if (done) continue;
-    await tx.insertInto('allocation').values({ organization_id: t.organization_id, invoice_id: r.invoice_id, amount_cents: r.amount_cents, booked_on: t.booking_date, method: 'direct_debit', bank_transaction_id: t.id, collection_item_id: r.item_id, status: 'reversed', reversed_at: new Date(`${r.booking_date}T12:00:00Z`), note: 'Zurückgegebene Position: Gutschrift und Rücklastschrift', created_by: null }).execute();
+    await tx.insertInto('allocation').values({ organization_id: t.organization_id, invoice_id: r.invoice_id, amount_cents: r.amount_cents, booked_on: t.booking_date, method: 'direct_debit', bank_transaction_id: t.id, collection_item_id: r.item_id, status: 'reversed', reversed_at: new Date(`${r.booking_date}T12:00:00Z`), note: 'Zurückgegebene Position: Gutschrift und Rücklastschrift', created_by: actor?.userId ?? null }).execute();
+    await audit(tx, t.organization_id, actor, { action: 'invoice.returned_payment_booked', entityType: 'invoice', entityId: r.invoice_id, diff: { bankTransaction: [null, t.id], amountCents: [null, r.amount_cents], collectionItem: [null, r.item_id], reversedOn: [null, r.booking_date] } });
   }
 }
 
@@ -213,7 +229,7 @@ export async function autoMatch(db: Db, organizationId: string, actor: AuditActo
         .innerJoin('collection_run', 'collection_run.id', 'collection_file.run_id')
         .select(['collection_file.id'])
         .where('collection_file.organization_id', '=', organizationId)
-        .where('collection_file.control_sum_cents', '>=', locked.amount_cents)
+        .where('collection_file.control_sum_cents', '=', locked.amount_cents)
         .where('collection_file.item_count', '>', 1)
         .where('collection_run.kind', '=', 'debit')
         .where('collection_run.bank_account_id', '=', locked.bank_account_id)
@@ -222,7 +238,7 @@ export async function autoMatch(db: Db, organizationId: string, actor: AuditActo
         .execute();
       const hits: { settle: string[]; returned: string[] }[] = [];
       for (const f of files) {
-        const hit = await fileSettlement(tx, organizationId, f.id, locked.amount_cents);
+        const hit = await fileSettlement(tx, organizationId, f.id, locked);
         if (hit) hits.push(hit);
       }
       if (hits.length === 1 && (await settleItems(tx, locked, hits[0]!.settle, actor, hits[0]!.returned))) {
