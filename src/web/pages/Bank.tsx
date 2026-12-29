@@ -1,3 +1,4 @@
+import { CreateButton } from '../components/ListActions.tsx';
 import { NavBadge } from '../components/NavBadge.tsx';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
@@ -138,7 +139,7 @@ export function BankAccounts({ me }: { me: Me }) {
           </SortTable>
         )}
       </div>
-      {canWrite && !adding && <div className="actions-row"><button className="btn" onClick={() => setAdding(true)}>Bankkonto anlegen</button></div>}
+      {canWrite && !adding && <div className="actions-row"><CreateButton secondary onClick={() => setAdding(true)}>Bankkonto anlegen</CreateButton></div>}
       {adding && (
         <form className="inline-form" noValidate onSubmit={create} aria-label="Neues Bankkonto">
           {error && !error.problem.errors && <div className="alert alert-error" role="alert">{error.problem.detail ?? error.problem.title}</div>}
@@ -374,12 +375,9 @@ export function CollectionRunDetail({ me }: { me: Me }) {
       <p style={{ marginBottom: 'var(--s-4)' }}><Link to="/bank/lastschriften">← Lastschriften</Link></p>
       {r && (
         <>
-          <div className="page-head" style={{ marginBottom: 'var(--s-4)' }}>
-            <div>
-              <h2>{r.kind === 'debit' ? 'Lastschrifteinzug' : 'Überweisungen'} zum {formatDate(r.collectionDate)}</h2>
-              <p>{RUN_STATUS_LABEL[r.status]} · {r.itemCount} Posten · {euro(r.totalCents)} · {r.bankAccountName}</p>
-            </div>
-          </div>
+          <PageHead level={2} title={<>{r.kind === 'debit' ? 'Lastschrifteinzug' : 'Überweisungen'} zum {formatDate(r.collectionDate)}</>}
+            intro={<>{RUN_STATUS_LABEL[r.status]} · {r.itemCount} Posten · {euro(r.totalCents)} · {r.bankAccountName}</>}
+          />
           {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{error}</div>}
           <section aria-labelledby="files">
             <h3 id="files" style={{ marginBottom: 'var(--s-2)' }}>Dateien für das Online-Banking</h3>

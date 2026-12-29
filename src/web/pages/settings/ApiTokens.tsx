@@ -1,3 +1,4 @@
+import { PageHead } from '../../components/PageHead.tsx';
 import { SortTable, SortHead, SortedRows } from '../../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -41,12 +42,9 @@ export function ApiTokens({ me }: { me: Me }) {
 
   return (
     <>
-      <div className="page-head" style={{ marginBottom: 'var(--s-4)' }}>
-        <div>
-          <h2>API-Schlüssel</h2>
-          <p>Für Website, Skripte und andere Werkzeuge. Jeder Schlüssel handelt mit genau einer Rolle. Die Beschreibung aller Schnittstellen findest Du unter <a href="/api/docs" target="_blank" rel="noreferrer">/api/docs</a>.</p>
-        </div>
-      </div>
+      <PageHead level={2} title="API-Schlüssel"
+        intro={<>Für Website, Skripte und andere Werkzeuge. Jeder Schlüssel handelt mit genau einer Rolle. Die Beschreibung aller Schnittstellen findest Du unter <a href="/api/docs" target="_blank" rel="noreferrer">/api/docs</a>.</>}
+      />
       {canWrite && <SecondFactorHint me={me} what="API-Schlüssel anlegen" />}
       {secret && (
         <div className="alert alert-ok" role="status" style={{ marginBottom: 'var(--s-4)' }}>

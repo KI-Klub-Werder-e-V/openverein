@@ -21,6 +21,17 @@ export function SortTable({ controller, ...props }: ComponentProps<'table'> & { 
   return <TableSort.Provider value={controller ?? local}><table {...props} /></TableSort.Provider>;
 }
 
+export function LoadingRows({ columns, count = 1 }: { columns: number; count?: number }) {
+  return Array.from({ length: count }, (_, i) => (
+    <tr key={i} aria-hidden={i > 0 || undefined}>
+      <td colSpan={columns}>
+        {i === 0 && <span className="sr-only" role="status">Einträge werden geladen …</span>}
+        <div className="skeleton" style={{ width: `${40 + (i % 3) * 15}%` }} />
+      </td>
+    </tr>
+  ));
+}
+
 export function SortHead({ column, children, ...props }: ComponentProps<'th'> & { column: string }) {
   const { order, toggle } = useContext(TableSort)!;
   const direction = order?.column === column ? order.direction : undefined;

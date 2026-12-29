@@ -1,8 +1,8 @@
-import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
+import { CreateButton } from '../components/ListActions.tsx';
+import { LoadingRows, SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink } from 'react-router';
-import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { displayName, type MemberListItem } from '../../shared/members.ts';
@@ -41,7 +41,7 @@ export function Inventory({ me }: { me: Me }) {
   const overdue = items.data?.flatMap((i) => i.loans.filter((l) => l.overdue)).length ?? 0;
   return (
     <div className="page">
-      <PageHead title="Dokumente" intro="Inventar: was dem Verein gehört, wo es liegt und wer es gerade hat." actions={canWrite && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Gegenstand anlegen</button>} />
+      <PageHead title="Dokumente" intro="Inventar: was dem Verein gehört, wo es liegt und wer es gerade hat." actions={canWrite && <CreateButton onClick={() => setAdding(true)}>Gegenstand anlegen</CreateButton>} />
       <DocumentsNav />
       {overdue > 0 && <div className="alert alert-warn" role="status" style={{ marginBottom: 'var(--s-4)' }}>{overdue === 1 ? 'Eine Ausleihe ist' : `${overdue} Ausleihen sind`} überfällig.</div>}
       <div className="table-wrap">
@@ -49,6 +49,7 @@ export function Inventory({ me }: { me: Me }) {
           <SortTable className="table" aria-label="Inventar">
             <thead><tr><SortHead column="name">Gegenstand</SortHead><SortHead column="location" className="hide-sm">Ort</SortHead><SortHead column="available" className="num">Verfügbar</SortHead><SortHead column="loans">Ausgeliehen an</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
+              {items.isPending && <LoadingRows columns={5} />}
               <SortedRows rows={items.data} by={{
                 name: i => i.name,
                 location: i => i.location,

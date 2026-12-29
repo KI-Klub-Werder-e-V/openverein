@@ -1,3 +1,4 @@
+import { CreateButton, LoadMore } from '../components/ListActions.tsx';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -8,7 +9,7 @@ import { euro } from '../../shared/fees.ts';
 import { SPHERE_LABEL, SPHERES } from '../../shared/ledger.ts';
 import type { BankRule, BankTx, ReceiptCandidate } from '../../shared/sepa.ts';
 import type { InvoiceListItem } from '../../shared/invoices.ts';
-import { Field } from '../components/Field.tsx';
+import { Field, fieldFeedback } from '../components/Field.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { euroInput, parseEuro } from '../lib/money.ts';
 import { useTitle } from '../lib/useTitle.ts';
@@ -171,7 +172,7 @@ export function Reconciliation({ me }: { me: Me }) {
               })}
             </ul>
           )}
-          {txs.hasNextPage && <div className="actions-row"><button className="btn" onClick={() => void txs.fetchNextPage()} aria-busy={txs.isFetchingNextPage}>Weitere laden</button></div>}
+          <LoadMore query={txs} />
         </div>
         {current && (
           <section className="txdetail" aria-label="Umsatz zuordnen">
@@ -494,7 +495,7 @@ export function BankRules({ me }: { me: Me }) {
       <p className="muted rules-intro">Regeln schlagen für wiederkehrende Umsätze ein Konto vor, oder die Rechnungen einer zahlenden Person. Gebucht wird nur mit Deinem Klick, außer Du schaltest „Automatisch buchen“ ein; dann bucht OpenVerein neu eingelesene Umsätze selbst, und Du kannst jede Buchung stornieren.</p>
       {message && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{message}</div>}
       {rules.data?.length === 0 && editing === null ? (
-        <div className="table-wrap"><div className="empty-state"><h3>Noch keine Regel.</h3><p>Leg eine Regel an, etwa „Sparkasse → Kontoführung“, oder hak beim Buchen im Abgleich „Als Regel merken“ an.</p>{canWrite && <button className="btn btn-primary" onClick={() => setEditing('new')}>Regel anlegen</button>}</div></div>
+        <div className="table-wrap"><div className="empty-state"><h3>Noch keine Regel.</h3><p>Leg eine Regel an, etwa „Sparkasse → Kontoführung“, oder hak beim Buchen im Abgleich „Als Regel merken“ an.</p>{canWrite && <CreateButton onClick={() => setEditing('new')}>Regel anlegen</CreateButton>}</div></div>
       ) : (
         <ul className="txlist rulelist" aria-label="Buchungsregeln">
           {rules.data?.map((r) => (
@@ -510,7 +511,7 @@ export function BankRules({ me }: { me: Me }) {
           ))}
         </ul>
       )}
-      {canWrite && editing === null && rules.data && rules.data.length > 0 && <div className="actions-row"><button className="btn" onClick={() => setEditing('new')}>Regel anlegen</button></div>}
+      {canWrite && editing === null && rules.data && rules.data.length > 0 && <div className="actions-row"><CreateButton secondary onClick={() => setEditing('new')}>Regel anlegen</CreateButton></div>}
       {editing === 'new' && <RuleForm canBook={canBook} onDone={() => setEditing(null)} />}
     </BankLayout>
   );
@@ -554,6 +555,7 @@ function RuleForm({ rule, canBook, onDone }: { rule?: BankRule; canBook: boolean
     }
   }
 
+  const accountFeedback = fieldFeedback('rule-acc', error?.fieldError('accountId'));
   const total = preview?.filter((p) => pick.has(p.id)).reduce((s, p) => s + p.amountCents, 0) ?? 0;
   return (
     <form className="inline-form rule-form" noValidate onSubmit={(e) => void run(e)} onChange={(e) => preview && !(e.target as HTMLElement).closest('.rule-preview') && setPreview(null)} aria-label={rule ? `Regel ${rule.name} ändern` : 'Neue Regel'}>
@@ -572,12 +574,12 @@ function RuleForm({ rule, canBook, onDone }: { rule?: BankRule; canBook: boolean
         <div className="form-row">
           <div className="field">
             <label htmlFor="rule-acc">Konto</label>
-            <select id="rule-acc" name="accountId" className="select" defaultValue={rule?.accountId ?? ''} aria-invalid={!!error?.fieldError('accountId') || undefined}>
+            <select id="rule-acc" name="accountId" className="select" defaultValue={rule?.accountId ?? ''} {...accountFeedback.attributes}>
               <option value="" disabled>Konto wählen …</option>
               <optgroup label="Einnahmen">{accounts.filter((a) => a.kind === 'income').map((a) => <option key={a.id} value={a.id}>{a.number} {a.name}</option>)}</optgroup>
               <optgroup label="Ausgaben">{accounts.filter((a) => a.kind === 'expense').map((a) => <option key={a.id} value={a.id}>{a.number} {a.name}</option>)}</optgroup>
             </select>
-            {error?.fieldError('accountId') && <span className="error" role="alert">{error.fieldError('accountId')}</span>}
+            {accountFeedback.message}
           </div>
           <div className="field">
             <label htmlFor="rule-sph">Sphäre</label>
