@@ -15,3 +15,9 @@ Kontakt-Tags liegen als optionale Liste in den Zusatzfeldern. Vorschläge stamme
 ## Risks / Trade-offs
 
 Das vollständige Adressbuch setzt vereinsweite Stammdatenrechte einschließlich E-Mail, Telefon und Notizen voraus. Verlauf und Aktionen prüfen zusätzlich die Rechte des Zielmoduls. Anonymisierung entfernt die Zusatzdaten. CSV legt neue Datensätze an.
+
+## Open Questions
+
+Fehlt bei einem Spender ohne Kontakteintrag die Anschrift, lässt sie sich derzeit weder in der Spendenverwaltung noch im Adressbuch ergänzen. Ohne Anschrift kann der Verein keine Zuwendungsbestätigung ausstellen.
+
+Für einen separaten Change bleibt offen, ob Spender ins Adressbuch aufgenommen oder mit bestehenden Kontakten verknüpft werden sollen, damit der Verein die Anschrift zentral pflegen kann. Wie lassen sich dabei neue Dubletten vermeiden und bereits getrennt erfasste Spender und Kontakte derselben Person sicher zuordnen?
