@@ -251,7 +251,8 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
           {canWrite && (
             <section className="sheet-section">
               <div className="actions-row" style={{ marginTop: 0 }}>
-                {inv.status === 'draft' && <button className="btn btn-primary" onClick={() => void run('/issue')}>Ausstellen</button>}
+                {/* Not while editing: it would issue the stored draft, without the changes on screen. */}
+                {inv.status === 'draft' && form !== 'edit' && <button className="btn btn-primary" onClick={() => void run('/issue')}>Ausstellen</button>}
                 {inv.status === 'draft' && <button className="btn" onClick={() => { setError(undefined); setForm(form === 'edit' ? null : 'edit'); }}>Bearbeiten</button>}
                 {inv.status === 'draft' && <button className="btn btn-ghost btn-danger" onClick={async () => { if (await run('', {}, 'DELETE')) onClose(); }}>Entwurf löschen</button>}
                 {open && <button className="btn btn-primary" onClick={() => setForm('payment')}>Zahlung erfassen</button>}
@@ -320,7 +321,8 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
 /** Inline editor for draft invoices via PATCH /invoices/:id (with If-Match). */
 function EditDraft({ inv, onCancel, onSaved }: { inv: InvoiceDetail; onCancel: () => void; onSaved: (next: InvoiceDetail) => void }) {
   const [lines, setLines] = useState(() =>
-    inv.lines.map((l) => ({
+    inv.lines.map((l): { id?: string; text: string; quantity: string; price: string; taxRate: string } => ({
+      id: l.id,
       text: l.text,
       quantity: String(l.quantity).replace('.', ','),
       price: (l.unitCents / 100).toFixed(2).replace('.', ','),
@@ -328,11 +330,13 @@ function EditDraft({ inv, onCancel, onSaved }: { inv: InvoiceDetail; onCancel: (
     })),
   );
   const [error, setError] = useState<ApiError>();
+  const [saving, setSaving] = useState(false);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     setError(undefined);
+    setSaving(true);
     try {
       const next = await api<InvoiceDetail>(`/invoices/${inv.id}`, {
         method: 'PATCH',
@@ -342,6 +346,7 @@ function EditDraft({ inv, onCancel, onSaved }: { inv: InvoiceDetail; onCancel: (
           coverText: f.get('coverText') || null,
           closingText: f.get('closingText') || null,
           lines: lines.map((l) => ({
+            id: l.id,
             text: l.text,
             quantity: Number(l.quantity.replace(',', '.')),
             unitCents: parseEuro(l.price) ?? NaN,
@@ -352,6 +357,7 @@ function EditDraft({ inv, onCancel, onSaved }: { inv: InvoiceDetail; onCancel: (
       onSaved(next);
     } catch (err) {
       setError(err instanceof ApiError ? err : undefined);
+      setSaving(false);
     }
   }
 
@@ -385,7 +391,7 @@ function EditDraft({ inv, onCancel, onSaved }: { inv: InvoiceDetail; onCancel: (
         <textarea id="edit-closing" name="closingText" className="textarea" defaultValue={inv.closingText ?? ''} />
       </div>
       <div className="actions-row" style={{ marginTop: 0 }}>
-        <button className="btn btn-primary">Speichern</button>
+        <button className="btn btn-primary" disabled={saving}>Speichern</button>
         <button type="button" className="btn btn-ghost" onClick={onCancel}>Abbrechen</button>
       </div>
     </form>
