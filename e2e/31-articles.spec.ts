@@ -25,5 +25,15 @@ test('articles: define an article and pick it into an invoice line', async ({ pa
   await sheet.getByRole('button', { name: 'wählen' }).first().click();
   const created = page.waitForResponse((r) => r.url().endsWith('/api/v1/invoices') && r.request().method() === 'POST');
   await sheet.getByRole('button', { name: 'Als Entwurf speichern' }).click();
-  expect((await (await created).json()).lines[0].totalCents).toBe(4990);
+  const draft = await (await created).json();
+  expect(draft.lines[0].totalCents).toBe(4990);
+
+  // The draft can be corrected; "Ausstellen" waits until the changes are saved.
+  const detail = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Entwurf löschen' }) });
+  await detail.getByRole('button', { name: 'Bearbeiten' }).click();
+  await expect(detail.getByRole('button', { name: 'Ausstellen' })).toHaveCount(0);
+  await detail.getByLabel('Position 1 Preis').fill('59,90');
+  await detail.getByRole('button', { name: 'Speichern' }).click();
+  await expect(detail.getByRole('button', { name: 'Ausstellen' })).toBeVisible();
+  expect((await (await page.request.get(`/api/v1/invoices/${draft.id}`)).json()).lines[0].totalCents).toBe(5990);
 });

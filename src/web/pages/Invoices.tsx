@@ -137,7 +137,7 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
   const me = useMe().data;
   const canMail = me?.permissions.communication === 'write';
   const { data: inv } = useQuery({ queryKey: ['invoice', id], queryFn: () => api<InvoiceDetail>(`/invoices/${id}`), enabled: !!id });
-  const [form, setForm] = useState<'payment' | 'writeoff' | 'hold' | 'cancel' | null>(null);
+  const [form, setForm] = useState<'edit' | 'payment' | 'writeoff' | 'hold' | 'cancel' | null>(null);
   const [error, setError] = useState<ApiError>();
 
   async function run(path: string, body: unknown = {}, method = 'POST') {
@@ -251,7 +251,9 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
           {canWrite && (
             <section className="sheet-section">
               <div className="actions-row" style={{ marginTop: 0 }}>
-                {inv.status === 'draft' && <button className="btn btn-primary" onClick={() => void run('/issue')}>Ausstellen</button>}
+                {/* Not while editing: it would issue the stored draft, without the changes on screen. */}
+                {inv.status === 'draft' && form !== 'edit' && <button className="btn btn-primary" onClick={() => void run('/issue')}>Ausstellen</button>}
+                {inv.status === 'draft' && <button className="btn" onClick={() => { setError(undefined); setForm(form === 'edit' ? null : 'edit'); }}>Bearbeiten</button>}
                 {inv.status === 'draft' && <button className="btn btn-ghost btn-danger" onClick={async () => { if (await run('', {}, 'DELETE')) onClose(); }}>Entwurf löschen</button>}
                 {open && <button className="btn btn-primary" onClick={() => setForm('payment')}>Zahlung erfassen</button>}
                 {canMail && inv.number && inv.status !== 'cancelled' && <SendInvoiceMail key={`${inv.id}-mail`} invoiceIds={[inv.id]} label="Per E-Mail senden" />}
@@ -261,6 +263,19 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
                 {/* Same rules as the server: no credit notes, nothing written off, nothing with booked payments. */}
                 {['open', 'partially_paid', 'paid'].includes(inv.status) && !['cancellation', 'credit_note'].includes(inv.kind) && !inv.allocations.some((a) => a.status === 'confirmed') && <button className="btn btn-ghost btn-danger" onClick={() => setForm('cancel')}>Stornieren</button>}
               </div>
+              {form === 'edit' && inv.status === 'draft' && (
+                <EditDraft
+                  key={`${inv.id}-${inv.version}`}
+                  inv={inv}
+                  onCancel={() => { setError(undefined); setForm(null); }}
+                  onSaved={(next) => {
+                    qc.setQueryData(['invoice', id], next);
+                    void qc.invalidateQueries({ queryKey: ['invoices'] });
+                    setError(undefined);
+                    setForm(null);
+                  }}
+                />
+              )}
               {form === 'payment' && (
                 <form className="inline-form" noValidate onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void run('/payments', { amountCents: Number(f.get('amountCents') || NaN), bookedOn: f.get('bookedOn'), method: f.get('method'), note: f.get('note') || null }); }}>
                   <div className="form-row">
@@ -300,6 +315,86 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
         </>
       )}
     </Sheet>
+  );
+}
+
+/** Inline editor for draft invoices via PATCH /invoices/:id (with If-Match). */
+function EditDraft({ inv, onCancel, onSaved }: { inv: InvoiceDetail; onCancel: () => void; onSaved: (next: InvoiceDetail) => void }) {
+  const [lines, setLines] = useState(() =>
+    inv.lines.map((l): { id?: string; text: string; quantity: string; price: string; taxRate: string } => ({
+      id: l.id,
+      text: l.text,
+      quantity: String(l.quantity).replace('.', ','),
+      price: (l.unitCents / 100).toFixed(2).replace('.', ','),
+      taxRate: String(l.taxRate),
+    })),
+  );
+  const [error, setError] = useState<ApiError>();
+  const [saving, setSaving] = useState(false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    setError(undefined);
+    setSaving(true);
+    try {
+      const next = await api<InvoiceDetail>(`/invoices/${inv.id}`, {
+        method: 'PATCH',
+        ifMatch: inv.version,
+        body: {
+          dueDate: f.get('dueDate') || null,
+          coverText: f.get('coverText') || null,
+          closingText: f.get('closingText') || null,
+          lines: lines.map((l) => ({
+            id: l.id,
+            text: l.text,
+            quantity: Number(l.quantity.replace(',', '.')),
+            unitCents: parseEuro(l.price) ?? NaN,
+            taxRate: Number(l.taxRate),
+          })),
+        },
+      });
+      onSaved(next);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : undefined);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="inline-form" noValidate onSubmit={(e) => void submit(e)}>
+      {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.detail ?? error.problem.title}</div>}
+      <Field label="Fällig am" name="dueDate" type="date" defaultValue={inv.dueDate ?? ''} hint="Leer: Zahlungsziel aus den Einstellungen." />
+      <div className="field">
+        <label htmlFor="edit-cover">Text über den Positionen (optional)</label>
+        <textarea id="edit-cover" name="coverText" className="textarea" defaultValue={inv.coverText ?? ''} />
+      </div>
+      <div className="field">
+        <span className="label">Positionen</span>
+        {lines.map((l, i) => (
+          <div key={i} className="form-row" style={{ alignItems: 'end', marginBottom: 'var(--s-2)' }}>
+            <input className="input" aria-label={`Position ${i + 1} Text`} placeholder="Beschreibung" value={l.text} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} style={{ flex: 2 }} />
+            <input className="input num" aria-label={`Position ${i + 1} Menge`} placeholder="Menge" value={l.quantity} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} style={{ width: '5rem' }} />
+            <input className="input num" aria-label={`Position ${i + 1} Preis`} placeholder="Preis €" value={l.price} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))} style={{ width: '6.5rem' }} />
+            <select className="select" aria-label={`Position ${i + 1} USt`} value={l.taxRate} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, taxRate: e.target.value } : x)))}>
+              <option value="0">0 %</option>
+              <option value="7">7 %</option>
+              <option value="19">19 %</option>
+            </select>
+            {lines.length > 1 && <button type="button" className="btn btn-ghost" aria-label={`Position ${i + 1} entfernen`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</button>}
+          </div>
+        ))}
+        <button type="button" className="btn btn-ghost" onClick={() => setLines([...lines, { text: '', quantity: '1', price: '', taxRate: '0' }])}>+ Position</button>
+      </div>
+      <div className="field">
+        <label htmlFor="edit-closing">Schlusstext (optional)</label>
+        <textarea id="edit-closing" name="closingText" className="textarea" defaultValue={inv.closingText ?? ''} />
+      </div>
+      <div className="actions-row" style={{ marginTop: 0 }}>
+        <button className="btn btn-primary" disabled={saving}>Speichern</button>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>Abbrechen</button>
+      </div>
+    </form>
   );
 }
 
