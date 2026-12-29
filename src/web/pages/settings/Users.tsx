@@ -1,3 +1,5 @@
+import { CreateButton } from '../../components/ListActions.tsx';
+import { PageHead } from '../../components/PageHead.tsx';
 import { SortTable, SortHead, SortedRows } from '../../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -76,10 +78,10 @@ export function Users({ me }: { me: Me }) {
 
   return (
     <>
-      <div className="page-head" style={{ marginBottom: 'var(--s-4)' }}>
-        <div><h2>Zugänge</h2><p>Wer die Verwaltung nutzen darf. Admins müssen keine Mitglieder sein.</p></div>
-        {me.permissions.settings === 'write' && !creating && <button className="btn btn-primary" disabled={!canWrite} onClick={() => { setCreating(true); setInvite(undefined); }}>Zugang anlegen</button>}
-      </div>
+      <PageHead level={2} title="Zugänge"
+        intro="Wer die Verwaltung nutzen darf. Admins müssen keine Mitglieder sein."
+        actions={me.permissions.settings === 'write' && !creating && <CreateButton disabled={!canWrite} onClick={() => { setCreating(true); setInvite(undefined); }}>Zugang anlegen</CreateButton>}
+      />
       {me.permissions.settings === 'write' && <SecondFactorHint me={me} what="Zugänge anlegen und ändern" />}
       {invite && <OneTimeLink invite={invite} />}
       {creating && roles.data && (

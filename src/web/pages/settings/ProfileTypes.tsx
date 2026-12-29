@@ -1,3 +1,4 @@
+import { PageHead } from '../../components/PageHead.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
@@ -42,12 +43,9 @@ export function ProfileTypes({ me }: { me: Me }) {
   const removed = (saved.data ?? []).filter((t) => !rows.some((r) => r.key === t.key));
   return (
     <>
-      <div className="page-head" style={{ marginBottom: 'var(--s-4)' }}>
-        <div>
-          <h2>Profile</h2>
-          <p>Mitglieder können im Portal ein Profil für die Website des Vereins schreiben und wählen dafür eine dieser Arten. Ohne Art ist ein Profil nicht öffentlich. Freigegeben wird unter Mitglieder → Profile.</p>
-        </div>
-      </div>
+      <PageHead level={2} title="Profile"
+        intro="Mitglieder können im Portal ein Profil für die Website des Vereins schreiben und wählen dafür eine dieser Arten. Ohne Art ist ein Profil nicht öffentlich. Freigegeben wird unter Mitglieder → Profile."
+      />
       <form className="inline-form profile-types" onSubmit={(e) => void save(e)} noValidate aria-label="Profilarten">
         {error && <div className="alert alert-error" role="alert">{error}</div>}
         {rows.length === 0 && <p className="muted">Noch keine Profilarten: Profile bleiben dann alle nicht öffentlich.</p>}

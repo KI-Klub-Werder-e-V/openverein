@@ -73,6 +73,8 @@
   --s-8: 64px;
 
   --radius: 4px;
+  --control-hover: rgb(127 127 127 / 0.12);
+  --control-disabled: 0.55;
   --control-h: 36px;
   --rail-w: 240px;
   --rail-w-collapsed: 64px;
