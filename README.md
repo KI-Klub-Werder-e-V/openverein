@@ -155,3 +155,4 @@ Beiträge sind willkommen, ob Fehlerbericht, Funktionswunsch, Doku oder Code.
 - [SECURITY.md](SECURITY.md): Sicherheitslücken bitte vertraulich melden, nicht als öffentliches Issue.
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): unser Verhaltenskodex.
 - [Issues](https://github.com/KI-Klub-Werder-e-V/openverein/issues): Fehler melden oder Funktionen vorschlagen.
+- [Signal-Gruppe](https://signal.group/#CjQKILdD5IbFopcAfh3fzzUul7FdHOkVJSOTwYqLKLTcPB1HEhCyciJs0TTtMTSX5JKCMy4O): mit krautdawg und den anderen Maintainern von OpenVerein schreiben.
