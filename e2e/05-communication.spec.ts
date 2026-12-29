@@ -43,3 +43,73 @@ test('formatiert eine Vorlage und lädt sie mit intaktem Platzhalter in die Komm
   await page.getByLabel('Vorlage', { exact: true }).selectOption({ label: name });
   await expect(page.locator('#body strong')).toHaveText('Hallo {{vorname}}');
 });
+
+test('Kommunikation behält Zeilen und Leerzeilen in der persönlichen Vorschau', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/kommunikation');
+  const editor = page.locator('#body.mail-edit');
+  await editor.press('Control+a');
+  await page.keyboard.insertText('Hallo {{vorname}},');
+  await editor.press('Enter');
+  await page.keyboard.insertText('wie geht es dir?');
+  await editor.press('Enter');
+  await page.keyboard.insertText('Viele Grüße');
+  await editor.press('Shift+Enter');
+  await page.keyboard.insertText('{{verein}}');
+  await editor.press('Enter');
+  await editor.press('Enter');
+  await page.keyboard.insertText('Absatz');
+  for (let i = 0; i < 3; i++) await editor.press('Enter');
+  await page.keyboard.insertText('Ende');
+  const preview = page.frameLocator('.compose-preview iframe').locator('body');
+  await expect(preview).toContainText('Ende');
+  expect(await preview.innerText()).toMatch(/^Hallo [^\n]+,\nwie geht es dir\?\nViele Grüße\n[^\n]+\n\nAbsatz\n\n\nEnde$/);
+  await expect(preview.locator('br')).toHaveCount(8);
+  await expect(preview).not.toContainText('{{');
+});
+
+test('Die Vorschau wächst und schrumpft mit dem Textfeld', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.goto('/kommunikation');
+  const editor = page.locator('#body.mail-edit');
+  const frame = page.locator('.compose-preview iframe');
+  await expect(editor).toBeVisible();
+  const initial = await frame.evaluate(el => el.clientHeight);
+  const minimum = await editor.evaluate(el => el.clientHeight);
+  await editor.press('Control+End');
+  for (let i = 0; i < 8; i++) await editor.press('Enter');
+  const growth = await editor.evaluate(el => el.clientHeight) - minimum;
+  expect(growth).toBeGreaterThan(0);
+  await expect.poll(() => frame.evaluate(el => el.clientHeight)).toBe(initial + growth);
+  await editor.press('Control+a');
+  await page.keyboard.insertText('Kurz');
+  await expect.poll(() => frame.evaluate(el => el.clientHeight)).toBe(initial);
+});
+
+test('Lange Mail bleibt auf großen und kleinen Bildschirmen innerhalb der Vorschau scrollbar', async ({ page }) => {
+  await signIn(page);
+  const name = 'Lange Vorschau ' + Date.now();
+  const body = Array.from({ length: 80 }, (_, i) => 'Zeile ' + (i + 1)).join('\n');
+  expect((await page.request.post('/api/v1/mail-templates', { data: { name, subject: name, body } })).ok()).toBe(true);
+  await page.goto('/kommunikation');
+  await page.getByLabel('Vorlage', { exact: true }).selectOption({ label: name });
+  const frame = page.locator('.compose-preview iframe');
+  const content = frame.contentFrame().locator('body');
+  await expect(content).toContainText('Zeile 80');
+  let previous = 0;
+  for (const [width, height] of [[320, 568], [360, 640], [1280, 960]] as const) {
+    await page.setViewportSize({ width, height });
+    const h = await frame.evaluate(el => el.clientHeight);
+    expect(h).toBeGreaterThan(Math.max(previous, 256));
+    expect(h).toBeLessThan(height);
+    previous = h;
+    expect(await content.evaluate(() => {
+      window.scrollTo(0, document.body.scrollHeight);
+      return window.scrollY;
+    })).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.locator('.compose-form .actions-row').first().scrollIntoViewIfNeeded();
+    await expect(page.locator('.compose-form .actions-row').first()).toBeInViewport();
+  }
+});

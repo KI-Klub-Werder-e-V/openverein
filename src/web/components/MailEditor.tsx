@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { editorContent, MailPlaceholder } from './mailPlaceholder.ts';
@@ -9,15 +9,16 @@ interface Props {
   initial: MailContent;
   id: string;
   onChange: (content: MailContent) => void;
+  onGrowth?: (pixels: number) => void;
   placeholders?: string[];
 }
 
 /** A condition with both parts, each marker in its own paragraph: delete the "else" part if nothing should show instead. */
 const conditionBlock = (key: ConditionKey) => `<p>{{#wenn ${key}}}</p><p>Text, wenn es zutrifft.</p><p>{{#sonst}}</p><p>Text, wenn es nicht zutrifft.</p><p>{{/wenn}}</p>`;
 
-export default function MailEditor({ initial, id, onChange, placeholders = Object.keys(PLACEHOLDERS) }: Props) {
+export default function MailEditor({ initial, id, onChange, onGrowth, placeholders = Object.keys(PLACEHOLDERS) }: Props) {
   const [link, setLink] = useState<string | null>(null);
-  const [startingHtml] = useState(() => editorContent(initial.bodyHtml ?? textToHtml(initial.body)));
+  const [startingHtml] = useState(() => editorContent(initial.bodyHtml ?? initial.body.split(/\r?\n/).map(textToHtml).join('')));
   const editor = useEditor({
     extensions: [MailPlaceholder, StarterKit.configure({
       heading: { levels: [2, 3] }, code: false, codeBlock: false, strike: false, blockquote: false,
@@ -26,8 +27,24 @@ export default function MailEditor({ initial, id, onChange, placeholders = Objec
     content: startingHtml,
     editorProps: { attributes: { id, role: 'textbox', 'aria-label': 'Text', 'aria-multiline': 'true', class: 'textarea mail-edit' } },
     shouldRerenderOnTransaction: true,
-    onUpdate: ({ editor: current }) => onChange({ body: current.getText(), bodyHtml: current.isEmpty ? null : current.getHTML() }),
+    onUpdate: ({ editor: current }) => {
+      // Enter creates adjacent paragraphs in Tiptap. Each boundary is one visible
+      // line break, including both boundaries around an intentionally empty line.
+      const bodyHtml = current.isEmpty ? null : current.getHTML().replaceAll('</p><p>', '<br>');
+      onChange({ body: current.getText({ blockSeparator: '\n' }), bodyHtml });
+    },
   });
+  useEffect(() => {
+    if (!editor || !onGrowth) return;
+    const field = editor.view.dom;
+    const observer = new ResizeObserver(() => {
+      const minimum = parseFloat(getComputedStyle(field).minHeight);
+      onGrowth(Math.max(0, field.offsetHeight - minimum));
+    });
+    observer.observe(field, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, [editor, onGrowth]);
+
   if (!editor) return null;
   const actions = [
     { label: 'Fett', mark: 'bold', run: () => editor.chain().focus().toggleBold().run() },
