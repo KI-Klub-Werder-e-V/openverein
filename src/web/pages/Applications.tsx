@@ -1,6 +1,6 @@
 import { NavBadge } from '../components/NavBadge.tsx';
 import { MemberPick } from './Households.tsx';
-import type { ApplicationData } from '../../shared/applications.ts';
+import { APPLICATION_GENDER_LABEL, type ApplicationData } from '../../shared/applications.ts';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,7 +16,7 @@ export interface Application {
   id: string;
   formTitle: string;
   status: 'new' | 'accepted' | 'rejected' | 'spam';
-  data: { household?: ApplicationData['household']; firstName: string; lastName: string; birthDate: string; email: string; phone?: string; street: string; postalCode: string; city: string; guardian?: { name: string; email: string; phone?: string } | null; mandate?: { accountHolder: string; iban: string } | null; note?: string };
+  data: { household?: ApplicationData['household']; firstName: string; lastName: string; birthDate: string; gender?: 'female' | 'male' | 'diverse' | null; email: string; phone?: string; street: string; postalCode: string; city: string; guardian?: { name: string; email: string; phone?: string } | null; mandate?: { accountHolder: string; iban: string } | null; note?: string };
   consent: { text: string; version: number; acceptedAt: string };
   groups: { id: string; name: string }[];
   feePlan: { id: string; name: string } | null;
@@ -140,6 +140,7 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
           )}
           <dl className="facts">
             <dt>Geboren</dt><dd>{formatDate(a.data.birthDate)}{a.minor && ' (minderjährig)'}</dd>
+            {a.data.gender && (<><dt>Geschlecht</dt><dd>{APPLICATION_GENDER_LABEL[a.data.gender]}</dd></>)}
             <dt>Anschrift</dt><dd>{a.data.street}<br />{a.data.postalCode} {a.data.city}</dd>
             <dt>E-Mail</dt><dd>{a.data.email}</dd>
             {a.data.phone && (<><dt>Telefon</dt><dd>{a.data.phone}</dd></>)}
@@ -148,7 +149,7 @@ function ApplicationSheet({ application: a, canWrite, onClose }: { application: 
             <dt>Beitrag</dt><dd>{a.feePlan?.name ?? '—'}</dd>
             {household?.mode === 'join' && <><dt>Haushaltsanschluss</dt><dd>{household.reference}</dd></>}
             {household?.mode === 'new' && <><dt>Weitere Mitglieder</dt><dd><ul>
-              {household.people.map((p, index) => <li key={index}>{p.firstName} {p.lastName}, {formatDate(p.birthDate)} · {p.email}{p.guardian ? ` · Erziehungsberechtigt: ${p.guardian.name}` : ''}</li>)}
+              {household.people.map((p, index) => <li key={index}>{p.firstName} {p.lastName}, {formatDate(p.birthDate)}{p.gender ? ` · ${APPLICATION_GENDER_LABEL[p.gender]}` : ''} · {p.email}{p.guardian ? ` · Erziehungsberechtigt: ${p.guardian.name}` : ''}</li>)}
             </ul>{a.data.firstName} {a.data.lastName} zahlt.</dd></>}
             <dt>Lastschrift</dt><dd>{a.data.mandate ? <>{a.data.mandate.accountHolder}<div className="meta">{a.data.mandate.iban}</div>{a.signedAt && <div className="meta">online unterschrieben am {new Date(a.signedAt).toLocaleString('de-DE')}</div>}</> : 'nein'}</dd>
             {a.data.note && (<><dt>Anmerkung</dt><dd>{a.data.note}</dd></>)}

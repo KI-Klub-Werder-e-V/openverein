@@ -265,7 +265,7 @@ it('links stored URL placeholders in sentences, headings and custom link labels'
   expect(saved.body.bodyHtml).toContain('href="{{portal}}"');
   const draft = await admin.post('/messages/preview', { subject, body: saved.body.body, bodyHtml: saved.body.bodyHtml });
   expect(draft.status).toBe(200);
-  expect(draft.body.html).toBe('<p>Zum Portal: <a href="https://example.org/portal">https://example.org/portal</a>.</p><h2><a href="https://example.org/">https://example.org/</a></h2><p><a href="https://example.org/portal">Mitgliederportal öffnen</a></p><p><a href="https://example.org/"><strong>https://example.org/portal</strong></a></p>');
+  expect(draft.body.html).toBe('<p>Zum Portal: <a href="https://example.org/portal">https://example.org/portal</a>.</p><h2><a href="https://example.org/">https://example.org/</a></h2><p><a href="https://example.org/portal">Mitgliederportal öffnen</a><br /><a href="https://example.org/"><strong>https://example.org/portal</strong></a></p>');
   const { sendSystemMail } = await import('../src/server/mail/system.ts');
   const org = await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow();
   expect(await sendSystemMail(ctx.db, org.id, 'application_received', 'portal@example.org', { portal: 'https://example.org/portal', link: 'https://example.org/' })).toBe(true);
@@ -289,4 +289,25 @@ it('requires communication write access for a personalized preview', async () =>
     expect((await actor.post('/messages/preview', data)).status).toBe(exampleStatus);
     expect((await actor.post('/messages/preview', { ...data, memberId })).status).toBe(403);
   }
+});
+
+it('keeps editor lines and empty paragraphs identical in preview and delivered mail', async () => {
+  const id = await member('Zeilen', 'zeilen@example.org');
+  const content = {
+    subject: 'Zeilenprobe', body: 'Fallback',
+    bodyHtml: '<p>Hallo <strong>{{vorname}}</strong>,</p><p>wie geht es dir?</p><p>Viele Grüße<br />{{verein}}'
+      + '</p><p></p><p><em>Neuer Absatz</em></p><p></p><p></p><p>Ende</p>'
+      + '<ul><li><p><a href="https://example.org/">Termine</a></p></li><li><p>Training</p></li></ul>',
+  };
+  const draft = await admin.post('/messages/preview', { ...content, memberId: id });
+  expect(draft.body.html).toContain('<p>Hallo <strong>Eva</strong>,<br />wie geht es dir?<br />Viele Grüße<br />TSV Musterstadt 1890 e.V.<br /><br /><em>Neuer Absatz</em><br /><br /><br />Ende</p>');
+  expect(draft.body.html).toContain('<ul><li><p><a href="https://example.org/">Termine</a></p></li><li><p>Training</p></li></ul>');
+  expect(draft.body.body).toContain('Hallo Eva,\nwie geht es dir?\nViele Grüße\nTSV Musterstadt 1890 e.V.\n\nNeuer Absatz\n\n\nEnde');
+  const sent = await admin.post('/messages', { ...content, filter: { mode: 'members', memberIds: [id] } });
+  expect(sent.status).toBe(201);
+  expect(await processQueue(ctx.db)).toBe(1);
+  const [item] = await inbox('zeilen@example.org');
+  const mail = await (await fetch(`${MAILPIT}/api/v1/message/${item!.ID}`)).json();
+  expect(mail.HTML.trim()).toBe(draft.body.html);
+  expect(mail.Text.replaceAll('\r\n', '\n').trim()).toBe(draft.body.body);
 });

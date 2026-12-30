@@ -1,8 +1,8 @@
-import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
+import { CreateButton } from '../components/ListActions.tsx';
+import { LoadingRows, SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { Plus } from 'lucide-react';
 import { ALLOWANCE_LABEL, type AllowanceKind } from '../../shared/allowances.ts';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
@@ -30,7 +30,7 @@ export function Allowances({ me }: { me: Me }) {
   const [warning, setWarning] = useState<string | null>(null);
   const [open, setOpen] = useState<Row | null>(null);
   return (
-    <LedgerLayout me={me} action={<button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Pauschale erfassen</button>}>
+    <LedgerLayout me={me} action={<CreateButton onClick={() => setAdding(true)}>Pauschale erfassen</CreateButton>}>
       <p className="muted" style={{ maxWidth: '72ch', marginBottom: 'var(--s-4)' }}>Steuerfreie Übungsleiter- und Ehrenamtspauschalen je Person und Jahr. Die Grenzen gelten für alle Vereine zusammen; was die Person anderswo bekommt, trägst Du als Erklärung ein. Die Auszahlung buchst Du wie jede Ausgabe.</p>
       <div className="toolbar">
         <select className="select" aria-label="Jahr" value={year} onChange={(e) => setParams({ jahr: e.target.value }, { replace: true })}>
@@ -43,6 +43,7 @@ export function Allowances({ me }: { me: Me }) {
           <SortTable className="table" aria-label={`Pauschalen ${year}`}>
             <thead><tr><SortHead column="name">Person</SortHead><SortHead column="kind">Art</SortHead><SortHead column="paidCents" className="num">Gezahlt</SortHead><SortHead column="otherCents" className="num hide-sm">Anderswo</SortHead><SortHead column="limitCents" className="num hide-sm">Grenze</SortHead><SortHead column="remainingCents" className="num">Rest</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
+              {rows.isPending && <LoadingRows columns={7} />}
               <SortedRows rows={rows.data} by={{
                 name: r => r.name,
                 kind: r => r.kind === 'uebungsleiter' ? 'Übungsleiter' : 'Ehrenamt',

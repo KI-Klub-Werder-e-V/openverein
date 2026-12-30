@@ -1,8 +1,8 @@
-import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
+import { CreateButton } from '../components/ListActions.tsx';
+import { LoadingRows, SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro, householdSizeLabel } from '../../shared/fees.ts';
@@ -49,7 +49,7 @@ export function Households({ me }: { me: Me }) {
   return (
     <div className="page">
       <p style={{ marginBottom: 'var(--s-4)' }}><Link to="/mitglieder">← Mitglieder</Link></p>
-      <PageHead title="Haushalte" intro="Familien und Haushalte bekommen eine gemeinsame Beitragsrechnung an die zahlende Person, auf Wunsch mit Familienrabatt. Eingezogen wird mit deren Mandat." actions={canWrite ? <button className="btn btn-primary" onClick={() => setOpen('new')}><Plus size={16} aria-hidden /> Haushalt anlegen</button> : undefined} />
+      <PageHead title="Haushalte" intro="Familien und Haushalte bekommen eine gemeinsame Beitragsrechnung an die zahlende Person, auf Wunsch mit Familienrabatt. Eingezogen wird mit deren Mandat." actions={canWrite ? <CreateButton onClick={() => setOpen('new')}>Haushalt anlegen</CreateButton> : undefined} />
       <MembersNav />
       {list.error && <div className="alert alert-error" role="alert">{problemText(list.error)}</div>}
       <div className="table-wrap">
@@ -59,6 +59,7 @@ export function Households({ me }: { me: Me }) {
           <SortTable className="table" aria-label="Haushalte">
             <thead><tr><SortHead column="name">Haushalt</SortHead><SortHead column="payerName">Zahlt</SortHead><SortHead column="members" className="hide-sm">Mitglieder</SortHead><SortHead column="currentRule" className="hide-sm">Rabatt</SortHead></tr></thead>
             <tbody>
+              {list.isPending && <LoadingRows columns={4} />}
               <SortedRows rows={list.data} by={{
                 name: h => h.name,
                 payerName: h => h.payerName,

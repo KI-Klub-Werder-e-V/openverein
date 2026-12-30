@@ -43,6 +43,7 @@ export function Communication({ me }: { me: Me }) {
   const [error, setError] = useState<ApiError>();
   const [done, setDone] = useState<string>();
   const [bodyHtml, setHtml] = useState<string | null>();
+  const [editorGrowth, setEditorGrowth] = useState(0);
   const [editorKey, reloadEditor] = useState(0);
   const filter = { mode, groupId: mode === 'group' ? groupId || undefined : undefined, memberIds: mode === 'members' ? (picked ?? []) : undefined };
   const ready = mode !== 'group' || !!groupId;
@@ -164,7 +165,7 @@ export function Communication({ me }: { me: Me }) {
             </div>
             <div className="field">
               <label htmlFor="body">Text</label>
-              <Suspense fallback={<p>Editor wird geladen …</p>}><MailEditor key={editorKey} id="body" initial={{ body, bodyHtml }}
+              <Suspense fallback={<p>Editor wird geladen …</p>}><MailEditor key={editorKey} id="body" onGrowth={setEditorGrowth} initial={{ body, bodyHtml }}
                 placeholders={['vorname', 'nachname', 'name', 'mitgliedsnummer', 'verein', 'portal', ...(customFields ?? []).filter((f) => !f.archived && !f.sensitive).map((f) => 'custom.' + f.key)]}
                 onChange={(v) => { setBody(v.body); setHtml(v.bodyHtml); }} /></Suspense>
             </div>
@@ -194,7 +195,7 @@ export function Communication({ me }: { me: Me }) {
               )}
             </div>
           </div>
-          <aside className="compose-preview" aria-label="Vorschau">
+          <aside className="compose-preview" aria-label="Vorschau" style={{ ['--editor-growth' as string]: editorGrowth + 'px' }}>
             <span className="meta">Vorschau{first && ` für ${first.name}`}</span>
             {preview ? (
               <article>

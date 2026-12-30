@@ -31,8 +31,17 @@ function HouseholdPersonFields({ index, error }: { index: number; error: (name: 
     </div>
     <div className="form-row">
       <Field label="Geburtsdatum" type="date" name={key + 'birthDate'} value={birth} onChange={(e) => setBirth(e.target.value)} required error={error(key + 'birthDate')} />
-      <Field label="E-Mail" type="email" name={key + 'email'} required error={error(key + 'email')} />
+      <div className="field">
+        <label htmlFor={`${key}gender`}>Geschlecht (freiwillig)</label>
+        <select id={`${key}gender`} name={key + 'gender'} className="input" defaultValue="">
+          <option value="">keine Angabe</option>
+          <option value="female">weiblich</option>
+          <option value="male">männlich</option>
+          <option value="diverse">divers</option>
+        </select>
+      </div>
     </div>
+    <Field label="E-Mail" type="email" name={key + 'email'} required error={error(key + 'email')} />
     {minor && <div className="form-row">
       <Field label="Name der erziehungsberechtigten Person" name={key + 'guardian.name'} required error={error(key + 'guardian.name')} />
       <Field label="E-Mail der erziehungsberechtigten Person" type="email" name={key + 'guardian.email'} required error={error(key + 'guardian.email')} />
@@ -89,7 +98,7 @@ export function ApplicationForm() {
       : { mode: 'new', authorized: d.householdAuthorized === 'on', people: Array.from({ length: additionalCount }, (_, index) => {
         const key = `household.people.${index}.`;
         const take = (field: string) => d[key + field];
-        return { firstName: take('firstName'), lastName: take('lastName'), birthDate: take('birthDate'), email: take('email'),
+        return { firstName: take('firstName'), lastName: take('lastName'), birthDate: take('birthDate'), gender: take('gender') || null, email: take('email'),
           guardian: take('guardian.name') ? { name: take('guardian.name'), email: take('guardian.email') } : null,
         };
       }) }
@@ -99,7 +108,7 @@ export function ApplicationForm() {
       website: d.website || undefined,
       consent: d.consent === 'on' ? true : undefined,
       data: {
-        firstName: d.firstName, lastName: d.lastName, birthDate: d.birthDate, email: d.email, phone: d.phone || undefined,
+        firstName: d.firstName, lastName: d.lastName, birthDate: d.birthDate, gender: d.gender || null, email: d.email, phone: d.phone || undefined,
         street: d.street, postalCode: d.postalCode, city: d.city,
         groupIds: fd.getAll('groupIds'),
         feePlanId: d.feePlanId || null,
@@ -171,7 +180,18 @@ export function ApplicationForm() {
             <Field label="Vorname" name="firstName" autoComplete="given-name" required error={fe('firstName')} />
             <Field label="Nachname" name="lastName" autoComplete="family-name" required error={fe('lastName')} />
           </div>
-          <Field label="Geburtsdatum" name="birthDate" type="date" required value={birthDate} onChange={(e) => changeBirthDate(e.target.value)} error={fe('birthDate')} />
+          <div className="form-row">
+            <Field label="Geburtsdatum" name="birthDate" type="date" required value={birthDate} onChange={(e) => changeBirthDate(e.target.value)} error={fe('birthDate')} />
+            <div className="field">
+              <label htmlFor="gender">Geschlecht (freiwillig)</label>
+              <select id="gender" name="gender" className="input" defaultValue="">
+                <option value="">keine Angabe</option>
+                <option value="female">weiblich</option>
+                <option value="male">männlich</option>
+                <option value="diverse">divers</option>
+              </select>
+            </div>
+          </div>
           <Field label="E-Mail" name="email" type="email" autoComplete="email" required error={fe('email')} />
           <Field label="Telefon (freiwillig)" name="phone" type="tel" autoComplete="tel" error={fe('phone')} />
           <Field label="Straße und Hausnummer" name="street" autoComplete="street-address" required error={fe('street')} />

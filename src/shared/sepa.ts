@@ -144,6 +144,8 @@ export const bankTx = z.object({
   /** journal entry number when booked straight to a ledger account */
   journalNumber: z.number().nullable(),
   allocations: z.array(z.object({ invoiceId: z.uuid(), number: z.string().nullable(), amountCents: z.number() })),
+  /** a batch credit settled items of a debit file; this is what the file's returned items amount to (explains a gap to the allocations) */
+  returnedCents: z.number(),
   suggestions: z.array(suggestion),
   rule: ruleHint.nullable(),
   /** supplier receipt this outgoing movement paid or confirmed */
@@ -153,6 +155,20 @@ export type BankTx = z.infer<typeof bankTx>;
 /** A receipt an outgoing movement can be linked to: open, or already paid from the same bank account and not linked yet. */
 export const receiptCandidate = z.object({ id: z.uuid(), supplier: z.string(), number: z.string().nullable(), receiptDate: z.string(), totalCents: z.number(), status: z.enum(['open', 'paid']) });
 export type ReceiptCandidate = z.infer<typeof receiptCandidate>;
+/** A debit file a bank credit may belong to; `fits` says whether the credit's amount settles it. */
+export const collectionFileCandidate = z.object({
+  fileId: z.uuid(),
+  messageId: z.string(),
+  collectionDate: z.string(),
+  itemCount: z.number(),
+  openCount: z.number(),
+  returnedCount: z.number(),
+  controlSumCents: z.number(),
+  fits: z.boolean(),
+});
+export type CollectionFileCandidate = z.infer<typeof collectionFileCandidate>;
+export const settleFileInput = z.object({ fileId: z.uuid() });
+
 export const allocateInput = z.object({
   allocations: z.array(z.object({ invoiceId: z.uuid(), amountCents: z.number().int().positive() })).min(1).max(100),
   /** store a payer rule: later payments from this IBAN suggest the first invoice's recipient and household */

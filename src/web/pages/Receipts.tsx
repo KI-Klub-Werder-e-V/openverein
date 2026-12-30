@@ -1,4 +1,5 @@
-import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
+import { CreateButton } from '../components/ListActions.tsx';
+import { LoadingRows, SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
@@ -39,7 +40,7 @@ export function Receipts({ me }: { me: Me }) {
   const canWrite = me.permissions.ledger === 'write';
 
   return (
-    <LedgerLayout me={me} action={<span style={{ display: 'inline-flex', gap: 'var(--s-2)' }}><button className="btn" onClick={() => setSheet('self')}>Eigenbeleg</button><button className="btn btn-primary" onClick={() => setSheet('new')}><Plus size={16} aria-hidden /> Beleg erfassen</button></span>}>
+    <LedgerLayout me={me} action={<span className="actions-inline"><button className="btn" onClick={() => setSheet('self')}>Eigenbeleg</button><CreateButton onClick={() => setSheet('new')}>Beleg erfassen</CreateButton></span>}>
       <ExpenseClaims canWrite={canWrite} />
       <div className="toolbar">
         <div className="segmented" role="group" aria-label="Status">
@@ -54,6 +55,7 @@ export function Receipts({ me }: { me: Me }) {
           <SortTable className="table" aria-label="Belege">
             <thead><tr><SortHead column="receiptDate" className="num">Datum</SortHead><SortHead column="supplier">Von</SortHead><th scope="col">Beleg</th><SortHead column="account" className="hide-sm">Konto</SortHead><SortHead column="totalCents" className="num">Betrag</SortHead><SortHead column="status">Stand</SortHead><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
+              {list.isPending && <LoadingRows columns={7} />}
               <SortedRows rows={list.data} by={{
                 receiptDate: r => r.receiptDate,
                 supplier: r => r.supplier,

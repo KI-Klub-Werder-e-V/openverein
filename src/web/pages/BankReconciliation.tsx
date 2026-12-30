@@ -1,3 +1,4 @@
+import { CreateButton, LoadMore } from '../components/ListActions.tsx';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -6,9 +7,9 @@ import type { Me } from '../../shared/auth.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { euro } from '../../shared/fees.ts';
 import { SPHERE_LABEL, SPHERES } from '../../shared/ledger.ts';
-import type { BankRule, BankTx, ReceiptCandidate } from '../../shared/sepa.ts';
+import type { BankRule, BankTx, CollectionFileCandidate, ReceiptCandidate } from '../../shared/sepa.ts';
 import type { InvoiceListItem } from '../../shared/invoices.ts';
-import { Field } from '../components/Field.tsx';
+import { Field, fieldFeedback } from '../components/Field.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { euroInput, parseEuro } from '../lib/money.ts';
 import { useTitle } from '../lib/useTitle.ts';
@@ -67,7 +68,7 @@ export function Reconciliation({ me }: { me: Me }) {
   const current = list[index];
   const selectable = canBook && status === 'unmatched';
 
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['bank-tx'] }), qc.invalidateQueries({ queryKey: ['invoices'] }), qc.invalidateQueries({ queryKey: ['bank-accounts'] }), qc.invalidateQueries({ queryKey: ['bank-rules'] }), qc.invalidateQueries({ queryKey: ['receipts'] }), qc.invalidateQueries({ queryKey: ['receipt-candidates'] }), qc.invalidateQueries({ queryKey: ['journal'] })]);
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['bank-tx'] }), qc.invalidateQueries({ queryKey: ['invoices'] }), qc.invalidateQueries({ queryKey: ['bank-accounts'] }), qc.invalidateQueries({ queryKey: ['bank-rules'] }), qc.invalidateQueries({ queryKey: ['receipts'] }), qc.invalidateQueries({ queryKey: ['receipt-candidates'] }), qc.invalidateQueries({ queryKey: ['collection-files'] }), qc.invalidateQueries({ queryKey: ['journal'] })]);
 
   const act: Act = async (path, body, doneLabel) => {
     setMessage(undefined);
@@ -171,7 +172,7 @@ export function Reconciliation({ me }: { me: Me }) {
               })}
             </ul>
           )}
-          {txs.hasNextPage && <div className="actions-row"><button className="btn" onClick={() => void txs.fetchNextPage()} aria-busy={txs.isFetchingNextPage}>Weitere laden</button></div>}
+          <LoadMore query={txs} />
         </div>
         {current && (
           <section className="txdetail" aria-label="Umsatz zuordnen">
@@ -185,7 +186,7 @@ export function Reconciliation({ me }: { me: Me }) {
   );
 }
 
-type Option = 'search' | 'receipt' | 'split' | 'book' | 'ignore' | 'return' | null;
+type Option = 'search' | 'receipt' | 'split' | 'book' | 'ignore' | 'return' | 'collection' | null;
 
 function TxDetail({ t, canWrite, canBook, act, next }: { t: BankTx; canWrite: boolean; canBook: boolean; act: Act; next?: BankTx }) {
   const [option, setOption] = useState<Option>(null);
@@ -253,6 +254,8 @@ function TxDetail({ t, canWrite, canBook, act, next }: { t: BankTx; canWrite: bo
               {option === 'split' && <SplitEditor t={t} canBook={canBook} canWrite={canWrite} prefill={prefill} act={act} />}
               {canBook && <Opt open={option === 'book'} onClick={() => toggle('book')} label="Ohne Rechnung buchen" aside={incoming ? 'Spende, Zuschuss, Sonstiges' : 'Miete, Gebühren, Material'} />}
               {option === 'book' && <BookOne t={t} act={act} />}
+              {incoming && canWrite && <Opt open={option === 'collection'} onClick={() => toggle('collection')} label="Einem Lastschrifteinzug zuordnen" aside="Sammelgutschrift der Bank" />}
+              {option === 'collection' && <CollectionPicker t={t} act={act} />}
               {!incoming && canWrite && <Opt open={option === 'return'} onClick={() => toggle('return')} label="Als Rücklastschrift buchen" aside="Einzugsposition angeben" />}
               {option === 'return' && (
                 <form className="optform" onSubmit={(e) => { e.preventDefault(); void act(`/bank-transactions/${t.id}/return`, { endToEndId: new FormData(e.currentTarget).get('e2e') }); }}>
@@ -294,6 +297,7 @@ function Settled({ t, canWrite, canBook, act }: { t: BankTx; canWrite: boolean; 
   return (
     <div className="settled">
       {t.allocations.length > 0 && <><h3>Zugeordnet</h3><ul className="cands">{t.allocations.map((a) => <li key={a.invoiceId}><span className="inv"><Link to={`/rechnungen/${a.invoiceId}`}>{a.number}</Link> <span className="num">· {euro(a.amountCents)}</span></span></li>)}</ul></>}
+      {t.status === 'matched' && t.amountCents > 0 && t.returnedCents > 0 && t.amountCents - t.allocations.reduce((n, a) => n + a.amountCents, 0) === t.returnedCents && <p className="muted">Davon {euro(t.returnedCents)} für zurückgegebene Positionen dieses Einzugs. Die Rücklastschrift ist als eigene Buchung verbucht.</p>}
       {t.receipt && <><h3>Beleg</h3><ul className="cands"><li><span className="inv"><Link to="/buchhaltung/belege">{t.receipt.supplier}</Link>{t.receipt.number && <span className="num"> · {t.receipt.number}</span>}</span></li></ul></>}
       {t.status === 'matched' && t.allocations.length === 0 && !t.receipt && <p>Rücklastschrift verbucht.</p>}
       {t.status === 'booked' && <p>Gebucht als Buchung Nr. {t.journalNumber}.</p>}
@@ -326,6 +330,30 @@ function InvoiceSearch({ t, onPick }: { t: BankTx; onPick: (inv: InvoiceListItem
             <li key={i.id}>
               <span className="inv">{i.recipientName} <span className="num">· {i.number} · offen {euro(i.openCents)}</span></span>
               <button className="btn" onClick={() => onPick(i)}>{i.openCents >= t.amountCents ? (i.openCents > t.amountCents ? 'Teilweise zuordnen' : 'Zuordnen') : 'Aufteilen …'}</button>
+            </li>
+          ))}
+        </ul>
+      ))}
+    </div>
+  );
+}
+
+/** Batch credit of the bank → the debit file it pays. */
+function CollectionPicker({ t, act }: { t: BankTx; act: Act }) {
+  const res = useQuery({ queryKey: ['collection-files', t.id], queryFn: () => api<CollectionFileCandidate[]>(`/bank-transactions/${t.id}/collection-files`) });
+  return (
+    <div className="optform">
+      <p className="muted">Wenn die Bank alle Lastschriften einer Datei als eine Gutschrift bucht und keine Referenzen mitschickt. Die Gutschrift begleicht die noch offenen Positionen der Datei.</p>
+      {res.data && (res.data.length === 0 ? <p className="muted">Keine Einzugsdatei dieses Kontos wartet auf eine Gutschrift.</p> : (
+        <ul className="cands">
+          {res.data.map((f) => (
+            <li key={f.fileId}>
+              <span className="inv">Einzug vom {formatDate(f.collectionDate)} <span className="num">· {f.messageId} · {f.openCount} von {f.itemCount} Positionen offen · Summe {euro(f.controlSumCents)}</span></span>
+              <ul className="reasons">
+                {f.fits ? <li><Check size={14} aria-hidden className="ok" /> Betrag passt genau</li> : <li data-no>Gutschrift passt nicht zur Datei</li>}
+                {f.returnedCount > 0 && <li>{f.returnedCount} Position{f.returnedCount === 1 ? ' ist' : 'en sind'} schon zurückgegeben</li>}
+              </ul>
+              {f.fits && <button className="btn btn-primary" onClick={() => void act(`/bank-transactions/${t.id}/collection`, { fileId: f.fileId }, `Gutschrift dem Einzug vom ${formatDate(f.collectionDate)} zugeordnet.`)}>Zuordnen</button>}
             </li>
           ))}
         </ul>
@@ -494,7 +522,7 @@ export function BankRules({ me }: { me: Me }) {
       <p className="muted rules-intro">Regeln schlagen für wiederkehrende Umsätze ein Konto vor, oder die Rechnungen einer zahlenden Person. Gebucht wird nur mit Deinem Klick, außer Du schaltest „Automatisch buchen“ ein; dann bucht OpenVerein neu eingelesene Umsätze selbst, und Du kannst jede Buchung stornieren.</p>
       {message && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{message}</div>}
       {rules.data?.length === 0 && editing === null ? (
-        <div className="table-wrap"><div className="empty-state"><h3>Noch keine Regel.</h3><p>Leg eine Regel an, etwa „Sparkasse → Kontoführung“, oder hak beim Buchen im Abgleich „Als Regel merken“ an.</p>{canWrite && <button className="btn btn-primary" onClick={() => setEditing('new')}>Regel anlegen</button>}</div></div>
+        <div className="table-wrap"><div className="empty-state"><h3>Noch keine Regel.</h3><p>Leg eine Regel an, etwa „Sparkasse → Kontoführung“, oder hak beim Buchen im Abgleich „Als Regel merken“ an.</p>{canWrite && <CreateButton onClick={() => setEditing('new')}>Regel anlegen</CreateButton>}</div></div>
       ) : (
         <ul className="txlist rulelist" aria-label="Buchungsregeln">
           {rules.data?.map((r) => (
@@ -510,7 +538,7 @@ export function BankRules({ me }: { me: Me }) {
           ))}
         </ul>
       )}
-      {canWrite && editing === null && rules.data && rules.data.length > 0 && <div className="actions-row"><button className="btn" onClick={() => setEditing('new')}>Regel anlegen</button></div>}
+      {canWrite && editing === null && rules.data && rules.data.length > 0 && <div className="actions-row"><CreateButton secondary onClick={() => setEditing('new')}>Regel anlegen</CreateButton></div>}
       {editing === 'new' && <RuleForm canBook={canBook} onDone={() => setEditing(null)} />}
     </BankLayout>
   );
@@ -554,6 +582,7 @@ function RuleForm({ rule, canBook, onDone }: { rule?: BankRule; canBook: boolean
     }
   }
 
+  const accountFeedback = fieldFeedback('rule-acc', error?.fieldError('accountId'));
   const total = preview?.filter((p) => pick.has(p.id)).reduce((s, p) => s + p.amountCents, 0) ?? 0;
   return (
     <form className="inline-form rule-form" noValidate onSubmit={(e) => void run(e)} onChange={(e) => preview && !(e.target as HTMLElement).closest('.rule-preview') && setPreview(null)} aria-label={rule ? `Regel ${rule.name} ändern` : 'Neue Regel'}>
@@ -572,12 +601,12 @@ function RuleForm({ rule, canBook, onDone }: { rule?: BankRule; canBook: boolean
         <div className="form-row">
           <div className="field">
             <label htmlFor="rule-acc">Konto</label>
-            <select id="rule-acc" name="accountId" className="select" defaultValue={rule?.accountId ?? ''} aria-invalid={!!error?.fieldError('accountId') || undefined}>
+            <select id="rule-acc" name="accountId" className="select" defaultValue={rule?.accountId ?? ''} {...accountFeedback.attributes}>
               <option value="" disabled>Konto wählen …</option>
               <optgroup label="Einnahmen">{accounts.filter((a) => a.kind === 'income').map((a) => <option key={a.id} value={a.id}>{a.number} {a.name}</option>)}</optgroup>
               <optgroup label="Ausgaben">{accounts.filter((a) => a.kind === 'expense').map((a) => <option key={a.id} value={a.id}>{a.number} {a.name}</option>)}</optgroup>
             </select>
-            {error?.fieldError('accountId') && <span className="error" role="alert">{error.fieldError('accountId')}</span>}
+            {accountFeedback.message}
           </div>
           <div className="field">
             <label htmlFor="rule-sph">Sphäre</label>
