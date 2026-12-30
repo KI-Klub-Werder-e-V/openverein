@@ -164,7 +164,9 @@ const link = (url: string) => {
 /** Plain text to simple HTML: paragraphs, line breaks, links. */
 export function textToHtml(text: string) {
   return text
-    .split(/\n{2,}/)
+    .replace(/\r\n/g, '\n')
+    // A single blank line separates paragraphs. Keep longer runs as explicit breaks.
+    .split(/(?<!\n)\n\n(?!\n)/)
     .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>').replace(/https?:\/\/[^\s<]+/g, link)}</p>`)
     .join('\n');
 }
