@@ -356,6 +356,9 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
     return Promise.all(rows.map(async (t) => {
       const hit = t.status === 'unmatched' ? rulesFor(rules, t) : { account: null, payers: [] };
       const a = hit.account;
+      const own = allocations.filter((x) => x.bank_transaction_id === t.id);
+      // Only a credit for the whole file carries its returned items: they are exactly the gap to its allocations.
+      const gap = t.amount_cents - own.reduce((n, x) => n + x.amount_cents, 0);
       return {
       id: t.id,
       bankAccountId: t.bank_account_id,
@@ -369,8 +372,8 @@ export const bankingRoutes: FastifyPluginAsyncZod = async (app) => {
       status: t.status,
       note: t.note,
       journalNumber: t.journal_entry_id ? (entries.get(t.journal_entry_id) ?? null) : null,
-      allocations: allocations.filter((a) => a.bank_transaction_id === t.id).map((a) => ({ invoiceId: a.invoice_id, number: a.number, amountCents: a.amount_cents })),
-      returnedCents: returned.get(t.id) ?? 0,
+      allocations: own.map((x) => ({ invoiceId: x.invoice_id, number: x.number, amountCents: x.amount_cents })),
+      returnedCents: returned.get(t.id) === gap ? gap : 0,
       suggestions: t.status === 'unmatched' ? await suggestionsFor(db, actor.organizationId, t, re, hit.payers.map((p) => ({ personId: p.person_id!, reason: `Regel „${p.name}“` }))) : [],
       rule: a ? { id: a.id, name: a.name, accountId: a.account_id!, accountLabel: a.account_label ?? '', sphere: a.sphere, costCenterId: a.cost_center_id, autoBook: a.auto_book } : null,
       receipt: t.receipt_id ? (receipts.get(t.receipt_id) ?? null) : null,

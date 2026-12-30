@@ -176,6 +176,14 @@ describe('Sammelgutschrift von Hand einer Einzugsdatei zuordnen', () => {
     expect(done.returnedCents).toBe(1000);
   });
 
+  it('reports no returned amount on a credit for one item, also when another item of its file came back', async () => {
+    const { run, date, first } = await einzug();
+    const second = run.items.find((i: { amountCents: number }) => i.amountCents === 2000) as { endToEndId: string };
+    await csv([e2eCredit(date, 2000, second.endToEndId), ret(addBusinessDays(date, 2), 1000, first.endToEndId)]);
+    const single = ((await admin.get('/bank-transactions?status=matched')).body as { amountCents: number; returnedCents: number }[]).find((t) => t.amountCents === 2000)!;
+    expect(single.returnedCents).toBe(0);
+  });
+
   it('refuses an amount that does not fit and books nothing', async () => {
     const { ids, date, fileId: file } = await einzug();
     await csv([credit(date, date, 5500)]);

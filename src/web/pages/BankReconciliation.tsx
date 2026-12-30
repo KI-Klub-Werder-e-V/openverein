@@ -68,7 +68,7 @@ export function Reconciliation({ me }: { me: Me }) {
   const current = list[index];
   const selectable = canBook && status === 'unmatched';
 
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['bank-tx'] }), qc.invalidateQueries({ queryKey: ['invoices'] }), qc.invalidateQueries({ queryKey: ['bank-accounts'] }), qc.invalidateQueries({ queryKey: ['bank-rules'] }), qc.invalidateQueries({ queryKey: ['receipts'] }), qc.invalidateQueries({ queryKey: ['receipt-candidates'] }), qc.invalidateQueries({ queryKey: ['journal'] })]);
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['bank-tx'] }), qc.invalidateQueries({ queryKey: ['invoices'] }), qc.invalidateQueries({ queryKey: ['bank-accounts'] }), qc.invalidateQueries({ queryKey: ['bank-rules'] }), qc.invalidateQueries({ queryKey: ['receipts'] }), qc.invalidateQueries({ queryKey: ['receipt-candidates'] }), qc.invalidateQueries({ queryKey: ['collection-files'] }), qc.invalidateQueries({ queryKey: ['journal'] })]);
 
   const act: Act = async (path, body, doneLabel) => {
     setMessage(undefined);
