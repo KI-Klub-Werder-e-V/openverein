@@ -20,6 +20,8 @@ export default function MailEditor({ initial, id, onChange, onGrowth, placeholde
   const [link, setLink] = useState<string | null>(null);
   const [startingHtml] = useState(() => editorContent(initial.bodyHtml ?? initial.body.split(/\r?\n/).map(textToHtml).join('')));
   const editor = useEditor({
+    // Create the view after Suspense commits, so a discarded render cannot leave a stale view.
+    immediatelyRender: false,
     extensions: [MailPlaceholder, StarterKit.configure({
       heading: { levels: [2, 3] }, code: false, codeBlock: false, strike: false, blockquote: false,
       link: { openOnClick: false, autolink: false, linkOnPaste: false, defaultProtocol: 'https' },
@@ -33,7 +35,7 @@ export default function MailEditor({ initial, id, onChange, onGrowth, placeholde
     },
   });
   useEffect(() => {
-    if (!editor || !onGrowth) return;
+    if (!editor || editor.isDestroyed || !onGrowth) return;
     const field = editor.view.dom;
     const observer = new ResizeObserver(() => {
       const minimum = parseFloat(getComputedStyle(field).minHeight);

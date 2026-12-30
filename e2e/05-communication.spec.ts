@@ -71,10 +71,15 @@ test('Kommunikation behält Zeilen und Leerzeilen in der persönlichen Vorschau'
 test('Die Vorschau wächst und schrumpft mit dem Textfeld', async ({ page }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1280, height: 960 });
-  await page.goto('/kommunikation');
   const editor = page.locator('#body.mail-edit');
   const frame = page.locator('.compose-preview iframe');
-  await expect(editor).toBeVisible();
+  const errors: Error[] = [];
+  page.on('pageerror', error => errors.push(error));
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.goto('/kommunikation');
+    await expect(editor).toBeVisible();
+    expect(errors).toEqual([]);
+  }
   const initial = await frame.evaluate(el => el.clientHeight);
   const minimum = await editor.evaluate(el => el.clientHeight);
   await editor.press('Control+End');
