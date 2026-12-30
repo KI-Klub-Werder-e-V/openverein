@@ -90,6 +90,7 @@ export const auditQuery = z.object({
 });
 
 export const ACTION_LABEL: Record<string, string> = {
+  'message.letters': 'Serienbriefe erstellt',
   'organization.setup': 'Verein eingerichtet',
   'consent.granted': 'Einwilligung erfasst',
   'consent.withdrawn': 'Einwilligung widerrufen',
@@ -138,6 +139,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'bank_import.created': 'Kontoauszug eingelesen',
   'bank_import.rolled_back': 'Kontoauszug zurückgerollt',
   'bank_transaction.allocated': 'Zahlung zugeordnet',
+  'bank_transaction.collection_assigned': 'Sammelgutschrift einem Einzug zugeordnet',
   'bank_transaction.ignored': 'Buchung abgehakt',
   'bank_transaction.unmatched': 'Zuordnung aufgehoben',
   'collection_item.returned': 'Rücklastschrift verbucht',
@@ -166,6 +168,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'invoice.payment': 'Zahlung erfasst',
   'invoice.paypal_unallocated': 'PayPal-Zahlung ohne offene Rechnung (erstatten)',
   'invoice.payment_reversed': 'Zahlung zurückgenommen',
+  'invoice.returned_payment_booked': 'Zahlung und Rücklastschrift nachgebucht',
   'invoice.written_off': 'Ausgebucht',
   'mandate.created': 'SEPA-Mandat erfasst',
   'mandate.expired': 'SEPA-Mandat abgelaufen',

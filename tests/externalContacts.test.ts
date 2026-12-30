@@ -150,3 +150,21 @@ it.each(['email', 'phone', 'note'])('denies club-wide access when %s is hidden',
   expect((await restricted.get('/contacts')).status).toBe(403);
   expect((await restricted.post('/contacts', company)).status).toBe(403);
 });
+
+it('never turns a selection of contacts into letters for members', async () => {
+  const member = await admin.post('/members', { firstName: 'Eva', lastName: 'Brief', joinDate: '2024-01-01', street: 'Am See 1', postalCode: '14542', city: 'Werder' });
+  expect(member.status, JSON.stringify(member.body)).toBe(201);
+  const { id } = (await admin.post('/contacts', company)).body;
+  const filter = { mode: 'contacts', contactIds: [id] };
+  // In a selection of members, the member without e-mail gets a letter.
+  expect((await admin.post('/messages/letter-recipients', { filter: { mode: 'all' } })).body.recipients).toHaveLength(1);
+  expect((await admin.post('/messages/letter-recipients', { filter })).body).toEqual({ recipients: [], excluded: [] });
+  expect((await admin.post('/messages/recipients', { filter })).body.withoutEmail).toEqual([]);
+  const sent = await admin.post('/messages', { subject: 'Termin', body: 'Hallo {{name}}', filter });
+  expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+  expect(sent.body).toMatchObject({ letterCount: 0, withoutEmail: [] });
+  expect((await admin.get('/messages/' + sent.body.id)).body.letters).toBeNull();
+  // A message that only recorded its filter (no letter list) is rebuilt from it: still no member in it.
+  await ctx.db.updateTable('message').set({ recipient_filter: JSON.stringify(filter) }).where('id', '=', sent.body.id).execute();
+  expect((await admin.get('/messages/' + sent.body.id)).body.letters).toBeNull();
+});

@@ -985,6 +985,14 @@ Termin → „Termin absagen …“. Bei Serien: „Nur diesen“, „Diesen und
 
 Anhänge kann OpenVerein bei Rundmails noch nicht. Leg die Datei in einen freigegebenen Ordner (Abschnitt 6) und verweise darauf.
 
+**Ergänzende Briefe beim Senden:** Fehlt Mitgliedern die E-Mail-Adresse, siehst Du vor dem Versand einen Hinweis. Nach „Ja, senden“ erstellt OpenVerein für diese Mitglieder automatisch ein gemeinsames PDF mit Deiner Nachricht. Öffne es über „PDF ansehen“ oder lade es direkt herunter. „Ausblenden“ schließt nur den Hinweis. Unter „Gesendete E-Mails“ kannst Du die Nachricht öffnen und die Briefe mit aktuellen Anschriften und aktuellem Datum erneut erstellen. Bei früheren Nachrichten ohne gespeicherte Briefauswahl prüfe die rekonstruierte Auswahl vor dem Druck. Bei einem Fehler kannst Du „Nur PDF erneut erstellen“ wählen. Die E-Mail wird dabei kein zweites Mal verschickt.
+
+Mitglieder ohne vollständige Postanschrift oder mit „Keine Post“ erhalten keinen Brief. Auch doppelte oder gesperrte E-Mail-Adressen lösen keinen automatischen Brief aus. Hat niemand eine E-Mail-Adresse, nutze den manuellen Export.
+
+**Brief als PDF:** Wähle vor dem Senden „Brief als PDF“. Die Vorschau zeigt Dir, wer einen Brief bekommen kann, auch ohne E-Mail-Adresse. Mitglieder ohne vollständige Anschrift oder mit „Keine Post“ werden ausgelassen. Prüfe auch die Absenderanschrift in den Vereinseinstellungen.
+
+Unter „Vorschau für“ wechselst Du zwischen den Mitgliedern. Die Anrede schreibst Du mit Platzhaltern wie `Hallo {{vorname}},` direkt im Text. Der Brief übernimmt die Textfassung einschließlich Links. Lade den angezeigten Einzelbrief oder alle Briefe als eine PDF-Datei herunter. Drucke den Stapel einseitig in Originalgröße auf A4. Jeder Brief beginnt auf einer neuen Seite. Dein Entwurf bleibt für den E-Mail-Versand erhalten.
+
 ### 5.2 Vorlagen
 
 - **Eigene Vorlage:** Text schreiben → „Als Vorlage speichern“ → Name → „Speichern“. Beim nächsten Mal „Vorlage“ → „Vorlage laden …“.
@@ -2204,7 +2212,7 @@ OpenVerein ordnet **ohne Rückfrage** nur in diesen Fällen zu, in dieser Reihen
 
 1. **Gutschrift einer Lastschrift:** Die Bewegung trägt die End-to-End-Referenz (beginnt mit `OV`) einer Lastschrift aus OpenVerein, und der Betrag stimmt.
 2. **Rücklastschrift:** Eine Abbuchung trägt die End-to-End-Referenz einer eingezogenen Lastschrift (siehe 4.7, Schritt 8).
-3. **Sammelgutschrift:** Ein Eingang entspricht genau der Summe einer Lastschriftdatei mit mehreren Posten, auf demselben Konto, höchstens 10 Tage nach dem Einzugsdatum, und alle Posten sind noch offen.
+3. **Sammelgutschrift:** Ein Eingang entspricht genau der Summe einer Lastschriftdatei mit mehreren Posten, auf demselben Konto. Buchungsdatum **oder** Wertstellung liegen am Einzugsdatum oder höchstens 10 Tage danach. Ist eine Position schon zurückgegeben, passt der Eingang auch, wenn er trotzdem die Summe der ganzen Datei ist: Die offenen Posten werden beglichen, die zurückgegebene Rechnung bleibt offen. Die Zahlung der zurückgegebenen Position steht dann auf der Gutschrift und wird am Tag der Rücklastschrift zurückgebucht.
 4. **Rechnungsnummer und Betrag:** Im Verwendungszweck steht genau **eine** Rechnungsnummer, und der Betrag ist genau der offene Betrag dieser Rechnung. Auch Rechnungsnummern, die die Bank mit einem Zeilenumbruch zerreißt, werden gefunden.
 
 Alles andere ordnet OpenVerein nie selbst zu. Es macht nur Vorschläge.
@@ -2254,6 +2262,7 @@ Passt kein Vorschlag, stehen unter „Etwas anderes“ diese Wege:
 | „Auf mehrere Rechnungen oder Konten aufteilen“ | Eine Zahlung auf mehrere Rechnungen und/oder Konten verteilen |
 | „Beleg zuordnen“ (nur bei Abbuchungen) | Die Ausgabe gehört zu einer Eingangsrechnung: Suche nach Lieferant, Nummer oder Betrag (4.6) |
 | „Ohne Rechnung buchen“ | Spende, Zuschuss, Miete, Gebühren, Material (4.5) |
+| „Einem Lastschrifteinzug zuordnen“ (nur bei Gutschriften) | Die Bank hat eine Lastschriftdatei als eine Sammelgutschrift gebucht und keine Referenzen mitgeschickt. OpenVerein zeigt die Dateien des Kontos, die noch auf Geld warten, und ob der Betrag passt. „Zuordnen“ begleicht die offenen Posten der Datei |
 | „Als Rücklastschrift buchen“ | Abbuchung ist eine Rücklastschrift, deren Referenz nicht erkannt wurde (4.7, Schritt 8) |
 | „Abhaken, gehört nicht in die Buchhaltung“ | Nur eine Markierung mit Notiz, es wird nichts gebucht (4.5) |
 
@@ -2269,6 +2278,7 @@ Die Rechnung gilt nach dem Zuordnen als bezahlt bzw. teilweise bezahlt. Die Zahl
 | **Zahlung von Dritten** (z. B. Eltern zahlen für ihr Kind) | Wer zahlt, spielt keine Rolle. Steht die Rechnungsnummer im Verwendungszweck, kommt der Vorschlag trotzdem. Fehlt sie und gibt es keinen Vorschlag: Weg wie in der nächsten Zeile. |
 | **Rechnung steht nicht im Vorschlag** | „Zuordnen …“ → „Andere Rechnung suchen“ und nach Name, Nummer oder Betrag suchen. Deckt die gefundene Rechnung den Betrag nicht, führt die Auswahl in den Aufteilen-Dialog. |
 | **Rechnung steckt in einem laufenden Lastschrifteinzug** | Zuordnen wird abgelehnt: „Die Rechnung steckt in einem laufenden Lastschrifteinzug.“ Die Bank zieht sie ja ein. Warte die Gutschrift oder Rücklastschrift ab oder ziehe den Einzug zurück (4.7, Schritt 9). |
+| **Sammelgutschrift der Bank wird nicht zugeordnet** (die Bank schickt nur ihre eigene Sammlerreferenz, oder bucht vor dem Einzugstag) | „Zuordnen …“ → „Einem Lastschrifteinzug zuordnen“ und die Datei wählen. Das geht nur, wenn der Betrag genau zur Datei passt: Summe aller Posten der Datei, auch wenn einzelne schon zurückgegeben sind. Eine Gutschrift nur über die übrigen Posten ordnet OpenVerein nicht zu. Sonst zuerst die Abweichung klären, z. B. eine Bankgebühr oder eine fehlende Rücklastschrift. |
 | **Bewegung liegt im gesperrten Zeitraum** | Zahlungen lassen sich dort nicht buchen. Sperrdatum unter Buchhaltung → „Einstellungen“ prüfen. |
 
 Hinweis zu „Zahlung erfassen“: Eine dort erfasste Überweisung bucht OpenVerein auf das Konto „Bank (Standard)“ aus Buchhaltung → „Einstellungen“, nicht auf das Buchungskonto eines bestimmten Bankkontos. Bei mehreren Bankkonten prüfe das im Journal.
@@ -3653,7 +3663,7 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 411 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -3936,6 +3946,8 @@ Dieses Kapitel listet alle 411 Operationen, die ein KI-Assistent über den MCP-S
 | `postBankTransactionsIdIgnore` | `POST /bank-transactions/{id}/ignore` | Buchung ohne Rechnung abhaken (z. B. Bankgebühr), mit Notiz | ja | `id`, `body` |
 | `postBankTransactionsIdUnmatch` | `POST /bank-transactions/{id}/unmatch` | Zuordnung aufheben: Zahlungen werden zurückgenommen, Einzugspositionen wieder offen | ja | `id`, `body` |
 | `postBankTransactionsIdReturn` | `POST /bank-transactions/{id}/return` | Rücklastschrift von Hand einer Einzugsposition zuordnen (wenn die Bank keine Referenz liefert) | ja | `id`, `body` |
+| `getBankTransactionsIdCollectionFiles` | `GET /bank-transactions/{id}/collection-files` | Einzugsdateien, zu denen eine Sammelgutschrift gehören kann (nicht abgerechnete Lastschriftdateien desselben Kontos), mit Angabe, ob der Betrag passt |  | `id` |
+| `postBankTransactionsIdCollection` | `POST /bank-transactions/{id}/collection` | Sammelgutschrift von Hand einer Einzugsdatei zuordnen: begleicht die noch offenen Positionen, wenn der Betrag genau der Summe der ganzen Datei entspricht (zurückgegebene Positionen eingeschlossen) | ja | `id`, `body` |
 | `postBankTransactionsMatch` | `POST /bank-transactions/match` | Automatischen Abgleich für alle offenen Buchungen erneut laufen lassen | ja | `body` |
 | `getBankRules` | `GET /bank-rules` | Buchungsregeln für Kontobewegungen |  |  |
 | `postBankRules` | `POST /bank-rules` | Buchungsregel anlegen (Bedingungen → Konto, Sphäre, Kostenstelle oder zahlende Person) | ja | `body` |
@@ -3967,6 +3979,8 @@ Dieses Kapitel listet alle 411 Operationen, die ein KI-Assistent über den MCP-S
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
 | `postMessagesRecipients` | `POST /messages/recipients` | Empfänger:innen ermitteln (mit Ausschlüssen und Gründen) | ja | `body` |
+| `postMessagesLetterRecipients` | `POST /messages/letter-recipients` | Briefempfänger:innen und Ausschlüsse ermitteln | ja | `body` |
+| `postMessagesLettersPdf` | `POST /messages/letters.pdf` | Entwurf als Einzel- oder Serienbrief drucken | ja | `body` |
 | `postMessagesPreview` | `POST /messages/preview` | Betreff und Text für ein Mitglied oder einen Kontakt einsetzen | ja | `body` |
 | `postMessages` | `POST /messages` | E-Mail an die Empfänger:innen senden (über die Warteschlange) | ja | `body` |
 | `getMessages` | `GET /messages` | Versendete E-Mails |  |  |

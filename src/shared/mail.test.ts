@@ -86,3 +86,7 @@ describe('conditions in mail texts', () => {
     });
   });
 });
+
+it('preserves consecutive blank lines in plain mail, including Windows line endings', () => {
+  expect(textToHtml('Hallo\r\n\r\n\r\nGruß')).toBe('<p>Hallo<br><br><br>Gruß</p>');
+});
