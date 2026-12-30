@@ -15,3 +15,4 @@
 - [x] 4.1 Leerseiten entfernen und Druckhinweise anpassen
 - [x] 4.2 Briefauswahl festhalten und über gesendete Nachrichten zugänglich machen
 - [x] 4.3 Wiederabruf, ältere Nachrichten und Seitenzahl testen, Review und Strict-Prüfung abschließen
+- [x] 4.4 Bedingungen gebündelt auflösen, Protokoll und E-Mail-Feldrechte prüfen.

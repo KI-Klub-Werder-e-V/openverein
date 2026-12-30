@@ -65,6 +65,25 @@ it('prints the selected members without requiring email, rechecks access and add
   const keys = Object.keys((await admin.get('/roles')).body[0].permissions);
   const permissions = { ...Object.fromEntries(keys.map((key) => [key, 'none'])), members: 'read', communication: 'write' };
   expect((await admin.post('/roles', { name: 'Briefdienst', permissions })).status).toBe(201);
+  expect((await admin.post('/roles', { name: 'Poststelle', permissions, restrictedFields: ['email'] })).status).toBe(201);
+  const hidden = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Poststelle') });
+  expect((await hidden.post(path, { ...draft, memberIds: [first], onlyWithoutEmail: true })).status).toBe(403);
+  expect((await hidden.get(detail)).body.letters).toBeNull();
+  const conditional = { subject: 'Brief', body: '{{#wenn portal}}Online{{#sonst}}Papier{{/wenn}}', memberIds: [first, other] };
+  const output = vi.spyOn(PDFKit.prototype, 'text');
+  try {
+    expect((await admin.post(path, conditional)).status).toBe(200);
+    expect(output.mock.calls.map(([value]) => value)).toEqual(expect.arrayContaining(['Online', 'Papier']));
+    output.mockClear();
+    expect((await hidden.post(path, conditional)).status).toBe(200);
+    const values = output.mock.calls.map(([value]) => value);
+    expect(values.filter(v => v === 'Papier')).toHaveLength(2);
+    expect(values).not.toContain('Online');
+  } finally {
+    output.mockRestore();
+  }
+  const events = await ctx.db.selectFrom('audit_event').select('diff').where('action', '=', 'message.letters').execute();
+  expect(events).toContainEqual({ diff: { count: [null, 2] } });
   const scoped = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Briefdienst', [group]) });
   expect((await scoped.get(detail)).status).toBe(404);
   expect((await scoped.post(list, all)).body.recipients).toMatchObject([{ memberId: first }]);

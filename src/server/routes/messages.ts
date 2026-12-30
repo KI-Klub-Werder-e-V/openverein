@@ -2,7 +2,7 @@ import { formatDate, todayIn } from '../../shared/dates.ts';
 import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { personLines } from '../invoices/service.ts';
 import { letterhead, mm } from '../letterhead.ts';
-import { conditionsForEmail, exampleConditions } from '../mail/conditions.ts';
+import { conditionsForEmail, conditionsForEmails, exampleConditions } from '../mail/conditions.ts';
 import { conditionsInText, formattedBody, noConditionsInSubject, renderMail, storedMail, SUBJECT_NO_CONDITIONS } from '../mail/render.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
@@ -215,6 +215,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
     const sender = { ...org, logo: await loadPdfLogo(db, actor.organizationId) };
     const fields = await fieldsFor(db, actor);
     const conditional = (bodyHtml || body).includes('#wenn') && !restrictedFields(actor).has('email');
+    const lookup = conditional ? await conditionsForEmails(db, actor.organizationId, recipients.map(r => r.email), today) : undefined;
     // Bound the total work even if many placeholders expand into long text.
     let remainingCharacters = 5_000_000;
     let document: ReturnType<typeof letterhead> | undefined;
@@ -223,7 +224,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       const values = { name, vorname: r.first_name ?? r.company_name ?? '', nachname: r.last_name ?? '', mitgliedsnummer: r.membership_number,
         verein: org.name, portal: `${baseUrlOf(org)}/portal/anmelden`, ...customPlaceholders(fields, r.custom) };
       const title = fill(subject, values);
-      const conditions = conditional ? await conditionsForEmail(db, actor.organizationId, r.email) : {};
+      const conditions = lookup?.(r.email);
       const { text } = renderMail(body, bodyHtml, values, conditions);
       remainingCharacters -= title.length + text.length;
       if (remainingCharacters < 0) throw new Problem(400, 'letter-size', 'Der Briefstapel ist zu groß. Bitte wähle weniger Mitglieder aus.');
@@ -235,7 +236,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!document) throw new Problem(400, 'no-recipients', 'Bitte wähle mindestens ein Mitglied aus.');
     document.doc.end();
     const pdf = await document.done;
-    await audit(db, actor.organizationId, actor, { action: 'message.letters', entityType: 'message', diff: { count: recipients.length } });
+    await audit(db, actor.organizationId, actor, { action: 'message.letters', entityType: 'message', diff: { count: [null, recipients.length] } });
     return reply.type('application/pdf').header('cache-control', 'private, no-store').header('content-disposition', 'inline; filename="Vereinspost.pdf"').send(pdf);
   });
 
