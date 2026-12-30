@@ -1,3 +1,4 @@
+import { CreateButton } from '../components/ListActions.tsx';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -60,7 +61,7 @@ export function Documents({ me }: { me: Me }) {
         intro="Satzung, Protokolle, Formulare. Ordner lassen sich auf Gruppen beschränken; Belege bleiben acht Jahre gesperrt."
         actions={canWrite && (
           <>
-            <button className="btn" onClick={() => setCreating(true)}>Ordner anlegen</button>
+            <CreateButton secondary onClick={() => setCreating(true)}>Ordner anlegen</CreateButton>
             <button className="btn btn-primary" aria-busy={busy} disabled={busy} onClick={() => input.current?.click()}><Upload size={16} aria-hidden /> Hochladen</button>
             <input ref={input} type="file" multiple hidden onChange={(e) => { void upload(e.target.files ?? []); e.target.value = ''; }} />
           </>

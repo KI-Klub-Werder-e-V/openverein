@@ -1,5 +1,6 @@
+import { Field } from '../components/Field.tsx';
 import { NavBadge } from '../components/NavBadge.tsx';
-import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
+import { LoadingRows, SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useState } from 'react';
 import { FileText } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -93,7 +94,7 @@ export function PoliceChecks({ me }: { me: Me }) {
               {canWrite && <th className="cb"><input type="checkbox" aria-label="Alle sichtbaren auswählen" checked={allPicked} disabled={!pickable.length} onChange={() => setSelected(allPicked ? new Set() : new Set(pickable.map((r) => r.memberId!)))} /></th>}
               <SortHead column="name">Name</SortHead><SortHead column="status">Status</SortHead><SortHead column="required" className="hide-sm">Nötig in</SortHead><SortHead column="inspectedOn" className="num hide-sm">Eingesehen</SortHead><SortHead column="validUntil" className="num">Fällig</SortHead></tr></thead>
             <tbody>
-              {isPending && <tr><td colSpan={canWrite ? 6 : 5}><div className="skeleton" style={{ width: '40%' }} /></td></tr>}
+              {isPending && <LoadingRows columns={canWrite ? 6 : 5} />}
               <SortedRows rows={shown} by={{
                 name: r => r.name,
                 status: r => CHECK_STATUS_LABEL[r.status],
@@ -192,11 +193,9 @@ function LetterBatch({ open, memberIds, needWording, onClose, onDone }: { open: 
       {result && result.toPrint.length > 0 && (
         <ul className="meta">{result.toPrint.map((t) => <li key={t.memberId}>{t.name} — {t.reason}</li>)}</ul>
       )}
-      <div className="field">
-        <label htmlFor="pc-batch-taetigkeit">Tätigkeit</label>
-        <input id="pc-batch-taetigkeit" className="input" value={wording} placeholder="je Person aus ihren Gruppen" onChange={(e) => setTaetigkeit(e.target.value)} />
-        <p className="meta">Leer: jedes Schreiben nennt die Gruppen, die bei dieser Person ein Führungszeugnis verlangen. Ausgefüllt: derselbe Wortlaut für alle.</p>
-      </div>
+      <Field label="Tätigkeit" id="pc-batch-taetigkeit" value={wording} placeholder="je Person aus ihren Gruppen"
+        onChange={(e) => setTaetigkeit(e.target.value)}
+        hint="Leer: jedes Schreiben nennt die Gruppen, die bei dieser Person ein Führungszeugnis verlangen. Ausgefüllt: derselbe Wortlaut für alle." />
       {needWording && !wording.trim() && <div className="alert alert-warn" role="status">Mindestens eine ausgewählte Person ist in keiner Gruppe, die ein Führungszeugnis verlangt. Für sie lässt sich die Tätigkeit nicht ableiten — schreib sie hier hinein.</div>}
       {data?.signatureStored
         ? <label className="check"><input type="checkbox" checked={sign} onChange={(e) => setSignature(e.target.checked)} /> Hinterlegte Unterschrift einsetzen</label>
@@ -259,11 +258,11 @@ export function PoliceCheckSettings({ me }: { me: Me }) {
           <p className="meta">Gilt für neue Einsichten; schon erfasste behalten ihr Datum.</p>
         </dd>
 
-        <dt>Tätigkeit im Schreiben</dt>
+        <dt><label htmlFor="pc-activity">Tätigkeit im Schreiben</label></dt>
         <dd>
-          <input className="input" style={{ maxWidth: '32rem' }} disabled={!canWrite} defaultValue={data.letterActivity} placeholder="je Person aus ihren Gruppen"
+          <input id="pc-activity" aria-describedby="pc-activity-hint" className="input" style={{ maxWidth: '32rem' }} disabled={!canWrite} defaultValue={data.letterActivity} placeholder="je Person aus ihren Gruppen"
             onBlur={(e) => e.target.value.trim() !== data.letterActivity && void put({ letterActivity: e.target.value.trim() })} />
-          <p className="meta">Leer: jedes Schreiben nennt die Gruppen, die bei dieser Person ein Führungszeugnis verlangen. Ausgefüllt: derselbe Wortlaut für alle. Beim Erzeugen kannst Du es jedes Mal übergehen.</p>
+          <p className="hint" id="pc-activity-hint">Leer: jedes Schreiben nennt die Gruppen, die bei dieser Person ein Führungszeugnis verlangen. Ausgefüllt: derselbe Wortlaut für alle. Beim Erzeugen kannst Du es jedes Mal übergehen.</p>
         </dd>
 
         <dt>Unterschrift</dt>
@@ -286,8 +285,8 @@ export function PoliceCheckSettings({ me }: { me: Me }) {
       {warnings.map((w) => <div key={w} className="alert alert-warn" role="status">{w}</div>)}
       <div className="field">
         <label htmlFor="pc-letter">Text</label>
-        <textarea id="pc-letter" className="textarea" style={{ minHeight: 360 }} disabled={!canText} value={shown} onChange={(e) => setText(e.target.value)} />
-        <p className="meta">Platzhalter: {Object.entries(LETTER_PLACEHOLDERS).map(([k, v]) => `{{${k}}} — ${v}`).join(' · ')}.</p>
+        <textarea id="pc-letter" aria-describedby="pc-placeholders" className="textarea" style={{ minHeight: 360 }} disabled={!canText} value={shown} onChange={(e) => setText(e.target.value)} />
+        <p className="hint" id="pc-placeholders">Platzhalter: {Object.entries(LETTER_PLACEHOLDERS).map(([k, v]) => `{{${k}}} — ${v}`).join(' · ')}.</p>
       </div>
       <p className="meta">Briefkopf, Anschrift, Datum, Überschrift, Unterschriftenzeile und Fußzeile stehen fest; hier steht nur der Fließtext dazwischen.</p>
       {canWrite && !canText && <p className="meta">Den Text ändern darf, wer auch die Vereinseinstellungen bearbeiten darf: Das Schreiben geht mit dem Briefkopf und der Unterschrift des Vereins hinaus.</p>}

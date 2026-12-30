@@ -1,3 +1,4 @@
+import { PageHead } from '../../components/PageHead.tsx';
 import { SortTable, SortHead, SortedRows } from '../../components/SortTable.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -66,9 +67,9 @@ export function Roles({ me }: { me: Me }) {
 
   return (
     <>
-      <div className="page-head" style={{ marginBottom: 'var(--s-4)' }}>
-        <div><h2>Rollen</h2><p>Eingebaute Rollen bleiben unverändert. Für eigene Rechte kopierst Du eine und passt die Kopie an; eigene Rollen kannst Du umbenennen und löschen.</p></div>
-      </div>
+      <PageHead level={2} title="Rollen"
+        intro="Eingebaute Rollen bleiben unverändert. Für eigene Rechte kopierst Du eine und passt die Kopie an; eigene Rollen kannst Du umbenennen und löschen."
+      />
       {me.permissions.settings === 'write' && <SecondFactorHint me={me} what="Rollen anlegen und ändern" />}
       {error && !current && <div className="alert alert-error" role="alert">{error}</div>}
       <div className="table-wrap">

@@ -355,10 +355,11 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
       const shown = {
         ...data,
         household: data.household?.mode === 'new' ? { ...data.household, people: data.household.people.map((p) => ({
-          ...p, birthDate: hidden.has('birth_date') ? r.application_date : p.birthDate, email: mask('email', p.email)!,
+          ...p, birthDate: hidden.has('birth_date') ? r.application_date : p.birthDate, email: mask('email', p.email)!, gender: hidden.has('gender') ? undefined : p.gender,
           guardian: p.guardian ? { ...p.guardian, email: mask('email', p.guardian.email)!, phone: mask('phone', p.guardian.phone) ?? undefined } : null,
         })) } : hidden.has('note') ? undefined : data.household,
         birthDate: hidden.has('birth_date') ? r.application_date : data.birthDate,
+        gender: hidden.has('gender') ? undefined : data.gender,
         email: mask('email', data.email)!,
         phone: mask('phone', data.phone) ?? undefined,
         note: mask('note', data.note) ?? undefined,
@@ -423,6 +424,10 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         await lockFees(tx, actor.organizationId);
         const a = await loadNew(tx, actor, req.params.id);
         const data = { ...a.payload as ApplicationData, household: (a.household_request ?? undefined) as ApplicationData['household'] };
+        // Only when someone stated it: the field is voluntary, and other applications can still be accepted.
+        if (restrictedFields(actor).has('gender') && [data, ...(data.household?.mode === 'new' ? data.household.people : [])].some((p) => p.gender)) {
+          throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', 'Aufnehmen dürfen Zugänge, die alle Personendaten sehen.', { permission: 'members.field.gender' });
+        }
         if (a.iban_encrypted) requirePermission(actor, 'sepa', 'write');
         if (a.iban_encrypted && restrictedFields(actor).has('iban')) {
           throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', 'Der Antrag enthält ein SEPA-Mandat; aufnehmen kann nur, wer Mandate erfassen darf.', { permission: 'sepa:write' });
@@ -449,7 +454,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
         const memberId = await insertMember(
           tx,
           actor,
-          { kind: 'natural', firstName: data.firstName, lastName: data.lastName, birthDate: data.birthDate, email: data.guardian?.email ?? data.email, phone: data.phone ?? data.guardian?.phone ?? null, street: data.street, postalCode: data.postalCode, city: data.city, country: 'DE', preferredChannel: 'email', note: data.guardian ? `Erziehungsberechtigt: ${data.guardian.name}${data.note ? `\n${data.note}` : ''}` : (data.note ?? null), joinDate, applicationDate: a.application_date, groupIds: req.body?.groupIds ?? data.groupIds, companyName: null },
+          { kind: 'natural', firstName: data.firstName, lastName: data.lastName, birthDate: data.birthDate, gender: data.gender ?? null, email: data.guardian?.email ?? data.email, phone: data.phone ?? data.guardian?.phone ?? null, street: data.street, postalCode: data.postalCode, city: data.city, country: 'DE', preferredChannel: 'email', note: data.guardian ? `Erziehungsberechtigt: ${data.guardian.name}${data.note ? `\n${data.note}` : ''}` : (data.note ?? null), joinDate, applicationDate: a.application_date, groupIds: req.body?.groupIds ?? data.groupIds, companyName: null },
           today,
           'member.created_from_application',
         );
@@ -472,7 +477,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
           } else {
             for (const p of data.household.people) {
               memberIds.push(await insertMember(tx, actor, {
-                ...p, kind: 'natural', email: p.guardian?.email ?? p.email, phone: p.guardian?.phone ?? null,
+                ...p, kind: 'natural', gender: p.gender ?? null, email: p.guardian?.email ?? p.email, phone: p.guardian?.phone ?? null,
                 street: data.street, postalCode: data.postalCode, city: data.city, country: 'DE',
                 preferredChannel: 'email', note: p.guardian ? `Erziehungsberechtigt: ${p.guardian.name}` : null,
                 joinDate, applicationDate: a.application_date, groupIds: [], companyName: null,

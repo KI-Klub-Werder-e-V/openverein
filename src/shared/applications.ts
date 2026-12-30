@@ -7,10 +7,14 @@ const required = (max: number, message = 'Bitte ausfüllen.') => z.string().trim
 
 const guardianData = z.object({ name: required(150), email: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254), phone: text(50).optional() });
 
+const genderSchema = z.enum(['female', 'male', 'diverse']).nullish();
+export const APPLICATION_GENDER_LABEL = { female: 'weiblich', male: 'männlich', diverse: 'divers' } as const;
+
 const householdApplicant = z.object({
   firstName: required(100),
   lastName: required(100),
   birthDate: z.iso.date('Bitte das Geburtsdatum angeben.'),
+  gender: genderSchema,
   email: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254),
   guardian: guardianData.nullish(),
 });
@@ -20,6 +24,7 @@ export const applicationData = z.object({
   firstName: required(100),
   lastName: required(100),
   birthDate: z.iso.date('Bitte das Geburtsdatum angeben.'),
+  gender: genderSchema,
   email: z.email('Bitte eine gültige E-Mail-Adresse angeben.').max(254),
   phone: text(50).optional(),
   street: required(200),
