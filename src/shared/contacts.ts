@@ -26,7 +26,7 @@ export const contactExtras = z.object({
   billingStreet: text, billingPostalCode: text, billingCity: text,
   billingCountry: z.string().trim().toUpperCase().regex(/^([A-Z]{2})?$/).default(''),
 });
-export const contactInput = contactExtras.extend({
+const contactFields = contactExtras.extend({
   type: z.enum(['address', 'customer', 'sponsor', 'contributor', 'employee', 'supplier']).default('address'),
   status: z.enum(['active', 'inactive', 'archived']).default('active'),
   companyName: text, firstName: text, lastName: text,
@@ -34,9 +34,18 @@ export const contactInput = contactExtras.extend({
   country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).default('DE'),
   email: z.string().trim().max(254).pipe(z.union([z.literal(''), z.email()])).default(''),
   phone: text, vatId: text, note: z.string().trim().max(8000).default(''),
-}).refine(c => c.companyName || c.lastName, 'Bitte gib eine Firma oder einen Nachnamen an.')
-  .refine(c => !(c.billingStreet || c.billingPostalCode || c.billingCity || c.billingCountry)
-    || (c.billingStreet && c.billingPostalCode && c.billingCity), 'Bitte fülle die Rechnungsanschrift vollständig aus.');
+});
+
+// PATCH validates individual fields on input. Check only cross-field rules on the merged record.
+export function contactProblem(c: z.infer<typeof contactFields>) {
+  if (!c.companyName && !c.lastName) return 'Bitte gib eine Firma oder einen Nachnamen an.';
+  if ((c.billingStreet || c.billingPostalCode || c.billingCity || c.billingCountry)
+    && !(c.billingStreet && c.billingPostalCode && c.billingCity)) return 'Bitte fülle die Rechnungsanschrift vollständig aus.';
+}
+export const contactInput = contactFields.superRefine((c, ctx) => {
+  const message = contactProblem(c);
+  if (message) ctx.addIssue({ code: 'custom', message });
+});
 
 // Older CSV imports may have longer text than the editor permits. Keep them readable.
 export const contactDto = contactExtras.extend({
@@ -45,7 +54,7 @@ export const contactDto = contactExtras.extend({
   street: z.string(), postalCode: z.string(), city: z.string(), country: z.string(),
   email: z.string(), phone: z.string(), vatId: z.string(), note: z.string(),
 });
-export type ContactDetails = Partial<z.infer<typeof contactExtras>> & { inactive?: boolean };
+export type ContactDetails = Partial<z.infer<typeof contactExtras>> & { status?: ContactInput['status'] };
 export type Contact = z.infer<typeof contactDto>;
 export type ContactInput = z.infer<typeof contactInput>;
 export const contactName = (c: ContactInput) => c.companyName || [c.firstName, c.lastName].filter(Boolean).join(' ');

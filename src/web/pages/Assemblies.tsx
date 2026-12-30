@@ -1,3 +1,4 @@
+import { CreateButton } from '../components/ListActions.tsx';
 import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -25,7 +26,7 @@ export function Assemblies({ me }: { me: Me }) {
   const canWrite = me.permissions.members === 'write';
   return (
     <div className="page">
-      <PageHead title="Versammlungen" intro="Mitgliederversammlungen mit Tagesordnung, fristgerechter Einladung, Anwesenheit, Abstimmungen und Protokoll." actions={canWrite && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Versammlung anlegen</button>} />
+      <PageHead title="Versammlungen" intro="Mitgliederversammlungen mit Tagesordnung, fristgerechter Einladung, Anwesenheit, Abstimmungen und Protokoll." actions={canWrite && <CreateButton onClick={() => setCreating(true)}>Versammlung anlegen</CreateButton>} />
       {list.error && <div className="alert alert-error" role="alert">{problemText(list.error)}</div>}
       {list.data?.length === 0 && <div className="empty-state"><h3>Noch keine Versammlung.</h3><p>Leg die nächste Mitgliederversammlung mit ihrer Tagesordnung an. OpenVerein rechnet aus, bis wann eingeladen werden muss.</p></div>}
       {!!list.data?.length && (

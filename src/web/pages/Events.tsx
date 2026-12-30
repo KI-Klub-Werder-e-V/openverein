@@ -1,7 +1,8 @@
+import { CreateButton } from '../components/ListActions.tsx';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { Cake, ChevronLeft, ChevronRight, Download, Link2, Plus, Upload } from 'lucide-react';
+import { Cake, ChevronLeft, ChevronRight, Download, Link2, Upload } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { PARTICIPATION_LABEL, type Calendar, type Occurrence, type OccurrenceDetail } from '../../shared/events.ts';
 import { addDays } from '../../shared/dates.ts';
@@ -79,7 +80,7 @@ export function Events({ me }: { me: Me }) {
         actions={
           <>
             {canWrite && <button className="btn" onClick={() => setManaging(true)}>Kalender</button>}
-            {canWrite && calendars.data && calendars.data.length > 0 && <button className="btn btn-primary" onClick={() => setCreating(today)}><Plus size={16} aria-hidden /> Termin anlegen</button>}
+            {canWrite && calendars.data && calendars.data.length > 0 && <CreateButton onClick={() => setCreating(today)}>Termin anlegen</CreateButton>}
           </>
         }
       />
@@ -99,7 +100,7 @@ export function Events({ me }: { me: Me }) {
       </div>
 
       {calendars.data?.length === 0 ? (
-        <div className="table-wrap"><div className="empty-state"><h3>Noch kein Kalender.</h3><p>Leg zuerst einen Kalender an, zum Beispiel „Training“ für alle oder „Vorstand“ nur für den Vorstand.</p>{canWrite && <button className="btn btn-primary" onClick={() => setManaging(true)}>Kalender anlegen</button>}</div></div>
+        <div className="table-wrap"><div className="empty-state"><h3>Noch kein Kalender.</h3><p>Leg zuerst einen Kalender an, zum Beispiel „Training“ für alle oder „Vorstand“ nur für den Vorstand.</p>{canWrite && <CreateButton onClick={() => setManaging(true)}>Kalender anlegen</CreateButton>}</div></div>
       ) : view === 'liste' ? (
         <div className="agenda">
           {[...byDate.keys(), ...birthdayList.map((b) => b.date)].filter((v, i, a) => a.indexOf(v) === i).sort().map((d) => (

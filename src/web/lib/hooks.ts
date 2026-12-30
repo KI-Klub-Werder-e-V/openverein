@@ -28,9 +28,19 @@ export function useMenuFlip() {
       // Immer erst zurücksetzen: sonst misst das nächste Öffnen die umgeklappte oder gedeckelte Lage.
       list.classList.remove('menu-up');
       list.style.maxHeight = '';
+      list.style.left = '';
+      list.style.right = '';
       if (!details.open || getComputedStyle(list).position === 'fixed') return;
       const summary = details.querySelector(':scope > summary')?.getBoundingClientRect();
       const box = list.getBoundingClientRect();
+      // Export öffnet nach links, Spalten nach rechts. Bei einem Zeilenumbruch der
+      // Werkzeugleiste kann auf der vorgesehenen Seite zu wenig Platz bleiben.
+      const viewport = document.documentElement.clientWidth;
+      if (box.left < 0 || box.right > viewport) {
+        const left = Math.max(0, Math.min(box.left, viewport - box.width));
+        list.style.left = `${left - details.getBoundingClientRect().left}px`;
+        list.style.right = 'auto';
+      }
       const below = window.innerHeight - box.top;
       const above = (summary?.top ?? 0) - 4;
       const needed = box.height + 8;

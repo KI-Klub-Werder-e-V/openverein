@@ -39,7 +39,10 @@ const draft = z.object({
 });
 export const invoiceCreate = draft.extend({ memberId: z.uuid().optional(), contactId: z.uuid().optional() })
   .refine(v => !!v.memberId !== !!v.contactId, 'Wähle genau ein Mitglied oder einen Kontakt.');
-export const invoicePatch = patchOf(draft);
+export const invoicePatch = patchOf(draft.extend({
+  /** `id` of a line the draft already has: it keeps its account, sphere, cost centre and fee assignment. */
+  lines: z.array(lineInput.extend({ id: z.uuid().optional() })).min(1, 'Mindestens eine Position.').max(200),
+}));
 
 export const invoiceLine = z.object({ id: z.uuid(), position: z.number(), text: z.string(), quantity: z.number(), unitCents: z.number(), totalCents: z.number(), taxRate: z.number(), periodStart: z.string().nullable(), periodEnd: z.string().nullable() });
 export const allocationDto = z.object({ id: z.uuid(), amountCents: z.number(), bookedOn: z.string(), method: z.string(), note: z.string().nullable(), status: z.enum(['confirmed', 'reversed']) });

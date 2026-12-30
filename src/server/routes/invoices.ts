@@ -282,8 +282,16 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
       assertIfMatch(req, versionOf(inv.updated_at as Date));
       await tx.updateTable('invoice').set({ ...(req.body.kind ? { kind: req.body.kind } : {}), ...(req.body.dueDate !== undefined ? { due_date: req.body.dueDate } : {}), ...(req.body.coverText !== undefined ? { cover_text: req.body.coverText } : {}), ...(req.body.closingText !== undefined ? { closing_text: req.body.closingText } : {}), updated_at: new Date() }).where('id', '=', inv.id).execute();
       if (req.body.lines) {
+        const before = new Map((await tx.selectFrom('invoice_line').selectAll().where('invoice_id', '=', inv.id).execute()).map((l) => [l.id, l]));
+        const lines = req.body.lines.map(({ id, ...l }, i) => {
+          if (!id) return l;
+          const old = before.get(id);
+          if (!old) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: `lines.${i}.id`, message: 'Diese Position gehört nicht zu dieser Rechnung.' }] });
+          before.delete(id); // a line can be kept once, or its fee would be billed twice
+          return { ...l, assessmentId: old.assessment_id, discount: old.discount, ...(l.articleId ? {} : { accountId: old.account_id, sphere: old.sphere, costCenterId: old.cost_center_id }) };
+        });
         await tx.deleteFrom('invoice_line').where('invoice_id', '=', inv.id).execute();
-        await insertLines(tx, actor.organizationId, inv.id, req.body.lines);
+        await insertLines(tx, actor.organizationId, inv.id, lines);
       }
       await audit(tx, actor.organizationId, actor, { action: 'invoice.draft_updated', entityType: 'invoice', entityId: inv.id });
     });

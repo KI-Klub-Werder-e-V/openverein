@@ -279,7 +279,12 @@ Eckige, handwerkliche Ecken: 4px an jedem Bedienelement, Tabellenrahmen, Hinweis
 
 ## Components
 
+### Seitenköpfe
+
+Verwende `PageHead` für Seitentitel, Einleitung und Aktionen. Ein untergeordneter Kopf innerhalb derselben Seite erhält `level={2}` und den kompakteren Abstand. Lange Titel und Aktionsgruppen dürfen auf dem Telefon umbrechen.
+
 ### Buttons
+- Wenn eine Aktion ein Formular zum Anlegen öffnet, verwende `CreateButton` aus `ListActions.tsx`. Das Plus ist dekorativ. Mit `secondary` bleibt eine Nebenaktion zurückhaltend. Das Absenden des Formulars behält seine eigene Beschriftung.
 - **Form:** 4px Radius, 36px hoch (44px bei groben Zeigegeräten), 16px seitlicher Innenabstand, Text 14px/600, optional ein Lucide-Icon mit 16-18px und 8px Abstand.
 - **Standard:** weiß mit Rahmen in Bedienkante; Hover Abgelaufener Boden.
 - **Primär:** Akzentfüllung und -rahmen, weißer Text; Hover accent-hover. Einer pro Bereich einer Ansicht (Seitenkopf, Sheet-Fuß, Inline-Formular).
@@ -290,6 +295,7 @@ Eckige, handwerkliche Ecken: 4px an jedem Bedienelement, Tabellenrahmen, Hinweis
 - **Linkartig:** Text-Button, ink-2 unterstrichen, für leise Aktionen in dichten Listen.
 
 ### Eingabefelder
+- Nutze `Field` für einzelne Eingaben und `MoneyField` für Geldbeträge. Für eigene Steuerelemente verbindet `fieldFeedback` die sichtbare Meldung über `aria-describedby` mit dem Feld. Fehler haben Vorrang vor Hilfetexten.
 - **Stil:** weiß, 1px Bedienkante, 4px Radius, 36px, 12px Innenabstand, 15px Text. Auswahllisten haben einen gezeichneten Chevron; Textareas beginnen bei 96px.
 - **Hover:** Rahmen wird ink-3. **Fokus:** 2px Akzent-Outline mit Versatz 0 plus Akzentrahmen.
 - **Fehler:** `aria-invalid` mit danger-Rahmen; Meldung in 13px/600 danger darunter.
@@ -304,7 +310,9 @@ Gruppe ohne Pillenform in einem 1px-Rahmen aus Bedienkante mit 2px Innenabstand;
 - Köpfe 13px/600 ink-2. Zeilen 44px, 14px, Haarlinie zwischen den Zeilen, keine nach der letzten.
 - Zeilen-Hover Abgelaufener Boden; ausgewählte Zeile Akzent-Lasur; Tastaturfokus 2px eingelassene Akzent-Outline; anklickbare Zeilen zeigen einen Zeiger.
 - Namenszelle 600 ink. Zahlen- und Geldzellen rechtsbündig, tabellarisch.
-- **Zeilenaktionen** sind verborgen, bis die Zeile gehovert wird oder der Fokus in ihr liegt.
+- **Zeilenaktionen** erscheinen bei Mauszeiger oder Tastaturfokus in der Zeile. Auf Touchgeräten bleiben sie sichtbar.
+- `LoadingRows` zeigt während des ersten Ladens Platzhalter und meldet den Status einmal. Verwende `p.empty` für eine kurze Leermeldung und `.empty-state` für Erklärungen mit Überschrift oder Aktion.
+- `LoadMore` bündelt Zählzeile und Nachladen. Während der Anfrage bleibt die Schaltfläche deaktiviert und trägt `aria-busy`.
 - **Massenleiste:** Sind Zeilen angehakt, erscheint über der Tabelle eine Leiste in Hallentinte mit weißem Text und 32px-Bedienelementen.
 - Tabellenfuß: Zählzeile in 14px ink-3.
 

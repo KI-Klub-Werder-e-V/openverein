@@ -89,6 +89,11 @@ it('keeps long imported notes readable and removes extra fields on erasure', asy
   const note = 'x'.repeat(8001);
   await ctx.db.updateTable('person').set({ note }).where('id', '=', id).execute();
   expect((await admin.get('/contacts')).body[0].note).toBe(note);
+  const path = '/contacts/' + id;
+  expect((await admin.patch(path, { status: 'inactive' })).body).toMatchObject({ note, status: 'inactive' });
+  expect((await admin.patch(path, { note })).status).toBe(400);
+  expect((await admin.patch(path, { companyName: '' })).status).toBe(400);
+  expect((await admin.patch(path, { billingCity: '' })).status).toBe(400);
   expect((await admin.post(`/persons/${id}/anonymise`)).status).toBe(200);
   expect((await admin.get('/contacts')).body).toEqual([]);
   expect((await ctx.db.selectFrom('person').select('contact_details').where('id', '=', id).executeTakeFirstOrThrow()).contact_details).toBeNull();
@@ -108,4 +113,40 @@ it('supports reusable tags, including old categories, explicit removal and CSV',
   expect((await admin.patch(path, { tags: [] })).status).toBe(200);
   expect((await admin.get(path)).body).toMatchObject({ type: 'sponsor', tags: [] });
   expect((await admin.post('/contacts', { lastName: 'Nord' })).body.tags).toEqual([]);
+});
+
+it('allows dunning fees and cancellation after archiving a contact', async () => {
+  const { id } = (await admin.post('/contacts', company)).body;
+  const draft = await admin.post('/invoices', { contactId: id, lines });
+  const path = '/invoices/' + draft.body.id;
+  expect((await admin.post(path + '/issue', { issueDate: '2026-01-01' })).status).toBe(200);
+  expect((await admin.patch('/contacts/' + id, { status: 'archived' })).body.status).toBe('archived');
+  expect((await admin.post('/invoices', { contactId: id, lines })).status).toBe(404);
+  await ctx.db.updateTable('organization').set({
+    dunning_levels: JSON.stringify([{ level: 1, label: 'Mahnung', days: 14, feeCents: 500 }]) as never,
+  }).execute();
+  const reminder = await admin.post(path + '/dunning', { level: 1 });
+  expect(reminder.status, JSON.stringify(reminder.body)).toBe(200);
+  const fee = await ctx.db.selectFrom('invoice').select('total_cents').where('recipient_person_id', '=', id)
+    .where('kind', '=', 'dunning_fee').executeTakeFirstOrThrow();
+  expect(fee.total_cents).toBe(500);
+  expect((await admin.post(path + '/cancel', {})).status).toBe(200);
+});
+
+it('does not expose or reactivate a person archived as a duplicate', async () => {
+  const { id } = (await admin.post('/contacts', company)).body;
+  await ctx.db.updateTable('person').set({ status: 'archived' }).where('id', '=', id).execute();
+  expect((await admin.get('/contacts')).body).toEqual([]);
+  expect((await admin.get('/contacts/' + id)).status).toBe(404);
+  const patch = await ctx.app.inject({ method: 'PATCH', url: '/api/v1/contacts/' + id, headers: { cookie }, payload: { status: 'active' } });
+  expect(patch.statusCode).toBe(404);
+});
+
+it.each(['email', 'phone', 'note'])('denies club-wide access when %s is hidden', async field => {
+  const name = 'Ohne ' + field;
+  const role = await admin.post('/roles', { name, permissions: { members: 'write' }, restrictedFields: [field] });
+  expect(role.status).toBe(201);
+  const restricted = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, name) });
+  expect((await restricted.get('/contacts')).status).toBe(403);
+  expect((await restricted.post('/contacts', company)).status).toBe(403);
 });

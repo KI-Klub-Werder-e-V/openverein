@@ -13,3 +13,6 @@
 - [x] 4.1 Optionale Mehrfach-Tags mit Altbestand und CSV unterstützen
 - [x] 4.2 Kontaktart im Formular, in der Tabelle und im Filter durch Tags ersetzen
 - [x] 4.3 API, CSV und Oberfläche gezielt testen und Change validieren
+
+## 5. Review
+- [x] 5.1 Kontaktstatus trennen, Teiländerungen, Agentenrechte, Demo-Sperre und Rechnungsfolgen prüfen.

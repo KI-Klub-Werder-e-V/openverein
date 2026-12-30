@@ -1,8 +1,8 @@
-import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
+import { CreateButton } from '../components/ListActions.tsx';
+import { LoadingRows, SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { Fragment, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Plus } from 'lucide-react';
 import type { Me } from '../../shared/auth.ts';
 import { COLOR_LABEL, COURT_COLORS, GROUP_KINDS, KIND_LABEL, type Group } from '../../shared/groups.ts';
 import { PORTAL_FEATURE_KEYS, PORTAL_FEATURES } from '../../shared/organization.ts';
@@ -32,7 +32,7 @@ export function Groups({ me }: { me: Me }) {
       <PageHead
         title="Gruppen"
         intro="Abteilungen, Mannschaften und Gruppen. Mitglieder gehören ihnen jeweils von einem Datum bis zu einem Datum an."
-        actions={canWrite && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Gruppe anlegen</button>}
+        actions={canWrite && <CreateButton onClick={() => setCreating(true)}>Gruppe anlegen</CreateButton>}
       />
       <div className="toolbar">
         <label className="check"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Archivierte zeigen</label>
@@ -43,7 +43,7 @@ export function Groups({ me }: { me: Me }) {
           <div className="empty-state">
             <h3>Noch keine Gruppen.</h3>
             <p>Lege zum Beispiel Deine Abteilungen an (Fußball, Turnen, Jugend). Jede Gruppe bekommt eine Linienfarbe wie auf dem Hallenboden.</p>
-            {canWrite && <button className="btn btn-primary" onClick={() => setCreating(true)}>Erste Gruppe anlegen</button>}
+            {canWrite && <CreateButton onClick={() => setCreating(true)}>Erste Gruppe anlegen</CreateButton>}
           </div>
         ) : (
           <SortTable className="table" aria-label="Gruppen">
@@ -57,7 +57,7 @@ export function Groups({ me }: { me: Me }) {
               </tr>
             </thead>
             <tbody>
-              {isPending && <tr><td colSpan={5}><div className="skeleton" style={{ width: '40%' }} /></td></tr>}
+              {isPending && <LoadingRows columns={5} />}
               <SortedRows rows={groups} by={{
                 name: g => g.name,
                 shortCode: g => g.shortCode,

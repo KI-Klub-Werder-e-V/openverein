@@ -1,3 +1,4 @@
+import { CreateButton } from '../../components/ListActions.tsx';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { generate } from 'lean-qr';
@@ -72,7 +73,7 @@ export function ApplicationSettings({ me }: { me: Me }) {
             </li>
           ))}
         </ul>
-        {canWrite && <div className="actions-row"><button className="btn" onClick={() => setEditing('new')}>Formular anlegen</button></div>}
+        {canWrite && <div className="actions-row"><CreateButton secondary onClick={() => setEditing('new')}>Formular anlegen</CreateButton></div>}
       </section>
       {editing && <FormSheet form={editing === 'new' ? null : editing} canWrite={canWrite} onClose={() => setEditing(null)} />}
     </>
