@@ -16,7 +16,7 @@ Mailprogramme können Schriften und Zeilenhöhe unterschiedlich darstellen. Brow
 
 ## Ergebnis
 
-Tiptap erzeugt bei Enter benachbarte Absätze. Das App-Stylesheet entfernt deren Außenabstand, die isolierte Vorschau und Mailprogramme verwenden eigene Absatzabstände. Beim Bearbeiten setzt der Editor deshalb zwischen benachbarten Absatzblöcken jeweils einen HTML-Zeilenumbruch. Der Server behält seine Regeln für bestehende HTML-Vorlagen. Bei Klartext bleiben längere Folgen von Umbrüchen erhalten.
+Tiptap erzeugt bei Enter benachbarte Absätze. Das App-Stylesheet entfernt deren Außenabstand, die isolierte Vorschau und Mailprogramme verwenden eigene Absatzabstände. Der Editor speichert Absätze unverändert. Erst nach Auswertung der Bedingungen ersetzt renderMail benachbarte Absatzgrenzen durch Zeilenumbrüche. Bei Klartext bleiben längere Folgen von Umbrüchen erhalten.
 
 Die Grundhöhe der Vorschau nutzt 60 Prozent der dynamischen Fensterhöhe, begrenzt auf 16 bis 60 rem. Über die Mindesthöhe hinaus wächst die Vorschau mit dem Editor bis auf 90 Prozent der Fensterhöhe und schrumpft beim Kürzen wieder. Im schmalen Layout kann die Rasterspalte unter die intrinsische Breite des Editors schrumpfen.
 

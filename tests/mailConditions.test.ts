@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { formattedBody, renderMail } from '../src/server/mail/render.ts';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
 import { sendSystemMail } from '../src/server/mail/system.ts';
@@ -111,4 +112,13 @@ describe('conditions in mail texts', () => {
     expect(stranger).toContain(BY_MAIL);
     expect(stranger).not.toContain(IN_PORTAL);
   });
+});
+
+it('preserves block conditions between editable paragraphs in both branches', () => {
+  const html = '<p>Hallo</p><p>{{#wenn portal}}</p><h2>Info</h2><p>{{#sonst}}</p>'
+    + '<ul><li><p>Post</p></li></ul><p>{{/wenn}}</p><p>Gruß</p>';
+  const saved = formattedBody.parse(html);
+  expect(saved).toBe(html);
+  expect(renderMail('', saved, {}, { portal: true }).html).toBe('<p>Hallo</p><h2>Info</h2><p>Gruß</p>');
+  expect(renderMail('', saved, {}, {}).html).toBe('<p>Hallo</p><ul><li><p>Post</p></li></ul><p>Gruß</p>');
 });

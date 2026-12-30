@@ -113,3 +113,29 @@ test('Lange Mail bleibt auf großen und kleinen Bildschirmen innerhalb der Vorsc
     await expect(page.locator('.compose-form .actions-row').first()).toBeInViewport();
   }
 });
+
+test('Nach dem Öffnen bleiben Absätze und harte Umbrüche getrennt formatierbar', async ({ page }) => {
+  await signIn(page);
+  const name = 'Absatzprobe ' + Date.now();
+  const bodyHtml = '<p>Hallo</p><p>{{#wenn portal}}</p><h2>Info</h2><p>{{#sonst}}</p>'
+    + '<ul><li><p>Post</p></li></ul><p>{{/wenn}}</p><p>Gruß</p>';
+  expect((await page.request.post('/api/v1/mail-templates', { data: { name, subject: name, body: 'Hallo', bodyHtml } })).ok()).toBe(true);
+  await page.goto('/einstellungen/email');
+  const open = page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: 'Bearbeiten' });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name });
+  const editor = dialog.getByRole('textbox', { name: 'Text', exact: true });
+  await editor.press('Control+End');
+  await editor.press('Enter');
+  await page.keyboard.insertText('B');
+  await editor.press('Shift+Enter');
+  await page.keyboard.insertText('C');
+  await dialog.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await expect(dialog).toBeHidden();
+  await open.click();
+  await editor.press('Control+End');
+  await dialog.getByRole('button', { name: 'Überschrift', exact: true }).click();
+  await expect(editor.locator('h2')).toHaveText(['Info', 'BC']);
+  await expect(editor.locator('h2 br')).toHaveCount(1);
+  await expect(editor.locator('p').filter({ hasText: 'Gruß' })).toHaveCount(1);
+});

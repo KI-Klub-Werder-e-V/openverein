@@ -28,9 +28,7 @@ export default function MailEditor({ initial, id, onChange, onGrowth, placeholde
     editorProps: { attributes: { id, role: 'textbox', 'aria-label': 'Text', 'aria-multiline': 'true', class: 'textarea mail-edit' } },
     shouldRerenderOnTransaction: true,
     onUpdate: ({ editor: current }) => {
-      // Enter creates adjacent paragraphs in Tiptap. Each boundary is one visible
-      // line break, including both boundaries around an intentionally empty line.
-      const bodyHtml = current.isEmpty ? null : current.getHTML().replaceAll('</p><p>', '<br>');
+      const bodyHtml = current.isEmpty ? null : current.getHTML();
       onChange({ body: current.getText({ blockSeparator: '\n' }), bodyHtml });
     },
   });

@@ -4,3 +4,4 @@
 - [x] 1.2 Responsive Vorschau und Eingaben im Browser prüfen.
 - [x] 1.3 Typecheck, Lint, Build, Review und Strict-Validierung durchführen.
 - [x] 1.4 Vorschau mit dem Textfeld wachsen und schrumpfen lassen und im Browser prüfen.
+- [x] 1.5 Absatzstruktur beim Speichern erhalten und Bedingungen sowie erneutes Formatieren testen.

@@ -50,7 +50,8 @@ export function renderMail(body: string, formatted: string | null | undefined, v
     return { text, html: textToHtml(text) };
   }
   // Work on canonical markup so text split across removed editor spans is joined before substitution.
-  const source = applyConditions(sanitizeHtml(formatted, options), conditions, true);
+  // Keep editable paragraphs intact until condition markers have been evaluated.
+  const source = applyConditions(sanitizeHtml(formatted, options), conditions, true).replaceAll('</p><p>', '<br>');
   const escaped = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)]));
   let insideAnchor = false;
