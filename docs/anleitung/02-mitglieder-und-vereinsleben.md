@@ -179,6 +179,19 @@ Löschen kann nur, wer den Eintrag geschrieben hat. Wer das Feld „Notiz“ nic
 
 Exportiert wird genau die aktuelle Ansicht mit Suche und Filter. Felder, die Deine Rolle nicht sehen darf, fehlen.
 
+### 1.12 Externe Kontakte
+
+Unter „Kontakte“ pflegst Du Personen, Firmen und Vereine ohne Mitgliedschaft. Dafür brauchst Du vereinsweite Mitgliederdatenrechte einschließlich E-Mail, Telefon und Notizen.
+
+1. Wähle „Kontakt anlegen“ und dann „Person“ oder „Firma oder Verein“.
+2. Gib den Nachnamen oder den Namen der Firma ein. Für den Versand hinterlegst Du eine E-Mail-Adresse.
+3. Unter „Tags“ kannst Du vorhandene Begriffe auswählen oder neue eingeben. Bestätige jeden Tag mit Enter oder dem Plus. Ein Kontakt kann beispielsweise gleichzeitig „Sponsor“ und „Technik“ sein.
+4. Unter „Weitere Angaben“ kannst Du mehrere Ansprechpartner zeilenweise erfassen. Bei Bedarf öffnest Du „Abweichende Rechnungsanschrift“. Speichere mit „Anlegen“.
+
+In der Liste kannst Du nach Tags und Status filtern. Markiere aktive Kontakte und wähle „E-Mail schreiben“, um sie gemeinsam anzuschreiben. Öffne einen Kontakt, um seine Rechnungen und E-Mails einzusehen. Für diese Funktionen brauchst Du die jeweiligen vereinsweiten Rechte. Inaktive und archivierte Kontakte behalten ihren Verlauf und werden bei der Empfängerauswahl ausgeblendet.
+
+Über „Importieren, exportieren“ erhältst Du die gefilterte Liste als CSV. Nutze die Kopfzeile als Vorlage. Trenne mehrere Tags in der Spalte „Tags“ durch Kommas. Der Import legt bis zu 500 Kontakte pro Datei neu an und führt Dubletten nicht zusammen.
+
 ---
 
 ## 2. Gruppen, Abteilungen und Auswertungen
@@ -309,7 +322,7 @@ Termin → „Termin absagen …“. Bei Serien: „Nur diesen“, „Diesen und
 
 **Kommunikation** (Reiter „E-Mails“):
 
-1. „An“: „Alle aktuellen Mitglieder“ oder „Eine Gruppe“. Kommst Du aus der Mitgliederliste, gibt es auch „Auswahl (…)“.
+1. Wähle unter „An“ zwischen „Alle aktuellen Mitglieder“, „Eine Gruppe“ und „Kontakte“. Kommst Du aus der Mitgliederliste, gibt es auch „Auswahl (…)“.
 2. Darunter steht, wie viele die Mail bekommen und wie viele „ausgelassen“ werden (ohne Adresse, nicht mehr Mitglied, gesperrt). „anzeigen“ zeigt sie mit Grund.
 3. „Art“:
    - „Vereinsmitteilung“: für alle, ohne Abmeldelink (z. B. Einladungen, Satzungsänderungen).

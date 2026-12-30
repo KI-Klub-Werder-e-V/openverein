@@ -64,7 +64,15 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
   const org = await tx.selectFrom('organization').selectAll().where('id', '=', organizationId).executeTakeFirstOrThrow();
   // A small business (§ 19 UStG) shows no VAT: PDF, e-invoice and the booking must all agree on 0 %.
   if (org.small_business && lines.some((l) => Number(l.tax_rate) > 0)) throw new Problem(400, 'validation', 'Als Kleinunternehmer (§ 19 UStG) weist der Verein keine Umsatzsteuer aus.', 'Setze den Steuersatz aller Positionen auf 0 %.', { errors: [{ field: 'lines', message: 'Steuersatz muss 0 % sein.' }] });
-  const person = await tx.selectFrom('person').selectAll().where('id', '=', inv.recipient_person_id).executeTakeFirstOrThrow();
+  const recipient = await tx.selectFrom('person').selectAll().where('id', '=', inv.recipient_person_id).where('organization_id', '=', organizationId).executeTakeFirstOrThrow();
+  const billing = recipient.contact_details;
+  if (billing && ((billing.status ?? 'active') !== 'active' || recipient.status === 'archived') && ['other', 'credit_note'].includes(inv.kind)) {
+    throw new Problem(409, 'inactive-contact', 'Dieser Kontakt ist nicht mehr aktiv.');
+  }
+  const person = billing?.billingStreet ? {
+    ...recipient, street: billing.billingStreet, postal_code: billing.billingPostalCode ?? null,
+    city: billing.billingCity ?? null, country: billing.billingCountry || recipient.country,
+  } : recipient;
   const member = inv.member_id ? await tx.selectFrom('member').select(['membership_number', 'payment_method']).where('id', '=', inv.member_id).executeTakeFirst() : undefined;
   const mandate = await tx.selectFrom('sepa_mandate').select('reference').where('person_id', '=', inv.recipient_person_id).where('status', '=', 'active').executeTakeFirst();
   const cancels = inv.cancels_invoice_id ? await tx.selectFrom('invoice').select(['number', 'recipient']).where('id', '=', inv.cancels_invoice_id).executeTakeFirst() : undefined;

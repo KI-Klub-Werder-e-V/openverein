@@ -13,6 +13,7 @@ import { euro, PAYMENT_METHOD_LABEL } from '../../shared/fees.ts';
 import { Field } from '../components/Field.tsx';
 import { GroupBadge } from '../components/GroupBadge.tsx';
 import { MemberSheet } from '../components/MemberSheet.tsx';
+import { PersonFields } from '../components/PersonFields.tsx';
 import { PageHead } from '../components/PageHead.tsx';
 import { closeMenu, MandateLetters, MandateMenu, type MandateLetterKind } from '../components/MandateLetters.tsx';
 import { Sheet } from '../components/Sheet.tsx';
@@ -524,24 +525,7 @@ function CreateMember({ onClose, onCreated }: { onClose: () => void; onCreated: 
     <Sheet title="Mitglied anlegen" open onClose={onClose}>
       <form id="create-member" className="form" onSubmit={submit} noValidate>
         {error && !error.problem.errors && <div className="alert alert-error" role="alert">{error.problem.detail ?? error.problem.title}</div>}
-        <div className="segmented" role="group" aria-label="Art">
-          <button type="button" aria-pressed={kind === 'natural'} onClick={() => setKind('natural')}>Person</button>
-          <button type="button" aria-pressed={kind === 'organisation'} onClick={() => setKind('organisation')}>Firma oder Verein</button>
-        </div>
-        {kind === 'natural' ? (
-          <div className="form-row">
-            <Field label="Vorname" name="firstName" autoComplete="off" autoFocus />
-            <Field label="Nachname" name="lastName" autoComplete="off" required error={error?.fieldError('lastName')} />
-          </div>
-        ) : (
-          <Field label="Name der Firma oder des Vereins" name="companyName" required error={error?.fieldError('companyName')} />
-        )}
-        <Field label="E-Mail" name="email" type="email" error={error?.fieldError('email')} />
-        <Field label="Straße und Hausnummer" name="street" />
-        <div className="form-row">
-          <Field label="PLZ" name="postalCode" inputMode="numeric" error={error?.fieldError('postalCode')} />
-          <Field label="Ort" name="city" />
-        </div>
+        <PersonFields kind={kind} onKindChange={setKind} fieldError={name => error?.fieldError(name)} />
         <div className="form-row">
           <Field label="Eintritt" name="joinDate" type="date" defaultValue={todayLocal()} error={error?.fieldError('joinDate')} />
           {kind === 'natural' && <Field label="Geburtsdatum" name="birthDate" type="date" error={error?.fieldError('birthDate')} />}

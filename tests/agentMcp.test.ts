@@ -69,6 +69,9 @@ describe('MCP', () => {
     const events = await names(await adminToken({ access: 'write', modules: ['events'] }));
     expect(events).toContain('postEvents');
     expect(events).not.toContain('getMembers');
+    const contacts = ['getContacts', 'getContactsId', 'getContactsIdHistory', 'postContacts', 'postContactsImport', 'patchContactsId'];
+    expect(await names(await adminToken({ access: 'write', modules: ['members'] }))).toEqual(expect.arrayContaining(contacts));
+    expect(events.filter(name => contacts.includes(name))).toEqual([]);
     await admin.post('/members', { firstName: 'Mia', lastName: 'Mitglied', email: 'mia@example.org', joinDate: '2024-01-01' });
     const member = await names(await memberToken('mia@example.org'));
     expect(member).toContain('getPortalMe');

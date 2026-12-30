@@ -22,6 +22,7 @@ import { Articles, Dunning, Invoices, Offers } from './pages/Invoices.tsx';
 import { Tasks } from './pages/Tasks.tsx';
 import { Events } from './pages/Events.tsx';
 import { Communication } from './pages/Communication.tsx';
+import { Contacts } from './pages/Contacts.tsx';
 import { Documents } from './pages/Documents.tsx';
 import { Accounts, EuerReport, Journal, LedgerExports, LedgerSettings } from './pages/Ledger.tsx';
 import { LedgerImport } from './pages/LedgerImport.tsx';
@@ -153,6 +154,7 @@ function AdminApp() {
       <Route element={<Shell me={me.data} demo={!!cfg.data?.demo || me.data.organization.isDemo} />}>
         <Route index element={<Overview me={me.data} />} />
         <Route path="/mitglieder" element={<Members me={me.data} />} />
+        <Route path="/kontakte" element={<Contacts me={me.data} />} />
         <Route path="/mitglieder/haushalte" element={<Households me={me.data} />} />
         <Route path="/mitglieder/dubletten" element={<Duplicates me={me.data} />} />
         <Route path="/mitglieder/profile" element={<Profiles me={me.data} />} />

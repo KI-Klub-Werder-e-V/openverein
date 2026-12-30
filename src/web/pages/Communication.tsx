@@ -1,3 +1,4 @@
+import { ContactPicker } from '../components/ContactPicker.tsx';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,11 +16,11 @@ import { useGroups } from '../lib/hooks.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import type { MailTemplate } from './settings/MailSettings.tsx';
 
-interface Recipients { withoutEmail: { memberId: string; name: string; letterProblem: string | null }[]; recipients: { memberId: string; name: string; email: string }[]; excluded: { memberId: string; name: string; reason: string }[] }
+interface Recipients { withoutEmail: { memberId: string; name: string; letterProblem: string | null }[]; recipients: { memberId: string | null; contactId?: string; name: string; email: string }[]; excluded: { memberId: string | null; contactId?: string; name: string; reason: string }[] }
 interface Message { letterCount: number; id: string; kind: 'free' | 'invoices' | 'donation_receipts' | 'mandate_forms' | 'mandate_notices' | 'prenotifications' | 'police_check_letters'; category: 'notice' | 'newsletter'; subject: string; body: string; bodyHtml?: string | null; status: 'sending' | 'sent'; createdBy: string; createdAt: string; counts: { total: number; sent: number; queued: number; failed: number } }
 interface Delivery { id: string; memberId: string | null; name: string; email: string; status: string; error: string | null; sentAt: string | null; invoiceNumber: string | null }
 
-const DELIVERY_LABEL: Record<string, string> = { queued: 'Wartet', sending: 'Wird gesendet', sent: 'Zugestellt an den Mailserver', failed: 'Fehlgeschlagen', bounced: 'Unzustellbar', skipped: 'Ausgelassen' };
+export const DELIVERY_LABEL: Record<string, string> = { queued: 'Wartet', sending: 'Wird gesendet', sent: 'Zugestellt an den Mailserver', failed: 'Fehlgeschlagen', bounced: 'Unzustellbar', skipped: 'Ausgelassen' };
 
 export function Communication({ me }: { me: Me }) {
   useTitle('Kommunikation');
@@ -27,11 +28,12 @@ export function Communication({ me }: { me: Me }) {
   const navigate = useNavigate();
   const { id } = useParams();
   const location = useLocation();
-  const state = location.state as { memberIds?: string[]; groupId?: string } | null;
+  const state = location.state as { contactIds?: string[]; memberIds?: string[]; groupId?: string } | null;
   const picked = state?.memberIds ?? null;
   const canWrite = me.permissions.communication === 'write';
   const { data: groups } = useGroups();
-  const [mode, setMode] = useState<'all' | 'group' | 'members'>(picked ? 'members' : state?.groupId ? 'group' : 'all');
+  const [contactIds, setContactIds] = useState(state?.contactIds ?? []);
+  const [mode, setMode] = useState<'all' | 'group' | 'members' | 'contacts'>(contactIds.length ? 'contacts' : picked ? 'members' : state?.groupId ? 'group' : 'all');
   const [groupId, setGroupId] = useState(state?.groupId ?? '');
   const [category, setCategory] = useState<'notice' | 'newsletter'>('notice');
   const [subject, setSubject] = useState('');
@@ -45,10 +47,10 @@ export function Communication({ me }: { me: Me }) {
   const [bodyHtml, setHtml] = useState<string | null>();
   const [editorGrowth, setEditorGrowth] = useState(0);
   const [editorKey, reloadEditor] = useState(0);
-  const filter = { mode, groupId: mode === 'group' ? groupId || undefined : undefined, memberIds: mode === 'members' ? (picked ?? []) : undefined };
-  const ready = mode !== 'group' || !!groupId;
+  const filter = { mode, contactIds: mode === 'contacts' ? contactIds : undefined, groupId: mode === 'group' ? groupId || undefined : undefined, memberIds: mode === 'members' ? (picked ?? []) : undefined };
+  const ready = mode === 'contacts' ? contactIds.length > 0 : mode !== 'group' || !!groupId;
 
-  const recipients = useQuery({ queryKey: ['recipients', mode, groupId, category, picked], queryFn: () => api<Recipients>('/messages/recipients', { method: 'POST', body: { filter, category } }), enabled: canWrite && ready });
+  const recipients = useQuery({ queryKey: ['recipients', filter, category], queryFn: () => api<Recipients>('/messages/recipients', { method: 'POST', body: { filter, category } }), enabled: canWrite && ready });
   const first = recipients.data?.recipients[0];
   const [preview, setPreview] = useState<{ subject: string; body: string; html: string }>();
 
@@ -56,7 +58,7 @@ export function Communication({ me }: { me: Me }) {
 
     // Only the newest request may update the preview; slower older answers are dropped.
     let current = true;
-    const t = setTimeout(() => void api<{ subject: string; body: string; html: string }>('/messages/preview', { method: 'POST', body: { subject, body, bodyHtml, memberId: first?.memberId } }).then((p) => current && setPreview(p), () => undefined), 300);
+    const t = setTimeout(() => void api<{ subject: string; body: string; html: string }>('/messages/preview', { method: 'POST', body: { subject, body, bodyHtml, memberId: first?.memberId ?? undefined, contactId: first?.contactId } }).then((p) => current && setPreview(p), () => undefined), 300);
     return () => { clearTimeout(t); current = false; };
   }, [subject, body, bodyHtml, first]);
   const [sending, setSending] = useState(false);
@@ -99,7 +101,7 @@ export function Communication({ me }: { me: Me }) {
   const count = recipients.data?.recipients.length ?? 0;
   return (
     <div className="page">
-      <PageHead title="Kommunikation" intro="Schreibe Deinen Mitgliedern eine E-Mail oder lade denselben Text als personalisierten PDF-Brief herunter." />
+      <PageHead title="Kommunikation" intro="Schreibe Mitgliedern oder externen Kontakten eine E-Mail. Für Mitglieder kannst Du denselben Text auch als personalisierten PDF-Brief herunterladen." />
       <CommunicationNav />
       {org.data?.mailPausedReason && (
         <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-5)', maxWidth: '80ch' }}>
@@ -118,6 +120,7 @@ export function Communication({ me }: { me: Me }) {
                 <div className="segmented" role="group" aria-label="Empfänger">
                   <button aria-pressed={mode === 'all'} onClick={() => setMode('all')}>Alle aktuellen Mitglieder</button>
                   <button aria-pressed={mode === 'group'} onClick={() => setMode('group')}>Eine Gruppe</button>
+                  {me.contacts?.mail && <button aria-pressed={mode === 'contacts'} onClick={() => setMode('contacts')}>Kontakte</button>}
                   {picked && <button aria-pressed={mode === 'members'} onClick={() => setMode('members')}>Auswahl ({picked.length})</button>}
                 </div>
                 {mode === 'group' && (
@@ -127,6 +130,8 @@ export function Communication({ me }: { me: Me }) {
                   </select>
                 )}
               </div>
+              {mode === 'contacts' && <ContactPicker ids={contactIds} select={setContactIds} multiple />}
+              {recipients.error && <p role="alert">{recipients.error.message}</p>}
               {recipients.data && (
                 <p className="meta">
                   {count} E-Mail-Empfänger:innen{recipients.data.excluded.length > 0 && <>, {recipients.data.excluded.length} ausgelassen <button className="linklike" onClick={() => setShowExcluded((s) => !s)}>{showExcluded ? 'ausblenden' : 'anzeigen'}</button></>}
@@ -141,7 +146,7 @@ export function Communication({ me }: { me: Me }) {
                   {blocked.length > 0 && <ul>{blocked.map((r) => <li key={r.memberId}>{r.name} – kein Brief möglich: {r.letterProblem}</li>)}</ul>}
                 </div>
               )}
-              {showExcluded && <ul className="timeline">{recipients.data?.excluded.map((x) => <li key={x.memberId} style={{ gridTemplateColumns: '1fr auto' }}><span>{x.name}</span><span className="muted">{x.reason}</span></li>)}</ul>}
+              {showExcluded && <ul className="timeline">{recipients.data?.excluded.map((x) => <li key={x.memberId ?? x.contactId} style={{ gridTemplateColumns: '1fr auto' }}><span>{x.name}</span><span className="muted">{x.reason}</span></li>)}</ul>}
             </div>
             {own.length > 0 && (
               <div className="field">
@@ -179,7 +184,7 @@ export function Communication({ me }: { me: Me }) {
               ) : (
                 <>
                   <button className="btn btn-primary" disabled={!subject.trim() || !body.trim() || count === 0} onClick={() => setConfirming(true)}>An {count} senden</button>
-                  {me.permissions.members && me.permissions.members !== 'none' && (
+                  {mode !== 'contacts' && me.permissions.members && me.permissions.members !== 'none' && (
                     <button className="btn" disabled={!ready || !subject.trim() || !body.trim()} onClick={() => setLetters(true)}>Brief als PDF</button>
                   )}
                   {letters && <MessageLetters draft={{ subject, body, bodyHtml }} filter={filter} onClose={() => setLetters(false)} />}

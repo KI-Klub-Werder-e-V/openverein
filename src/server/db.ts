@@ -1,3 +1,4 @@
+import type { ContactDetails } from '../shared/contacts.ts';
 import { Kysely, PostgresDialect, type Generated, type ColumnType, type Selectable } from 'kysely';
 import type { SystemTemplateKey } from '../shared/mail.ts';
 import pg from 'pg';
@@ -186,6 +187,7 @@ export interface NumberSequenceTable {
 }
 
 export interface PersonTable {
+  contact_details: ContactDetails | null;
   id: Generated<string>;
   organization_id: string;
   kind: Generated<'natural' | 'organisation'>;

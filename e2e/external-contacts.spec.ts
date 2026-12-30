@@ -1,0 +1,147 @@
+import { expect, test } from '@playwright/test';
+import { signIn } from './helpers.ts';
+
+test('Kontakt anlegen, anschreiben und Rechnung ausstellen', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/kontakte');
+  await page.locator('.page-actions').getByRole('button', { name: 'Kontakt anlegen' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Firma oder Verein' }).click();
+  await dialog.getByLabel('Name der Firma oder des Vereins').fill('Bühne GmbH');
+  await dialog.getByLabel('E-Mail', { exact: true }).fill('buehne@example.org');
+  await dialog.getByText('Abweichende Rechnungsanschrift').click();
+  await dialog.getByLabel('Rechnungsstraße').fill('Hafen 3');
+  await dialog.getByLabel('Rechnungs-PLZ').fill('14542');
+  await dialog.getByLabel('Rechnungsort').fill('Werder');
+  await dialog.getByRole('button', { name: 'Anlegen' }).click();
+  await page.getByLabel('Bühne GmbH auswählen').check();
+  const selection = page.getByRole('toolbar', { name: 'Auswahl' });
+  await expect(selection).toContainText('1 ausgewählt');
+  await selection.getByRole('link', { name: 'E-Mail schreiben' }).click();
+  await page.getByLabel('Betreff').fill('Termin für {{name}}');
+  await expect(page.getByRole('complementary', { name: 'Vorschau' })).toContainText('Termin für Bühne GmbH');
+  await page.getByRole('button', { name: 'An 1 senden' }).click();
+  await page.getByRole('button', { name: 'Ja, senden' }).click();
+  await expect(page.getByText(/Unterwegs an 1/)).toBeVisible();
+  await page.goto('/rechnungen');
+  await page.getByRole('button', { name: 'Rechnung schreiben' }).click();
+  await dialog.getByRole('button', { name: 'Kontakt', exact: true }).click();
+  await dialog.getByLabel('Kontakt auswählen').selectOption({ label: 'Bühne GmbH · buehne@example.org' });
+  await dialog.getByLabel('Position 1: Text').fill('Werbung');
+  await dialog.getByLabel('Position 1: Einzelpreis').fill('25,50');
+  await dialog.getByRole('button', { name: 'Ausstellen', exact: true }).click();
+  await expect(dialog.getByText('Hafen 3', { exact: true })).toBeVisible();
+  await page.goto('/kontakte');
+  await page.getByRole('button', { name: 'Bühne GmbH' }).click();
+  await expect(dialog.getByText('Rechnungen (1)')).toBeVisible();
+  await expect(dialog.getByText('E-Mails (1)')).toBeVisible();
+  await dialog.getByRole('combobox', { name: 'Status', exact: true }).selectOption('archived');
+  await dialog.getByRole('button', { name: 'Speichern' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('row', { name: /Bühne GmbH/ })).toContainText('Archiviert');
+  await page.getByLabel('Status filtern').selectOption('active');
+  await expect(page.getByRole('row', { name: /Bühne GmbH/ })).toHaveCount(0);
+});
+
+test('Kontakte nutzen das Menü und die kompakte Suche der Mitgliederliste', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/mitglieder');
+  const width = await page.getByLabel('Mitglieder suchen', { exact: true }).evaluate(input => input.clientWidth);
+  await page.goto('/kontakte');
+  const search = page.getByLabel('Kontakte suchen', { exact: true });
+  await expect(search).toBeVisible();
+  expect(await search.evaluate(input => input.clientWidth)).toBe(width);
+  await page.keyboard.press('/');
+  await expect(search).toBeFocused();
+  const menu = page.getByText('Importieren, exportieren', { exact: true });
+  await menu.click();
+  await page.getByRole('button', { name: 'Kontakte importieren' }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByLabel('CSV-Datei').setInputFiles({
+    name: 'kontakte.csv', mimeType: 'text/csv', buffer: Buffer.from('Nachname;Ort\nNord;Hamburg\nWest;Köln'),
+  });
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await search.fill('Hamburg');
+  await expect(page.getByRole('row', { name: /Nord/ })).toBeVisible();
+  await expect(page.getByText('1 Eintrag in dieser Ansicht.')).toBeVisible();
+  await menu.click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Tabelle (CSV), alle Spalten' }).click();
+  expect((await download).suggestedFilename()).toBe('Kontakte.csv');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(search).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Nord' })).toBeVisible();
+  await page.locator('summary.io-menu').click();
+  await expect(page.getByRole('button', { name: 'Kontakte importieren' })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('Kontakte und Mitglieder verwenden dasselbe Formular für Person und Anschrift', async ({ page }) => {
+  await signIn(page);
+  const dialog = page.getByRole('dialog');
+  const positions = async () => {
+    await dialog.evaluate(async el => { await Promise.all(el.getAnimations().map(a => a.finished)); });
+    return dialog.locator('.segmented, input[name="firstName"], input[name="lastName"], input[name="email"], input[name="street"], input[name="postalCode"], input[name="city"]').evaluateAll(fields =>
+      fields.map(field => {
+        const { x, y, width } = field.getBoundingClientRect();
+        return [x, y, width];
+      }));
+  };
+  await page.goto('/mitglieder');
+  await page.locator('.page-actions').getByRole('button', { name: 'Mitglied anlegen' }).click();
+  await expect(dialog.getByLabel('Vorname')).toBeVisible();
+  const member = await positions();
+  expect(member).toHaveLength(7);
+  await page.goto('/kontakte');
+  const create = page.locator('.page-actions').getByRole('button', { name: 'Kontakt anlegen' });
+  await create.click();
+  await expect(dialog.getByLabel('Vorname')).toBeVisible();
+  expect(await positions()).toEqual(member);
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(dialog).toBeHidden();
+  await create.click();
+  await dialog.getByRole('button', { name: 'Anlegen' }).click();
+  await expect(dialog.getByLabel('Nachname')).toBeFocused();
+  await dialog.getByLabel('Nachname').fill('Sommer');
+  await dialog.getByLabel('Vorname').fill('Mira');
+  await dialog.getByRole('button', { name: 'Anlegen' }).click();
+  await expect(page.getByRole('button', { name: 'Mira Sommer' })).toBeVisible();
+});
+
+test('Kontakt-Tags hinzufügen, wiederverwenden, filtern und entfernen', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/kontakte');
+  const dialog = page.getByRole('dialog');
+  const create = page.locator('.page-actions').getByRole('button', { name: 'Kontakt anlegen' });
+  const input = dialog.getByLabel('Tags', { exact: true });
+  await create.click();
+  await dialog.getByLabel('Nachname').fill('Bach');
+  await input.fill('Sponsor');
+  await input.press('Enter');
+  await input.fill('Technik');
+  await dialog.getByRole('button', { name: 'Tag hinzufügen' }).click();
+  await dialog.getByRole('button', { name: 'Anlegen' }).click();
+  const bach = page.getByRole('row', { name: /Bach/ });
+  await expect(bach).toContainText('Technik');
+  await create.click();
+  await expect(dialog.locator('datalist option[value="Sponsor"]')).toHaveCount(1);
+  await dialog.getByLabel('Nachname').fill('Winter');
+  await input.fill('sponsor');
+  await dialog.getByRole('button', { name: 'Anlegen' }).click();
+  const winter = page.getByRole('row', { name: /Winter/ });
+  await expect(winter).toContainText('Sponsor');
+  const filter = page.getByLabel('Nach Tag filtern');
+  await filter.selectOption({ label: 'Technik' });
+  await expect(bach).toBeVisible();
+  await expect(winter).toHaveCount(0);
+  await filter.selectOption({ label: 'Sponsor' });
+  await expect(winter).toBeVisible();
+  await bach.getByRole('button', { name: 'Bach' }).click();
+  await dialog.getByRole('button', { name: 'Tag Sponsor entfernen' }).click();
+  await dialog.getByRole('button', { name: 'Speichern' }).click();
+  await expect(bach).toHaveCount(0);
+  await filter.selectOption('');
+  await page.getByLabel('Kontakte suchen').fill('Technik');
+  await expect(bach).toBeVisible();
+  await expect(winter).toHaveCount(0);
+});

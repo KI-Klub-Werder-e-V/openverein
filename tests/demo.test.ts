@@ -35,6 +35,7 @@ describe('demo mode', () => {
     const admin = client(ctx.app, { cookie });
     config.demoMode = true;
     try {
+      expect((await admin.post('/contacts/import', [{ lastName: 'Test' }])).status).toBe(403);
       expect((await admin.post('/api-tokens', { name: 'x', roleId: '01a00000-0000-7000-8000-000000000000' })).status).toBe(403);
       expect((await admin.post('/users', { name: 'X', email: 'x@example.org', grants: [] })).status).toBe(403);
       // The demo password is public: nobody may change it for everyone else.

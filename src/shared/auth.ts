@@ -23,6 +23,7 @@ export const me = z.object({
   organization: z.object({ id: z.uuid(), name: z.string(), isDemo: z.boolean(), brandPrimary: z.string().nullable(), brandSecondary: z.string().nullable() }),
   /** Effective level per module, so the UI can hide what the user may not use. The API enforces it regardless. */
   permissions: z.record(z.string(), levelSchema),
+  contacts: z.object({ level: levelSchema, invoice: z.boolean(), mail: z.boolean() }).optional(),
   roles: z.array(z.string()),
   /** Member fields the user's roles hide (birth_date, email, iban …); the UI leaves them out, the API enforces it. */
   restricted: z.array(z.string()).default([]),

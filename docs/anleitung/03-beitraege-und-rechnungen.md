@@ -295,7 +295,7 @@ Für alles außer Beiträgen: Hallenmiete, Trikots, Kursgebühren.
 ### Rechnung schreiben
 
 1. Menü → „Rechnungen“ → „Rechnung schreiben“.
-2. „An (Mitglied suchen)“: mindestens zwei Buchstaben oder die Nummer tippen → „wählen“.
+2. Wähle „Mitglied“ und suche nach mindestens zwei Buchstaben oder der Nummer. Für externe Empfänger wählst Du „Kontakt“ und dann einen aktiven Kontakt. Beim Ausstellen übernimmt die Rechnung die abweichende Rechnungsanschrift, falls eine hinterlegt ist, sonst die normale Anschrift.
 3. „Art“: „Rechnung“ oder „Gutschrift“.
 4. „Fällig am“: leer lassen, dann gilt das Zahlungsziel.
 5. „Text über den Positionen (optional)“: leer lassen, dann gilt der Standardtext.

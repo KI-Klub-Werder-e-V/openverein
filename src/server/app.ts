@@ -36,6 +36,7 @@ import { donationRoutes } from './routes/donations.ts';
 import { privacyRoutes } from './routes/privacy.ts';
 import { customFieldRoutes } from './routes/customFields.ts';
 import { householdRoutes } from './routes/households.ts';
+import { externalContactRoutes } from './routes/externalContacts.ts';
 import { payerRoutes } from './routes/payers.ts';
 import { receiptRoutes } from './routes/receipts.ts';
 import { duplicateRoutes } from './routes/duplicates.ts';
@@ -123,7 +124,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
 
   // The signature is locked in the demo, the logo is not: a logo only shows, while a signature gets printed onto
   // documents the club issues — nobody should be able to leave one in a demo anyone can sign into.
-  const DEMO_LOCKED = /^\/api\/v1\/(auth\/password|users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import|settings\/paypal|organization\/signature)(\/|$)/;
+  const DEMO_LOCKED = /^\/api\/v1\/(auth\/password|users|roles|api-tokens|webhooks|files|mail\/test|mail\/resume|contacts\/import|imports\/members|bank-accounts\/:id\/imports|receipts\/files|calendars\/:id\/import|settings\/paypal|organization\/signature)(\/|$)/;
   // The uploads the demo takes: a portal receipt, whose bytes the route swaps for a stand-in PDF, and the club logo,
   // which the demo serves to signed-in visitors only (see /public/logo), so it cannot host files for the public.
   const DEMO_UPLOADS = ['/api/v1/portal/expenses/files', '/api/v1/organization/logo'];
@@ -206,6 +207,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
       await api.register(customFieldRoutes);
       await api.register(householdRoutes);
       await api.register(payerRoutes);
+      await api.register(externalContactRoutes);
       await api.register(receiptRoutes);
       await api.register(duplicateRoutes);
       await api.register(viewRoutes);

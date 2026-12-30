@@ -170,3 +170,9 @@ export async function loadGrants(db: Db, userId: string): Promise<Grant[]> {
     .execute();
   return rows.map((r) => ({ roleId: r.roleId, roleName: r.roleName, builtinKey: r.builtin_key, permissions: r.permissions, restricted: r.restricted_fields, scope: r.scope_group_ids }));
 }
+
+/** Directory entries have no group and include notes and contact channels. */
+export function contactLevel(actor: Actor): Level {
+  if (scopeOf(actor, 'members', 'read') !== null || ['email', 'phone', 'note'].some(f => fieldState(actor, f) !== 'visible')) return 'none';
+  return scopeOf(actor, 'members', 'write') === null ? 'write' : 'read';
+}

@@ -831,6 +831,19 @@ Löschen kann nur, wer den Eintrag geschrieben hat. Wer das Feld „Notiz“ nic
 
 Exportiert wird genau die aktuelle Ansicht mit Suche und Filter. Felder, die Deine Rolle nicht sehen darf, fehlen.
 
+### 1.12 Externe Kontakte
+
+Unter „Kontakte“ pflegst Du Personen, Firmen und Vereine ohne Mitgliedschaft. Dafür brauchst Du vereinsweite Mitgliederdatenrechte einschließlich E-Mail, Telefon und Notizen.
+
+1. Wähle „Kontakt anlegen“ und dann „Person“ oder „Firma oder Verein“.
+2. Gib den Nachnamen oder den Namen der Firma ein. Für den Versand hinterlegst Du eine E-Mail-Adresse.
+3. Unter „Tags“ kannst Du vorhandene Begriffe auswählen oder neue eingeben. Bestätige jeden Tag mit Enter oder dem Plus. Ein Kontakt kann beispielsweise gleichzeitig „Sponsor“ und „Technik“ sein.
+4. Unter „Weitere Angaben“ kannst Du mehrere Ansprechpartner zeilenweise erfassen. Bei Bedarf öffnest Du „Abweichende Rechnungsanschrift“. Speichere mit „Anlegen“.
+
+In der Liste kannst Du nach Tags und Status filtern. Markiere aktive Kontakte und wähle „E-Mail schreiben“, um sie gemeinsam anzuschreiben. Öffne einen Kontakt, um seine Rechnungen und E-Mails einzusehen. Für diese Funktionen brauchst Du die jeweiligen vereinsweiten Rechte. Inaktive und archivierte Kontakte behalten ihren Verlauf und werden bei der Empfängerauswahl ausgeblendet.
+
+Über „Importieren, exportieren“ erhältst Du die gefilterte Liste als CSV. Nutze die Kopfzeile als Vorlage. Trenne mehrere Tags in der Spalte „Tags“ durch Kommas. Der Import legt bis zu 500 Kontakte pro Datei neu an und führt Dubletten nicht zusammen.
+
 ---
 
 ## 2. Gruppen, Abteilungen und Auswertungen
@@ -961,7 +974,7 @@ Termin → „Termin absagen …“. Bei Serien: „Nur diesen“, „Diesen und
 
 **Kommunikation** (Reiter „E-Mails“):
 
-1. „An“: „Alle aktuellen Mitglieder“ oder „Eine Gruppe“. Kommst Du aus der Mitgliederliste, gibt es auch „Auswahl (…)“.
+1. Wähle unter „An“ zwischen „Alle aktuellen Mitglieder“, „Eine Gruppe“ und „Kontakte“. Kommst Du aus der Mitgliederliste, gibt es auch „Auswahl (…)“.
 2. Darunter steht, wie viele die Mail bekommen und wie viele „ausgelassen“ werden (ohne Adresse, nicht mehr Mitglied, gesperrt). „anzeigen“ zeigt sie mit Grund.
 3. „Art“:
    - „Vereinsmitteilung“: für alle, ohne Abmeldelink (z. B. Einladungen, Satzungsänderungen).
@@ -1673,7 +1686,7 @@ Für alles außer Beiträgen: Hallenmiete, Trikots, Kursgebühren.
 ### Rechnung schreiben
 
 1. Menü → „Rechnungen“ → „Rechnung schreiben“.
-2. „An (Mitglied suchen)“: mindestens zwei Buchstaben oder die Nummer tippen → „wählen“.
+2. Wähle „Mitglied“ und suche nach mindestens zwei Buchstaben oder der Nummer. Für externe Empfänger wählst Du „Kontakt“ und dann einen aktiven Kontakt. Beim Ausstellen übernimmt die Rechnung die abweichende Rechnungsanschrift, falls eine hinterlegt ist, sonst die normale Anschrift.
 3. „Art“: „Rechnung“ oder „Gutschrift“.
 4. „Fällig am“: leer lassen, dann gilt das Zahlungsziel.
 5. „Text über den Positionen (optional)“: leer lassen, dann gilt der Standardtext.
@@ -3650,7 +3663,7 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 409 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -3968,7 +3981,7 @@ Dieses Kapitel listet alle 409 Operationen, die ein KI-Assistent über den MCP-S
 | `postMessagesRecipients` | `POST /messages/recipients` | Empfänger:innen ermitteln (mit Ausschlüssen und Gründen) | ja | `body` |
 | `postMessagesLetterRecipients` | `POST /messages/letter-recipients` | Briefempfänger:innen und Ausschlüsse ermitteln | ja | `body` |
 | `postMessagesLettersPdf` | `POST /messages/letters.pdf` | Entwurf als Einzel- oder Serienbrief drucken | ja | `body` |
-| `postMessagesPreview` | `POST /messages/preview` | Betreff und Text für ein Mitglied einsetzen | ja | `body` |
+| `postMessagesPreview` | `POST /messages/preview` | Betreff und Text für ein Mitglied oder einen Kontakt einsetzen | ja | `body` |
 | `postMessages` | `POST /messages` | E-Mail an die Empfänger:innen senden (über die Warteschlange) | ja | `body` |
 | `getMessages` | `GET /messages` | Versendete E-Mails |  |  |
 | `postInvoicesSendMail` | `POST /invoices/send-mail` | Rechnungen per E-Mail mit PDF verschicken; wer Briefe bevorzugt oder keine Adresse hat, wird zum Ausdrucken gelistet | ja | `body` |
@@ -4151,7 +4164,18 @@ Dieses Kapitel listet alle 409 Operationen, die ein KI-Assistent über den MCP-S
 | `getPrivacyReview` | `GET /privacy/review` | Ehemalige, deren Austritt länger als die Löschfrist zurückliegt (zur Prüfung, nichts wird ohne Klick gelöscht) |  |  |
 | `putPrivacySettings` | `PUT /privacy/settings` | Löschfrist nach Austritt (Monate) | ja | `body` |
 
-## 9.21 Führungszeugnisse (`proofs`)
+## 9.21 Kontakte (`contacts`)
+
+| Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
+|---|---|---|---|---|
+| `getContacts` | `GET /contacts` | Externe Kontakte |  |  |
+| `postContacts` | `POST /contacts` | Kontakt anlegen | ja | `body` |
+| `getContactsId` | `GET /contacts/{id}` | Kontakt mit ETag für If-Match |  | `id` |
+| `patchContactsId` | `PATCH /contacts/{id}` | Kontakt bearbeiten (If-Match erforderlich) | ja | `id`, `body` |
+| `postContactsImport` | `POST /contacts/import` | Kontakte gesammelt anlegen | ja | `body` |
+| `getContactsIdHistory` | `GET /contacts/{id}/history` | Rechnungen und E-Mails zum Kontakt |  | `id` |
+
+## 9.22 Führungszeugnisse (`proofs`)
 
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
@@ -4165,7 +4189,7 @@ Dieses Kapitel listet alle 409 Operationen, die ein KI-Assistent über den MCP-S
 | `postPoliceChecksLettersPdf` | `POST /police-checks/letters.pdf` | Bestätigungsschreiben für mehrere Mitglieder in einem PDF, nach Postleitzahl sortiert | ja | `body` |
 | `postPoliceChecksLettersSend` | `POST /police-checks/letters/send` | Bestätigungsschreiben per E-Mail verschicken; wer Briefe bevorzugt oder keine Adresse hat, wird zum Drucken gelistet | ja | `body` |
 
-## 9.22 Aufgaben (`tasks`)
+## 9.23 Aufgaben (`tasks`)
 
 | Werkzeug | Aufruf | Was es tut | Ändert | Pflichtangaben |
 |---|---|---|---|---|
