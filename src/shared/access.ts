@@ -90,6 +90,7 @@ export const auditQuery = z.object({
 });
 
 export const ACTION_LABEL: Record<string, string> = {
+  'message.letters': 'Serienbriefe erstellt',
   'organization.setup': 'Verein eingerichtet',
   'consent.granted': 'Einwilligung erfasst',
   'consent.withdrawn': 'Einwilligung widerrufen',
