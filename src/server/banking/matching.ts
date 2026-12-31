@@ -38,7 +38,7 @@ export function invoiceNumberRegex(pattern: string) {
       return p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     })
     .join('');
-  return new RegExp(src, 'gi');
+  return new RegExp(`B-[0-9A-F]{12}(?![0-9A-F])|(?:${src})`, 'gi');
 }
 
 /** Invoice numbers mentioned in a remittance text (banks often break lines inside them). */

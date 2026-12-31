@@ -1,6 +1,6 @@
 import type { DocumentType } from '../../shared/fees.ts';
 import { activeContacts } from './externalContacts.ts';
-import { formatDate, todayIn } from '../../shared/dates.ts';
+import { addDays, formatDate, todayIn } from '../../shared/dates.ts';
 import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { personLines } from '../invoices/service.ts';
 import { letterhead, mm } from '../letterhead.ts';
@@ -10,7 +10,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { resolveTxt } from 'node:dns/promises';
-import { customPlaceholders, fill, SYSTEM_TEMPLATES, type SystemTemplateKey } from '../../shared/mail.ts';
+import { contributionDunning, customPlaceholders, fill, SYSTEM_TEMPLATES, type SystemTemplateKey } from '../../shared/mail.ts';
 import { displayName } from '../../shared/members.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
@@ -320,7 +320,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
           /** Without it, invoices that already went out by e-mail with this text (for dunning: at their current level) are left out. */
           resend: z.boolean().default(false),
         }),
-        response: { 201: z.object({ messages: z.array(messageDto), sent: z.number(), alreadySent: z.number(), toPrint: z.array(z.object({ invoiceId: z.uuid(), number: z.string(), name: z.string(), reason: z.string() })) }) },
+        response: { 201: z.object({ messages: z.array(messageDto), sent: z.number(), alreadySent: z.number(), expired: z.array(z.object({ number: z.string(), name: z.string() })), toPrint: z.array(z.object({ invoiceId: z.uuid(), number: z.string(), name: z.string(), reason: z.string() })) }) },
       },
     },
     async (req, reply) => {
@@ -344,7 +344,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       const suppressed = new Set((await db.selectFrom('suppression').select('email_hash').where('organization_id', '=', actor.organizationId).where('reason', 'in', ['bounce', 'manual']).execute()).map((s) => s.email_hash));
       // One invoice mailing at a time per club: the "already sent" check and the new deliveries are one step,
       // so two people sending the same invoices at once do not both send them (Codex review of #7).
-      const { ids, sent, alreadySent, toPrint } = await db.transaction().execute(async (tx) => {
+      const { ids, sent, alreadySent, expired, toPrint } = await db.transaction().execute(async (tx) => {
         await sql`select pg_advisory_xact_lock(hashtext(${`invoice-mail:${actor.organizationId}`}))`.execute(tx);
         const mailed = new Set(
           !rows.length
@@ -356,6 +356,10 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
                 .execute()).map((r) => r.invoice_id),
         );
         let alreadySent = 0;
+        const expired: { number: string; name: string }[] = [];
+        const needsNotice = req.body.template !== 'dunning' && rows.some(r => r.document_type === 'sepa');
+        const earliest = needsNotice ? addDays(await orgToday(tx, actor.organizationId),
+          (await tx.selectFrom('organization').select('prenotification_days').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).prenotification_days) : null;
         const toPrint: { invoiceId: string; number: string; name: string; reason: string }[] = [];
         const send: { documentType: DocumentType; personId: string; memberId: string | null; email: string; invoiceId: string }[] = [];
         for (const r of rows) {
@@ -365,6 +369,10 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
           }
           const name = (r.recipient as { recipient: { name: string } } | null)?.recipient.name ?? '';
           if (r.status === 'draft' || r.status === 'cancelled' || !r.number) continue;
+          if (earliest && r.document_type === 'sepa' && ((r.recipient as { debitDate?: string })?.debitDate ?? '') < earliest) {
+            expired.push({ number: r.number, name });
+            continue;
+          }
           // An e-invoice goes to the recipient's e-invoice mailbox (BT-49) when that is an e-mail address; a letter cannot carry it.
           const einvoiceTo = r.einvoiced && r.einvoice_address?.includes('@') ? r.einvoice_address : null;
           const email = einvoiceTo ?? r.email;
@@ -386,19 +394,17 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
           const type = b[0]!.documentType;
           const key = req.body.template === 'dunning' || type === 'invoice' ? req.body.template : type === 'sepa' ? 'fee_sepa' : 'fee_notice';
           const own = templates.find(t => t.key === key);
-          const text = own ?? SYSTEM_TEMPLATES[key];
-          const content = type === 'invoice'
+          const text = own ?? (key === 'dunning' && type !== 'invoice' ? contributionDunning : SYSTEM_TEMPLATES[key]);
+          const content = type === 'invoice' || key === 'dunning'
             ? { subject: req.body.subject ?? text.subject, body: req.body.body ?? text.body, bodyHtml: req.body.bodyHtml ?? (req.body.body === undefined ? own?.body_html : null) }
-            : req.body.template === 'dunning'
-              ? { subject: '{{mahnstufe}} zum Beitrag {{rechnungsnummer}}', body: 'Hallo {{vorname}},\n\nfür Deinen Beitrag {{rechnungsnummer}} sind noch {{offen}} offen. Bitte begleiche den Betrag.\n\n{{verein}}' }
-              : { subject: text.subject, body: text.body, bodyHtml: own?.body_html };
+            : { subject: text.subject, body: text.body, bodyHtml: own?.body_html };
           const id = await createMessage(tx, actor, { kind: 'invoices', category: 'notice', ...content, filter: { template: req.body.template, invoiceIds: b.map((x) => x.invoiceId) } }, b);
           ids.push(id);
         }
-        return { ids, sent: send.length, alreadySent, toPrint };
+        return { ids, sent: send.length, alreadySent, expired, toPrint };
       });
       reply.status(201);
-      return { messages: await Promise.all(ids.map((id) => dto(actor, id))), sent, alreadySent, toPrint };
+      return { messages: await Promise.all(ids.map((id) => dto(actor, id))), sent, alreadySent, expired, toPrint };
     },
   );
 

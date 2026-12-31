@@ -234,3 +234,85 @@ it('freezes separate formatted templates per document and renders the actual per
   expect(mails[3]!.text).toContain(formatDate(r.debitDate));
   for (const mail of mails) expect(mail.subject + mail.html + mail.text).not.toContain('{{');
 });
+
+it('matches B references from unrelated accounts and suggests partial payments', async () => {
+  await member('transfer');
+  await member('cash');
+  const r = await preview();
+  await admin.post(`/fee-runs/${r.id}/post`, {});
+  const claims = await positions();
+  const full = claims.find(i => i.document_type === 'notice')!;
+  const partial = claims.find(i => i.document_type === 'none')!;
+  const account = await admin.post('/bank-accounts', { name: 'Konto', iban, bic: 'COBADEFFXXX', openingDate: '2024-01-01', openingBalanceCents: 0 });
+  const content = `Buchungstag;Verwendungszweck;Beguenstigter/Zahlungspflichtiger;Kontonummer/IBAN;Betrag
+03.11.2024;Beitrag ${full.number!.toLowerCase()};Andere Person;DE02120300000000202051;120,00
+04.11.2024;Teilbetrag ${partial.number};Andere Person;DE02120300000000202051;20,00`;
+  expect((await admin.post(`/bank-accounts/${account.body.id}/imports`, { format: 'csv', content })).body.autoMatched).toBe(1);
+  expect((await admin.get('/bank-transactions')).body).toContainEqual(expect.objectContaining({
+    amountCents: 2000, suggestions: [expect.objectContaining({ invoiceId: partial.id })],
+  }));
+});
+
+it('buffers dispatch and reports expired SEPA notices separately in mixed mailings', async () => {
+  await member('direct_debit');
+  await member('transfer');
+  const r = await preview();
+  expect(r.debitDate >= addDays(today, 17)).toBe(true);
+  expect((await admin.post(`/fee-runs/${r.id}/post`, {})).status).toBe(200);
+  const debit = (await positions()).find(i => i.document_type === 'sepa')!;
+  await admin.patch('/organization', { prenotificationDays: 60 });
+  expect((await admin.post('/invoices/send-mail', { feeRunId: r.id })).body).toMatchObject({
+    sent: 1, expired: [{ number: debit.number }],
+  });
+  expect(await ctx.db.selectFrom('delivery').select('id').where('invoice_id', '=', debit.id).execute()).toHaveLength(0);
+});
+
+it('reports all affected payers and rolls back the run', async () => {
+  await member('direct_debit', false);
+  await member('transfer');
+  await admin.patch('/organization', { street: null });
+  const r = await preview();
+  const result = await admin.post(`/fee-runs/${r.id}/post`, {});
+  expect(result.status).toBe(409);
+  expect(result.body.detail).toContain('transfer');
+  expect(result.body.detail).toContain('direct_debit');
+  expect(await positions()).toHaveLength(0);
+});
+
+it('confirms multiple notices atomically with individual amounts and mandates', async () => {
+  await member('direct_debit');
+  const r = await preview();
+  await admin.post(`/fee-runs/${r.id}/post`, {});
+  const next = (await admin.post('/fee-runs', { until: '2025-12-31', issueDate: '2025-01-01' })).body;
+  await admin.post(`/fee-runs/${next.id}/post`, {});
+  const candidates: { invoiceId: string; mandateReference: string; openCents: number }[] = (await admin.get('/collection-runs/candidates')).body;
+  // Make the second item fail after the first has been written.
+  const items = candidates.sort((a, b) => a.invoiceId.localeCompare(b.invoiceId)).map(c =>
+    ({ invoiceId: c.invoiceId, amountCents: c.openCents, mandateReference: c.mandateReference }));
+  expect(items).toHaveLength(2);
+  const path = '/collection-runs/confirm-notice';
+  const dates = { sentOn: today, collectionDate: r.debitDate };
+  expect((await admin.post(path, { ...dates, items: [items[0], items[0]] })).status).toBe(400);
+  expect((await admin.post(path, { ...dates, items: [items[0], { ...items[1]!, amountCents: 1 }] })).status).toBe(409);
+  expect(await ctx.db.selectFrom('sepa_prenotification').select('id').execute()).toHaveLength(0);
+  expect((await admin.post(path, { ...dates, items })).status).toBe(200);
+  expect(await ctx.db.selectFrom('sepa_prenotification').select('id').execute()).toHaveLength(2);
+});
+
+it('uses club and individual dunning texts without an invoice', async () => {
+  await member('cash');
+  const r = await preview();
+  await admin.post(`/fee-runs/${r.id}/post`, {});
+  const inv = (await positions())[0]!;
+  await admin.post(`/invoices/${inv.id}/dunning`, { level: 1 });
+  expect((await admin.put('/mail-templates/dunning', { name: 'Mahnung', subject: 'Verein', body: 'Bitte zahlen', bodyHtml: '<p>Bitte <strong>zahlen</strong></p>' })).status).toBe(200);
+  const sendMail = vi.fn(async () => ({ messageId: 'test' }));
+  setMailer({ sendMail } as never);
+  const data = { invoiceIds: [inv.id], template: 'dunning' };
+  await admin.post('/invoices/send-mail', data);
+  await processQueue(ctx.db);
+  expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({ subject: 'Verein', html: expect.stringContaining('<strong>zahlen</strong>') }));
+  await admin.post('/invoices/send-mail', { ...data, resend: true, subject: 'Individuell', body: 'Eigener Text' });
+  await processQueue(ctx.db);
+  expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({ subject: 'Individuell', text: expect.stringContaining('Eigener Text') }));
+});

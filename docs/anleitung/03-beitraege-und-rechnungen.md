@@ -217,7 +217,13 @@ Unter **Einstellungen → Verein → Dokumente bei Beitragsläufen** wählst Du 
 
 ### Versand und Einzug
 
-Plane für eine Ankündigung normalerweise 14 Kalendertage ab Versand ein. Eine andere Frist setzt eine entsprechende Vereinbarung voraus. Die Vorschau berücksichtigt die Frist und verschiebt den Einzug gegebenenfalls auf den nächsten Bankarbeitstag. Beachte zusätzlich den Vorlauf Deiner Bank. Ein PDF-Download bestätigt keinen Versand. Bei E-Mail zählt der erfolgreiche Versand durch den Mailserver. Für einen Brief oder eine anderweitige Ankündigung öffne **Bank → Lastschriften → Externen Versand bestätigen**. Trage tatsächlichen Versandtag und angekündigten Einzugstag ein. Prüfe vorher Betrag, Mandat und Gläubiger-ID. Nach Teilzahlung, Rücklastschrift oder Terminänderung musst Du die aktuellen Daten erneut ankündigen und den neuen Versand dort bestätigen.
+Plane für eine Ankündigung normalerweise 14 Kalendertage ab Versand ein. Eine andere Frist setzt eine entsprechende Vereinbarung voraus. Die Vorschau plant ab heute drei zusätzliche Kalendertage für Buchung und Versand ein und verschiebt den Einzug gegebenenfalls auf den nächsten Bankarbeitstag. Beachte zusätzlich den Vorlauf Deiner Bank. Ein PDF-Download bestätigt keinen Versand. Bei E-Mail zählt der erfolgreiche Versand durch den Mailserver. Für einen Brief oder eine anderweitige Ankündigung öffne **Bank → Lastschriften → Externen Versand bestätigen**. Trage tatsächlichen Versandtag und angekündigten Einzugstag ein. Prüfe vorher Betrag, Mandat und Gläubiger-ID. Nach Teilzahlung, Rücklastschrift oder Terminänderung musst Du die aktuellen Daten erneut ankündigen und den neuen Versand dort bestätigen.
+
+Bei mehreren offenen Ankündigungen kannst Du unter „Externen Versand gesammelt bestätigen“ alle Posten mit demselben Versand- und Einzugstag auswählen. Prüfe die Beträge und Mandatsreferenzen. Scheitert eine Prüfung, bleibt die gesamte Auswahl unbestätigt.
+
+Beim E-Mail-Versand listet OpenVerein Ankündigungen mit zu kurzem Vorlauf separat auf. Die übrigen Dokumente werden weiter verschickt. Mahnungen nutzen auch ohne Rechnung Deine Mahnvorlage. Prüfe vor dem Versand, ob der Text auf einen Rechnungsanhang verweist. Über „E-Mail anpassen“ kannst Du ihn für diesen Versand ändern.
+
+Gib bei Überweisungen die vollständige B-Referenz als Verwendungszweck an. Bei passendem offenen Betrag kann OpenVerein die Zahlung automatisch zuordnen. Bei Teilzahlungen erhältst Du einen Vorschlag.
 
 Ein Beitragslauf rechnet alle Zeiträume ab, die bis zu einem Stichtag beginnen. Du siehst immer zuerst eine Vorschau. Gebucht wird erst, wenn Du bestätigst.
 

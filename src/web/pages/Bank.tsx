@@ -188,6 +188,7 @@ export function Collections({ me }: { me: Me }) {
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const chosen = ready.filter((c) => !excluded.has(c.invoiceId));
   const latestDue = chosen.flatMap((c) => [c.dueDate ?? '', c.collectFrom ?? '']).sort().at(-1) ?? '';
+  const pending = (candidates.data ?? []).filter(c => c.requiresConfirmation && c.readiness === 'no_prenotification');
   const unannounced = (candidates.data ?? []).filter((c) => !c.requiresConfirmation && c.readiness === 'no_prenotification');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -216,6 +217,7 @@ export function Collections({ me }: { me: Me }) {
           <button aria-pressed={kind === 'transfer'} onClick={() => setKind('transfer')}>Gutschriften überweisen</button>
         </div>
       </div>
+      {canWrite && pending.length > 1 && <NoticeConfirmation candidates={pending} />}
       {kind === 'debit' && canWrite && unannounced.length > 0 && <CatchUpPrenotification invoiceIds={unannounced.map((c) => c.invoiceId)} canMail={me.permissions.communication === 'write'} />}
       <div className="table-wrap">
         {candidates.data?.length === 0 ? (
@@ -240,7 +242,7 @@ export function Collections({ me }: { me: Me }) {
                   <td><span className="status" data-s={c.readiness === 'ok' ? 'active' : c.readiness === 'in_run' ? 'future' : 'applicant'}><span className="label-sm"> {READINESS_LABEL[c.readiness]}</span></span>
                     {c.requiresConfirmation && ['ok', 'no_prenotification'].includes(c.readiness) && <>
                       {c.collectFrom && <p>Einzug genau am {formatDate(c.collectFrom)}</p>}
-                      {canWrite && <NoticeConfirmation candidate={c} />}
+                      {canWrite && <NoticeConfirmation candidates={[c]} />}
                     </>}
                   </td>
                 </tr>
@@ -472,18 +474,25 @@ export function BookBar({ chosen, act }: { chosen: BankTx[]; act: (path: string,
   );
 }
 
-function NoticeConfirmation({ candidate: c }: { candidate: Candidate }) {
+function NoticeConfirmation({ candidates }: { candidates: Candidate[] }) {
+  const bulk = candidates.length > 1;
+  const first = candidates[0]!;
   const qc = useQueryClient();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   async function confirm(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
+    const selected = new Set(data.getAll('notice'));
+    const items = candidates.filter(c => !bulk || selected.has(c.invoiceId)).map(c => ({
+      invoiceId: c.invoiceId, amountCents: c.openCents, mandateReference: c.mandateReference,
+    }));
+    if (!items.length) return setError('Wähle mindestens eine Forderung aus.');
     setBusy(true);
     setError(undefined);
     try {
       await api('/collection-runs/confirm-notice', { method: 'POST', body: {
-        invoiceId: c.invoiceId, amountCents: c.openCents, mandateReference: c.mandateReference,
+        items,
         sentOn: data.get('sentOn'), collectionDate: data.get('collectionDate'),
       } });
       await qc.invalidateQueries({ queryKey: ['candidates'] });
@@ -494,12 +503,16 @@ function NoticeConfirmation({ candidate: c }: { candidate: Candidate }) {
     }
   }
   return (
-    <details key={c.collectFrom}>
-      <summary>Externen Versand bestätigen</summary>
-      <form className="inline-form" onSubmit={confirm}>
-        <p>Bestätige nur eine tatsächlich versandte Ankündigung über {euro(c.openCents)} zum Mandat {c.mandateReference}. Diese Angabe ersetzt den bisherigen Termin.</p>
+    <details key={bulk ? 'bulk' : first.collectFrom}>
+      <summary>{bulk ? 'Externen Versand gesammelt bestätigen' : 'Externen Versand bestätigen'}</summary>
+      <form onSubmit={confirm}>
+        <p>Bestätige nur tatsächlich versandte Ankündigungen mit dem angegebenen Betrag und Mandat. Die Angabe ersetzt den bisherigen Termin.</p>
+        {candidates.map(c => <div key={`${c.invoiceId}-${c.openCents}-${c.mandateReference}`}><label>
+          {bulk && <input type="checkbox" name="notice" value={c.invoiceId} />}
+          {c.number} · {c.recipientName} · {euro(c.openCents)} · Mandat {c.mandateReference}
+        </label></div>)}
         <Field label="Versandt am" name="sentOn" type="date" required />
-        <Field label="Angekündigter Einzug" name="collectionDate" type="date" defaultValue={c.collectFrom ?? c.plannedDate ?? undefined} required />
+        <Field label="Angekündigter Einzug" name="collectionDate" type="date" defaultValue={bulk ? undefined : first.collectFrom ?? first.plannedDate ?? undefined} required />
         {error && <p role="alert" className="field-error">{error}</p>}
         <button className="btn" disabled={busy}>Versand bestätigen</button>
       </form>

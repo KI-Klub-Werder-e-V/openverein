@@ -650,7 +650,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     const org = await db.selectFrom('organization').select(['payment_terms_days', 'fee_documents', 'prenotification_days']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
     const issueDate = body.issueDate ?? today;
     const dueDate = body.dueDate ?? addDays(issueDate, org.payment_terms_days);
-    let debitDate = [dueDate, addDays(issueDate, org.prenotification_days), addDays(today, org.prenotification_days)].sort()[2]!;
+    let debitDate = [dueDate, addDays(issueDate, org.prenotification_days), addDays(today, org.prenotification_days + 3)].sort()[2]!;
     while (!isTargetDay(debitDate)) debitDate = addDays(debitDate, 1);
     if (dueDate < issueDate) throw new Problem(400, 'validation', 'Die Fälligkeit liegt vor dem Rechnungsdatum.', undefined, { errors: [{ field: 'dueDate', message: 'Liegt vor dem Rechnungsdatum.' }] });
     const members = await computePreview(actor, body.until, body.groupId ?? null);
@@ -740,9 +740,19 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         const documents = req.body.documents ?? preview.documents ?? defaultDocuments;
         const stored = preview.members;
         const today = await orgToday(tx, actor.organizationId);
-        function options(method: keyof FeeDocuments) {
+        const errors: Problem[] = [];
+        async function post(invId: string, method: keyof FeeDocuments, name: string, household = false) {
           const documentType = documents[method];
-          return { documentType, today, debitDate: preview.debitDate ?? run!.due_date, logo };
+          try {
+            await postReceivable(tx, actor.organizationId, invId, run!.issue_date, run!.due_date, {
+              documentType, today, debitDate: preview.debitDate ?? run!.due_date, logo,
+              ...(household && { paymentMethod: method, household }),
+            });
+          } catch (error) {
+            // Only collect document validation errors. The transaction must roll back as a whole.
+            if (!(error instanceof Problem) || !['invoice-required', 'mandate-required', 'address-required', 'missing-iban'].includes(error.type)) throw error;
+            errors.push(new Problem(409, error.type, `${name} – ${error.message}`));
+          }
         }
         const current = await computePreview(actor, run.until, run.group_id, tx);
         const before = new Map(stored.map((m) => [m.memberId, m.hash]));
@@ -812,7 +822,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
           }
           if (created.reduce((s, c) => s + c.unitCents, 0) === 0) continue;
           const invId = await createDraft(tx, { organizationId: actor.organizationId, kind: 'membership', personId: persons.get(m.memberId)!, memberId: m.memberId, dueDate: run.due_date, feeRunId: run.id, createdBy: actor.userId }, await withAssessments(created));
-          await postReceivable(tx, actor.organizationId, invId, run.issue_date, run.due_date, options(m.paymentMethod));
+          await post(invId, m.paymentMethod, m.name);
           if (documents[m.paymentMethod] === 'invoice') invoices++;
         }
         // One receivable per household to the payer, with the family discount as its own line.
@@ -823,9 +833,11 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
           if (h.discountCents > 0) created.push({ text: h.label, quantity: 1, unitCents: -h.discountCents, taxRate: 0, discount: true, accountId: created[0]!.accountId, sphere: created[0]!.sphere, costCenterId: created[0]!.costCenterId });
           if (created.reduce((s, c) => s + c.unitCents, 0) <= 0) continue;
           const invId = await createDraft(tx, { organizationId: actor.organizationId, kind: 'membership', personId: h.payerPersonId, memberId: h.anchorMemberId, dueDate: run.due_date, feeRunId: run.id, coverText: `Beiträge für den Haushalt ${h.name}`, createdBy: actor.userId }, await withAssessments(created));
-          await postReceivable(tx, actor.organizationId, invId, run.issue_date, run.due_date, { ...options(h.paymentMethod), paymentMethod: h.paymentMethod, household: true });
+          await post(invId, h.paymentMethod, h.name, true);
           if (documents[h.paymentMethod] === 'invoice') invoices++;
         }
+        if (errors.length === 1) throw errors[0];
+        if (errors.length) throw new Problem(409, 'invalid-documents', 'Prüfe die Beitragsdokumente.', errors.map(e => e.message).join(' '));
         await tx.updateTable('fee_run').set({ preview: JSON.stringify({ ...preview, documents }), status: 'posted', posted_at: new Date() }).where('id', '=', run.id).execute();
         await audit(tx, actor.organizationId, actor, { action: 'fee_run.posted', entityType: 'fee_run', entityId: run.id, diff: { invoices: [null, invoices], documents: [null, documents], excluded: [null, [...exclude]] } });
       });

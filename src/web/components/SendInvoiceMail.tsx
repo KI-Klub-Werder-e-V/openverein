@@ -1,15 +1,16 @@
 import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router';
+import { contributionDunning } from '../../shared/mail.ts';
 import { api, ApiError } from '../lib/api.ts';
 
 import type { MailTemplate } from '../pages/settings/MailSettings.tsx';
 import type { MailContent } from './MailEditor.tsx';
 const MailEditor = lazy(() => import('./MailEditor.tsx'));
 
-interface Result { messages: { id: string }[]; sent: number; alreadySent: number; toPrint: { invoiceId: string; number: string; name: string; reason: string }[] }
+interface Result { messages: { id: string }[]; sent: number; alreadySent: number; expired: { number: string; name: string }[]; toPrint: { invoiceId: string; number: string; name: string; reason: string }[] }
 
 /** Sends invoices (or a dunning reminder) by e-mail with the PDF; lists those who need a printed letter. */
-export function SendInvoiceMail({ invoiceIds, feeRunId, template = 'invoice', label, editable = true }: { invoiceIds?: string[]; feeRunId?: string; template?: 'invoice' | 'dunning'; label: string; editable?: boolean }) {
+export function SendInvoiceMail({ invoiceIds, feeRunId, template = 'invoice', label, contribution, editable = true }: { invoiceIds?: string[]; feeRunId?: string; template?: 'invoice' | 'dunning'; label: string; contribution?: boolean; editable?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<string>();
@@ -21,7 +22,7 @@ export function SendInvoiceMail({ invoiceIds, feeRunId, template = 'invoice', la
     try {
       const templates = await api<MailTemplate[]>('/mail-templates');
       const initial = templates.find((t) => t.key === template);
-      if (initial) setDraft(initial);
+      if (initial) setDraft(contribution && !initial.custom ? { ...initial, ...contributionDunning } : initial);
     } catch { setError('Die Vorlage konnte nicht geladen werden.'); }
     finally { setLoadingDraft(false); }
   }
@@ -65,6 +66,7 @@ export function SendInvoiceMail({ invoiceIds, feeRunId, template = 'invoice', la
       <div role="status">
         <span>{sent > 0 ? <>{sent === 1 ? 'Eine E-Mail ist' : `${sent} E-Mails sind`} unterwegs (<Link to={`/kommunikation/${result.messages[0]!.id}`}>Zustellung</Link>).</> : 'Keine E-Mail verschickt.'}</span>
         {error && <div role="alert" className="meta" style={{ color: 'var(--danger)' }}>{error}</div>}
+        {result.expired.length > 0 && <p role="alert">SEPA-Vorlauf zu kurz für {result.expired.map(p => `${p.number} (${p.name})`).join(', ')}. Kündige einen neuen Termin an und bestätige den Versand unter Lastschriften.</p>}
         {result.alreadySent > 0 && <div className="meta">{result.alreadySent} schon früher per E-Mail verschickt{template === 'dunning' ? ' (diese Mahnstufe)' : ''}, diesmal ausgelassen.</div>}
         {invoiceIds?.length === 1 && result.alreadySent > 0 && <button className="btn" disabled={busy} onClick={() => void send(true)}>Erneut senden</button>}
         {result.toPrint.length > 0 && (

@@ -174,6 +174,8 @@ export function textToHtml(text: string) {
 }
 
 export type SystemTemplateKey = 'fee_notice' | 'fee_sepa' | 'invoice' | 'dunning' | 'invitation' | 'login_code' | 'change_decided' | 'resignation_received' | 'application_received' | 'application_accepted' | 'application_rejected' | 'expense_decided' | 'donation_receipt' | 'birthday' | 'anniversary' | 'mandate_request' | 'mandate_notice' | 'password_reset' | 'prenotification' | 'police_check_letter';
+export const contributionDunning = { subject: '{{mahnstufe}} zum Beitrag {{rechnungsnummer}}', body: 'Hallo {{vorname}},\n\nfür Deinen Beitrag {{rechnungsnummer}} sind noch {{offen}} offen. Bitte begleiche den Betrag.\n\n{{verein}}' };
+
 export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject: string; body: string }> = {
   invoice: {
     name: 'Rechnung',

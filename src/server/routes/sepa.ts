@@ -320,24 +320,31 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
         where ci.invoice_id = i.id and (p.id is null or rd.created_at >= p.created_at)))`;
   }
 
+  const noticeItem = z.object({ invoiceId: z.uuid().toLowerCase(), amountCents: z.number().int().positive(), mandateReference: z.string().min(1) });
+  const noticeDates = z.strictObject({ sentOn: z.iso.date(), collectionDate: z.iso.date() });
   app.post('/collection-runs/confirm-notice', { schema: { tags, summary: 'Anderweitig versandte SEPA-Ankündigung bestätigen',
-    body: z.object({ invoiceId: z.uuid(), sentOn: z.iso.date(), collectionDate: z.iso.date(), amountCents: z.number().int().positive(), mandateReference: z.string().min(1) }),
+    body: z.union([noticeDates.extend(noticeItem.shape), noticeDates.extend({ items: z.array(noticeItem).min(1).max(5000) })]),
     response: { 200: z.object({ confirmed: z.boolean() }) },
   } }, async (req) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'write');
-    const { invoiceId, sentOn, collectionDate, amountCents, mandateReference } = req.body;
+    const { sentOn, collectionDate } = req.body;
+    const items = 'items' in req.body ? req.body.items : [req.body];
+    if (new Set(items.map(i => i.invoiceId)).size !== items.length) throw new Problem(400, 'duplicate', 'Wähle jede Forderung nur einmal aus.');
     const today = await orgToday(db, actor.organizationId);
     await db.transaction().execute(async tx => {
       const org = await tx.selectFrom('organization').select(['creditor_id', 'prenotification_days']).where('id', '=', actor.organizationId).forShare().executeTakeFirstOrThrow();
-      const inv = await tx.selectFrom('invoice').selectAll().where('organization_id', '=', actor.organizationId).where('id', '=', invoiceId).where('document_type', '!=', 'invoice').forUpdate().executeTakeFirst();
-      if (!inv) throw notFound('Beitragsforderung');
-      const [c] = await candidates(actor, 'debit', tx, invoiceId);
-      if (!c || !['ok', 'no_prenotification'].includes(c.readiness) || c.openCents !== amountCents || !org.creditor_id || !isValidCreditorId(org.creditor_id)) throw new Problem(409, 'changed', 'Prüfe offenen Betrag, Zahlungsart und Gläubiger-ID.');
-      const m = await tx.selectFrom('sepa_mandate').select(['id', 'signed_on']).where(sql<boolean>`${lastUseOf} + interval '36 months' >= ${collectionDate}::date`).where('person_id', '=', inv.recipient_person_id).where('status', '=', 'active').where('reference', '=', mandateReference).forShare().executeTakeFirst();
-      if (!m || sentOn < m.signed_on || sentOn > today || collectionDate < today || collectionDate < inv.due_date! || !isTargetDay(collectionDate) || addDays(sentOn, org.prenotification_days) > collectionDate) throw new Problem(400, 'notice-period', `Prüfe Mandat, Versanddatum, Fälligkeit, Bankarbeitstag und Vorlauf von ${org.prenotification_days} Tagen.`);
-      await tx.insertInto('sepa_prenotification').values({ organization_id: actor.organizationId, invoice_id: invoiceId, amount_cents: amountCents, mandate_reference: mandateReference, mandate_id: m.id, creditor_id: org.creditor_id, collect_from: collectionDate, channel: 'letter', sent_on: sentOn, created_by: actor.userId }).execute();
-      await audit(tx, actor.organizationId, actor, { action: 'invoice.prenotified', entityType: 'invoice', entityId: invoiceId, diff: { sentOn: [null, sentOn], collectionDate: [null, collectionDate], amountCents: [null, amountCents] } });
+      // Lock in stable order when two selections overlap.
+      for (const { invoiceId, amountCents, mandateReference } of items.sort((a, b) => a.invoiceId.localeCompare(b.invoiceId))) {
+        const inv = await tx.selectFrom('invoice').selectAll().where('organization_id', '=', actor.organizationId).where('id', '=', invoiceId).where('document_type', '!=', 'invoice').forUpdate().executeTakeFirst();
+        if (!inv) throw notFound('Beitragsforderung');
+        const [c] = await candidates(actor, 'debit', tx, invoiceId);
+        if (!c || !['ok', 'no_prenotification'].includes(c.readiness) || c.openCents !== amountCents || !org.creditor_id || !isValidCreditorId(org.creditor_id)) throw new Problem(409, 'changed', `${inv.number} – Prüfe offenen Betrag, Zahlungsart und Gläubiger-ID.`);
+        const m = await tx.selectFrom('sepa_mandate').select(['id', 'signed_on']).where(sql<boolean>`${lastUseOf} + interval '36 months' >= ${collectionDate}::date`).where('person_id', '=', inv.recipient_person_id).where('status', '=', 'active').where('reference', '=', mandateReference).forShare().executeTakeFirst();
+        if (!m || sentOn < m.signed_on || sentOn > today || collectionDate < today || collectionDate < inv.due_date! || !isTargetDay(collectionDate) || addDays(sentOn, org.prenotification_days) > collectionDate) throw new Problem(400, 'notice-period', `${inv.number} – Prüfe Mandat, Versanddatum, Fälligkeit, Bankarbeitstag und Vorlauf von ${org.prenotification_days} Tagen.`);
+        await tx.insertInto('sepa_prenotification').values({ organization_id: actor.organizationId, invoice_id: invoiceId, amount_cents: amountCents, mandate_reference: mandateReference, mandate_id: m.id, creditor_id: org.creditor_id, collect_from: collectionDate, channel: 'letter', sent_on: sentOn, created_by: actor.userId }).execute();
+        await audit(tx, actor.organizationId, actor, { action: 'invoice.prenotified', entityType: 'invoice', entityId: invoiceId, diff: { sentOn: [null, sentOn], collectionDate: [null, collectionDate], amountCents: [null, amountCents] } });
+      }
     });
     return { confirmed: true };
   });

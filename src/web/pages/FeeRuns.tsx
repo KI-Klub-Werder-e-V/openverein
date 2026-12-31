@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
-import { formatDate } from '../../shared/dates.ts';
+import { addDays, formatDate } from '../../shared/dates.ts';
 import { documentLabels, type FeeDocuments, euro, PAYMENT_METHOD_LABEL, type FeeRun, type WarningCode } from '../../shared/fees.ts';
 import { Field } from '../components/Field.tsx';
 import { MandateLetters } from '../components/MandateLetters.tsx';
@@ -277,7 +277,7 @@ export function FeeRunDetail({ me }: { me: Me }) {
         <FeeDocumentFields value={documents} disabled={!editable || busy} change={value => setOverride({ id: r.id, value })} />
         {discounts.isError && <p role="alert">Rabatte konnten nicht berechnet werden. Prüfe die Auswahl erneut.</p>}
         <p aria-live="polite">{Object.entries(included.counts).map(([type, count]) => `${documentLabels[type as keyof typeof documentLabels]} · ${count}`).join(' / ')} · Beitragsfrei {billable.filter(m => !m.totalCents && !isOff(m)).length}</p>
-        {included.counts.sepa > 0 && <p className="alert alert-warn">Abbuchung am {formatDate(r.debitDate)}. Versende die Ankündigung mindestens {r.noticeDays} Kalendertage vorher. Ein Download zählt nicht als Versand. Bestätige Briefversand unter Lastschriften.</p>}
+        {included.counts.sepa > 0 && <p className="alert alert-warn">Abbuchung am {formatDate(r.debitDate)}. Versende die Ankündigung spätestens am {formatDate(addDays(r.debitDate, -r.noticeDays))} ({r.noticeDays} Kalendertage Vorlauf). Ein Download zählt nicht als Versand. Bestätige Briefversand unter Lastschriften.</p>}
       </section>}
       <dl className="fr-sumline">
         <div className="total"><dt>Summe</dt><dd>{euro(preview ? included.total : r.totals.totalCents)}</dd></div>

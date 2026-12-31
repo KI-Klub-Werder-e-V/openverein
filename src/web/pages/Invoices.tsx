@@ -259,7 +259,7 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
                 {inv.status === 'draft' && <button className="btn btn-ghost btn-danger" onClick={async () => { if (await run('', {}, 'DELETE')) onClose(); }}>Entwurf löschen</button>}
                 {open && <button className="btn btn-primary" onClick={() => setForm('payment')}>Zahlung erfassen</button>}
                 {canMail && inv.documentType !== 'none' && inv.number && inv.status !== 'cancelled' && <SendInvoiceMail key={`${inv.id}-mail`} invoiceIds={[inv.id]} editable={inv.documentType === 'invoice'} label="Per E-Mail senden" />}
-                {canMail && open && receivable && inv.dunning.length > 0 && <SendInvoiceMail key={`${inv.id}-dun`} invoiceIds={[inv.id]} editable={inv.documentType === 'invoice'} template="dunning" label="Mahnung per E-Mail" />}
+                {canMail && open && receivable && inv.dunning.length > 0 && <SendInvoiceMail key={`${inv.id}-dun`} invoiceIds={[inv.id]} contribution={inv.documentType !== 'invoice'} template="dunning" label="Mahnung per E-Mail" />}
                 {open && receivable && <button className="btn" onClick={() => setForm('hold')}>Mahnpause</button>}
                 {open && receivable && <button className="btn" onClick={() => setForm('writeoff')}>Ausbuchen</button>}
                 {/* Same rules as the server: no credit notes, nothing written off, nothing with booked payments. */}

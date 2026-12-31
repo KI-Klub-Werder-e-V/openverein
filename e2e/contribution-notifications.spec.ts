@@ -50,3 +50,27 @@ test('club can preview, customize and restore both fee mail templates', async ({
     await expect(row).toContainText('Standard');
   }
 });
+
+test('bulk notice confirmation sends only explicitly selected amounts and mandates', async ({ page }) => {
+  await signIn(page);
+  const claims = [1, 2, 3].map(i => ({
+    invoiceId: crypto.randomUUID(), number: 'B-' + String(i).padStart(12, '0'), recipientName: 'Person ' + i,
+    memberId: null, dueDate: '2027-01-01', openCents: 5000 * i, kind: 'membership', mandateReference: 'M' + i,
+    requiresConfirmation: true, plannedDate: null, collectFrom: null, readiness: 'no_prenotification',
+  }));
+  await page.route('**/api/v1/collection-runs/candidates?*', route => route.fulfill({ json: claims }));
+  await page.route('**/api/v1/collection-runs/confirm-notice', route => route.fulfill({ json: { confirmed: true } }));
+  await page.goto('/bank/lastschriften');
+  const bulk = page.locator('details').filter({ hasText: 'Externen Versand gesammelt bestätigen' });
+  await bulk.locator('summary').click();
+  await bulk.getByLabel(/Person 1/).check();
+  await bulk.getByLabel(/Person 3/).check();
+  await bulk.getByLabel('Versandt am').fill('2027-01-01');
+  await bulk.getByLabel('Angekündigter Einzug').fill('2027-02-01');
+  const request = page.waitForRequest('**/api/v1/collection-runs/confirm-notice');
+  await bulk.getByRole('button', { name: 'Versand bestätigen' }).click();
+  expect((await request).postDataJSON()).toEqual({
+    sentOn: '2027-01-01', collectionDate: '2027-02-01',
+    items: [claims[0]!, claims[2]!].map(c => ({ invoiceId: c.invoiceId, amountCents: c.openCents, mandateReference: c.mandateReference })),
+  });
+});
