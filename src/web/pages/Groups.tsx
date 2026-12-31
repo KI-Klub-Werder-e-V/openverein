@@ -6,16 +6,15 @@ import { Link, useNavigate, useParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
 import { COLOR_LABEL, COURT_COLORS, GROUP_KINDS, KIND_LABEL, type Group } from '../../shared/groups.ts';
 import { PORTAL_FEATURE_KEYS, PORTAL_FEATURES } from '../../shared/organization.ts';
-import { displayName, type MemberListItem } from '../../shared/members.ts';
+import { MembersAt } from '../components/MembersAt.tsx';
 import { Field } from '../components/Field.tsx';
 import { GroupBadge } from '../components/GroupBadge.tsx';
 import { InlineEdit } from '../components/InlineEdit.tsx';
 import { PageHead } from '../components/PageHead.tsx';
 import { Sheet } from '../components/Sheet.tsx';
 import { useMe } from '../lib/session.tsx';
-import { StatusBadge } from '../components/StatusBadge.tsx';
 import { api, ApiError } from '../lib/api.ts';
-import { todayLocal, useGroups } from '../lib/hooks.ts';
+import { useGroups } from '../lib/hooks.ts';
 import { useTitle } from '../lib/useTitle.ts';
 
 export function Groups({ me }: { me: Me }) {
@@ -128,10 +127,10 @@ function CreateGroup({ onClose }: { onClose: () => void }) {
 }
 
 function GroupSheet({ group, canWrite, onClose }: { group: Group | null; canWrite: boolean; onClose: () => void }) {
-  const canMail = useMe().data?.permissions.communication === 'write';
+  const permissions = useMe().data?.permissions;
+  const canMail = permissions?.communication === 'write';
+  const canReadMembers = (permissions?.members ?? 'none') !== 'none';
   const qc = useQueryClient();
-  const [at, setAt] = useState(todayLocal());
-  const members = useQuery({ queryKey: ['group-members', group?.id, at], queryFn: () => api<MemberListItem[]>(`/groups/${group!.id}/members?at=${at}`), enabled: !!group });
   const [error, setError] = useState<string>();
   const save = async (body: Record<string, unknown>) => {
     setError(undefined);
@@ -215,19 +214,7 @@ function GroupSheet({ group, canWrite, onClose }: { group: Group | null; canWrit
               ))}
             </dl>
           </section>
-          <section className="sheet-section" aria-labelledby="g-members">
-            <h3 id="g-members">Mitglieder am</h3>
-            <input type="date" className="input" style={{ width: 'auto', marginBottom: 'var(--s-3)' }} aria-label="Stichtag" value={at} onChange={(e) => e.target.value && setAt(e.target.value)} />
-            {members.data?.length === 0 && <p className="muted">An diesem Tag war niemand in der Gruppe.</p>}
-            <ul className="timeline">
-              {members.data?.map((m) => (
-                <li key={m.id} style={{ gridTemplateColumns: '1fr auto' }}>
-                  <Link to={`/mitglieder/${m.id}`}>{displayName(m)}</Link>
-                  <StatusBadge status={m.status} />
-                </li>
-              ))}
-            </ul>
-          </section>
+          {canReadMembers && <MembersAt key={group.id} resource="groups" id={group.id} />}
         </>
       )}
     </Sheet>

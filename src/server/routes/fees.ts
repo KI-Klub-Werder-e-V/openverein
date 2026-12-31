@@ -33,7 +33,8 @@ import { checkHouseholdTariffEligibility } from '../fees/householdTariff.ts';
 import { previewHouseholds, type PreviewHousehold } from '../fees/household.ts';
 import { CONSTRAINT_MESSAGES, notFound, Problem } from '../http/problem.ts';
 import { cancelInvoice, createDraft, issueInvoice, type InvoiceLineInput } from '../invoices/service.ts';
-import { loadMemberRow, orgToday, scopePredicate } from '../members/query.ts';
+import { memberListItem } from '../../shared/members.ts';
+import { applyScope, loadMemberRow, orgToday, scopePredicate } from '../members/query.ts';
 import { lockFees } from '../fees/lock.ts';
 import { loadGrants, requireClubWide, requirePermission, scopeOf, type Actor } from '../policy.ts';
 
@@ -135,6 +136,38 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     let q = db.selectFrom('fee_plan').selectAll().where('organization_id', '=', actor.organizationId);
     if (!req.query.includeRetired) q = q.where('status', '=', 'active');
     return plansDto(actor, await q.orderBy('name').execute());
+  });
+
+  app.get('/fee-plans/:id/members', {
+    schema: {
+      tags, summary: 'Mitglieder eines Beitrags an einem Stichtag', params: idParam,
+      querystring: z.object({ at: z.iso.date().optional() }),
+      response: { 200: z.array(memberListItem.pick({ id: true, status: true, kind: true, firstName: true, lastName: true, companyName: true })) },
+    },
+  }, async (req) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'fees', 'read');
+    requirePermission(actor, 'members', 'read');
+    const plan = await db.selectFrom('fee_plan').select('id')
+      .where('organization_id', '=', actor.organizationId).where('id', '=', req.params.id).executeTakeFirst();
+    if (!plan) throw notFound('Beitrag');
+    const today = await orgToday(db, actor.organizationId);
+    const at = req.query.at ?? today;
+    return db.selectFrom('member')
+      .innerJoin('person', 'person.id', 'member.person_id')
+      .select(['member.id', 'member.status', 'person.kind', 'person.first_name as firstName', 'person.last_name as lastName', 'person.company_name as companyName'])
+      .where('member.organization_id', '=', actor.organizationId)
+      .where(applyScope(actor, today, 'read', 'fees'))
+      .where(applyScope(actor, today, 'read'))
+      .where((eb) => eb.exists(eb.selectFrom('fee_assignment')
+        .select('member_id')
+        .whereRef('member_id', '=', 'member.id')
+        .where('fee_assignment.organization_id', '=', actor.organizationId)
+        .where('fee_plan_id', '=', plan.id)
+        .where('valid_from', '<=', at)
+        .where((b) => b.or([b('valid_to', 'is', null), b('valid_to', '>=', at)]))))
+      .orderBy('person.last_name').orderBy('person.first_name').orderBy('person.company_name').orderBy('member.id')
+      .execute();
   });
 
   app.post('/fee-plans', { schema: { tags, summary: 'Beitrag mit erstem Preis anlegen', body: planCreate, response: { 201: plan } } }, async (req, reply) => {
