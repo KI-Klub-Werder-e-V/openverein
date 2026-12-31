@@ -91,7 +91,7 @@ Jede Buchungszeile gehört zu einer von vier Sphären:
 
 Jedes Konto hat eine **Vorgabe-Sphäre**. Beim Buchen kannst Du sie je Position ändern („Sphäre“ → „wie das Konto“ oder eine andere).
 
-Die EÜR warnt, wenn die Einnahmen (brutto) im wirtschaftlichen Geschäftsbetrieb 80 % der Besteuerungsgrenze nach § 64 AO erreichen, und noch einmal, wenn sie darüber liegen. Die Grenze ist 45.000 € bis 2024 und 50.000 € ab 2025. Was das für Euch heißt, klärt die Steuerberatung.
+Die EÜR warnt, wenn die Einnahmen (brutto) im wirtschaftlichen Geschäftsbetrieb 80 % der Besteuerungsgrenze nach § 64 AO erreichen, und noch einmal, wenn sie darüber liegen. Die Grenze ist 45.000 € bis 2025 und 50.000 € ab 2026. Bei einem Wirtschaftsjahr, das nicht im Januar beginnt, zählt das Jahr, in dem es beginnt. Was das für Euch heißt, klärt die Steuerberatung.
 
 ### Steuersätze
 

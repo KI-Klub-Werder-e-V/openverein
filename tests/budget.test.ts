@@ -97,7 +97,7 @@ describe('fiscal year', () => {
   it('checks the § 64 AO limit per fiscal year, not per calendar year', async () => {
     await admin.patch('/ledger/settings', { fiscalYearStartMonth: 4 });
     // One fiscal year (April 2025 – March 2026), split across the calendar boundary: each calendar half is below
-    // the 50.000 € limit, together above it. Grouped by calendar year (the old bug) the warning would stay silent.
+    // the 45.000 € limit, together above it. Grouped by calendar year (the old bug) the warning would stay silent.
     await admin.post('/ledger/bookings', { kind: 'income', date: '2025-06-01', text: 'Vereinsfest', moneyAccountId: acc('1100'), lines: [{ grossCents: 3_000_000, accountId: acc('4600'), sphere: 'wirtschaft' }] });
     await admin.post('/ledger/bookings', { kind: 'income', date: '2026-02-01', text: 'Winterfest', moneyAccountId: acc('1100'), lines: [{ grossCents: 2_500_000, accountId: acc('4600'), sphere: 'wirtschaft' }] });
     const euer = (await admin.get('/ledger/reports/euer?from=2025-04-01&to=2026-03-31')).body as { warnings: { kind: string; message: string }[] };
@@ -105,5 +105,12 @@ describe('fiscal year', () => {
     expect(limit).toHaveLength(1);
     expect(limit[0]!.kind).toBe('limit');
     expect(limit[0]!.message).toContain('2025/26');
+  });
+
+  it('raises the § 64 AO limit to 50.000 € from 2026, not before', async () => {
+    for (const year of [2025, 2026]) await admin.post('/ledger/bookings', { kind: 'income', date: `${year}-06-01`, text: 'Vereinsfest', moneyAccountId: acc('1100'), lines: [{ grossCents: 4_700_000, accountId: acc('4600'), sphere: 'wirtschaft' }] });
+    const hint = async (year: number) => ((await admin.get(`/ledger/reports/euer?from=${year}-01-01&to=${year}-12-31`)).body.warnings as { kind: string; message: string }[]).find((w) => w.kind.startsWith('limit'));
+    expect(await hint(2025)).toMatchObject({ kind: 'limit', message: expect.stringContaining('45.000 €') });
+    expect(await hint(2026)).toMatchObject({ kind: 'limit-near', message: expect.stringContaining('94 % der Besteuerungsgrenze von 50.000 €') });
   });
 });
