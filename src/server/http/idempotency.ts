@@ -16,6 +16,7 @@ export const MONEY_ROUTES = new Set(
     '/invoices/:id/dunning',
     '/fee-runs/:id/post',
     '/collection-runs',
+    '/collection-runs/confirm-notice',
     '/bank-transactions/:id/allocate',
     '/ledger/bookings',
     '/ledger/exports/datev',

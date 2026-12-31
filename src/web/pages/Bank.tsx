@@ -188,7 +188,7 @@ export function Collections({ me }: { me: Me }) {
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const chosen = ready.filter((c) => !excluded.has(c.invoiceId));
   const latestDue = chosen.flatMap((c) => [c.dueDate ?? '', c.collectFrom ?? '']).sort().at(-1) ?? '';
-  const unannounced = (candidates.data ?? []).filter((c) => c.readiness === 'no_prenotification');
+  const unannounced = (candidates.data ?? []).filter((c) => !c.requiresConfirmation && c.readiness === 'no_prenotification');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -222,7 +222,7 @@ export function Collections({ me }: { me: Me }) {
           <div className="empty-state"><h3>Nichts offen.</h3><p>{kind === 'debit' ? 'Offene Rechnungen von Mitgliedern mit Zahlungsart Lastschrift erscheinen hier.' : 'Offene Gutschriften erscheinen hier.'}</p></div>
         ) : (
           <SortTable className="table" aria-label="Offene Posten">
-            <thead><tr><th scope="col" className="cb" /><SortHead column="number">Rechnung</SortHead><SortHead column="recipientName">Empfänger:in</SortHead><SortHead column="dueDate" className="num hide-sm">Fällig</SortHead><SortHead column="openCents" className="num">Betrag</SortHead><SortHead column="readiness">Bereit?</SortHead></tr></thead>
+            <thead><tr><th scope="col" className="cb" /><SortHead column="number">Referenz</SortHead><SortHead column="recipientName">Empfänger:in</SortHead><SortHead column="dueDate" className="num hide-sm">Fällig</SortHead><SortHead column="openCents" className="num">Betrag</SortHead><SortHead column="readiness">Bereit?</SortHead></tr></thead>
             <tbody>
               <SortedRows rows={candidates.data} by={{
                 number: c => c.number,
@@ -237,7 +237,12 @@ export function Collections({ me }: { me: Me }) {
                   <td>{c.memberId ? <Link to={`/mitglieder/${c.memberId}`}>{c.recipientName}</Link> : c.recipientName}{c.mandateReference && <div className="meta">Mandat {c.mandateReference}</div>}</td>
                   <td className="num hide-sm">{formatDate(c.dueDate)}</td>
                   <td className="num">{euro(c.openCents)}</td>
-                  <td><span className="status" data-s={c.readiness === 'ok' ? 'active' : c.readiness === 'in_run' ? 'future' : 'applicant'}><span className="label-sm">{READINESS_LABEL[c.readiness]}</span></span></td>
+                  <td><span className="status" data-s={c.readiness === 'ok' ? 'active' : c.readiness === 'in_run' ? 'future' : 'applicant'}><span className="label-sm"> {READINESS_LABEL[c.readiness]}</span></span>
+                    {c.requiresConfirmation && ['ok', 'no_prenotification'].includes(c.readiness) && <>
+                      {c.collectFrom && <p>Einzug genau am {formatDate(c.collectFrom)}</p>}
+                      {canWrite && <NoticeConfirmation candidate={c} />}
+                    </>}
+                  </td>
                 </tr>
               )}</SortedRows>
             </tbody>
@@ -464,5 +469,40 @@ export function BookBar({ chosen, act }: { chosen: BankTx[]; act: (path: string,
         </>
       ) : <span className="muted">Einnahmen und Ausgaben bitte getrennt auswählen.</span>}
     </form>
+  );
+}
+
+function NoticeConfirmation({ candidate: c }: { candidate: Candidate }) {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  async function confirm(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api('/collection-runs/confirm-notice', { method: 'POST', body: {
+        invoiceId: c.invoiceId, amountCents: c.openCents, mandateReference: c.mandateReference,
+        sentOn: data.get('sentOn'), collectionDate: data.get('collectionDate'),
+      } });
+      await qc.invalidateQueries({ queryKey: ['candidates'] });
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details key={c.collectFrom}>
+      <summary>Externen Versand bestätigen</summary>
+      <form className="inline-form" onSubmit={confirm}>
+        <p>Bestätige nur eine tatsächlich versandte Ankündigung über {euro(c.openCents)} zum Mandat {c.mandateReference}. Diese Angabe ersetzt den bisherigen Termin.</p>
+        <Field label="Versandt am" name="sentOn" type="date" required />
+        <Field label="Angekündigter Einzug" name="collectionDate" type="date" defaultValue={c.collectFrom ?? c.plannedDate ?? undefined} required />
+        {error && <p role="alert" className="field-error">{error}</p>}
+        <button className="btn" disabled={busy}>Versand bestätigen</button>
+      </form>
+    </details>
   );
 }

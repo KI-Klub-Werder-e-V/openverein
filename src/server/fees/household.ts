@@ -65,6 +65,7 @@ export function householdDiscount(rule: HouseholdRule | null, members: Household
 }
 
 export interface PreviewHousehold {
+  paymentMethod: import('../db.ts').PaymentMethod;
   householdId: string;
   name: string;
   payerPersonId: string;
@@ -94,7 +95,8 @@ export async function previewHouseholds(db: import('../db.ts').Db, organizationI
   const byHousehold = Map.groupBy(rows, (r) => r.household_id!);
   // Looked up apart from the billed members: a payer without a line in this run must not hand the invoice to a child.
   const payers = [...new Set(rows.map((r) => r.payer_person_id))];
-  const payerMember = new Map((payers.length ? await db.selectFrom('member').select(['id', 'person_id']).where('organization_id', '=', organizationId).where('person_id', 'in', payers).execute() : []).map((m) => [m.person_id, m.id]));
+  const payerMember = new Map((payers.length ? await db.selectFrom('member').select(['id', 'person_id', 'payment_method']).where('organization_id', '=', organizationId).where('person_id', 'in', payers).execute() : []).map((m) => [m.person_id, m]));
+  const mandates = new Set((payers.length ? await db.selectFrom('sepa_mandate').select('person_id').where('organization_id', '=', organizationId).where('person_id', 'in', payers).where('status', '=', 'active').execute() : []).map((m) => m.person_id));
   // The rule valid on `date` of every household, in one query (newest first, the first per household wins).
   const ruleRows = byHousehold.size ? await db.selectFrom('household_rule').selectAll().where('household_id', 'in', [...byHousehold.keys()]).where('valid_from', '<=', date).orderBy('valid_from', 'desc').execute() : [];
   const rules = new Map<string, (typeof ruleRows)[number]>();
@@ -118,15 +120,16 @@ export async function previewHouseholds(db: import('../db.ts').Db, organizationI
     out.push({
       householdId,
       name: hm[0]!.hh_name,
+      paymentMethod: mandates.has(hm[0]!.payer_person_id) ? 'direct_debit' : payerMember.get(hm[0]!.payer_person_id)?.payment_method === 'cash' ? 'cash' : 'transfer',
       payerPersonId: hm[0]!.payer_person_id,
       payerName: nameOf({ kind: hm[0]!.payer_kind, first_name: hm[0]!.payer_first, last_name: hm[0]!.payer_last, company_name: hm[0]!.payer_company }),
-      anchorMemberId: payerMember.get(hm[0]!.payer_person_id) ?? null,
+      anchorMemberId: payerMember.get(hm[0]!.payer_person_id)?.id ?? null,
       memberIds: sorted.map((m) => m.id),
       discountCents: d.discountCents,
       perMember: d.perMember,
       label: d.label,
       // Changes to payer, members, birth dates or the rule make a stored preview stale.
-      hash: JSON.stringify([hm[0]!.payer_person_id, payerMember.get(hm[0]!.payer_person_id) ?? null, rule && [rule.id, rule.kind, rule.from_nth, rule.percent_bp, rule.cap_cents], sorted.map((m) => [m.id, m.birth_date])]),
+      hash: JSON.stringify([hm[0]!.payer_person_id, payerMember.get(hm[0]!.payer_person_id)?.id ?? null, rule && [rule.id, rule.kind, rule.from_nth, rule.percent_bp, rule.cap_cents], sorted.map((m) => [m.id, m.birth_date])]),
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));

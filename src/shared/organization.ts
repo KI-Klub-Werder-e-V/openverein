@@ -1,3 +1,4 @@
+import { feeDocuments } from './fees.ts';
 import { isValidBic, isValidCreditorId, isValidIban, normalizeIban } from './iban.ts';
 import { z } from 'zod';
 
@@ -27,6 +28,7 @@ export const organization = z.object({
   paymentTermsDays: z.number(),
   dunningLevels: z.array(z.object({ level: z.number(), label: z.string(), days: z.number(), feeCents: z.number() })),
   creditorId: z.string().nullable(),
+  feeDocuments,
   prenotificationDays: z.number(),
   remittanceTemplate: z.string(),
   birthdayGreetings: z.enum(['off', 'round', 'all']),
@@ -110,6 +112,7 @@ export const organizationPatch = z.object({
   invoiceNumberPattern: numberPattern.optional(),
   cancellationNumberPattern: numberPattern.optional(),
   paymentTermsDays: z.number().int().min(0).max(120).optional(),
+  feeDocuments: feeDocuments.optional(),
   prenotificationDays: z.number().int().min(1).max(60).optional(),
   portalFeatures: z.record(z.string(), z.boolean()).refine((v) => Object.keys(v).every((k) => k in PORTAL_FEATURES), 'Unbekannte Portalfunktion.').optional(),
   invoiceCoverTemplate: z.string().trim().max(2000).nullish().transform((v) => v || null).optional(),

@@ -14,6 +14,7 @@ export const FONT_BOLD = require.resolve('source-sans/TTF/SourceSans3-Semibold.t
 export interface PdfInvoice {
   logo?: Buffer;
   documentType?: 'invoice' | 'offer';
+  notice?: boolean;
   title: string;
   number: string;
   issueDate: string;
@@ -101,7 +102,7 @@ export function renderInvoicePdf(d: PdfInvoice): Promise<Buffer> {
 
   // Info block on the right.
   const info: [string, string][] = [
-    ['Nummer', d.number],
+    [d.notice ? 'Referenz' : 'Nummer', d.number],
     ['Datum', formatDate(d.issueDate)],
     ...(d.dueDate ? ([['Fällig am', formatDate(d.dueDate)]] as [string, string][]) : []),
     ...(d.membershipNumber ? ([['Mitgliedsnummer', d.membershipNumber]] as [string, string][]) : []),
@@ -148,7 +149,7 @@ export function renderInvoicePdf(d: PdfInvoice): Promise<Buffer> {
   const taxes = pdfTaxes(d.lines);
   doc.font('text').fontSize(8.5).fillColor(muted);
   if (taxes.size === 0) {
-    doc.text(taxNote({ memberFee: !!d.memberFee, smallBusiness: !!d.org.smallBusiness }), left, y, { width });
+    doc.text(d.notice ? 'Dies ist keine Rechnung.' : taxNote({ memberFee: !!d.memberFee, smallBusiness: !!d.org.smallBusiness }), left, y, { width });
   } else {
     for (const [rate, tax] of taxes) {
       doc.text(`Darin enthalten ${rate} % USt: ${money(tax, d.negative)}`, left, y, { width, align: 'right' });

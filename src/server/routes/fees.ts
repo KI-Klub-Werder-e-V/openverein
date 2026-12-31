@@ -1,3 +1,4 @@
+import { isTargetDay } from '../sepa/pain.ts';
 import { loadPdfLogo } from '../files/pdfLogo.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { baseUrlOf } from '../tenant.ts';
@@ -11,6 +12,7 @@ import {
   assignmentInput,
   calculatorResult,
   cents,
+  defaultDocuments, type FeeDocuments,
   feeRun,
   feeRunCreate,
   feeRunPost,
@@ -32,7 +34,7 @@ import { loadInputs, membersWithMandate, previewFor } from '../fees/service.ts';
 import { checkHouseholdTariffEligibility } from '../fees/householdTariff.ts';
 import { previewHouseholds, type PreviewHousehold } from '../fees/household.ts';
 import { CONSTRAINT_MESSAGES, notFound, Problem } from '../http/problem.ts';
-import { cancelInvoice, createDraft, issueInvoice, type InvoiceLineInput } from '../invoices/service.ts';
+import { cancelInvoice, createDraft, postReceivable, type InvoiceLineInput } from '../invoices/service.ts';
 import { loadMemberRow, orgToday, scopePredicate } from '../members/query.ts';
 import { lockFees } from '../fees/lock.ts';
 import { loadGrants, requireClubWide, requirePermission, scopeOf, type Actor } from '../policy.ts';
@@ -511,7 +513,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---------- Fee runs ----------
 
-  type Stored = { members: PreviewMember[]; households?: PreviewHousehold[]; totals?: Totals };
+  type Stored = { documents?: FeeDocuments; debitDate?: string; noticeDays?: number; members: PreviewMember[]; households?: PreviewHousehold[]; totals?: Totals };
   type Totals = ReturnType<typeof totalsOf>;
 
   function totalsOf(members: PreviewMember[], households: { discountCents: number }[]) {
@@ -538,16 +540,26 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     // Previews stored before warning codes existed: one generic cause per warning.
     members = members.map((m) => (m.warningCodes ? m : { ...m, warningCodes: m.warnings.map(() => 'other' as const) }));
     return {
-      ...(await runHead(r)),
+      ...(await runHead(r, scope === null ? undefined : members.map(m => m.memberId))),
+      documents: (r.preview as Stored).documents ?? defaultDocuments,
+      debitDate: (r.preview as Stored).debitDate ?? r.due_date,
+      noticeDays: (r.preview as Stored).noticeDays ?? 14,
       members,
-      households: households.map(({ householdId, name, payerName, memberIds, discountCents, label }) => ({ householdId, name, payerName, memberIds, discountCents, label })),
+      households: households.map(({ householdId, name, payerName, paymentMethod, memberIds, discountCents, label }) => ({ paymentMethod: paymentMethod ?? 'transfer' as const, householdId, name, payerName, memberIds, discountCents, label })),
       totals: totalsOf(members, households),
     };
   }
 
   /** A run without its preview: the list of runs reads only this and the stored totals. */
-  async function runHead(r: Omit<Selectable<FeeRunTable>, 'preview' | 'input_hash'>) {
-    const invoiceCount = await db.selectFrom('invoice').select(sql<number>`count(*)::int`.as('n')).where('fee_run_id', '=', r.id).where('kind', '=', 'membership').executeTakeFirstOrThrow();
+  async function runHead(r: Omit<Selectable<FeeRunTable>, 'preview' | 'input_hash'>, visible?: string[]) {
+    const counts = await db.selectFrom('invoice').select([
+      sql<number>`count(*) filter (where document_type = 'invoice')::int`.as('invoice'),
+      sql<number>`count(*) filter (where document_type = 'sepa')::int`.as('sepa'),
+      sql<number>`count(*) filter (where document_type = 'notice')::int`.as('notice'),
+      sql<number>`count(*) filter (where document_type = 'none')::int`.as('none'),
+    ]).where('fee_run_id', '=', r.id).where('kind', '=', 'membership')
+      .$if(visible !== undefined, q => q.where(sql<boolean>`invoice.member_id = any(${visible}::uuid[])`))
+      .executeTakeFirstOrThrow();
     return {
       id: r.id,
       until: r.until,
@@ -557,17 +569,19 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       status: r.status,
       createdAt: r.created_at.toISOString(),
       postedAt: r.posted_at?.toISOString() ?? null,
-      invoiceCount: invoiceCount.n,
-      collectedInvoices: r.status === 'posted' ? await collectedInvoices(db, r.id) : 0,
+      invoiceCount: counts.invoice,
+      documentCounts: counts,
+      collectedInvoices: r.status === 'posted' ? await collectedInvoices(db, r.id, visible) : 0,
     };
   }
 
   /** Invoices of a run that money already reached: a payment or write-off is recorded, or a direct debit is under way. */
-  async function collectedInvoices(conn: Db, runId: string) {
+  async function collectedInvoices(conn: Db, runId: string, visible?: string[]) {
     const r = await conn
       .selectFrom('invoice')
       .select(sql<number>`count(*)::int`.as('n'))
       .where('fee_run_id', '=', runId)
+      .$if(visible !== undefined, q => q.where(sql<boolean>`invoice.member_id = any(${visible}::uuid[])`))
       .where('kind', '=', 'membership')
       .where('status', '<>', 'cancelled')
       .where((eb) => eb.or([
@@ -633,9 +647,11 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'fees', 'write');
     requireClubWide(actor, 'invoices', 'write');
     const today = await orgToday(db, actor.organizationId);
-    const org = await db.selectFrom('organization').select('payment_terms_days').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
+    const org = await db.selectFrom('organization').select(['payment_terms_days', 'fee_documents', 'prenotification_days']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
     const issueDate = body.issueDate ?? today;
     const dueDate = body.dueDate ?? addDays(issueDate, org.payment_terms_days);
+    let debitDate = [dueDate, addDays(issueDate, org.prenotification_days), addDays(today, org.prenotification_days)].sort()[2]!;
+    while (!isTargetDay(debitDate)) debitDate = addDays(debitDate, 1);
     if (dueDate < issueDate) throw new Problem(400, 'validation', 'Die Fälligkeit liegt vor dem Rechnungsdatum.', undefined, { errors: [{ field: 'dueDate', message: 'Liegt vor dem Rechnungsdatum.' }] });
     const members = await computePreview(actor, body.until, body.groupId ?? null);
     if (skipEmpty && !members.some((m) => m.lines.length > 0)) return null;
@@ -644,7 +660,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         await lockFees(tx, actor.organizationId);
       const r = await tx
         .insertInto('fee_run')
-        .values({ organization_id: actor.organizationId, until: body.until, issue_date: issueDate, due_date: dueDate, group_id: body.groupId ?? null, preview: JSON.stringify({ members, households, totals: totalsOf(members, households) }), input_hash: members.map((m) => m.hash).join(','), created_by: actor.userId })
+        .values({ organization_id: actor.organizationId, until: body.until, issue_date: issueDate, due_date: dueDate, group_id: body.groupId ?? null, preview: JSON.stringify({ members, households, documents: org.fee_documents, debitDate, noticeDays: org.prenotification_days, totals: totalsOf(members, households) }), input_hash: members.map((m) => m.hash).join(','), created_by: actor.userId })
         .returningAll()
         .executeTakeFirstOrThrow();
       await audit(tx, actor.organizationId, actor, { action: 'fee_run.previewed', entityType: 'fee_run', entityId: r.id, diff: { until: [null, r.until], members: [null, members.length] } });
@@ -692,9 +708,23 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     return runDto(actor, await loadRun(actor, req.params.id));
   });
 
+  // Excluding a line can change the order of the family discount or remove
+  // eligibility altogether. Reuse the posting calculation for the confirmation.
+  app.post('/fee-runs/:id/discounts', { schema: { tags, summary: 'Haushaltsrabatte nach Abwahl neu berechnen',
+    params: idParam, body: feeRunPost.pick({ excludeLineKeys: true }),
+    response: { 200: z.record(z.uuid(), z.number().int()) },
+  } }, async req => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'fees', 'write');
+    requireClubWide(actor, 'invoices', 'write');
+    const run = await loadRun(actor, req.params.id);
+    const households = await previewHouseholds(db, actor.organizationId, (run.preview as Stored).members, run.issue_date, new Set(req.body.excludeLineKeys));
+    return Object.fromEntries(households.map(h => [h.householdId, h.discountCents]));
+  });
+
   app.post(
     '/fee-runs/:id/post',
-    { schema: { tags, summary: 'Rechnungen ausstellen: Abrechnungen und Rechnungen aus der Vorschau erstellen (Status posted). Scheitert, wenn sich Daten seit der Vorschau geändert haben.', params: idParam, body: feeRunPost, response: { 200: feeRun } } },
+    { schema: { tags, summary: 'Forderungen und gewählte Dokumente aus der Vorschau erstellen (Status posted). Scheitert, wenn sich Daten seit der Vorschau geändert haben.', params: idParam, body: feeRunPost, response: { 200: feeRun } } },
     async (req) => {
       const actor = requireActor(req);
       requireClubWide(actor, 'fees', 'write');
@@ -706,7 +736,14 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         const run = await tx.selectFrom('fee_run').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).forUpdate().executeTakeFirst();
         if (!run) throw notFound('Beitragslauf');
         if (run.status !== 'preview') throw new Problem(409, 'not-preview', 'Für diesen Lauf sind die Rechnungen schon ausgestellt, oder er ist verworfen.');
-        const stored = (run.preview as Stored).members;
+        const preview = run.preview as Stored;
+        const documents = req.body.documents ?? preview.documents ?? defaultDocuments;
+        const stored = preview.members;
+        const today = await orgToday(tx, actor.organizationId);
+        function options(method: keyof FeeDocuments) {
+          const documentType = documents[method];
+          return { documentType, today, debitDate: preview.debitDate ?? run!.due_date, logo };
+        }
         const current = await computePreview(actor, run.until, run.group_id, tx);
         const before = new Map(stored.map((m) => [m.memberId, m.hash]));
         const changed = current.filter((m) => before.get(m.memberId) !== m.hash).map((m) => m.name);
@@ -715,6 +752,9 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         const households = await previewHouseholds(tx, actor.organizationId, current, run.issue_date, exclude);
         const storedHouseholds = new Map(((run.preview as Stored).households ?? []).map((h) => [h.householdId, h.hash]));
         const hhChanged = [...households.filter((h) => storedHouseholds.get(h.householdId) !== h.hash), ...[...storedHouseholds.keys()].filter((id) => !households.some((h) => h.householdId === id)).map((id) => ({ name: `Haushalt ${id.slice(0, 8)}` }))].map((h) => h.name);
+        for (const h of preview.households ?? []) {
+          if (h.paymentMethod && households.find(x => x.householdId === h.householdId)?.paymentMethod !== h.paymentMethod) hhChanged.push(h.name);
+        }
         if (changed.length || gone.length || hhChanged.length) {
           const all = [...changed, ...gone, ...hhChanged];
           throw new Problem(409, 'stale-preview', 'Daten haben sich seit der Vorschau geändert.', `Betroffen: ${all.slice(0, 5).join(', ')}${all.length > 5 ? ' …' : ''}. Bitte erstelle die Vorschau neu.`);
@@ -732,7 +772,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         let invoices = 0;
         type Created = InvoiceLineInput & { unitCents: number; assessmentId?: string };
         type Pending = Created & { bills?: { memberId: string; line: PreviewMember['lines'][number] } };
-        // Assessments only for lines that go on an invoice: a 0 € period without one stays open for a later run.
+        // Assessments only for lines that go on a receivable: a 0 € period without one stays open for a later run.
         const withAssessments = async (pending: Pending[]) => {
           const out: Created[] = [];
           for (const { bills, ...c } of pending) {
@@ -772,10 +812,10 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
           }
           if (created.reduce((s, c) => s + c.unitCents, 0) === 0) continue;
           const invId = await createDraft(tx, { organizationId: actor.organizationId, kind: 'membership', personId: persons.get(m.memberId)!, memberId: m.memberId, dueDate: run.due_date, feeRunId: run.id, createdBy: actor.userId }, await withAssessments(created));
-          await issueInvoice(tx, actor.organizationId, invId, run.issue_date, run.due_date, { logo });
-          invoices++;
+          await postReceivable(tx, actor.organizationId, invId, run.issue_date, run.due_date, options(m.paymentMethod));
+          if (documents[m.paymentMethod] === 'invoice') invoices++;
         }
-        // One invoice per household to the payer, with the family discount as its own line.
+        // One receivable per household to the payer, with the family discount as its own line.
         for (const h of households) {
           const created = perHousehold.get(h.householdId) ?? [];
           if (!created.length) continue;
@@ -783,16 +823,11 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
           if (h.discountCents > 0) created.push({ text: h.label, quantity: 1, unitCents: -h.discountCents, taxRate: 0, discount: true, accountId: created[0]!.accountId, sphere: created[0]!.sphere, costCenterId: created[0]!.costCenterId });
           if (created.reduce((s, c) => s + c.unitCents, 0) <= 0) continue;
           const invId = await createDraft(tx, { organizationId: actor.organizationId, kind: 'membership', personId: h.payerPersonId, memberId: h.anchorMemberId, dueDate: run.due_date, feeRunId: run.id, coverText: `Beiträge für den Haushalt ${h.name}`, createdBy: actor.userId }, await withAssessments(created));
-          // The payer's active mandate makes it a direct debit (pre-notified on the invoice); without one the payer pays
-          // as their own membership says, and a payer who is no member transfers. Never a child's method.
-          const payerMandate = await tx.selectFrom('sepa_mandate').select('id').where('person_id', '=', h.payerPersonId).where('status', '=', 'active').executeTakeFirst();
-          const ownMethod = h.anchorMemberId ? (await tx.selectFrom('member').select('payment_method').where('id', '=', h.anchorMemberId).executeTakeFirstOrThrow()).payment_method : null;
-          const paymentMethod = payerMandate ? 'direct_debit' : ownMethod === 'direct_debit' || !ownMethod ? 'transfer' : ownMethod;
-          await issueInvoice(tx, actor.organizationId, invId, run.issue_date, run.due_date, { paymentMethod, household: true, logo });
-          invoices++;
+          await postReceivable(tx, actor.organizationId, invId, run.issue_date, run.due_date, { ...options(h.paymentMethod), paymentMethod: h.paymentMethod, household: true });
+          if (documents[h.paymentMethod] === 'invoice') invoices++;
         }
-        await tx.updateTable('fee_run').set({ status: 'posted', posted_at: new Date() }).where('id', '=', run.id).execute();
-        await audit(tx, actor.organizationId, actor, { action: 'fee_run.posted', entityType: 'fee_run', entityId: run.id, diff: { invoices: [null, invoices], excluded: [null, [...exclude]] } });
+        await tx.updateTable('fee_run').set({ preview: JSON.stringify({ ...preview, documents }), status: 'posted', posted_at: new Date() }).where('id', '=', run.id).execute();
+        await audit(tx, actor.organizationId, actor, { action: 'fee_run.posted', entityType: 'fee_run', entityId: run.id, diff: { invoices: [null, invoices], documents: [null, documents], excluded: [null, [...exclude]] } });
       });
       return runDto(actor, await loadRun(actor, req.params.id));
     },

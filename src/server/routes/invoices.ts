@@ -42,6 +42,7 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
     'invoice.id',
     'invoice.number',
     'invoice.kind',
+    'invoice.document_type',
     'invoice.status',
     'invoice.member_id',
     'invoice.issue_date',
@@ -56,6 +57,7 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
   ] as const;
 
   type ListRow = {
+    document_type: InvoiceListItem['documentType'];
     id: string; number: string | null; kind: InvoiceKind; status: InvoiceStatus; member_id: string | null; issue_date: string | null; due_date: string | null;
     total_cents: number; paid_cents: number; recipient: unknown; person_kind: string; first_name: string | null; last_name: string | null; company_name: string | null;
   };
@@ -70,7 +72,7 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
       const open = ['open', 'partially_paid'].includes(r.status) ? r.total_cents - r.paid_cents : 0;
       return {
         id: r.id,
-        number: r.number,
+        number: r.number, documentType: r.document_type,
         kind: r.kind,
         status: r.status,
         recipientName: name,
@@ -445,7 +447,7 @@ export const invoiceRoutes: FastifyPluginAsyncZod = async (app) => {
           feeInvoiceId = await createDraft(
             tx,
             { organizationId: actor.organizationId, kind: 'dunning_fee', personId: inv.recipient_person_id, memberId: inv.member_id, dueDate: addDays(today, org.payment_terms_days), createdBy: actor.userId },
-            [{ text: `${level.label} zu Rechnung ${inv.number}`, quantity: 1, unitCents: level.feeCents, taxRate: 0 }],
+            [{ text: `${level.label} zu ${inv.document_type === 'invoice' ? 'Rechnung' : 'Beitragsforderung'} ${inv.number}`, quantity: 1, unitCents: level.feeCents, taxRate: 0 }],
           );
           await issueInvoice(tx, actor.organizationId, feeInvoiceId, today);
         }

@@ -1,3 +1,4 @@
+import { documentLabels } from '../../shared/fees.ts';
 import { ContactPicker } from '../components/ContactPicker.tsx';
 import { CreateButton, LoadMore } from '../components/ListActions.tsx';
 import { NavBadge } from '../components/NavBadge.tsx';
@@ -115,7 +116,7 @@ export function Invoices({ me }: { me: Me }) {
                 <tr key={r.id} data-href tabIndex={0} onClick={() => navigate({ pathname: `/rechnungen/${r.id}`, search: params.toString() })} onKeyDown={(e) => e.key === 'Enter' && navigate({ pathname: `/rechnungen/${r.id}`, search: params.toString() })}>
                   <td className="name" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.number ?? 'Entwurf'}</td>
                   <td>{r.recipientName}</td>
-                  <td className="hide-sm">{INVOICE_KIND_LABEL[r.kind]}{r.dunningLevel > 0 && <span className="pill" style={{ marginLeft: 6 }}>Mahnstufe {r.dunningLevel}</span>}</td>
+                  <td className="hide-sm">{positionLabel(r)}{r.dunningLevel > 0 && <span className="pill" style={{ marginLeft: 6 }}>Mahnstufe {r.dunningLevel}</span>}</td>
                   <td className="num hide-sm">{formatDate(r.dueDate)}</td>
                   <td><InvoiceStatus inv={r} /></td>
                   <td className="num hide-sm">{r.kind === 'cancellation' ? '−' : ''}{euro(r.totalCents)}</td>
@@ -172,7 +173,7 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
   const sign = inv?.kind === 'cancellation' ? '−' : '';
 
   return (
-    <Sheet title={inv ? `${INVOICE_KIND_LABEL[inv.kind]} ${inv.number ?? '(Entwurf)'}` : 'Rechnung'} open={!!id} onClose={() => { setForm(null); setError(undefined); onClose(); }}>
+    <Sheet title={inv ? `${positionLabel(inv)} ${inv.number ?? '(Entwurf)'}` : 'Rechnung'} open={!!id} onClose={() => { setForm(null); setError(undefined); onClose(); }}>
       {!inv && <div className="skeleton" style={{ width: '60%' }} />}
       {inv && (
         <>
@@ -213,7 +214,7 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
                 )}
               </tbody>
             </table>
-            {inv.status !== 'draft' && (
+            {inv.status !== 'draft' && inv.documentType !== 'none' && (
               <div className="actions-row">
                 <a className="btn" href={`/api/v1/invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer"><FileDown size={16} aria-hidden /> PDF</a>
                 {inv.hasEinvoice && <a className="btn" href={`/api/v1/invoices/${inv.id}/xrechnung.xml`}><FileDown size={16} aria-hidden /> XRechnung</a>}
@@ -257,8 +258,8 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
                 {inv.status === 'draft' && <button className="btn" onClick={() => { setError(undefined); setForm(form === 'edit' ? null : 'edit'); }}>Bearbeiten</button>}
                 {inv.status === 'draft' && <button className="btn btn-ghost btn-danger" onClick={async () => { if (await run('', {}, 'DELETE')) onClose(); }}>Entwurf löschen</button>}
                 {open && <button className="btn btn-primary" onClick={() => setForm('payment')}>Zahlung erfassen</button>}
-                {canMail && inv.number && inv.status !== 'cancelled' && <SendInvoiceMail key={`${inv.id}-mail`} invoiceIds={[inv.id]} label="Per E-Mail senden" />}
-                {canMail && open && receivable && inv.dunning.length > 0 && <SendInvoiceMail key={`${inv.id}-dun`} invoiceIds={[inv.id]} template="dunning" label="Mahnung per E-Mail" />}
+                {canMail && inv.documentType !== 'none' && inv.number && inv.status !== 'cancelled' && <SendInvoiceMail key={`${inv.id}-mail`} invoiceIds={[inv.id]} editable={inv.documentType === 'invoice'} label="Per E-Mail senden" />}
+                {canMail && open && receivable && inv.dunning.length > 0 && <SendInvoiceMail key={`${inv.id}-dun`} invoiceIds={[inv.id]} editable={inv.documentType === 'invoice'} template="dunning" label="Mahnung per E-Mail" />}
                 {open && receivable && <button className="btn" onClick={() => setForm('hold')}>Mahnpause</button>}
                 {open && receivable && <button className="btn" onClick={() => setForm('writeoff')}>Ausbuchen</button>}
                 {/* Same rules as the server: no credit notes, nothing written off, nothing with booked payments. */}
@@ -307,7 +308,7 @@ export function InvoiceSheet({ id, canWrite, onClose }: { id: string | null; can
               )}
               {form === 'cancel' && (
                 <div className="inline-form">
-                  <p>Es wird eine Stornorechnung mit eigener Nummer erstellt. Die Rechnung bleibt sichtbar, gilt aber als aufgehoben. Beitragszeiträume werden wieder frei.</p>
+                  {inv.documentType !== 'invoice' ? <p>Die Forderung wird aufgehoben. Beitragszeiträume werden wieder frei.</p> : <p>Es wird eine Stornorechnung mit eigener Nummer erstellt. Die Rechnung bleibt sichtbar, gilt aber als aufgehoben. Beitragszeiträume werden wieder frei.</p>}
                   <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-danger" onClick={() => void run('/cancel')}>Stornorechnung erstellen</button><button type="button" className="btn btn-ghost" onClick={() => setForm(null)}>Abbrechen</button></div>
                 </div>
               )}
@@ -728,4 +729,10 @@ function OfferSheet({ id, canWrite, onClose }: { id: string | null; canWrite: bo
       )}
     </Sheet>
   );
+}
+
+function positionLabel(item: InvoiceListItem) {
+  if (item.documentType === 'invoice') return INVOICE_KIND_LABEL[item.kind];
+  if (item.kind === 'cancellation') return 'Storno der Beitragsforderung';
+  return item.documentType === 'none' ? 'Beitragsforderung ohne Dokument' : documentLabels[item.documentType];
 }

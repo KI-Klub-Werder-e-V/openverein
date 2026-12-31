@@ -1597,7 +1597,18 @@ Wenn ein Aufnahmeformular den Haushaltstarif anbietet, kann man sich gemeinsam n
 
 ---
 
-## 4. Beitragslauf: Beitragsrechnungen erstellen
+## 4. Beitragslauf und Dokumente
+
+Unter **Einstellungen → Verein → Dokumente bei Beitragsläufen** wählst Du je Zahlungsart eine Vorgabe. Anfangs ist überall „Rechnung“ eingestellt. Eine Vorschau übernimmt die Vorgaben beim Erstellen. Änderungen in „Dokumente für diesen Lauf“ gelten nur für diesen Lauf.
+
+- Die Rechnung nutzt den bisherigen Nummernkreis. Für Leistungen außerhalb des ideellen Bereichs brauchst Du weiterhin eine Rechnung.
+- Die Beitragsmitteilung enthält die Positionen, Fälligkeit und Zahlungsinformationen. Bei Lastschrift kündigst Du den Einzug zusätzlich an.
+- Die SEPA-Lastschriftankündigung nennt einen festen Einzugstermin. Prüfe das Mandat, beide Anschriften und die Gläubiger-ID.
+- „Kein externes Dokument“ erzeugt bei positivem Betrag eine Forderung ohne PDF. Du findest sie unter „Rechnungen“ mit einer Referenz, die mit B- beginnt. Dort kannst Du wie gewohnt Zahlungen erfassen, mahnen und stornieren.
+
+### Versand und Einzug
+
+Plane für eine Ankündigung normalerweise 14 Kalendertage ab Versand ein. Eine andere Frist setzt eine entsprechende Vereinbarung voraus. Die Vorschau berücksichtigt die Frist und verschiebt den Einzug gegebenenfalls auf den nächsten Bankarbeitstag. Beachte zusätzlich den Vorlauf Deiner Bank. Ein PDF-Download bestätigt keinen Versand. Bei E-Mail zählt der erfolgreiche Versand durch den Mailserver. Für einen Brief oder eine anderweitige Ankündigung öffne **Bank → Lastschriften → Externen Versand bestätigen**. Trage tatsächlichen Versandtag und angekündigten Einzugstag ein. Prüfe vorher Betrag, Mandat und Gläubiger-ID. Nach Teilzahlung, Rücklastschrift oder Terminänderung musst Du die aktuellen Daten erneut ankündigen und den neuen Versand dort bestätigen.
 
 Ein Beitragslauf rechnet alle Zeiträume ab, die bis zu einem Stichtag beginnen. Du siehst immer zuerst eine Vorschau. Gebucht wird erst, wenn Du bestätigst.
 
@@ -1618,22 +1629,18 @@ Oben stehen „Mitglieder“, „Positionen“, „davon Nachberechnung“ und �
 Prüf diese Teile:
 
 - **„Hinweise“:** zum Beispiel „Keine Zahlungsart festgelegt.“, „Lastschrift gewählt, aber kein aktives SEPA-Mandat.“, „Betrag 0 €: es wird keine Rechnung erstellt.“ oder „Gekündigt zum …“. Ein Klick auf den Namen öffnet das Mitglied.
-- **„Haushalte“:** eine Rechnung je Haushalt an die zahlende Person, mit dem Familienrabatt als eigener Position.
+- **„Haushalte“:** eine Forderung je Haushalt an die zahlende Person, mit dem Familienrabatt als eigener Position.
 - **Tabelle:** „Mitglied“, „Position“, „Wie berechnet“, „Betrag“. Das Schild „Nachberechnung“ steht bei Zeiträumen, die schon vorbei sind, zum Beispiel wenn ein Mitglied rückwirkend eingetragen wurde.
 - Hat ein Mitglied mehrere Positionen, etwa zwei Beitragsjahre, stehen sie zusammen. Darunter folgt „Summe <Name> (… Positionen)“ mit dem Betrag der Positionen, die berechnet werden. Bei Haushalten kommt diese Summe auf die gemeinsame Rechnung der zahlenden Person.
 - Unter der Tabelle: „… weitere Mitglieder sind bis zum Stichtag schon abgerechnet“.
 
 Einzelne Positionen nicht berechnen: Häkchen vor der Position entfernen. Abgewählte Positionen tauchen im nächsten Lauf wieder auf.
 
-Ein Mitglied mit 0 € (zum Beispiel ein Ehrenmitglied) bekommt keine Rechnung. Der Zeitraum gilt trotzdem als abgerechnet.
+Ein Mitglied mit 0 € (zum Beispiel ein Ehrenmitglied) erhält kein Dokument. Der Zeitraum bleibt für spätere Läufe offen.
 
 ### Buchen
 
-1. „[Anzahl] Rechnungen buchen“.
-2. OpenVerein fragt: „Jetzt … Rechnungen über … ausstellen? Das lässt sich nur mit Stornorechnungen rückgängig machen.“
-3. „Ja, buchen“.
-
-Danach steht „Gebucht am …: … Rechnungen.“ Mit „Rechnungen ansehen“ kommst Du zur Liste dieses Laufs.
+Prüfe die Anzahl je Dokumentenart und die Gesamtsumme. Bestätige mit „ausstellen“ oder „buchen“. Über „Rechnungen ansehen“ oder „Forderungen ansehen“ kommst Du zu den Posten und den gespeicherten PDFs.
 
 Hat sich seit der Vorschau etwas geändert (Beitrag, Mitglied, Haushalt), meldet OpenVerein „Daten haben sich seit der Vorschau geändert.“ Dann:
 
@@ -1644,17 +1651,17 @@ Hat sich seit der Vorschau etwas geändert (Beitrag, Mitglied, Haushalt), meldet
 
 Du kannst einen Lauf jederzeit wiederholen, zum Beispiel für neue Mitglieder. Ein Zeitraum wird nie zweimal abgerechnet. Der neue Lauf enthält nur, was noch fehlt.
 
-### Rechnungen verschicken
+### Dokumente verschicken
 
 1. Im gebuchten Lauf → „Per E-Mail verschicken“.
-2. „Alle Rechnungen dieses Laufs per E-Mail senden?“ → „Ja, senden“.
+2. „Alle Dokumente dieses Laufs per E-Mail senden?“ → „Ja, senden“.
 3. OpenVerein meldet, wie viele E-Mails unterwegs sind. „Zustellung“ zeigt den Stand je Empfänger.
 4. Darunter steht „Als Brief drucken:“ mit allen, die keine E-Mail bekommen. Der Grund steht in Klammern: „bevorzugt Brief“, „keine E-Mail-Adresse“ oder „Adresse unzustellbar“.
 5. „Alle … Briefe als ein PDF“: eine Druckdatei, nach Postleitzahl sortiert, für beidseitigen Druck.
 
 Gut zu wissen:
 
-- Jede E-Mail hat die Rechnung als PDF im Anhang. Bei E-Rechnungs-Empfängern hängt zusätzlich die XRechnung an.
+- Jede E-Mail enthält das gewählte PDF. Posten ohne Dokument werden übersprungen. Für einen erneuten Versand öffne den einzelnen Posten und wähle nach der Versandprüfung „Erneut senden“. Bei E-Rechnungs-Empfängern hängt zusätzlich die XRechnung an.
 - Ob jemand Briefe will, steht im Mitglied bei „Post per“: „E-Mail“, „Brief“ oder „Keine Post“. Bei „Keine Post“ mit E-Mail-Adresse geht die Rechnung trotzdem per E-Mail.
 - Den Text der E-Mail änderst Du unter Einstellungen → „E-Mail“ → Abschnitt „Texte“ → beim Rechnungstext „Bearbeiten“.
 - Schickst Du noch einmal, lässt OpenVerein Rechnungen aus, die schon per E-Mail gingen: „… schon früher per E-Mail verschickt, diesmal ausgelassen.“ Ein zweites Mal verschicken geht in der Oberfläche noch nicht.
@@ -3123,7 +3130,7 @@ Nach dem Export bietet OpenVerein „Sperrdatum auf … setzen“ an. Der Link f
 
 Buchhaltung → „Export“ → Abschnitt „Betriebsprüfung“ → „Paket 2025“ oder „Paket 2026“.
 
-Das Paket enthält index.xml im Beschreibungsstandard und Tabellen für Buchungen, Buchungszeilen, Konten, Rechnungen und Debitoren. Belege sind nicht als Tabelle dabei. Jeder Abruf wird protokolliert.
+Das Paket enthält index.xml im Beschreibungsstandard und Tabellen für Buchungen, Buchungszeilen, Konten, Rechnungen und Debitoren. Gibt es im Wirtschaftsjahr Beitragsforderungen ohne Rechnung, enthält das Paket zusätzlich `beitraege.csv` mit deren Referenzen, Dokumentenarten und Stornos. Belege sind nicht als Tabelle dabei. Jeder Abruf wird protokolliert.
 
 ### Gesamtexport (alles, auch alle Dateien)
 
@@ -3663,7 +3670,7 @@ Dieses Kapitel nennt jede feste Grenze von OpenVerein, die Meldung, die dann kom
 
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 417 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -3862,7 +3869,8 @@ Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-S
 | `getFeeSchedule` | `GET /fee-schedule` | Automatische Vorschau des Beitragslaufs (Tag im Monat, Vorlauf) |  |  |
 | `putFeeSchedule` | `PUT /fee-schedule` | Automatische Vorschau einrichten oder abschalten (läuft mit den Rechten der Person, die sie einrichtet) | ja | `body` |
 | `getFeeRunsId` | `GET /fee-runs/{id}` | Beitragslauf mit Vorschau |  | `id` |
-| `postFeeRunsIdPost` | `POST /fee-runs/{id}/post` | Rechnungen ausstellen: Abrechnungen und Rechnungen aus der Vorschau erstellen (Status posted). Scheitert, wenn sich Daten seit der Vorschau geändert haben. | ja | `id`, `body` |
+| `postFeeRunsIdDiscounts` | `POST /fee-runs/{id}/discounts` | Haushaltsrabatte nach Abwahl neu berechnen | ja | `id`, `body` |
+| `postFeeRunsIdPost` | `POST /fee-runs/{id}/post` | Forderungen und gewählte Dokumente aus der Vorschau erstellen (Status posted). Scheitert, wenn sich Daten seit der Vorschau geändert haben. | ja | `id`, `body` |
 | `postFeeRunsIdCancel` | `POST /fee-runs/{id}/cancel` | Vorschau verwerfen oder ausgestellten Lauf mit Stornorechnungen aufheben (nur solange kein Geld eingegangen ist) | ja | `id`, `body` |
 
 ## 9.9 Rechnungen (`invoices`)
@@ -3918,6 +3926,7 @@ Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-S
 | `getMembersIdMandateNoticePdf` | `GET /members/{id}/mandate-notice.pdf` | Mitteilung der Mandatsdaten als PDF-Brief (IBAN verdeckt) |  | `id` |
 | `postMandateNoticesLettersPdf` | `POST /mandate-notices/letters.pdf` | Mitteilungen der Mandatsdaten als ein PDF zum Drucken (nach Postleitzahl, für Duplexdruck) | ja | `body` |
 | `postMandateNoticesSend` | `POST /mandate-notices/send` | Mandatsdaten per E-Mail mitteilen; wer Briefe bevorzugt oder keine Adresse hat, wird zum Drucken gelistet, wer kein Mandat hat, ausgelassen | ja | `body` |
+| `postCollectionRunsConfirmNotice` | `POST /collection-runs/confirm-notice` | Anderweitig versandte SEPA-Ankündigung bestätigen | ja | `body` |
 | `getCollectionRunsCandidates` | `GET /collection-runs/candidates` | Offene Posten mit Einzugsbereitschaft |  |  |
 | `postPrenotificationsLettersPdf` | `POST /prenotifications/letters.pdf` | Vorabankündigungen für Rechnungen, die vor dem Mandat ausgestellt wurden, als ein PDF zum Drucken (gilt mit dem Druck als angekündigt) | ja | `body` |
 | `postPrenotificationsSend` | `POST /prenotifications/send` | Vorabankündigungen für Rechnungen, die vor dem Mandat ausgestellt wurden, per E-Mail (Rechnung im Anhang); einziehbar, sobald die E-Mail versendet ist. Wer Briefe bevorzugt oder keine Adresse hat, wird zum Drucken gelistet. | ja | `body` |

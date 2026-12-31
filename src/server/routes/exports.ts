@@ -139,7 +139,7 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
           .orderBy('journal_entry.number').orderBy('journal_line.id').execute();
         const accounts = await tx.selectFrom('ledger_account').selectAll().where('organization_id', '=', actor.organizationId).orderBy('number').execute();
         // The debtor key is the payer's fixed debtor number (the person id only for invoices from before numbers existed).
-        const invoices = await tx.selectFrom('invoice').innerJoin('person', 'person.id', 'invoice.recipient_person_id').leftJoin('debtor', 'debtor.person_id', 'person.id').select(['invoice.number', 'invoice.kind', 'invoice.issue_date', 'invoice.total_cents', 'invoice.paid_cents', 'invoice.status', sql<string>`coalesce(debtor.number::text, person.id::text)`.as('person'), 'person.first_name', 'person.last_name', 'person.company_name']).where('invoice.organization_id', '=', actor.organizationId).where('invoice.issue_date', '>=', from).where('invoice.issue_date', '<=', to).orderBy('invoice.number').execute();
+        const invoices = await tx.selectFrom('invoice').innerJoin('person', 'person.id', 'invoice.recipient_person_id').leftJoin('debtor', 'debtor.person_id', 'person.id').select(['invoice.document_type', 'invoice.number', 'invoice.kind', 'invoice.issue_date', 'invoice.total_cents', 'invoice.paid_cents', 'invoice.status', sql<string>`coalesce(debtor.number::text, person.id::text)`.as('person'), 'person.first_name', 'person.last_name', 'person.company_name']).where('invoice.organization_id', '=', actor.organizationId).where('invoice.issue_date', '>=', from).where('invoice.issue_date', '<=', to).orderBy('invoice.number').execute();
         return { entries, reversed, lines, accounts, invoices };
       });
       const numberOf = new Map(entries.map((e) => [e.id, e.number]));
@@ -149,9 +149,15 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
         { file: 'buchungen.csv', name: 'Buchungen', desc: 'Journal: eine Zeile je Buchung', key: 'Nr', columns: [['Nr', 'num'], ['Datum', 'date'], ['Text', 'text'], ['Herkunft', 'text'], ['StornoVon', 'num']], rows: entries.map((e) => [e.number, de(e.entry_date), e.text, e.source, e.reverses_id ? (reversed.get(e.reverses_id) ?? null) : null]) },
         { file: 'buchungszeilen.csv', name: 'Buchungszeilen', desc: 'Soll- und Haben-Zeilen je Buchung', key: 'Zeile', columns: [['Zeile', 'num'], ['Buchung', 'num'], ['Konto', 'text'], ['Soll', 'money'], ['Haben', 'money'], ['Sphaere', 'text'], ['Kostenstelle', 'text'], ['Steuersatz', 'text'], ['Text', 'text']], rows: lines.map((l, i) => [i + 1, numberOf.get(l.entry_id)!, l.number, money(Number(l.debit_cents)), money(Number(l.credit_cents)), l.sphere, l.cc, l.rate, l.text]) },
         { file: 'konten.csv', name: 'Konten', desc: 'Kontenplan mit DATEV-Zuordnung', key: 'Konto', columns: [['Konto', 'text'], ['Name', 'text'], ['Art', 'text'], ['DATEV', 'text']], rows: accounts.map((a) => [a.number, a.name, a.kind, a.datev_number]) },
-        { file: 'rechnungen.csv', name: 'Rechnungen', desc: 'Ausgangsrechnungen des Jahres', key: 'Nummer', columns: [['Nummer', 'text'], ['Art', 'text'], ['Datum', 'date'], ['Debitor', 'text'], ['Betrag', 'money'], ['Bezahlt', 'money'], ['Status', 'text']], rows: invoices.map((i) => [i.number, i.kind, i.issue_date ? de(i.issue_date) : null, i.person, money(Number(i.total_cents)), money(Number(i.paid_cents)), i.status]) },
+        { file: 'rechnungen.csv', name: 'Rechnungen', desc: 'Ausgangsrechnungen des Jahres', key: 'Nummer', columns: [['Nummer', 'text'], ['Art', 'text'], ['Datum', 'date'], ['Debitor', 'text'], ['Betrag', 'money'], ['Bezahlt', 'money'], ['Status', 'text']], rows: invoices.filter(i => i.document_type === 'invoice').map((i) => [i.number, i.kind, i.issue_date ? de(i.issue_date) : null, i.person, money(Number(i.total_cents)), money(Number(i.paid_cents)), i.status]) },
         { file: 'debitoren.csv', name: 'Debitoren', desc: 'Rechnungsempfänger', key: 'Id', columns: [['Id', 'text'], ['Name', 'text']], rows: debtors },
       ];
+      const contributions = invoices.filter(i => i.document_type !== 'invoice');
+      if (contributions.length) tables.push({
+        file: 'beitraege.csv', name: 'Beitragsforderungen', desc: 'Mitgliedsbeiträge ohne Rechnung und ihre Stornos', key: 'Referenz',
+        columns: [['Referenz', 'text'], ['Art', 'text'], ['Dokument', 'text'], ['Datum', 'date'], ['Debitor', 'text'], ['Betrag', 'money'], ['Bezahlt', 'money'], ['Status', 'text']],
+        rows: contributions.map(i => [i.number, i.kind, i.document_type, i.issue_date ? de(i.issue_date) : null, i.person, money(Number(i.total_cents)), money(Number(i.paid_cents)), i.status]),
+      });
       const files = tables.map((t) => ({ name: t.file, data: cp1252(t.rows.map((r) => r.map((c, i) => (t.columns[i]![1] === 'num' || t.columns[i]![1] === 'money' ? (c === null ? '' : String(c)) : csvQuoted(typeof c === 'string' ? c.replace(/[\r\n]+/g, ' ') : c))).join(';')).join('\r\n') + '\r\n') }));
       const col = ([n, type]: [string, string], primary: boolean) => {
         const tag = primary ? 'VariablePrimaryKey' : 'VariableColumn';

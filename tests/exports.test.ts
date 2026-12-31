@@ -97,3 +97,17 @@ describe('exports', () => {
     expect(header[12]).toBe('20250401');
   });
 });
+
+it('separates undocumented contributions from issued invoices in the Z3 export', async () => {
+  const payer = (await admin.post('/members', { lastName: 'Beitrag', joinDate: '2026-01-01' })).body;
+  const plan = (await admin.post('/fee-plans', { name: 'Mitglied', version: { validFrom: '2026-01-01', amountCents: 5000, intervalMonths: 12 } })).body;
+  await admin.post(`/members/${payer.id}/fee-assignments`, { feePlanId: plan.id, validFrom: '2026-01-01' });
+  const run = (await admin.post('/fee-runs', { until: '2026-12-31', issueDate: '2026-01-01' })).body;
+  const result = await admin.post(`/fee-runs/${run.id}/post`, { documents: { transfer: 'none', direct_debit: 'none', cash: 'none', none: 'none' } });
+  expect(result.body.documentCounts.none).toBe(1);
+  const res = await ctx.app.inject({ url: '/api/v1/ledger/exports/z3?year=2026', headers: { cookie } });
+  const files = unzip(res.rawPayload);
+  expect(files['index.xml']).toContain('<URL>beitraege.csv</URL>');
+  expect(files['beitraege.csv']).toContain('"membership";"none"');
+  expect(files['rechnungen.csv']!.trim()).toBe('');
+});

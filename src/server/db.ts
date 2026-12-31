@@ -36,6 +36,7 @@ export interface OrganizationTable {
   payment_terms_days: Generated<number>;
   dunning_levels: Generated<DunningLevel[]>;
   creditor_id: string | null;
+  fee_documents: Generated<import('../shared/fees.ts').FeeDocuments>;
   prenotification_days: Generated<number>;
   mail_from_name: string | null;
   mail_from_address: string | null;
@@ -405,6 +406,7 @@ export interface FeeRunTable {
 }
 
 export interface InvoiceTable {
+  document_type: Generated<import('../shared/fees.ts').DocumentType>;
   id: Generated<string>;
   organization_id: string;
   number: string | null;
@@ -569,6 +571,9 @@ export interface CollectionRunTable {
 }
 
 export interface SepaPrenotificationTable {
+  sent_on: string | null;
+  creditor_id: string | null;
+  mandate_id: string | null;
   id: Generated<string>;
   organization_id: string;
   invoice_id: string;

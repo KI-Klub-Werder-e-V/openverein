@@ -47,7 +47,7 @@ interface PortalMember {
   resignationProposal: string | null;
 }
 interface PortalMe { email: string; documents: boolean; directory: boolean; agentTokens: boolean; club: { name: string; email: string | null; isDemo: boolean }; members: PortalMember[] }
-interface PortalInvoice { id: string; number: string; kind: string; status: string; issueDate: string; dueDate: string | null; totalCents: number; openCents: number; directDebit: boolean; paypal?: boolean }
+interface PortalInvoice { documentType: string; id: string; number: string; kind: string; status: string; issueDate: string; dueDate: string | null; totalCents: number; openCents: number; directDebit: boolean; paypal?: boolean }
 
 const STATUS = { active: 'Mitglied', future: 'Mitglied ab', resigned: 'Gekündigt zum' } as const;
 
@@ -436,7 +436,7 @@ function PortalInvoices() {
               <span className="num">{euro(i.totalCents)}<div className="meta">{i.openCents > 0 ? (i.directDebit ? 'wird abgebucht' : `offen: ${euro(i.openCents)}`) : i.status === 'cancelled' ? 'storniert' : 'erledigt'}</div></span>
             </div>
             <div className="actions-row" style={{ marginTop: 'var(--s-2)' }}>
-              <a className="btn btn-ghost" href={`/api/v1/portal/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer">PDF</a>
+              {i.documentType !== 'none' && <a className="btn btn-ghost" href={`/api/v1/portal/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer">PDF</a>}
               {i.openCents > 0 && !i.directDebit && <button className="btn btn-ghost" aria-expanded={qr === i.id} onClick={() => setQr(qr === i.id ? null : i.id)}>Mit Banking-App bezahlen</button>}
               {i.paypal && <button className="btn btn-ghost" disabled={paying !== null} onClick={() => void payWithPaypal(i.id)}>{paying === i.id ? 'Weiter zu PayPal …' : 'Mit PayPal bezahlen'}</button>}
             </div>

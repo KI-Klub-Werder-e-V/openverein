@@ -15,6 +15,7 @@ import { emailHash } from '../mail/worker.ts';
 import { mandateFormOrg, mandateForms, mandateNotices, renderMandateForm, renderMandateNotice, renderPrenotification } from '../sepa/mandateForm.ts';
 import { createMessage } from './messages.ts';
 import { type Actor, can, requirePermission, requireStepUp, restrictedFields, scopeOf } from '../policy.ts';
+import { lastUseOf } from '../members/status.ts';
 import { isValidCreditorId } from '../../shared/iban.ts';
 import { addBusinessDays, isTargetDay, pain001, pain008, sepaText, splitIntoFiles } from '../sepa/pain.ts';
 import { addDays, addMonthsKeepDay, formatDate } from '../../shared/dates.ts';
@@ -294,46 +295,100 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
     );
   }
 
+  // A separate external confirmation supersedes the original plan, even when it
+  // becomes invalid after a partial payment or mandate replacement.
+  function exactNotice(id: string | RawBuilder<unknown>) {
+    return sql<string | null>`(
+      select case when p.id is not null then
+        case when p.amount_cents = i.total_cents - i.paid_cents and p.mandate_id = m.id
+          and p.mandate_reference = m.reference and p.creditor_id = o.creditor_id
+          and p.sent_on + o.prenotification_days <= p.collect_from then p.collect_from::text end
+      when i.document_type = 'sepa' and i.paid_cents = 0
+        and i.recipient->>'mandateId' = m.id::text and i.recipient->>'mandateReference' = m.reference
+        and i.recipient->>'creditorId' = o.creditor_id and i.recipient->>'accountHolder' = m.account_holder
+        and exists (select 1 from delivery d join message msg on msg.id = d.message_id
+          where d.invoice_id = i.id and d.status = 'sent' and msg.kind = 'invoices'
+          and msg.recipient_filter->>'template' = 'invoice'
+          and (d.sent_at at time zone o.time_zone)::date + o.prenotification_days <= (i.recipient->>'debitDate')::date)
+        then i.recipient->>'debitDate' end
+      from invoice i join organization o on o.id = i.organization_id
+      join sepa_mandate m on m.person_id = i.recipient_person_id and m.status = 'active'
+      left join lateral (select * from sepa_prenotification where invoice_id = i.id and sent_on is not null
+        order by created_at desc, id desc limit 1) p on true
+      where i.id = ${id} and not exists (
+        select 1 from collection_item_invoice ci join return_debit rd on rd.collection_item_id = ci.item_id
+        where ci.invoice_id = i.id and (p.id is null or rd.created_at >= p.created_at)))`;
+  }
+
+  app.post('/collection-runs/confirm-notice', { schema: { tags, summary: 'Anderweitig versandte SEPA-Ankündigung bestätigen',
+    body: z.object({ invoiceId: z.uuid(), sentOn: z.iso.date(), collectionDate: z.iso.date(), amountCents: z.number().int().positive(), mandateReference: z.string().min(1) }),
+    response: { 200: z.object({ confirmed: z.boolean() }) },
+  } }, async (req) => {
+    const actor = requireActor(req);
+    requireClubWide(actor, 'write');
+    const { invoiceId, sentOn, collectionDate, amountCents, mandateReference } = req.body;
+    const today = await orgToday(db, actor.organizationId);
+    await db.transaction().execute(async tx => {
+      const org = await tx.selectFrom('organization').select(['creditor_id', 'prenotification_days']).where('id', '=', actor.organizationId).forShare().executeTakeFirstOrThrow();
+      const inv = await tx.selectFrom('invoice').selectAll().where('organization_id', '=', actor.organizationId).where('id', '=', invoiceId).where('document_type', '!=', 'invoice').forUpdate().executeTakeFirst();
+      if (!inv) throw notFound('Beitragsforderung');
+      const [c] = await candidates(actor, 'debit', tx, invoiceId);
+      if (!c || !['ok', 'no_prenotification'].includes(c.readiness) || c.openCents !== amountCents || !org.creditor_id || !isValidCreditorId(org.creditor_id)) throw new Problem(409, 'changed', 'Prüfe offenen Betrag, Zahlungsart und Gläubiger-ID.');
+      const m = await tx.selectFrom('sepa_mandate').select(['id', 'signed_on']).where(sql<boolean>`${lastUseOf} + interval '36 months' >= ${collectionDate}::date`).where('person_id', '=', inv.recipient_person_id).where('status', '=', 'active').where('reference', '=', mandateReference).forShare().executeTakeFirst();
+      if (!m || sentOn < m.signed_on || sentOn > today || collectionDate < today || collectionDate < inv.due_date! || !isTargetDay(collectionDate) || addDays(sentOn, org.prenotification_days) > collectionDate) throw new Problem(400, 'notice-period', `Prüfe Mandat, Versanddatum, Fälligkeit, Bankarbeitstag und Vorlauf von ${org.prenotification_days} Tagen.`);
+      await tx.insertInto('sepa_prenotification').values({ organization_id: actor.organizationId, invoice_id: invoiceId, amount_cents: amountCents, mandate_reference: mandateReference, mandate_id: m.id, creditor_id: org.creditor_id, collect_from: collectionDate, channel: 'letter', sent_on: sentOn, created_by: actor.userId }).execute();
+      await audit(tx, actor.organizationId, actor, { action: 'invoice.prenotified', entityType: 'invoice', entityId: invoiceId, diff: { sentOn: [null, sentOn], collectionDate: [null, collectionDate], amountCents: [null, amountCents] } });
+    });
+    return { confirmed: true };
+  });
+
   // ---------- Collection runs ----------
 
   /** Open receivables (debit) or open credit notes (transfer) with whether they can go into a run. */
-  async function candidates(actor: Actor, kind: 'debit' | 'transfer', conn: Db = db): Promise<Candidate[]> {
+  async function candidates(actor: Actor, kind: 'debit' | 'transfer', conn: Db = db, invoiceId?: string): Promise<Candidate[]> {
     const today = await orgToday(conn, actor.organizationId);
     let q = conn
       .selectFrom('invoice')
-      .innerJoin('member', 'member.id', 'invoice.member_id')
+      .leftJoin('member', 'member.id', 'invoice.member_id')
       .leftJoin('sepa_mandate as m', (j) => j.onRef('m.person_id', '=', 'invoice.recipient_person_id').on('m.status', '=', 'active'))
-      .select(['invoice.id', 'invoice.number', 'invoice.kind', 'invoice.due_date', 'invoice.total_cents', 'invoice.paid_cents', 'invoice.member_id', 'invoice.recipient', 'invoice.recipient_person_id', 'member.person_id as member_person_id', 'member.payment_method', 'm.reference', 'm.type as mandate_type', 'm.first_collected'])
+      .select(sql<string | null>`case when invoice.document_type <> 'invoice' then ${exactNotice(sql.ref('invoice.id'))} end`.as('exact_date'))
+      .select(['invoice.document_type', 'invoice.id', 'invoice.number', 'invoice.kind', 'invoice.due_date', 'invoice.total_cents', 'invoice.paid_cents', 'invoice.member_id', 'invoice.recipient', 'invoice.recipient_person_id', 'member.person_id as member_person_id', 'member.payment_method', 'm.reference', 'm.type as mandate_type', 'm.first_collected'])
       .select((eb) => eb.exists(eb.selectFrom('collection_item_invoice as c').select('c.id').whereRef('c.invoice_id', '=', 'invoice.id').where('c.live', '=', true)).as('in_run'))
       .select(prenotifiedFrom(sql.ref('invoice.id'), sql.ref('m.reference')).as('prenotified_from'))
       .where('invoice.organization_id', '=', actor.organizationId)
       .where('invoice.status', 'in', ['open', 'partially_paid'])
       .where('invoice.kind', 'in', kind === 'debit' ? ['membership', 'other', 'dunning_fee'] : ['credit_note']);
+    // Households may have an external payer with no member record.
+    q = q.where(eb => eb.or([eb('invoice.member_id', 'is not', null), eb('invoice.fee_run_id', 'is not', null)]));
+    if (invoiceId) q = q.where('invoice.id', '=', invoiceId);
     const scope = scopeOf(actor, 'sepa', 'write');
     if (scope !== null) q = q.where(scopePredicate(scope, today, 'write'));
     const rows = await q.orderBy('invoice.due_date').execute();
     return rows.map((r) => {
-      const snap = r.recipient as { recipient: { name: string }; mandateReference?: string | null; paymentMethod?: string | null; household?: boolean };
+      const snap = r.recipient as IssueSnapshot;
       const method = effectivePaymentMethod(snap, r.recipient_person_id, r.member_person_id, r.payment_method);
+      const exact = kind === 'debit' && r.document_type !== 'invoice';
       let readiness: Candidate['readiness'];
       if (r.in_run) readiness = 'in_run';
       else if (kind === 'debit' && method !== 'direct_debit') readiness = 'not_debit';
       else if (!r.reference || (kind === 'debit' && r.mandate_type === 'one_off' && r.first_collected)) readiness = kind === 'debit' ? 'no_mandate' : 'no_iban';
       // The invoice is the pre-notification: it must have announced exactly this mandate, or a separate notice did.
-      else if (kind === 'debit' && snap.mandateReference !== r.reference && !r.prenotified_from) readiness = 'no_prenotification';
+      else if (exact ? !r.exact_date || r.exact_date <= today : kind === 'debit' && snap.mandateReference !== r.reference && !r.prenotified_from) readiness = 'no_prenotification';
       else readiness = 'ok';
       return {
-      invoiceId: r.id,
-      number: r.number!,
-      recipientName: snap.recipient.name,
-      memberId: r.member_id,
-      dueDate: r.due_date,
-      openCents: r.total_cents - r.paid_cents,
-      kind: r.kind,
-      mandateReference: r.reference,
-      collectFrom: kind === 'debit' && snap.mandateReference !== r.reference ? r.prenotified_from : null,
-      readiness,
-    };
+        invoiceId: r.id,
+        number: r.number!,
+        recipientName: snap.recipient.name,
+        memberId: r.member_id,
+        dueDate: r.due_date,
+        openCents: r.total_cents - r.paid_cents,
+        kind: r.kind,
+        mandateReference: r.reference,
+        requiresConfirmation: exact,
+        plannedDate: exact ? snap.debitDate ?? null : null,
+        collectFrom: exact ? r.exact_date : kind === 'debit' && snap.mandateReference !== r.reference ? r.prenotified_from : null,
+        readiness,
+      };
     });
   }
 
@@ -348,7 +403,7 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
   /** The chosen invoices still waiting for a pre-notification with the active mandate, with payer and the date to announce. */
   async function toPrenotify(conn: Db, actor: Actor, invoiceIds: string[]) {
     const wanted = new Set(invoiceIds);
-    const list = (await candidates(actor, 'debit', conn)).filter((c) => wanted.has(c.invoiceId) && c.readiness === 'no_prenotification');
+    const list = (await candidates(actor, 'debit', conn)).filter((c) => !c.requiresConfirmation && wanted.has(c.invoiceId) && c.readiness === 'no_prenotification');
     if (!list.length) throw new Problem(409, 'nothing-to-prenotify', 'Keine der gewählten Rechnungen wartet auf eine Vorabankündigung.', 'Lade die Liste neu.');
     const org = await mandateFormOrg(conn, actor.organizationId);
     const { prenotification_days: days } = await conn.selectFrom('organization').select('prenotification_days').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
@@ -535,6 +590,8 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
       }
 
       const id = await db.transaction().execute(async (tx) => {
+        const locked = await tx.selectFrom('organization').select('creditor_id').where('id', '=', actor.organizationId).forShare().executeTakeFirstOrThrow();
+        if (locked.creditor_id !== org.creditor_id) throw new Problem(409, 'changed', 'Die Gläubiger-ID hat sich geändert.');
         const r = await tx.insertInto('collection_run').values({ organization_id: actor.organizationId, kind, bank_account_id: account.id, collection_date: collectionDate, created_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
         const seq = r.id.replace(/-/g, '').slice(-10);
         const items: { itemId: string; e2e: string; amountCents: number; mandate: Selectable<SepaMandateTable>; remittance: string; name: string }[] = [];
@@ -552,7 +609,10 @@ export const sepaRoutes: FastifyPluginAsyncZod = async (app) => {
             const now = await tx.selectFrom('invoice').leftJoin('member', 'member.id', 'invoice.member_id').select(['invoice.recipient', 'invoice.recipient_person_id', 'member.person_id', 'member.payment_method']).where('invoice.id', '=', c.invoiceId).executeTakeFirstOrThrow();
             const method = effectivePaymentMethod(now.recipient as IssueSnapshot, now.recipient_person_id, now.person_id, now.payment_method);
             if (method !== null && method !== 'direct_debit') throw new Problem(409, 'not-debit', `Rechnung ${c.number} wird nicht mehr per Lastschrift bezahlt.`);
-            if ((now.recipient as { mandateReference?: string | null }).mandateReference !== m.reference) {
+            if (c.requiresConfirmation) {
+              const confirmed = (await sql<{ day: string | null }>`select ${exactNotice(c.invoiceId)} as day`.execute(tx)).rows[0]!.day;
+              if (confirmed !== collectionDate || c.openCents !== inv.total_cents - inv.paid_cents) throw new Problem(409, 'notice-mismatch', `Betrag oder Datum von ${c.number} weicht von der Ankündigung ab. Kündige den Einzug erneut an.`);
+            } else if ((now.recipient as { mandateReference?: string | null }).mandateReference !== m.reference) {
               const from = (await sql<{ f: string | null }>`select ${prenotifiedFrom(c.invoiceId, m.reference)} as f`.execute(tx)).rows[0]!.f;
               if (!from || from > collectionDate) throw new Problem(409, 'no-prenotification', `Für Rechnung ${c.number} gilt inzwischen ein anderes Mandat; die Vorabankündigung passt nicht mehr.`);
             }
