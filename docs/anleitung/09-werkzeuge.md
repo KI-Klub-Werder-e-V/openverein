@@ -1,6 +1,6 @@
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 416 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -180,6 +180,7 @@ Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-S
 |---|---|---|---|---|
 | `getFeePlans` | `GET /fee-plans` | Beiträge mit Preisverlauf |  |  |
 | `postFeePlans` | `POST /fee-plans` | Beitrag mit erstem Preis anlegen | ja | `body` |
+| `getFeePlansIdMembers` | `GET /fee-plans/{id}/members` | Mitglieder eines Beitrags an einem Stichtag |  | `id` |
 | `patchFeePlansId` | `PATCH /fee-plans/{id}` | Name, Positionstext oder Erlöskonto, Sphäre und Kostenstelle ändern (gilt für künftig ausgestellte Rechnungen) | ja | `id`, `body` |
 | `deleteFeePlansId` | `DELETE /fee-plans/{id}` | Beitrag löschen, solange nicht abgerechnet (löscht auch seine Zuordnungen) | ja | `id`, `body` |
 | `postFeePlansIdVersions` | `POST /fee-plans/{id}/versions` | Neuen Preis ab einem Datum festlegen (bereits abgerechnete Zeiträume bleiben unverändert) | ja | `id`, `body` |
