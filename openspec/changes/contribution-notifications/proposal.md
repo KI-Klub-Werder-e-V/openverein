@@ -4,6 +4,7 @@ Issue #294 verlangt die unabhängige Verwaltung echter Mitgliedsbeiträge und ih
 ## What Changes
 - Zahlungsartabhängige Vorgaben und Vorschau je Lauf, eigenständige Mitteilungen und dokumentlose Forderungen.
 - Versandnachweis und Abgleich mit dem tatsächlichen Einzug.
+- Eigene formatierbare E-Mail-Vorlagen für Beitragsmitteilungen und SEPA-Lastschriftankündigungen je Verein.
 
 ## Capabilities
 ### New Capabilities

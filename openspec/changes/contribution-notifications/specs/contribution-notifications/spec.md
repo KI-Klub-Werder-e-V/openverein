@@ -23,3 +23,14 @@ Das System SHALL bei rechnungslosen Einzügen Betrag, Termin, Mandat, Gläubiger
 #### Scenario: Teilzahlung
 - **WHEN** der offene Betrag nach Versand sinkt
 - **THEN** ist vor Einzug ein passender neuer Versand nachzuweisen
+
+### Requirement: Vorlagen für den Beitragsversand
+Der Verein SHALL für Beitragsmitteilungen und SEPA-Lastschriftankündigungen je eine eigene formatierbare Vorlage mit Betreff, Vorschau und Rückkehr zum Standard erhalten.
+
+#### Scenario: Gemischter Versand
+- **WHEN** ein Lauf Rechnungen, Mitteilungen und Ankündigungen enthält
+- **THEN** erhält jede Person den zum PDF passenden Text mit Referenz, Betrag und Beitragszeitraum sowie bei Ankündigungen dem konkreten Einzugstag, der Mandatsreferenz und der Gläubiger-ID
+
+#### Scenario: Spätere Änderung
+- **WHEN** eine Vorlage nach dem Einreihen geändert wird
+- **THEN** verwenden bereits eingereihte Nachrichten weiter den zuvor gewählten Text

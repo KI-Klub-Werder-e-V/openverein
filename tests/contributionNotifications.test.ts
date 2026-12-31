@@ -4,7 +4,7 @@ import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { addBusinessDays } from '../src/server/sepa/pain.ts';
-import { addDays } from '../src/shared/dates.ts';
+import { addDays, formatDate } from '../src/shared/dates.ts';
 import { defaultDocuments, type FeeDocuments } from '../src/shared/fees.ts';
 
 const ctx = await testApp();
@@ -187,4 +187,50 @@ it('rejects incomplete addresses and protects non-ideal revenue', async () => {
   const next = await preview();
   expect((await admin.post(`/fee-runs/${next.id}/post`, { documents: { ...documents, transfer: 'none' } })).body.type).toContain('invoice-required');
   expect(await positions()).toHaveLength(0);
+});
+
+it('freezes separate formatted templates per document and renders the actual periods and debit date', async () => {
+  await member('direct_debit');
+  await member('transfer');
+  await member('none');
+  const r = (await admin.post('/fee-runs', { until: '2025-12-31', issueDate: '2025-01-01' })).body;
+  expect((await admin.post(`/fee-runs/${r.id}/post`, {})).status).toBe(200);
+  const claims = await positions();
+  const debit = claims.find(i => i.document_type === 'sepa')!;
+  const notice = claims.find(i => i.document_type === 'notice')!;
+  const snapshot = debit.recipient as { mandateReference: string };
+  const path = '/mail-templates/fee_sepa';
+  const sepa = {
+    name: 'Einzug', subject: 'Einzug {{beitragsreferenz}} am {{einzugsdatum}}',
+    body: 'Einzug', bodyHtml: '<p>Hallo {{vorname}}</p><p><strong>{{beitragszeitraum}}</strong> {{betrag}} {{mandatsreferenz}} {{glaeubiger_id}}</p>',
+  };
+  const reader = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Steuerberatung', null) });
+  expect((await reader.put(path, sepa)).status).toBe(403);
+  expect((await admin.put(path, sepa)).status).toBe(200);
+  expect((await admin.put('/mail-templates/fee_notice', {
+    name: 'Beitrag', subject: 'Beitrag {{beitragsreferenz}}', body: 'Fällig am {{faellig}}', bodyHtml: '<p>Fällig am <em>{{faellig}}</em></p>',
+  })).status).toBe(200);
+  const previewMail = (await admin.post('/messages/preview', sepa)).body;
+  expect(previewMail.subject).toContain('16.03.2027');
+  expect(previewMail.html).toContain('DE98ZZZ09999999999');
+  expect((await admin.post('/invoices/send-mail', { feeRunId: r.id })).body.sent).toBe(3);
+  expect((await admin.del(path)).status).toBe(204);
+  const mails: { subject: string; text: string; html: string; attachments: { filename: string }[] }[] = [];
+  setMailer({ sendMail: async (mail: typeof mails[number]) => { mails.push(mail); return { messageId: 'test' }; } } as never);
+  await processQueue(ctx.db);
+  const announcement = mails.find(m => m.subject === `Einzug ${debit.number} am ${formatDate(r.debitDate)}`)!;
+  expect(announcement.html).toContain('<strong>01.01.2024–31.12.2024, 01.01.2025–31.12.2025</strong>');
+  expect(announcement.text).toContain(snapshot.mandateReference);
+  expect(announcement.text).toContain('DE98ZZZ09999999999');
+  expect(announcement.text).toContain('240,00');
+  expect(announcement.attachments[0]!.filename).toBe(debit.number + '.pdf');
+  const contribution = mails.find(m => m.subject === 'Beitrag ' + notice.number)!;
+  expect(contribution.html).toContain('<em>' + formatDate(notice.due_date) + '</em>');
+  expect(contribution.text).not.toContain(snapshot.mandateReference);
+  expect(mails.some(m => m.subject.startsWith('Deine Rechnung R-'))).toBe(true);
+  expect((await admin.post('/invoices/send-mail', { invoiceIds: [debit.id], resend: true })).body.sent).toBe(1);
+  await processQueue(ctx.db);
+  expect(mails[3]!.subject).toContain('SEPA-Lastschriftankündigung');
+  expect(mails[3]!.text).toContain(formatDate(r.debitDate));
+  for (const mail of mails) expect(mail.subject + mail.html + mail.text).not.toContain('{{');
 });

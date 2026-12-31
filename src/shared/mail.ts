@@ -8,9 +8,11 @@ export const PLACEHOLDERS = {
   mitgliedsnummer: 'Mitgliedsnummer',
   verein: 'Name des Vereins',
   rechnungsnummer: 'Rechnungsnummer (nur bei Rechnungsversand)',
-  betrag: 'Betrag (bei Rechnungen und Auslagen)',
+  beitragsreferenz: 'Referenz der Beitragsforderung',
+  beitragszeitraum: 'Abgerechnete Beitragszeiträume',
+  betrag: 'Betrag (bei Beiträgen, Rechnungen und Auslagen)',
   offen: 'Offener Betrag (nur bei Rechnungsversand)',
-  faellig: 'Fälligkeitsdatum (nur bei Rechnungsversand)',
+  faellig: 'Fälligkeitsdatum (bei Beiträgen und Rechnungen)',
   mahnstufe: 'Bezeichnung der letzten Mahnstufe (nur bei Mahnungen)',
   link: 'Link (nur bei Einladungen, Anmeldecodes und Passwort zurücksetzen)',
   portal: 'Link zur Anmeldung im Mitgliederportal',
@@ -21,7 +23,7 @@ export const PLACEHOLDERS = {
   jahre: 'Lebensjahre oder Jahre im Verein (nur bei Glückwünschen)',
   mandatsreferenz: 'Mandatsreferenz (beim Mitteilen des SEPA-Mandats und bei der Vorabankündigung)',
   glaeubiger_id: 'Gläubiger-ID des Vereins (beim Mitteilen des SEPA-Mandats und bei der Vorabankündigung)',
-  einzugsdatum: 'Frühestes Einzugsdatum (nur bei der Vorabankündigung)',
+  einzugsdatum: 'Angekündigtes Einzugsdatum',
   kontoinhaber: 'Kontoinhaber:in des Mandats (nur beim Mitteilen des SEPA-Mandats)',
   iban: 'IBAN des Mandats, bis auf die letzten vier Ziffern verdeckt (nur beim Mitteilen des SEPA-Mandats)',
   unterschrieben: 'Unterschriftsdatum des Mandats (nur beim Mitteilen des SEPA-Mandats)',
@@ -171,12 +173,22 @@ export function textToHtml(text: string) {
     .join('\n');
 }
 
-export type SystemTemplateKey = 'invoice' | 'dunning' | 'invitation' | 'login_code' | 'change_decided' | 'resignation_received' | 'application_received' | 'application_accepted' | 'application_rejected' | 'expense_decided' | 'donation_receipt' | 'birthday' | 'anniversary' | 'mandate_request' | 'mandate_notice' | 'password_reset' | 'prenotification' | 'police_check_letter';
+export type SystemTemplateKey = 'fee_notice' | 'fee_sepa' | 'invoice' | 'dunning' | 'invitation' | 'login_code' | 'change_decided' | 'resignation_received' | 'application_received' | 'application_accepted' | 'application_rejected' | 'expense_decided' | 'donation_receipt' | 'birthday' | 'anniversary' | 'mandate_request' | 'mandate_notice' | 'password_reset' | 'prenotification' | 'police_check_letter';
 export const SYSTEM_TEMPLATES: Record<SystemTemplateKey, { name: string; subject: string; body: string }> = {
   invoice: {
     name: 'Rechnung',
     subject: 'Deine Rechnung {{rechnungsnummer}}',
     body: 'Hallo {{vorname}},\n\nanbei Deine Rechnung {{rechnungsnummer}} über {{betrag}}, fällig am {{faellig}}. Wenn Du uns ein SEPA-Mandat gegeben hast, ziehen wir den Betrag ein; die Rechnung kündigt die Lastschrift an.\n\nViele Grüße\n{{verein}}',
+  },
+  fee_notice: {
+    name: 'Beitragsmitteilung',
+    subject: 'Beitragsmitteilung {{beitragsreferenz}}',
+    body: 'Hallo {{vorname}},\n\nDein Mitgliedsbeitrag für den Zeitraum {{beitragszeitraum}} beträgt {{betrag}} und ist am {{faellig}} fällig. Die Aufschlüsselung und alle Angaben zur Zahlung findest Du in der Beitragsmitteilung im Anhang.\n\nViele Grüße\n{{verein}}',
+  },
+  fee_sepa: {
+    name: 'SEPA-Lastschriftankündigung',
+    subject: 'SEPA-Lastschriftankündigung {{beitragsreferenz}} für den {{einzugsdatum}}',
+    body: 'Hallo {{vorname}},\n\nwir ziehen Deinen Mitgliedsbeitrag für den Zeitraum {{beitragszeitraum}} in Höhe von {{betrag}} am {{einzugsdatum}} per SEPA-Lastschrift ein. Bitte sorge für ausreichende Deckung.\n\nMandatsreferenz {{mandatsreferenz}}\nGläubiger-ID {{glaeubiger_id}}\n\nDie Aufschlüsselung der Beiträge findest Du im PDF im Anhang.\n\nViele Grüße\n{{verein}}',
   },
   dunning: {
     name: 'Mahnung',

@@ -24,3 +24,29 @@ test('a fee run can override cash documents without changing club settings', asy
   await expect(dialog.getByRole('link', { name: 'PDF' })).toHaveCount(0);
   expect((await (await page.request.get('/api/v1/organization')).json()).feeDocuments.cash).toBe('invoice');
 });
+
+test('club can preview, customize and restore both fee mail templates', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/einstellungen/email');
+  for (const name of ['Beitragsmitteilung', 'SEPA-Lastschriftankündigung']) {
+    const row = page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+    const dialog = page.getByRole('dialog', { name, exact: true });
+    await row.getByRole('button', { name: 'Bearbeiten' }).click();
+    const text = dialog.frameLocator('iframe').locator('body');
+    await expect(text).toContainText('01.01.2027–31.12.2027');
+    if (name === 'Beitragsmitteilung') {
+      await expect(text).toContainText('15.03.2027');
+      await expect(dialog.locator('option[value="einzugsdatum"]')).toHaveCount(0);
+    } else {
+      await expect(text).toContainText('16.03.2027');
+      await expect(text).toContainText('1001-1');
+    }
+    await dialog.getByLabel('Betreff').fill('Beitrag für {{vorname}}');
+    await expect(dialog.getByText('Beitrag für Mia')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Speichern' }).click();
+    await expect(row).toContainText('angepasst');
+    await row.getByRole('button', { name: 'Bearbeiten' }).click();
+    await dialog.getByRole('button', { name: 'Auf Standard zurücksetzen' }).click();
+    await expect(row).toContainText('Standard');
+  }
+});

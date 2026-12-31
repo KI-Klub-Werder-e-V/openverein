@@ -166,9 +166,21 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
       values.glaeubiger_id = p.creditor_id;
       values.einzugsdatum = formatDate(p.collect_from);
     }
+    if (!dunning && (inv.document_type === 'notice' || inv.document_type === 'sepa')) {
+      const periods = await db.selectFrom('invoice_line')
+        .innerJoin('assessment', 'assessment.id', 'invoice_line.assessment_id')
+        .select(['assessment.period_start', 'assessment.period_end']).distinct()
+        .where('invoice_line.invoice_id', '=', d.invoice_id).where('assessment.organization_id', '=', d.organization_id)
+        .orderBy('assessment.period_start').orderBy('assessment.period_end').execute();
+      values.beitragsreferenz = inv.number ?? '';
+      values.beitragszeitraum = periods.map(p => formatDate(p.period_start) + '–' + formatDate(p.period_end)).join(', ');
+    }
     if (inv.document_type === 'sepa' && !dunning) {
       const org = await db.selectFrom('organization').select(['prenotification_days', 'creditor_id']).where('id', '=', d.organization_id).executeTakeFirstOrThrow();
       const snap = inv.recipient as import('../invoices/service.ts').IssueSnapshot;
+      values.einzugsdatum = formatDate(snap.debitDate);
+      values.mandatsreferenz = snap.mandateReference ?? '';
+      values.glaeubiger_id = snap.creditorId ?? '';
       const active = await db.selectFrom('sepa_mandate').select('id').where('id', '=', snap.mandateId!).where('status', '=', 'active').where('account_holder', '=', snap.accountHolder!).executeTakeFirst();
       const external = await db.selectFrom('sepa_prenotification').select('id').where('invoice_id', '=', d.invoice_id).where('sent_on', 'is not', null).executeTakeFirst();
       if (external || !active || inv.status !== 'open' || inv.paid_cents || org.creditor_id !== snap.creditorId || addDays(await orgToday(db, d.organization_id), org.prenotification_days) > snap.debitDate!) {

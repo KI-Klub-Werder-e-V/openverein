@@ -260,6 +260,14 @@ Hat sich seit der Vorschau etwas geändert (Beitrag, Mitglied, Haushalt), meldet
 
 Du kannst einen Lauf jederzeit wiederholen, zum Beispiel für neue Mitglieder. Ein Zeitraum wird nie zweimal abgerechnet. Der neue Lauf enthält nur, was noch fehlt.
 
+### E-Mail-Vorlagen für den Beitragslauf
+
+Öffne **Einstellungen → E-Mail → Texte**. Bei „Beitragsmitteilung“ und „SEPA-Lastschriftankündigung“ kannst Du jeweils unter „Bearbeiten“ den Betreff und den formatierten Text anpassen. Die Vorschau zeigt beide mit Beispieldaten. „Auf Standard zurücksetzen“ entfernt die eigene Fassung.
+
+Beide Vorlagen unterstützen unter anderem `{{beitragsreferenz}}`, `{{beitragszeitraum}}`, `{{betrag}}` und `{{faellig}}`. Die Ankündigung kennt außerdem `{{einzugsdatum}}`, `{{mandatsreferenz}}` und `{{glaeubiger_id}}`. Nutze für den Abbuchungstag das Einzugsdatum, denn es kann von der Fälligkeit abweichen.
+
+Beim Einzel- und Sammelversand wählt OpenVerein den Text passend zum jeweiligen PDF. Änderungen gelten für künftig eingereihte Nachrichten. Die separate Vorabankündigung zu einer bereits ausgestellten Rechnung hat eine eigene Vorlage.
+
 ### Dokumente verschicken
 
 1. Im gebuchten Lauf → „Per E-Mail verschicken“.

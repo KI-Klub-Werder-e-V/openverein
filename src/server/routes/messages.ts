@@ -1,4 +1,4 @@
-import { documentLabels, type DocumentType } from '../../shared/fees.ts';
+import type { DocumentType } from '../../shared/fees.ts';
 import { activeContacts } from './externalContacts.ts';
 import { formatDate, todayIn } from '../../shared/dates.ts';
 import { loadPdfLogo } from '../files/pdfLogo.ts';
@@ -277,7 +277,10 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       }, await conditionsForEmail(db, actor.organizationId, p.email));
     }
     // A sample recipient meets the conditions the way the club's own switches say; a member the way they would get the mail.
-    if (!req.body.memberId) return preview({ vorname: 'Mia', nachname: 'Muster', name: 'Mia Muster', verein: 'Beispielverein', mitgliedsnummer: '1001', betrag: '25,00 €', rechnungsnummer: 'R-1001', portal: 'https://example.org/portal', link: 'https://example.org/', code: '123456' }, await exampleConditions(db, actor.organizationId));
+    if (!req.body.memberId) return preview({ vorname: 'Mia', nachname: 'Muster', name: 'Mia Muster', verein: 'Beispielverein', mitgliedsnummer: '1001', betrag: '25,00 €',
+      beitragsreferenz: 'B-123456789ABC', beitragszeitraum: '01.01.2027–31.12.2027', faellig: '15.03.2027',
+      einzugsdatum: '16.03.2027', mandatsreferenz: '1001-1', glaeubiger_id: 'DE98ZZZ09999999999',
+      rechnungsnummer: 'R-1001', portal: 'https://example.org/portal', link: 'https://example.org/', code: '123456' }, await exampleConditions(db, actor.organizationId));
     const today = await orgToday(db, actor.organizationId);
     const m = await db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').innerJoin('organization', 'organization.id', 'member.organization_id')
       .select(['person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.custom', 'member.membership_number', 'organization.name as org', 'organization.hostname as hostname', 'person.email'])
@@ -326,7 +329,6 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       requirePermission(actor, 'invoices', 'read');
       if (scopeOf(actor, 'invoices', 'read') !== null || scopeOf(actor, 'communication', 'write') !== null) throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', undefined, { permission: 'invoices:read (ganzer Verein)' });
       if (!req.body.invoiceIds?.length && !req.body.feeRunId) throw new Problem(400, 'validation', 'Bitte Rechnungen oder einen Beitragslauf angeben.');
-      const text = await templateFor(actor.organizationId, req.body.template);
       let q = db
         .selectFrom('invoice')
         .innerJoin('person', 'person.id', 'invoice.recipient_person_id')
@@ -378,13 +380,18 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
           else batches.push([s]);
         }
         const ids: string[] = [];
+        const templates = await tx.selectFrom('mail_template').select(['key', 'subject', 'body', 'body_html'])
+          .where('organization_id', '=', actor.organizationId).where('key', 'in', [req.body.template, 'fee_notice', 'fee_sepa']).execute();
         for (const b of batches) {
           const type = b[0]!.documentType;
+          const key = req.body.template === 'dunning' || type === 'invoice' ? req.body.template : type === 'sepa' ? 'fee_sepa' : 'fee_notice';
+          const own = templates.find(t => t.key === key);
+          const text = own ?? SYSTEM_TEMPLATES[key];
           const content = type === 'invoice'
-            ? { subject: req.body.subject ?? text.subject, body: req.body.body ?? text.body, bodyHtml: req.body.bodyHtml ?? (req.body.body === undefined ? text.body_html : null) }
+            ? { subject: req.body.subject ?? text.subject, body: req.body.body ?? text.body, bodyHtml: req.body.bodyHtml ?? (req.body.body === undefined ? own?.body_html : null) }
             : req.body.template === 'dunning'
               ? { subject: '{{mahnstufe}} zum Beitrag {{rechnungsnummer}}', body: 'Hallo {{vorname}},\n\nfür Deinen Beitrag {{rechnungsnummer}} sind noch {{offen}} offen. Bitte begleiche den Betrag.\n\n{{verein}}' }
-              : { subject: documentLabels[type] + ' {{rechnungsnummer}}', body: 'Hallo {{vorname}},\n\nim Anhang findest Du Deine ' + documentLabels[type] + ' über {{betrag}}.\n\n{{verein}}' };
+              : { subject: text.subject, body: text.body, bodyHtml: own?.body_html };
           const id = await createMessage(tx, actor, { kind: 'invoices', category: 'notice', ...content, filter: { template: req.body.template, invoiceIds: b.map((x) => x.invoiceId) } }, b);
           ids.push(id);
         }
@@ -394,11 +401,6 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       return { messages: await Promise.all(ids.map((id) => dto(actor, id))), sent, alreadySent, toPrint };
     },
   );
-
-  async function templateFor(organizationId: string, key: SystemTemplateKey) {
-    const t = await db.selectFrom('mail_template').select(['subject', 'body', 'body_html']).where('organization_id', '=', organizationId).where('key', '=', key).executeTakeFirst();
-    return t ?? { ...SYSTEM_TEMPLATES[key], body_html: null };
-  }
 
   const templateDto = z.object({ bodyHtml: z.string().nullable(), id: z.string(), key: z.enum(TEMPLATE_KEYS).nullable(), name: z.string(), subject: z.string(), body: z.string(), category: z.enum(['notice', 'newsletter']), custom: z.boolean() });
   const templateInput = z.object({ bodyHtml: formattedBody, name: z.string().trim().min(1).max(100), subject: z.string().trim().min(1).max(200).refine(noConditionsInSubject, SUBJECT_NO_CONDITIONS), body: z.string().trim().min(1).max(50_000).superRefine(conditionsInText), category: z.enum(['notice', 'newsletter']).default('notice') });
