@@ -36,7 +36,7 @@ export function ProfileTypes({ me }: { me: Me }) {
       setDraft(null);
       setDone(true);
     } catch (err) {
-      setError(err instanceof ApiError ? (err.problem.errors?.map((x) => x.message).join(' ') ?? err.problem.title) : 'Das hat nicht geklappt.');
+      setError(err instanceof ApiError ? (err.fieldMessages ?? err.problem.title) : 'Das hat nicht geklappt.');
     }
   }
 

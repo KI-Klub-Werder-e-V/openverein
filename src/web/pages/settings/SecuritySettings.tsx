@@ -239,7 +239,7 @@ function OidcSettings() {
       <h2 id="oidc">Anmeldung über das Vereins-Konto</h2>
       <p className="muted" style={{ maxWidth: '70ch', marginBottom: 'var(--s-4)' }}>Wenn Euer Verein Konten bei Google Workspace, Microsoft oder Nextcloud hat, melden sich Zugänge auch damit an. Es zählt die bestätigte E-Mail-Adresse; neue Zugänge entstehen so nicht, nur eingeladene melden sich an. Wer einen zweiten Faktor hat, gibt danach weiter den Code ein.</p>
       <form className="inline-form" noValidate onSubmit={save} aria-label="Anmeldung über das Vereins-Konto" style={{ maxWidth: 720 }}>
-        {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
+        {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.title}</div>}
         {saved && <div className="alert alert-ok" role="status">Gespeichert.</div>}
         <label className="check"><input type="checkbox" name="enabled" defaultChecked={data.enabled} /> Eingeschaltet</label>
         <div className="form-row">

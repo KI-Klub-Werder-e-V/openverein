@@ -15,7 +15,7 @@ import { useGroups } from '../lib/hooks.ts';
 import { useTitle } from '../lib/useTitle.ts';
 
 type Summary = { id: string; title: string; heldOn: string; invitedAt: string | null; closedAt: string | null };
-const problemText = (e: unknown) => (e instanceof ApiError ? (e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
+const problemText = (e: unknown) => (e instanceof ApiError ? (e.fieldMessages ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
 const stage = (a: { invitedAt: string | null; closedAt: string | null }) => (a.closedAt ? 'abgeschlossen' : a.invitedAt ? 'eingeladen' : 'in Vorbereitung');
 
 /** General assemblies: agenda, invitation within the notice period, attendance, votes, minutes. */

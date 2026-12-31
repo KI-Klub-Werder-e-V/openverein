@@ -88,7 +88,7 @@ export function MemberPoliceChecks({ memberId, canWrite }: { memberId: string; c
       {canWrite && (adding ? (
         <form className="inline-form" noValidate onSubmit={add} aria-label="Einsicht festhalten">
           <p className="meta" style={{ margin: 0 }}>Gespeichert werden nur Datum, Prüfer:in, ob ein Eintrag vorliegt und die Frist. Mach keine Kopie und notiere keinen Inhalt des Zeugnisses (§ 72a Abs. 5 SGB VIII).</p>
-          {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
+          {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.title}</div>}
           <div className="form-row">
             <div className="field"><label htmlFor="pc-inspected">Eingesehen am</label><input id="pc-inspected" name="inspectedOn" type="date" className="input" defaultValue={todayLocal()} max={todayLocal()} required /></div>
             <div className="field"><label htmlFor="pc-issued">Ausgestellt am</label><input id="pc-issued" name="issuedOn" type="date" className="input" max={todayLocal()} required /></div>

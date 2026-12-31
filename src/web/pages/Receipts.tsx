@@ -17,7 +17,7 @@ import { euroInput, parseEuro } from '../lib/money.ts';
 import { useTitle } from '../lib/useTitle.ts';
 import { AccountSelect, LedgerLayout, RangePicker, useAccounts, useLedgerRange, type Settings, type TaxRate } from './Ledger.tsx';
 
-const problemText = (e: unknown) => (e instanceof ApiError ? (e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
+const problemText = (e: unknown) => (e instanceof ApiError ? (e.fieldMessages ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
 const useSettings = () => useQuery({ queryKey: ['ledger-settings'], queryFn: () => api<Settings>('/ledger/settings') });
 
 function ReceiptFileLink({ href, context }: { href: string; context: string }) {

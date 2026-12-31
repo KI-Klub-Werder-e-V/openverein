@@ -23,7 +23,7 @@ export function PrivacySettings({ me }: { me: Me }) {
       await qc.invalidateQueries({ queryKey: ['privacy-review'] });
       setDone('Gespeichert.');
     } catch (err) {
-      setError(err instanceof ApiError ? (err.problem.errors?.map((x) => x.message).join(' ') ?? err.problem.title) : undefined);
+      setError(err instanceof ApiError ? (err.fieldMessages ?? err.problem.title) : undefined);
     }
   }
   async function anonymise(item: ReviewItem) {

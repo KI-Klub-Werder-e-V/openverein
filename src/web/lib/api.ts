@@ -14,6 +14,11 @@ export class ApiError extends Error {
     super(problem.detail ?? problem.title);
     this.problem = problem;
   }
+  /** All field errors in one line, for a message above the form: each text once, and readable without the field beside it. */
+  get fieldMessages() {
+    const messages = this.problem.errors?.map((e) => (e.message === 'Pflichtfeld.' ? 'Bitte fülle alle Pflichtfelder aus.' : e.message));
+    return messages && [...new Set(messages)].join(' ');
+  }
   fieldError(field: string) {
     return this.problem.errors?.find((e) => e.field === field)?.message;
   }

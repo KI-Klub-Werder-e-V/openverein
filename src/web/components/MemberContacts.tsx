@@ -53,7 +53,7 @@ export function MemberContacts({ memberId, canWrite }: { memberId: string; canWr
       </ul>
       {canWrite && (adding ? (
         <form className="inline-form" noValidate onSubmit={add} aria-label="Neuer Kontakt">
-          {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
+          {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.title}</div>}
           <div className="form-row">
             <div className="field"><label htmlFor="c-kind">Art</label><select id="c-kind" name="kind" className="select">{(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></div>
             <div className="field"><label htmlFor="c-date">Datum</label><input id="c-date" name="occurredOn" type="date" className="input" defaultValue={todayLocal()} max={todayLocal()} /></div>

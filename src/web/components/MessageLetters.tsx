@@ -75,7 +75,7 @@ export function MessageLetters({ draft, filter, onClose }: {
   const url = usePdfUrl(preview.data);
   const batch = useMutation({ mutationFn: () => downloadPdf(pdfPath, { ...draft, memberIds: recipients.map((r) => r.memberId) }) });
   const error = selection.error ?? preview.error ?? batch.error;
-  const message = error instanceof ApiError ? error.problem.errors?.map((e) => e.message).join(' ') ?? error.message : error?.message;
+  const message = error instanceof ApiError ? error.fieldMessages ?? error.message : error?.message;
 
   return (
     <Sheet title="Briefvorschau" open onClose={onClose} footer={url && <>

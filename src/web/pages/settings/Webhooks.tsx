@@ -46,7 +46,7 @@ export function Webhooks({ me }: { me: Me }) {
       {secret && <div className="alert alert-ok" role="status" style={{ marginBottom: 'var(--s-4)' }}>Geheimnis zum Prüfen der Signatur (nur jetzt sichtbar): <code style={{ wordBreak: 'break-all' }}>{secret}</code></div>}
       {canWrite && !hooks.error && (
         <form className="form" style={{ maxWidth: 640, marginBottom: 'var(--s-6)' }} noValidate onSubmit={(e) => void create(e)} aria-label="Neuer Webhook">
-          {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
+          {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.title}</div>}
           <Field label="Adresse (https)" name="url" type="url" placeholder="https://www.mein-verein.de/openverein-hook" error={error?.fieldError('url')} />
           <fieldset className="checks">
             <legend>Themen</legend>

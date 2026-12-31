@@ -52,7 +52,7 @@ export function Polls({ me }: { me: Me }) {
       {polls.error && <div className="alert alert-error" role="alert">{polls.error instanceof ApiError ? polls.error.problem.title : 'Nicht verfügbar.'}</div>}
       {canWrite && (
         <form key={formKey} className="form" style={{ maxWidth: 640, marginBottom: 'var(--s-7)' }} noValidate onSubmit={(e) => void create(e)} aria-label="Neue Umfrage">
-          {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
+          {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
           <Field label="Frage" name="question" placeholder="z. B. Sommerfest am Samstag oder Sonntag?" error={error?.fieldError('question')} />
           <fieldset className="agenda-edit">
             <legend>Antworten</legend>

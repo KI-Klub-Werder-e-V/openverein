@@ -189,7 +189,7 @@ function CreateEvent({ calendars, date, onClose, onCreated }: { calendars: Calen
   return (
     <Sheet title="Termin anlegen" open onClose={onClose}>
       <form className="form" noValidate onSubmit={submit}>
-        {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.detail ?? error.problem.title}</div>}
+        {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.detail ?? error.problem.title}</div>}
         <Field label="Titel" name="title" required autoFocus placeholder="Training U17" />
         <div className="field">
           <label htmlFor="cal">Kalender</label>
@@ -328,7 +328,7 @@ function EditEvent({ o, calendars, onClose, onSaved }: { o: OccurrenceDetail; ca
   return (
     <Sheet title="Termin bearbeiten" open onClose={onClose}>
       <form className="form" noValidate onSubmit={submit}>
-        {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.detail ?? error.problem.title}</div>}
+        {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.detail ?? error.problem.title}</div>}
         {o.recurring && (
           <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
             <legend className="label">Änderung gilt für</legend>
@@ -646,7 +646,7 @@ function PublicCalendar({ c }: { c: Calendar }) {
       await api(`/calendars/${c.id}`, { method: 'PATCH', body });
       await qc.invalidateQueries({ queryKey: ['calendars'] });
     } catch (err) {
-      setError(err instanceof ApiError ? (err.problem.errors?.map((x) => x.message).join(' ') ?? err.problem.title) : 'Das hat nicht geklappt.');
+      setError(err instanceof ApiError ? (err.fieldMessages ?? err.problem.title) : 'Das hat nicht geklappt.');
     }
   }
   const src = `${window.location.origin}/widget/termine/${c.id}`;

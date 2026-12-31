@@ -4,7 +4,7 @@ import { CONSENT_PURPOSE_LABEL, CONSENT_PURPOSES, CONSENT_SOURCE_LABEL, CONSENT_
 import { useMe } from '../lib/session.tsx';
 import { api, ApiError } from '../lib/api.ts';
 
-const problemText = (e: ApiError) => e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ');
+const problemText = (e: ApiError) => e.fieldMessages ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ');
 
 /** Consents, legal hold, access export and anonymisation for one person. Needs a club-wide members grant. */
 export function MemberPrivacy({ personId, canWrite, onAnonymised }: { personId: string; canWrite: boolean; onAnonymised: () => void }) {

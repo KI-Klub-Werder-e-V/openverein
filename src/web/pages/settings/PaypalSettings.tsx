@@ -29,7 +29,7 @@ export function PaypalSettings() {
       <h2 id="paypal">PayPal</h2>
       <p className="muted" style={{ maxWidth: '70ch', marginBottom: 'var(--s-4)' }}>Mitglieder bezahlen offene Rechnungen im Portal mit PayPal. Rechnungen per Lastschrift bieten PayPal nicht an. Gebühren und die Umbuchung aufs Bankkonto buchst Du selbst; das Geldkonto für PayPal stellst Du unter Buchhaltung → Einstellungen ein.</p>
       <form className="inline-form" noValidate onSubmit={save} aria-label="PayPal" style={{ maxWidth: 720 }}>
-        {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
+        {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.title}</div>}
         {saved && <div className="alert alert-ok" role="status">Gespeichert.</div>}
         <label className="check"><input type="checkbox" name="enabled" defaultChecked={data.enabled} /> Eingeschaltet</label>
         <div className="form-row">
