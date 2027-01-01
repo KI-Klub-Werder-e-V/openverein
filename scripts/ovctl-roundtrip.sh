@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Live round trips of ovctl against a throwaway installation (Docker): backup -> change -> restore, with the backup
-# folder spelled differently from the restore path, and a failed update that must roll code and data back.
+# folder spelled differently from the restore path, one club of two, and a failed update that must roll code and data back.
 # Usage: scripts/ovctl-roundtrip.sh   (needs Docker and git; takes a few minutes, mostly the image build)
 set -euo pipefail
 
@@ -65,6 +65,41 @@ if [ -z "${ROUNDTRIP_SKIP_RESTORE:-}" ]; then
   [ "$(sql "select count(*) from person where last_name = 'Wiederkehr'")" = 0 ] || fail "a person erased after the backup came back with the restore"
   [ -d "$target" ] || fail "the restore pruned the backup it restored from"
 fi
+
+say "restore one club of two"
+# A second club next to the first one; both change after the backup.
+sql "update organization set hostname = 'a.example.org'" >/dev/null
+sql "insert into organization (name, hostname) values ('Verein B', 'b.example.org')" >/dev/null
+person() { sql "insert into person (organization_id, last_name) select id, '$2' from organization where hostname = '$1.example.org'" >/dev/null; }
+people() { sql "select coalesce(string_agg(last_name, ',' order by last_name), '') from person p join organization o on o.id = p.organization_id where o.hostname = '$1.example.org' and last_name like 'Club%'"; }
+scratch() { sql "select count(*) from pg_database where datname = 'openverein_restore_club'"; }
+person a ClubAlt
+person a ClubErased
+# A stored file of club A that is gone from the disk after the backup.
+blob="$(printf 'Satzung' | sha256sum | cut -d' ' -f1)"
+blob_path="/data/files/${blob:0:2}/$blob"
+dc exec -T app sh -c "mkdir -p $(dirname "$blob_path") && printf Satzung > $blob_path"
+sql "insert into file (organization_id, sha256, size_bytes, mime_type, name) select id, '$blob', 7, 'text/plain', 'satzung.txt' from organization where hostname = 'a.example.org'" >/dev/null
+sleep 1
+./ovctl backup
+target="$(ls -1d "$PWD"/backups/openverein-* | tail -1)"
+person a ClubNeu
+person b ClubNeu
+sql "insert into erasure_log (organization_id, person_id) select organization_id, id from person where last_name = 'ClubErased'" >/dev/null
+sql "delete from file where sha256 = '$blob'" >/dev/null
+dc exec -T app rm "$blob_path"
+sleep 1
+if ./ovctl restore-club "$target" c.example.org; then fail "restore-club accepted an unknown host name"; fi
+[ "$(scratch)" = 0 ] || fail "the scratch database survived a failed restore-club"
+[ "$(people a)" = ClubAlt,ClubErased,ClubNeu ] || fail "a refused restore-club changed club A: $(people a)"
+sleep 1
+./ovctl restore-club "$target" a.example.org
+[ "$(people a)" = ClubAlt ] || fail "club A is '$(people a)', expected only ClubAlt (ClubErased stays erased)"
+[ "$(people b)" = ClubNeu ] || fail "club B lost its newer data: '$(people b)'"
+[ "$(dc exec -T app cat "$blob_path")" = Satzung ] || fail "the file of club A did not come back"
+[ "$(scratch)" = 0 ] || fail "the scratch database survived restore-club"
+[ -d "$target" ] || fail "restore-club pruned the backup it restored from"
+sql "set session_replication_role = replica; delete from person where organization_id = (select id from organization where hostname = 'b.example.org'); delete from organization where hostname = 'b.example.org'" >/dev/null
 
 say "failed update rolls back"
 before="$(git rev-parse HEAD)"

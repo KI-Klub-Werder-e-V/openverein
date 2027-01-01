@@ -54,6 +54,8 @@ usage() {
 ovctl install                 Einrichten: fragt Domain und Mailserver, erzeugt Schlüssel, startet alles
 ovctl backup                  Datenbank und Dateien sichern (nach backups/, behält die letzten 14)
 ovctl restore <ordner>        Eine Sicherung zurückspielen (vorher wird der jetzige Stand gesichert)
+ovctl restore-club <ordner> <hostname>
+                              Nur einen Verein aus einer Sicherung zurückspielen (mehrere Vereine, MULTI_TENANT)
 ovctl update                  Sichern, neue Version holen, neu starten
 ovctl doctor                  Zustand prüfen: Dienste, Erreichbarkeit, Speicher, letzte Sicherung, Zertifikat
 ovctl logs                    Server-Log ansehen
@@ -172,12 +174,14 @@ cmd_backup() {
   say "Gesichert: $dir"
 }
 
+check_sums() { (cd "$1" && sha256sum -c --quiet SHA256SUMS) || die "Die Sicherung ist beschädigt (Prüfsummen stimmen nicht)."; }
+
 cmd_restore() {
   need_env
   local dir="${1:-}"
   [ -n "$dir" ] && [ -d "$dir" ] || die "Gib den Sicherungsordner an, z. B. ./ovctl restore backups/openverein-20261024-0300"
   dir="$(cd "$dir" && pwd -P)"
-  (cd "$dir" && sha256sum -c --quiet SHA256SUMS) || die "Die Sicherung ist beschädigt (Prüfsummen stimmen nicht)."
+  check_sums "$dir"
   if [ "${OVCTL_YES:-}" != "1" ]; then
     read -rp "Der jetzige Stand wird durch die Sicherung ersetzt. Zum Fortfahren 'zurückspielen' tippen: " answer
     [ "$answer" = "zurückspielen" ] || die "Abgebrochen."
@@ -190,6 +194,31 @@ cmd_restore() {
   trap - EXIT
   wait_healthy
   say "Zurückgespielt. Personen, die nach der Sicherung gelöscht wurden, wurden beim Start erneut anonymisiert."
+}
+
+# One club from a backup of the whole installation; the other clubs keep working and keep their data.
+cmd_restore_club() {
+  need_env
+  local dir="${1:-}" host="${2:-}" scratch=openverein_restore_club answer
+  [ -n "$dir" ] && [ -d "$dir" ] && [ -n "$host" ] || die "Gib Sicherungsordner und Hostnamen an, z. B. ./ovctl restore-club backups/openverein-20261024-030000 verein.example.org"
+  dir="$(cd "$dir" && pwd -P)"
+  check_sums "$dir"
+  if [ "${OVCTL_YES:-}" != "1" ]; then
+    read -rp "Der jetzige Stand von $host wird durch die Sicherung ersetzt. Zum Fortfahren den Hostnamen tippen: " answer
+    [ "$answer" = "$host" ] || die "Abgebrochen."
+  fi
+  say "Sichere zuerst den jetzigen Stand …"
+  cmd_backup "$dir"
+  # The scratch database holds every club's data as of the backup: it goes, whatever happens.
+  # shellcheck disable=SC2064 # $scratch is local, so it must be expanded now
+  trap "dc exec -T db dropdb -U openverein --if-exists --force $scratch </dev/null || say 'Die Hilfsdatenbank $scratch ließ sich nicht löschen; bitte von Hand löschen.' >&2" EXIT
+  say "Lade die Sicherung in eine Hilfsdatenbank …"
+  dc exec -T db dropdb -U openverein --if-exists --force "$scratch" </dev/null
+  dc exec -T db createdb -U openverein "$scratch" </dev/null
+  dc exec -T db pg_restore -U openverein -d "$scratch" --no-owner < "$dir/db.dump"
+  say "Spiele $host zurück …"
+  dc exec -T app node src/server/restoreClub-cli.ts "$host" "$scratch" "$(basename "$dir")" < "$dir/files.tar.gz"
+  say "Zurückgespielt. Der Stand von vorher liegt in der Sicherung, die gerade angelegt wurde."
 }
 
 # Database and files from a backup, with the app stopped (it stays stopped; the caller starts the right version).
@@ -286,6 +315,7 @@ case "${1:-}" in
   install) cmd_install ;;
   backup) cmd_backup ;;
   restore) shift; cmd_restore "${1:-}" ;;
+  restore-club) shift; cmd_restore_club "${1:-}" "${2:-}" ;;
   update) cmd_update ;;
   doctor) cmd_doctor ;;
   logs) need_env; dc logs -f --tail 200 app ;;
