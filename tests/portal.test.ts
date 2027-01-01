@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 import { PORTAL_COOKIE } from '../src/server/routes/portal.ts';
 import { sha256 } from '../src/server/auth/session.ts';
+import { todayIn } from '../src/shared/dates.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -179,12 +180,13 @@ describe('member portal', () => {
     expect((await admin.get(`/members/${m}`)).body).toMatchObject({ status: 'resigned', exitDate: exit });
 
     // The member's own donation receipts, as PDF; a cancelled one stays listed but is not handed out.
-    const year = new Date().getFullYear();
+    const today = todayIn('Europe/Berlin');
+    const year = Number(today.slice(0, 4));
     await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null });
     const person = (await admin.get(`/members/${m}`)).body.personId;
     await admin.patch('/organization', { street: 'Weg 1', postalCode: '12345', city: 'Musterstadt' });
     await admin.patch(`/members/${m}`, { street: 'Lindenweg 3', postalCode: '12345', city: 'Musterstadt' });
-    const d = await admin.post('/donations', { personId: person, date: `${year}-01-10`, amountCents: 5000 });
+    const d = await admin.post('/donations', { personId: person, date: today, amountCents: 5000 });
     const rc = await admin.post('/donation-receipts', { personId: person, donationIds: [d.body.id] });
     expect(rc.status, JSON.stringify(rc.body)).toBe(201);
     const mine = (await get('/portal/donation-receipts', cookie)).json();
@@ -345,11 +347,12 @@ describe('member portal', () => {
     await ctx.app.inject({ method: 'POST', url: `/api/v1/files?name=Satzung.pdf&folderId=${shared.id}`, headers: { cookie: adminCookie, 'content-type': 'application/octet-stream', 'x-file-type': 'application/pdf' }, payload: '%PDF satzung' });
     expect((await get('/portal/documents', cookie)).json()).toEqual([]);
     expect((await get('/portal/me', cookie)).json().documents).toBe(false);
-    const year = new Date().getFullYear();
+    const today = todayIn('Europe/Berlin');
+    const year = Number(today.slice(0, 4));
     await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null });
     await admin.patch(`/members/${m.id}`, { street: 'Lindenweg 3', postalCode: '12345', city: 'Musterstadt' });
     const person = (await admin.get(`/members/${m.id}`)).body.personId;
-    const d = await admin.post('/donations', { personId: person, date: `${year}-01-10`, amountCents: 5000 });
+    const d = await admin.post('/donations', { personId: person, date: today, amountCents: 5000 });
     await admin.post('/donation-receipts', { personId: person, donationIds: [d.body.id] });
     expect((await get('/portal/me', cookie)).json().documents).toBe(true);
 
