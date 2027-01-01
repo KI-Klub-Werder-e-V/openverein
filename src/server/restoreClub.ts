@@ -46,15 +46,15 @@ export async function restoreClub(db: Db, sourceUrl: string, hostname: string, f
       await lockErasures(tx, club.id);
       const { entries, purged } = await readErasures(tx);
       if (purged.has(club.id)) throw refuse(`Der Verein ${hostname} wurde vom Betreiber endgültig gelöscht und wird nicht zurückgespielt.`);
-      const live = await tx.selectFrom('organization').select(['id', 'hostname']).where((eb) => eb.or([eb('id', '=', club.id), eb('hostname', '=', hostname)])).execute();
-      if (live.some((o) => o.id !== club.id)) throw refuse(`Der Hostname ${hostname} gehört heute einem anderen Verein.`);
-      if (live.some((o) => o.hostname !== hostname)) throw refuse(`Der Verein hat heute einen anderen Hostnamen (${live[0]!.hostname ?? 'keinen'}).`, `Stelle ihn zuerst über die Betreiber-API wieder auf ${hostname} um.`);
+      const holders = tx.selectFrom('organization').select(['id', 'hostname']).where((eb) => eb.or([eb('id', '=', club.id), eb('hostname', '=', hostname)]));
+      assertHostname(await holders.execute(), club.id, hostname);
 
       await restoreBlobs(source, club.id, filesTar);
 
-      // Waits for writes of the club that are still running and holds back new ones, as in a purge.
-      await tx.selectFrom('organization').select('id').where('id', '=', club.id).forUpdate().execute();
-      const valid = await validTokens(tx, club.id);
+      // The lock waits for writes of the club that are still running and holds back new ones, as in a purge. The host
+      // name may have changed while the files were unpacked: only the locked row counts.
+      assertHostname(await holders.forUpdate().execute(), club.id, hostname);
+      const valid = await validKeys(tx, club.id);
       await sql`set local session_replication_role = replica`.execute(tx);
       const tables = await clubTables(tx, club.id);
       await deleteClubRows(tx, tables.filter((t) => !MERGE.has(t.table)));
@@ -81,6 +81,11 @@ export async function restoreClub(db: Db, sourceUrl: string, hostname: string, f
   } finally {
     await source.destroy();
   }
+}
+
+function assertHostname(live: { id: string; hostname: string | null }[], clubId: string, hostname: string) {
+  if (live.some((o) => o.id !== clubId)) throw refuse(`Der Hostname ${hostname} gehört heute einem anderen Verein.`);
+  if (live.some((o) => o.hostname !== hostname)) throw refuse(`Der Verein hat heute einen anderen Hostnamen (${live[0]!.hostname ?? 'keinen'}).`, `Stelle ihn zuerst über die Betreiber-API wieder auf ${hostname} um.`);
 }
 
 /** Brings back the club's files that are missing from the store; the others are left alone. */
@@ -136,16 +141,20 @@ async function copyRows(source: Db, tx: Db, table: string, where: RawBuilder<unk
   return n;
 }
 
-/** Hashes of the access tokens and calendar links that are valid today; one revoked since the backup stays revoked. */
-async function validTokens(tx: Db, organizationId: string) {
+/** Everything that opens a door today: access tokens and calendar links (by hash), passkeys and unused recovery codes (by id). */
+async function validKeys(tx: Db, organizationId: string) {
+  const users = sql`user_id in (select id from app_user where organization_id = ${organizationId})`;
   const r = await sql<{ h: string }>`
     select token_hash as h from api_token where organization_id = ${organizationId} and revoked_at is null
     union all select token_hash from personal_token where organization_id = ${organizationId} and revoked_at is null
-    union all select token_hash from portal_calendar_token where organization_id = ${organizationId}`.execute(tx);
+    union all select token_hash from portal_calendar_token where organization_id = ${organizationId}
+    union all select feed_token_hash from calendar where organization_id = ${organizationId} and feed_token_hash is not null
+    union all select id::text from webauthn_credential where ${users}
+    union all select id::text from totp_recovery_code where ${users} and used_at is null`.execute(tx);
   return r.rows.map((x) => x.h);
 }
 
-/** Invitations, password links and revoked tokens stay dead, and nothing that was waiting in the backup runs or is sent again. */
+/** Invitations, password links and whatever was revoked, replaced or used up since the backup stay dead, and nothing that was waiting in the backup runs or is sent again. */
 async function neutralise(tx: Db, organizationId: string, valid: string[]) {
   const mine = sql`organization_id = ${organizationId}`;
   const gone = sql`${mine} and token_hash <> all(${valid}::text[])`;
@@ -153,6 +162,11 @@ async function neutralise(tx: Db, organizationId: string, valid: string[]) {
   await sql`update api_token set revoked_at = now() where ${gone} and revoked_at is null`.execute(tx);
   await sql`update personal_token set revoked_at = now() where ${gone} and revoked_at is null`.execute(tx);
   await sql`delete from portal_calendar_token where ${gone}`.execute(tx);
+  await sql`update calendar set feed_token_hash = null where ${mine} and feed_token_hash <> all(${valid}::text[])`.execute(tx);
+  const users = sql`user_id in (select id from app_user where ${mine})`;
+  await sql`delete from totp_recovery_code where ${users} and id::text <> all(${valid}::text[])`.execute(tx);
+  await sql`delete from webauthn_credential where ${users} and id::text <> all(${valid}::text[])`.execute(tx);
+  await sql`update app_user u set passkey_count = (select count(*) from webauthn_credential where user_id = u.id) where ${mine}`.execute(tx);
   await sql`update delivery set status = 'skipped', error = ${NOT_RUN} where ${mine} and status in ('queued', 'sending')`.execute(tx);
   await sql`update message set status = 'sent', finished_at = now() where ${mine} and status = 'sending'`.execute(tx);
   await sql`update webhook_delivery set status = 'failed', error = ${NOT_RUN} where ${mine} and status in ('queued', 'sending')`.execute(tx);
