@@ -70,7 +70,7 @@ export async function endPrevious(tx: Db, old: Previous, date: string) {
 }
 
 /** Check both neighbours after an insert or correction, before committing the transaction. */
-export async function checkNeighbours(tx: Db, a: Previous) {
+export async function checkNeighbours(tx: Db, a: Previous, replacing = false) {
   const slot = tx.selectFrom('fee_assignment').where('member_id', '=', a.member_id).where('is_main', '=', a.is_main);
   const same = a.is_main ? slot : slot.where('fee_plan_id', '=', a.fee_plan_id);
   const before = addDays(a.valid_from, -1);
@@ -79,6 +79,9 @@ export async function checkNeighbours(tx: Db, a: Previous) {
     eb('valid_to', '=', before),
     ...(after ? [eb('valid_from', '=', after)] : []),
   ])).execute();
-  await checkPeriodBoundary(tx, neighbours.filter((r) => r.valid_to === before), a.valid_from);
+  const previous = neighbours.filter((r) => r.valid_to === before);
+  // A standalone assignment may precede the first price. A switch needs a price on its effective date.
+  if (replacing || previous.length) await requirePrice(tx, a.fee_plan_id, a.valid_from);
+  await checkPeriodBoundary(tx, previous, a.valid_from);
   if (after && neighbours.some((r) => r.valid_from === after)) await checkPeriodBoundary(tx, [a], after);
 }

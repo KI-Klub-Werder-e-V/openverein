@@ -466,6 +466,16 @@ describe('correcting fees before billing (#138)', () => {
 });
 
 describe('explicit fee switches', () => {
+  it('keeps the original assignment when a same-day replacement has no price yet', async () => {
+    const validFrom = '2024-01-01';
+    const { memberId, assignmentId } = await setup({ join: validFrom });
+    const next = await admin.post('/fee-plans', { name: 'Später', version: { validFrom: '2024-04-01', amountCents: 500, intervalMonths: 1 } });
+    const denied = await admin.post(`/members/${memberId}/fee-assignments`, { replacesAssignmentId: assignmentId, feePlanId: next.body.id, validFrom });
+    expect(denied.status).toBe(409);
+    expect(denied.body.type).toContain('fee-price');
+    expect((await admin.get(`/members/${memberId}/fees`)).body.assignments).toMatchObject([{ id: assignmentId, validFrom, validTo: null }]);
+  });
+
   it('replaces an unbilled assignment starting today and schedules a future switch', async () => {
     const today = todayIn('Europe/Berlin');
     const { memberId, planId, assignmentId } = await setup({ join: today });

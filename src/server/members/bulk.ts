@@ -57,7 +57,6 @@ export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bul
         if (!p) throw new Problem(404, 'not-found', 'Beitrag nicht gefunden.');
         if (p.status !== 'active') throw new Problem(409, 'plan-retired', 'Der Beitrag ist stillgelegt.');
         if (p.household_min_members) throw new Problem(409, 'household-tariff', 'Ordne diesen Beitrag dem Haushalt zu.');
-        if (action === 'assign_fee') await requirePrice(tx, p.id, on!);
         plan = p;
       }
       // Decided inside the transaction, with the memberships that give a scoped actor the right locked: a
@@ -110,6 +109,7 @@ export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bul
           }
           const previous = assignments.filter((a) => a.valid_to === previousDay && a.is_main === isMain && (isMain || a.fee_plan_id === plan!.id));
           try {
+            if (previous.length) await requirePrice(tx, plan!.id, on!);
             await checkPeriodBoundary(tx, previous, on!);
           } catch (error) {
             if (!(error instanceof Problem)) throw error;

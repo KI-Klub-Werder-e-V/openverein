@@ -373,7 +373,6 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       if (p.status !== 'active') throw new Problem(409, 'plan-retired', 'Der Beitrag ist stillgelegt.');
       if (p.household_min_members) throw new Problem(409, 'household-tariff', 'Ordne diesen Beitrag dem Haushalt zu.');
       requireMembership(row, b.validFrom);
-      await requirePrice(tx, p.id, b.validFrom);
       let validTo = b.validTo ?? null;
       if (b.replacesAssignmentId) {
         const old = await tx.selectFrom('fee_assignment').selectAll().where('member_id', '=', row.id)
@@ -395,7 +394,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         .values({ organization_id: actor.organizationId, member_id: row.id, fee_plan_id: p.id, is_main: b.isMain, valid_from: b.validFrom, valid_to: validTo, first_period_start: b.firstPeriodStart ?? null, override_cents: b.overrideCents ?? null, override_reason: b.overrideReason ?? null })
         .returningAll()
         .executeTakeFirstOrThrow();
-      await checkNeighbours(tx, a);
+      await checkNeighbours(tx, a, !!b.replacesAssignmentId);
       await audit(tx, actor.organizationId, actor, { action: 'member.fee_assigned', entityType: 'member', entityId: row.id, diff: { plan: [null, p.name], validFrom: [null, b.validFrom], overrideCents: [null, b.overrideCents ?? null] } });
       return a.id;
     });

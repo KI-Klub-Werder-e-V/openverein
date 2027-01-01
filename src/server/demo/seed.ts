@@ -78,7 +78,7 @@ export async function seedDemo(db: Db, opts: { reset?: boolean; members?: number
     const jugend = await group('Jugend', 'JU', 'team', 'gelb');
     const vorstand = await group('Vorstand', 'VS', 'board', 'schwarz');
 
-    const plan = async (name: string, amountCents: number) => (await call('POST', '/fee-plans', { name, version: { validFrom: '2005-01-01', amountCents, intervalMonths: 12, anchor: 'calendar', proration: 'month' } })).id as string;
+    const plan = async (name: string, amountCents: number) => (await call('POST', '/fee-plans', { name, version: { validFrom: '2015-01-01', amountCents, intervalMonths: 12, anchor: 'calendar', proration: 'month' } })).id as string;
     const adults = await plan('Erwachsene', 12000);
     const youth = await plan('Kinder und Jugendliche', 6000);
     const reduced = await plan('Ermäßigt', 8000);

@@ -6,7 +6,6 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { ageOn, applicationDataOut, formInput, MANDATE_TEXT, publicForm, submission, type ApplicationData, type MandateSnapshot } from '../../shared/applications.ts';
-import { requirePrice } from '../fees/switch.ts';
 import { changeHouseholdTariff } from '../fees/householdTariff.ts';
 import { lockFees } from '../fees/lock.ts';
 import { INTERVAL_LABEL, versionInput } from '../../shared/fees.ts';
@@ -496,7 +495,6 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
           await changeHouseholdTariff(tx, actor, householdId, planId, tariffFrom);
         }
         if (planId && !isTariff) {
-          await requirePrice(tx, planId, joinDate);
           await tx.insertInto('fee_assignment').values({ organization_id: actor.organizationId, member_id: memberId, fee_plan_id: planId, is_main: true, valid_from: joinDate }).execute();
           await audit(tx, actor.organizationId, actor, { action: 'member.fee_assigned', entityType: 'member', entityId: memberId, diff: { plan: [null, planId], validFrom: [null, joinDate] } });
         }
