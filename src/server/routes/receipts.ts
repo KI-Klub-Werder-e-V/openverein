@@ -17,6 +17,7 @@ import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
 import { getBlob, putBlob, sha256Of } from '../files/store.ts';
 import { notFound, Problem } from '../http/problem.ts';
+import { assertCanAdd } from '../limits.ts';
 import { bookingLines, lockJournal, reverseEntry } from '../ledger/service.ts';
 import { orgToday } from '../members/query.ts';
 import { requireClubWide, restrictedFields, type Actor } from '../policy.ts';
@@ -107,6 +108,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'ledger', 'write');
     const bytes = req.body as Buffer;
     if (!Buffer.isBuffer(bytes) || !bytes.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');
+    await assertCanAdd(db, actor.organizationId, 'file', bytes.length);
     const sha = await putBlob(bytes);
     // Temporary until a receipt uses it: abandoned uploads expire like other temporary files.
     const f = await db.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: null, purpose: 'receipt', sha256: sha, size_bytes: bytes.length, mime_type: String(req.headers['x-file-type'] ?? 'application/octet-stream').slice(0, 100).replace(/[^\w.+/-]/g, '') || 'application/octet-stream', name: uploadName(req, req.query.name, 200), retention_class: 'temporary', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow();

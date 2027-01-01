@@ -18,6 +18,7 @@ import { claimLegacyMarks, discardLegacyMarks, useAttendanceSync, useLegacyMarks
 import { StepUpPrompt } from './StepUp.tsx';
 import { CountBadge, NavCounts } from './NavBadge.tsx';
 import { Sheet } from './Sheet.tsx';
+import { webExtension } from '../extensions.ts';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 /** Remembered per device: whoever folds the rail away on a small laptop wants it folded on the next visit too. */
@@ -162,6 +163,7 @@ export function Shell({ me, demo }: { me: Me; demo: boolean }) {
             </span>
           </div>
         )}
+        {webExtension.banners.map((Banner, i) => <Banner key={i} me={me} />)}
         <main id="main" tabIndex={-1}>
           <NavCounts.Provider value={counts}><Outlet /></NavCounts.Provider>
         </main>

@@ -21,6 +21,7 @@ import { migrate } from './migrate.ts';
 import { endOidcMfaSessions } from './auth/session.ts';
 import { replayErasures } from './gdpr/service.ts';
 import { pruneIdempotencyKeys } from './http/idempotency.ts';
+import { extensions } from './extensions.ts';
 
 assertDataKey();
 await migrate(config.databaseUrl);
@@ -79,6 +80,7 @@ const refresh = () =>
     pruneGreetings(db),
     prunePoliceChecks(db).then((n) => n && app.log.info(`${n} police check records deleted (§ 72a)`)),
     runFeeSchedules(db).then((n) => n && app.log.info(`${n} scheduled fee-run previews created`)),
+    ...extensions.map((e) => e.hourly?.(db)),
   ]).catch((err) => app.log.error(err));
 await refresh();
 setInterval(refresh, 60 * 60 * 1000).unref();

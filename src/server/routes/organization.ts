@@ -12,6 +12,7 @@ import { imageTypeOf, stripPhotoMetadata } from '../profiles/service.ts';
 import { dropFile, getBlob, putBlob } from '../files/store.ts';
 import { tenantForRequest } from '../tenant.ts';
 import { notFound, Problem } from '../http/problem.ts';
+import { assertCanAdd } from '../limits.ts';
 import { config } from '../config.ts';
 
 const toDto = (o: Selectable<Database['organization']>) => ({
@@ -200,6 +201,7 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!type) throw new Problem(415, 'file-type', 'Bitte das Logo als PNG, JPG oder WebP hochladen.');
     const bytes = stripPhotoMetadata(req.body, type);
     if (!bytes) throw new Problem(415, 'file-type', 'Das Bild lässt sich nicht lesen. Bitte als PNG, JPG oder WebP neu speichern.');
+    await assertCanAdd(db, actor.organizationId, 'file', bytes.length);
     const sha = await putBlob(bytes);
     return setLogo(actor, async (tx) =>
       (await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: null, purpose: 'logo', sha256: sha, size_bytes: bytes.length, mime_type: type, name: `Logo.${type.split('/')[1]}`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow()).id,
@@ -241,6 +243,7 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!type || !(SIGNATURE_TYPES as readonly string[]).includes(type)) throw new Problem(415, 'file-type', 'Bitte die Unterschrift als PNG oder JPG hochladen.');
     const bytes = stripPhotoMetadata(req.body, type);
     if (!bytes) throw new Problem(415, 'file-type', 'Das Bild lässt sich nicht lesen. Bitte als PNG oder JPG neu speichern.');
+    await assertCanAdd(db, actor.organizationId, 'file', bytes.length);
     const sha = await putBlob(bytes);
     return setSignature(actor, async (tx) =>
       (await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: null, purpose: 'signature', sha256: sha, size_bytes: bytes.length, mime_type: type, name: `Unterschrift.${type.split('/')[1]}`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow()).id,

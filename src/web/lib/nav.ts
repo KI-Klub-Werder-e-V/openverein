@@ -1,5 +1,6 @@
 import { ContactRound, BookOpen, CalendarDays, Coins, FileText, FolderOpen, HandHeart, Inbox, Landmark, LayoutGrid, ListChecks, type LucideIcon, Mail, Settings, Shapes, ShieldCheck, Users, Vote } from 'lucide-react';
 import type { OverviewCounts } from '../../shared/auth.ts';
+import { webExtension } from '../extensions.ts';
 
 export interface NavItem {
   label: string;
@@ -33,6 +34,8 @@ export const nav: NavItem[] = [
   { label: 'Buchhaltung', path: '/buchhaltung', icon: BookOpen, keywords: 'eür journal buchung konten kasse datev steuer sphäre', module: 'ledger', group: 'finanzen' },
   { label: 'Spenden', path: '/spenden', icon: HandHeart, keywords: 'spende zuwendungsbestätigung spendenquittung sammelbestätigung', module: 'donations', group: 'finanzen' },
   { label: 'Einstellungen', path: '/einstellungen', icon: Settings, keywords: 'verein stammdaten zugänge rollen api protokoll settings', group: 'foot' },
+  // A fork's entries (extensions.ts); none upstream.
+  ...webExtension.nav,
 ];
 
 /** Waiting work per rail entry: a plain number at its right edge (0 or unknown shows nothing). */

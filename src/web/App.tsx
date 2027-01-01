@@ -67,6 +67,7 @@ import { ProfileTypes } from './pages/settings/ProfileTypes.tsx';
 import { AfterSignIn, ConnectChooser, ConnectConsent } from './components/ConnectAgent.tsx';
 import { Help } from './pages/Help.tsx';
 import { StepUpPrompt } from './components/StepUp.tsx';
+import { webExtension } from './extensions.ts';
 
 /** The member portal is its own small app with its own sign-in; everything else is the admin app. */
 export function App() {
@@ -229,6 +230,8 @@ function AdminApp() {
           <Route path="protokoll" element={<AuditLog />} />
           <Route path="info" element={<InstanceInfo />} />
         </Route>
+        {/* A fork's pages (extensions.ts); none upstream. */}
+        {webExtension.routes.map((r) => <Route key={r.path} path={r.path} element={<r.component me={me.data!} />} />)}
         <Route path="/hilfe" element={<Help />} />
         <Route path="/hilfe/:kapitel" element={<Help />} />
         {/* Right after signing in the app is still on /anmelden: go on to a pending consent or the overview. */}

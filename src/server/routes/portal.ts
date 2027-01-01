@@ -27,6 +27,7 @@ import { dropFile, getBlob, putBlob } from '../files/store.ts';
 import { imageTypeOf, profileOf, saveProfile, setPhoto, stripPhotoMetadata } from '../profiles/service.ts';
 import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, profileDto, profileInput } from '../../shared/profiles.ts';
 import { notFound, Problem } from '../http/problem.ts';
+import { assertCanAdd } from '../limits.ts';
 import { epcPayload, FONT, FONT_BOLD } from '../invoices/pdf.ts';
 import { RECEIVABLE_KINDS, storedPdf, type IssueSnapshot } from '../invoices/service.ts';
 import { sendSystemMail } from '../mail/system.ts';
@@ -550,6 +551,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     let name = uploadName(req, req.query.name, 200);
     // The public demo hosts no visitors' files: the checked upload is replaced by a stand-in, so the flow still ends.
     if (config.demoMode) [bytes, type, name] = [await demoReceipt(), 'application/pdf', 'Musterbeleg (Demo).pdf'];
+    await assertCanAdd(db, u.organizationId, 'file', bytes.length);
     const sha = await putBlob(bytes);
     // Temporary until a claim uses it; abandoned uploads expire like other temporary files.
     const f = await db.insertInto('file').values({ organization_id: u.organizationId, folder_id: null, member_id: null, purpose: 'receipt', sha256: sha, size_bytes: bytes.length, mime_type: type, name, retention_class: 'temporary', retain_until: null, uploaded_by: null }).returning('id').executeTakeFirstOrThrow();
@@ -592,6 +594,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     // Stored without camera metadata (GPS and the like), so no copy holds it.
     const bytes = stripPhotoMetadata(req.body as Buffer, type);
     if (!bytes) throw new Problem(415, 'file-type', 'Das Foto lässt sich nicht lesen. Bitte als JPG, PNG oder WebP neu speichern.');
+    await assertCanAdd(db, u.organizationId, 'file', bytes.length);
     const sha = await putBlob(bytes);
     await db.transaction().execute(async (tx) => {
       const f = await tx.insertInto('file').values({ organization_id: u.organizationId, folder_id: null, member_id: m.memberId, purpose: 'photo', sha256: sha, size_bytes: bytes.length, mime_type: type, name: `Profilfoto.${type.split('/')[1]}`, retention_class: 'document', retain_until: null, uploaded_by: null }).returning('id').executeTakeFirstOrThrow();
