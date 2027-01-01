@@ -257,7 +257,9 @@ describe('DATEV Buchungsstapel import', () => {
     expect((await admin.get(`/members/${m.id}/statement`)).body.balanceCents).toBe(5000);
     expect(await ctx.db.selectFrom('allocation').select('status').where('invoice_id', '=', inv.id).execute()).toEqual([{ status: 'reversed' }]);
     expect((await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'invoice.payment_reversed').where('entity_id', '=', inv.id).execute())).toHaveLength(1);
-    expect((await admin.get('/ledger/reports/euer?from=2026-01-01&to=2026-12-31')).body.totals.incomeCents).toBe(2000);
+    // The reversal is booked today, whatever year that is.
+    const now = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
+    expect((await admin.get(`/ledger/reports/euer?from=${now}&to=${now}`)).body.totals.incomeCents).toBe(-5000);
     // The batch's other entries reverse one by one as before.
     expect((await admin.post(`/ledger/entries/${entry('Spende Bäckerei')}/reverse`, {})).status).toBe(201);
   });

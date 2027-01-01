@@ -200,7 +200,7 @@ describe('donations', () => {
     await processQueue(ctx.db);
     const found = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent('to:spender@example.org')}`)).json()).messages as { Subject: string; Attachments: number }[];
     expect(found[0]).toMatchObject({ Attachments: 1 });
-    expect(found[0]!.Subject).toMatch(/^Deine Zuwendungsbestätigung ZB-2026/);
+    expect(found[0]!.Subject).toMatch(/^Deine Zuwendungsbestätigung ZB-\d{4}-/);
     const letters = await ctx.app.inject({ method: 'POST', url: '/api/v1/donation-receipts/letters.pdf', headers: { cookie, 'content-type': 'application/json' }, payload: { receiptIds: [sent.body.toPrint[0].receiptId] } });
     expect(letters.statusCode).toBe(200);
     expect(letters.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
