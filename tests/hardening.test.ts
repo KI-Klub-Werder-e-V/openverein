@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
@@ -134,7 +135,7 @@ describe('review G8', () => {
     const org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
     const hook = await ctx.db.insertInto('webhook').values({ organization_id: org, url: 'https://example.org/h', topics: ['member'], secret_encrypted: 'x', active: true }).returning('id').executeTakeFirstOrThrow();
     await ctx.db.insertInto('webhook_delivery').values({ organization_id: org, webhook_id: hook.id, event: 'member.updated', entity_type: 'member', entity_id: null, occurred_at: new Date(Date.now() - 40 * 86_400_000), status: 'sent', sent_at: new Date() }).execute();
-    expect(await pruneWebhookDeliveries(ctx.db)).toBe(0);
+    expect(await asOperator(() => pruneWebhookDeliveries(ctx.appDb))).toBe(0);
   });
 
   // ---------- review G13 ----------

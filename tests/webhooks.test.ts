@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -41,7 +42,7 @@ describe('webhooks', () => {
     const org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
     const hook = await ctx.db.insertInto('webhook').values({ organization_id: org, url: 'https://localhost:1/hook', topics: ['member'], secret_encrypted: encrypt('s'.repeat(32)), active: true }).returning('id').executeTakeFirstOrThrow();
     await ctx.db.insertInto('webhook_delivery').values({ webhook_id: hook.id, organization_id: org, event: 'member.updated', entity_type: 'member', entity_id: null, occurred_at: new Date() }).execute();
-    await processWebhooks(ctx.db);
+    await asOperator(() => processWebhooks(ctx.appDb));
     const d = await ctx.db.selectFrom('webhook_delivery').select(['error', 'status']).executeTakeFirstOrThrow();
     expect(d.error).toContain('privaten Netz');
   });
@@ -58,7 +59,7 @@ describe('webhooks', () => {
       const org = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
       const hook = await ctx.db.insertInto('webhook').values({ organization_id: org, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`, topics: ['member'], secret_encrypted: encrypt('s'.repeat(32)), active: true }).returning('id').executeTakeFirstOrThrow();
       for (let i = 0; i < 3; i++) await ctx.db.insertInto('webhook_delivery').values({ webhook_id: hook.id, organization_id: org, event: 'member.updated', entity_type: 'member', entity_id: null, occurred_at: new Date() }).execute();
-      expect(await processWebhooks(ctx.db)).toBe(1);
+      expect(await asOperator(() => processWebhooks(ctx.appDb))).toBe(1);
       expect(hits).toBe(1);
       const rows = await ctx.db.selectFrom('webhook_delivery').select(['status', 'attempts', 'next_attempt_at']).execute();
       expect(rows.map((r) => r.status)).toEqual(['queued', 'queued', 'queued']);
@@ -90,13 +91,13 @@ describe('webhooks', () => {
       await admin.post('/members', { lastName: 'Hook', joinDate: '2024-01-01' });
       await admin.post('/groups', { name: 'Nicht abonniert', shortCode: 'NA' });
 
-      expect(await processWebhooks(ctx.db)).toBe(1);
+      expect(await asOperator(() => processWebhooks(ctx.appDb))).toBe(1);
       let d = (await admin.get(`/webhooks/${created.body.webhook.id}/deliveries`)).body[0];
       expect(d).toMatchObject({ event: 'member.created', status: 'queued', attempts: 1, responseStatus: 500 });
 
       fail = false;
       await ctx.db.updateTable('webhook_delivery').set({ next_attempt_at: new Date() }).execute();
-      expect(await processWebhooks(ctx.db)).toBe(1);
+      expect(await asOperator(() => processWebhooks(ctx.appDb))).toBe(1);
       d = (await admin.get(`/webhooks/${created.body.webhook.id}/deliveries`)).body[0];
       expect(d).toMatchObject({ status: 'sent', attempts: 2 });
 
@@ -108,7 +109,7 @@ describe('webhooks', () => {
 
       // Old delivered entries are pruned, fresh ones kept.
       await ctx.db.updateTable('webhook_delivery').set({ occurred_at: new Date(Date.now() - 31 * 86_400_000), sent_at: new Date(Date.now() - 31 * 86_400_000) }).where('status', '=', 'sent').execute();
-      expect(await pruneWebhookDeliveries(ctx.db)).toBe(1);
+      expect(await asOperator(() => pruneWebhookDeliveries(ctx.appDb))).toBe(1);
 
       const treasurer = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Kassenwart', null) });
       expect((await treasurer.get('/webhooks')).status).toBe(403);

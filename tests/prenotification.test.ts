@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { addDays } from '../src/shared/dates.ts';
@@ -53,7 +54,7 @@ describe('pre-notification for invoices issued before the mandate', () => {
     expect((await candidate(invoiceId)).readiness).toBe('no_prenotification');
     expect((await admin.post('/prenotifications/send', { invoiceIds: [invoiceId] })).body).toMatchObject({ sent: 0, alreadyQueued: 1 });
 
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     const from = addDays(today(), 14);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.to).toBe('muster@example.org');
@@ -94,7 +95,7 @@ describe('pre-notification for invoices issued before the mandate', () => {
     const { invoiceId } = await invoiceBeforeMandate('Bounce');
     setMailer({ sendMail: async () => { throw Object.assign(new Error('550 mailbox unavailable'), { responseCode: 550, code: 'EENVELOPE' }); } } as never);
     await admin.post('/prenotifications/send', { invoiceIds: [invoiceId] });
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     expect((await candidate(invoiceId)).readiness).toBe('no_prenotification');
   });
 
@@ -120,7 +121,7 @@ describe('pre-notification for invoices issued before the mandate', () => {
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     expect(res.body).toMatchObject({ sent: 2 });
     expect(res.body.messageIds).toHaveLength(2);
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     expect(sent).toHaveLength(2);
   });
 
@@ -129,7 +130,7 @@ describe('pre-notification for invoices issued before the mandate', () => {
     await admin.post('/prenotifications/send', { invoiceIds: [invoiceId] });
     // As if it had been queued days ago: the stored date is too close now.
     await ctx.db.updateTable('sepa_prenotification').set({ collect_from: addDays(today(), 3) }).execute();
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     const from = addDays(today(), 14);
     expect(sent[0]!.text).toContain(`frühestens am ${from.split('-').reverse().join('.')}`);
     expect((await candidate(invoiceId)).collectFrom).toBe(from);

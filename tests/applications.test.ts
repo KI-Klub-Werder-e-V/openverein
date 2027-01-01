@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import * as pdfLogo from '../src/server/files/pdfLogo.ts';
 import * as applicationDocuments from '../src/server/applications/pdf.ts';
 import { config } from '../src/server/config.ts';
@@ -142,7 +143,7 @@ describe('applications', () => {
     // After the retention period everything identifying goes, and the list still loads (Codex review of #10).
     await ctx.db.updateTable('application').set({ decided_at: new Date(Date.now() - 200 * 86_400_000) }).where('status', '=', 'rejected').execute();
     const { pruneApplications } = await import('../src/server/routes/applications.ts');
-    await pruneApplications(ctx.db);
+    await asOperator(() => pruneApplications(ctx.appDb));
     const scrubbed = await ctx.db.selectFrom('application').select(['payload', 'iban_last4', 'reason']).where('status', '=', 'rejected').execute();
     expect(scrubbed.every((x) => JSON.stringify(x.payload) === '{}' && x.iban_last4 === null && x.reason === null)).toBe(true);
     const list = await admin.get('/applications?status=rejected');

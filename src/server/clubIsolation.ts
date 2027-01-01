@@ -5,7 +5,7 @@ import { MIGRATIONS_TABLE } from './migrate.ts';
 import { USER_CHILDREN } from './tenantPurge.ts';
 
 export const CLUB_ROLE = 'openverein_club';
-/** Tables of the installation: no request on behalf of a club may touch them. */
+/** Tables of the installation: no request on behalf of a club may touch them (it may read the migration names). */
 const CLOSED = new Set([MIGRATIONS_TABLE, 'instance_setting', 'operator_event']);
 /** Counters under a keyed hash that say nothing about a club or a person: open to every request. */
 const SHARED = new Set(['portal_verify_failure']);
@@ -55,6 +55,8 @@ export async function enforceClubIsolation(db: Db) {
       if (!condition) {
         closed.push(t.name);
         await sql.raw(`revoke all on ${name} from ${CLUB_ROLE}`).execute(tx);
+        // Only migration names, which are public; a club's export states its database version.
+        if (t.name === MIGRATIONS_TABLE) await sql.raw(`grant select on ${name} to ${CLUB_ROLE}`).execute(tx);
         continue;
       }
       await sql.raw(`grant select, insert, update, delete on ${name} to ${CLUB_ROLE}`).execute(tx);

@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -147,7 +148,7 @@ describe('PayPal in the member portal', () => {
     expect(await allocations(invoiceId)).toHaveLength(0);
     mode = 'ok';
     await ctx.db.updateTable('paypal_payment').set({ capture_started_at: new Date(Date.now() - 10 * 60_000) }).where('id', '=', first.paymentId).execute();
-    expect(await checkUnclearPayments(ctx.db, () => {})).toBe(1);
+    expect(await asOperator(() => checkUnclearPayments(ctx.appDb, () => {}))).toBe(1);
     expect(await allocations(invoiceId)).toEqual([{ method: 'paypal', amount_cents: 3000 }]);
     // The second order is no longer captured: the invoice is paid.
     const calls = captureCalls;

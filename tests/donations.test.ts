@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
@@ -198,7 +199,7 @@ describe('donations', () => {
     expect(sent.body.sent + twin.body.sent).toBe(1);
     expect((sent.body.sent ? sent : twin).body).toMatchObject({ sent: 1, alreadySent: 0, toPrint: [expect.objectContaining({ reason: 'keine E-Mail-Adresse' })] });
     expect((await admin.post('/donation-receipts/send', { receiptIds: receipts.map((r) => r.id) })).body.alreadySent).toBe(1);
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     const found = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent('to:spender@example.org')}`)).json()).messages as { Subject: string; Attachments: number }[];
     expect(found[0]).toMatchObject({ Attachments: 1 });
     expect(receipts.map((r) => r.number)).toContain(/^Deine Zuwendungsbestätigung (ZB-\d{4}-\d+)/.exec(found[0]!.Subject)?.[1]);

@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,7 +62,7 @@ describe('G8 guards', () => {
       `create function debt_reclaim() returns trigger language plpgsql as $$ begin if new.progress > 0 and old.progress = 0 then new.attempts := old.attempts + 1; end if; return new; end $$;
        create trigger debt_reclaim before update on job for each row execute function debt_reclaim();`,
       'drop trigger debt_reclaim on job; drop function debt_reclaim();',
-      () => processJobs(ctx.db),
+      () => asOperator(() => processJobs(ctx.appDb)),
     );
     expect(await ctx.db.selectFrom('file').select('id').where('purpose', '=', 'export').execute()).toEqual([]);
     expect((await ctx.db.selectFrom('job').select('status').executeTakeFirstOrThrow()).status).not.toBe('done');
@@ -77,7 +78,7 @@ describe('G8 guards', () => {
          return new; end $$;
        create trigger debt_erase after update on job for each row execute function debt_erase();`,
       'drop trigger debt_erase on job; drop function debt_erase();',
-      () => processJobs(ctx.db),
+      () => asOperator(() => processJobs(ctx.appDb)),
     );
     expect(await ctx.db.selectFrom('file').select('id').where('purpose', '=', 'export').execute()).toEqual([]);
     expect((await ctx.db.selectFrom('job').select(['status', 'error']).executeTakeFirstOrThrow()).error).toContain('anonymisiert');
@@ -98,7 +99,7 @@ describe('G9 guards', () => {
     const m = (await admin.post('/members', { lastName: 'Bulk', joinDate: '2020-01-01' })).body.id;
     const user = (await admin.get('/auth/me')).body.id;
     await ctx.db.insertInto('job').values({ organization_id: org, kind: 'member_bulk', created_by: user, params: JSON.stringify({ ids: [m], action: 'add_to_group', groupId: group, date: '2026-01-01' }), result: JSON.stringify({ succeeded: 1, skipped: [] }) }).execute();
-    expect(await processJobs(ctx.db)).toBe(1);
+    expect(await asOperator(() => processJobs(ctx.appDb))).toBe(1);
     expect(await ctx.db.selectFrom('group_membership').select('id').where('member_id', '=', m).where('group_id', '=', group).execute()).toEqual([]);
   });
 
@@ -172,7 +173,7 @@ describe('G12 guards', () => {
     const poll = await ctx.db.insertInto('poll').values({ organization_id: org, question: 'Sommerfest?', description: null, options: ['Ja', 'Nein'], group_id: null, closes_on: '2026-12-31', created_by: null }).returning('id').executeTakeFirstOrThrow();
     await ctx.db.insertInto('poll_vote').values({ poll_id: poll.id, member_id: m, choices: [0] }).execute();
     expect((await admin.post('/exports/full', {})).status).toBe(202);
-    await processJobs(ctx.db);
+    await asOperator(() => processJobs(ctx.appDb));
     const f = await ctx.db.selectFrom('file').select('sha256').where('purpose', '=', 'export').executeTakeFirstOrThrow();
     const votes = unzip(decryptBytes(await getBlob(f.sha256))).get('data/poll_vote.jsonl')!.toString().trim();
     expect(JSON.parse(votes)).toMatchObject({ choices: [0] });

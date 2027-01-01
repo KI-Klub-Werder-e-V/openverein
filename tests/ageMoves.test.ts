@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { applyAgeMoves } from '../src/server/members/ageMoves.ts';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
@@ -34,8 +35,8 @@ describe('age-based group change', () => {
     expect(preview.map((p) => p.memberId)).toEqual([due, soon]);
     expect(preview[0]!.moveOn).toBe(iso(clubToday()));
 
-    expect(await applyAgeMoves(ctx.db)).toBe(1);
-    expect(await applyAgeMoves(ctx.db)).toBe(0);
+    expect(await asOperator(() => applyAgeMoves(ctx.appDb))).toBe(1);
+    expect(await asOperator(() => applyAgeMoves(ctx.appDb))).toBe(0);
     const detail = (await admin.get(`/members/${due}`)).body as { memberships: { groupName: string; validTo: string | null }[] };
     expect(detail.memberships.find((m) => m.groupName === 'Jugend')!.validTo).toBe(iso(new Date(clubToday().getTime() - 86_400_000)));
     expect(detail.memberships.find((m) => m.groupName === 'Erwachsene')!.validTo).toBeNull();
@@ -51,7 +52,7 @@ describe('age-based group change', () => {
     const later = iso(new Date(clubToday().getTime() + 40 * 86_400_000));
     const due = (await admin.post('/members', { lastName: 'Zukunft', birthDate: yearsAgo(18, -1), joinDate: yearsAgo(5), groupIds: [youth.id] })).body.id;
     await ctx.db.insertInto('group_membership').values({ organization_id: (await ctx.db.selectFrom('club_group').select('organization_id').executeTakeFirstOrThrow()).organization_id, member_id: due, group_id: adults, valid_from: later }).execute();
-    expect(await applyAgeMoves(ctx.db)).toBe(1);
+    expect(await asOperator(() => applyAgeMoves(ctx.appDb))).toBe(1);
     const rows = await ctx.db.selectFrom('group_membership').select(['valid_from']).where('member_id', '=', due).where('group_id', '=', adults).execute();
     expect(rows.map((r) => String(r.valid_from).slice(0, 10))).toEqual([iso(clubToday())]);
 
@@ -59,6 +60,6 @@ describe('age-based group change', () => {
     expect((await admin.post(`/groups/${adults}/archive`, {})).body.type).toMatch(/age-rule-target$/);
     await ctx.db.updateTable('club_group').set({ archived_at: new Date() }).where('id', '=', adults).execute();
     await admin.post('/members', { lastName: 'Archiv', birthDate: yearsAgo(18, -2), joinDate: yearsAgo(5), groupIds: [youth.id] });
-    expect(await applyAgeMoves(ctx.db)).toBe(0);
+    expect(await asOperator(() => applyAgeMoves(ctx.appDb))).toBe(0);
   });
 });

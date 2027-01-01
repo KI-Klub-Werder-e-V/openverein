@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { readFileSync } from 'node:fs';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -50,28 +51,28 @@ describe('36-Monats-Regel nach der letzten Lastschrift (#229)', () => {
   it('keeps a used mandate whose signature is old but whose last debit is recent', async () => {
     const admin = await club();
     await mandate(admin, 'R-RECENT', { signedOn: '2019-02-01', lastCollected: '2026-06-01', used: true });
-    await refreshMemberStatuses(ctx.db);
+    await asOperator(() => refreshMemberStatuses(ctx.appDb));
     expect(await statusOf('R-RECENT')).toBe('active');
   });
 
   it('expires a used mandate whose last debit is more than 36 months ago, however recent the signature', async () => {
     const admin = await club();
     await mandate(admin, 'R-STALE', { signedOn: '2025-01-01', lastCollected: '2022-05-01', used: true });
-    await refreshMemberStatuses(ctx.db);
+    await asOperator(() => refreshMemberStatuses(ctx.appDb));
     expect(await statusOf('R-STALE')).toBe('expired');
   });
 
   it('keeps a used mandate without a debit date for 36 months from its import, not from the signature', async () => {
     const admin = await club();
     await mandate(admin, 'R-IMPORTED', { signedOn: '2019-02-01', lastCollected: null, used: true, createdAt: new Date() });
-    await refreshMemberStatuses(ctx.db);
+    await asOperator(() => refreshMemberStatuses(ctx.appDb));
     expect(await statusOf('R-IMPORTED')).toBe('active');
   });
 
   it('expires a used mandate without a debit date once the import itself is more than 36 months old', async () => {
     const admin = await club();
     await mandate(admin, 'R-OLD-IMPORT', { signedOn: '2019-02-01', lastCollected: null, used: true, createdAt: new Date('2023-01-01T10:00:00Z') });
-    await refreshMemberStatuses(ctx.db);
+    await asOperator(() => refreshMemberStatuses(ctx.appDb));
     expect(await statusOf('R-OLD-IMPORT')).toBe('expired');
   });
 
@@ -79,7 +80,7 @@ describe('36-Monats-Regel nach der letzten Lastschrift (#229)', () => {
     const admin = await club();
     await mandate(admin, 'R-NEVER', { signedOn: '2023-01-01', lastCollected: null, used: false });
     await mandate(admin, 'R-NEW', { signedOn: '2025-06-01', lastCollected: null, used: false });
-    await refreshMemberStatuses(ctx.db);
+    await asOperator(() => refreshMemberStatuses(ctx.appDb));
     expect(await statusOf('R-NEVER')).toBe('expired');
     expect(await statusOf('R-NEW')).toBe('active');
   });
@@ -107,7 +108,7 @@ describe('Probelauf und Übernahme alter Mandate (#229)', () => {
     const p = (await admin.post('/imports/mandates/preview', { content: csv, source: 'Campai' })).body;
     const run = await admin.post('/imports/mandates', { content: csv, source: 'Campai', planHash: p.planHash });
     expect(run.status, JSON.stringify(run.body)).toBe(201);
-    await refreshMemberStatuses(ctx.db);
+    await asOperator(() => refreshMemberStatuses(ctx.appDb));
     expect(await statusOf('CAMPAI-1')).toBe('active');
     expect(await statusOf('CAMPAI-2')).toBe('expired');
   });
@@ -177,7 +178,7 @@ describe('Datum der letzten Lastschrift nachtragen (#229)', () => {
   it('brings an expired mandate back when its last debit is within 36 months, and keeps the date as imported history', async () => {
     const admin = await club();
     await mandate(admin, 'R-EXP', { signedOn: '2019-02-01', lastCollected: '2022-05-01', used: true });
-    await refreshMemberStatuses(ctx.db);
+    await asOperator(() => refreshMemberStatuses(ctx.appDb));
     expect(await statusOf('R-EXP')).toBe('expired');
 
     const date = yearsAgo(1);
@@ -186,14 +187,14 @@ describe('Datum der letzten Lastschrift nachtragen (#229)', () => {
     expect(res.body).toMatchObject({ status: 'active', lastCollectedOn: date });
     const row = await ctx.db.selectFrom('sepa_mandate').select(['imported_last_collected_on', 'imported_first_collected']).where('reference', '=', 'R-EXP').executeTakeFirstOrThrow();
     expect(row).toEqual({ imported_last_collected_on: date, imported_first_collected: true });
-    await refreshMemberStatuses(ctx.db);
+    await asOperator(() => refreshMemberStatuses(ctx.appDb));
     expect(await statusOf('R-EXP')).toBe('active');
   });
 
   it('keeps an expired mandate expired when the entered date is itself older than 36 months', async () => {
     const admin = await club();
     await mandate(admin, 'R-OLD', { signedOn: '2018-02-01', lastCollected: '2019-05-01', used: true });
-    await refreshMemberStatuses(ctx.db);
+    await asOperator(() => refreshMemberStatuses(ctx.appDb));
     const res = await admin.post(`/mandates/${await idOf('R-OLD')}/last-collected`, { date: yearsAgo(5) });
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('expired');

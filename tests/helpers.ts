@@ -12,14 +12,14 @@ export const testUrl = process.env.TEST_DATABASE_URL ?? 'postgres://openverein:o
 export async function testApp() {
   const db = createDb(testUrl);
   await reset(db);
-  // The app gets the server's own connection, which several clubs share under row-level security; tests look at the
-  // database through one that sees everything.
+  // The app gets the server's own connection, which several clubs share under row-level security; background work runs on it too
+  // (`asOperator(() => processJobs(ctx.appDb))`). Tests look at the database through one that sees everything.
   await enforceClubIsolation(db);
   config.clubIsolation = true;
   const appDb = createDb(testUrl, { perClub: true });
   const app = await buildApp(appDb, { serveWeb: false, authRateLimit: 10_000 });
   await app.ready();
-  return { app, db, close: async () => { await app.close(); await appDb.destroy(); await db.destroy(); } };
+  return { app, db, appDb, close: async () => { await app.close(); await appDb.destroy(); await db.destroy(); } };
 }
 
 /**

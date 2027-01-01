@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { addDays, addMonthsKeepDay, todayIn } from '../src/shared/dates.ts';
@@ -141,11 +142,11 @@ describe('police checks (§ 72a SGB VIII)', () => {
     // The camp no longer requires the check: its spell stops counting.
     expect((await admin.patch(`/groups/${camp.id}`, { requiresPoliceCheck: false })).status).toBe(200);
 
-    expect(await prunePoliceChecks(ctx.db)).toBe(3);
+    expect(await asOperator(() => prunePoliceChecks(ctx.appDb))).toBe(3);
     const kept = (await ctx.db.selectFrom('police_check').select('person_id').execute()).map((r) => r.person_id).sort();
     expect(kept).toEqual([recent.personId, active.personId, upcoming.personId, newcomer.personId].sort());
     expect(await ctx.db.selectFrom('audit_event').select('entity_id').where('action', '=', 'police_check.expired').execute()).toHaveLength(3);
-    expect(await prunePoliceChecks(ctx.db)).toBe(0);
+    expect(await asOperator(() => prunePoliceChecks(ctx.appDb))).toBe(0);
 
     const org = (await admin.get('/auth/me')).body.organization.id;
     await ctx.db.transaction().execute((tx) => anonymise(tx, org, active.personId));
@@ -313,7 +314,7 @@ describe('confirmation letter for the certificate', () => {
     expect(first).toMatchObject({ sent: 1, toPrint: [expect.objectContaining({ reason: 'keine E-Mail-Adresse' })] });
     expect((a.body.sent ? b.body : a.body).alreadyQueued).toBe(1);
 
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     const found = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:fz-${code}@example.org`)}`)).json()).messages as { Subject: string; Attachments: number }[];
     expect(found[0]).toMatchObject({ Attachments: 1 });
     expect(found[0]!.Subject).toBe('Dein Bestätigungsschreiben für das erweiterte Führungszeugnis');

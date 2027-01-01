@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { processJobs } from '../src/server/jobs/worker.ts';
 import { refreshMemberStatuses } from '../src/server/members/status.ts';
@@ -105,7 +106,7 @@ describe('members', () => {
   it('moves future to active and resigned to former when the date is reached', async () => {
     const m = await member({ joinDate: '2030-01-01' });
     await ctx.db.updateTable('member').set({ join_date: '2020-01-01' }).where('id', '=', m.id).execute();
-    expect(await refreshMemberStatuses(ctx.db)).toBe(1);
+    expect(await asOperator(() => refreshMemberStatuses(ctx.appDb))).toBe(1);
     expect((await admin.get(`/members/${m.id}`)).body.status).toBe('active');
   });
 
@@ -189,7 +190,7 @@ describe('groups', () => {
     const started = await admin.post('/members/bulk', { ids: all.ids, action: 'add_to_group', groupId: g, date: '2025-01-01' });
     expect(started.status, JSON.stringify(started.body)).toBe(202);
     expect(started.body.kind).toBe('member_bulk');
-    await processJobs(ctx.db);
+    await asOperator(() => processJobs(ctx.appDb));
     const job = (await admin.get(`/jobs/${started.body.id}`)).body;
     expect(job).toMatchObject({ status: 'done', label: 'Sammelaktion Mitglieder', result: { succeeded: 101, skipped: [] } });
     expect((await admin.get(`/members?groupId=${g}&limit=200`)).body.total).toBe(101);

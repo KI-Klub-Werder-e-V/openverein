@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import sharp from 'sharp';
 import * as store from '../src/server/files/store.ts';
 import { createHash } from 'node:crypto';
@@ -349,8 +350,8 @@ describe('review fixes', () => {
     const s = await admin.put('/fee-schedule', { day: 1, leadDays: 30 });
     expect(s.status, JSON.stringify(s.body)).toBe(200);
     expect(s.body.setBy).toBeTruthy();
-    expect(await runFeeSchedules(ctx.db)).toBe(1);
-    expect(await runFeeSchedules(ctx.db)).toBe(0);
+    expect(await asOperator(() => runFeeSchedules(ctx.appDb))).toBe(1);
+    expect(await asOperator(() => runFeeSchedules(ctx.appDb))).toBe(0);
     const runs = (await admin.get('/fee-runs')).body;
     expect(runs).toHaveLength(1);
     expect(runs[0].status).toBe('preview');

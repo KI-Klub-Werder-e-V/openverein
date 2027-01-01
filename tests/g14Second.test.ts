@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { inflateRawSync } from 'node:zlib';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -125,7 +126,7 @@ describe('G14 second review', () => {
     const m = (await admin.post('/members', { firstName: 'Lotte', lastName: 'Brief', email: 'lotte@example.org', birthDate: `${year - 30}${today.slice(4)}`, joinDate: `${year - 25}${today.slice(4)}` })).body;
     await ctx.db.updateTable('person').set({ preferred_channel: 'letter' }).where('id', '=', m.personId).execute();
     await admin.patch('/organization', { birthdayGreetings: 'round', anniversaryGreetings: true });
-    expect(await runGreetings(ctx.db)).toBe(0);
+    expect(await asOperator(() => runGreetings(ctx.appDb))).toBe(0);
   });
 
   it('gives the month back when the scheduled preview fails on a passing fault', async () => {
@@ -136,10 +137,10 @@ describe('G14 second review', () => {
     await sql.raw(`create function debt_block() returns trigger language plpgsql as $$ begin raise exception 'blocked'; end $$;
       create trigger debt_block before insert on fee_run for each row execute function debt_block();`).execute(ctx.db);
     try {
-      expect(await runFeeSchedules(ctx.db)).toBe(0);
+      expect(await asOperator(() => runFeeSchedules(ctx.appDb))).toBe(0);
     } finally {
       await sql.raw('drop trigger debt_block on fee_run; drop function debt_block();').execute(ctx.db);
     }
-    expect(await runFeeSchedules(ctx.db)).toBe(1);
+    expect(await asOperator(() => runFeeSchedules(ctx.appDb))).toBe(1);
   });
 });

@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { createServer, type Server } from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -223,9 +224,9 @@ describe('identity provider MFA as the second factor (#140)', () => {
     extra = { amr: ['mfa'], authTime: now() };
     await treasurer();
     const kai = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
-    expect(await endOidcMfaSessions(ctx.db)).toBe(0);
+    expect(await asOperator(() => endOidcMfaSessions(ctx.appDb))).toBe(0);
     config.oidcTrustMfaIssuer = 'https://idp.betrieb.example';
-    expect(await endOidcMfaSessions(ctx.db)).toBe(1);
+    expect(await asOperator(() => endOidcMfaSessions(ctx.appDb))).toBe(1);
     config.oidcTrustMfaIssuer = issuer;
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);
   });
@@ -250,9 +251,9 @@ describe('identity provider MFA as the second factor (#140)', () => {
     extra = { amr: ['mfa'], authTime: now() };
     await treasurer();
     const kai = cookieOf(await signInVia('kai@example.org', true, false, 'sub-kai'))!;
-    expect(await endOidcMfaSessions(ctx.db)).toBe(0);
+    expect(await asOperator(() => endOidcMfaSessions(ctx.appDb))).toBe(0);
     config.oidcTrustMfa = false;
-    expect(await endOidcMfaSessions(ctx.db)).toBe(1);
+    expect(await asOperator(() => endOidcMfaSessions(ctx.appDb))).toBe(1);
     // Trust back on: the cookie, never presented while trust was off, stays dead.
     config.oidcTrustMfa = true;
     expect((await ctx.app.inject({ url: '/api/v1/invoices', headers: { cookie: kai } })).statusCode).toBe(401);

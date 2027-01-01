@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, reset, setupClub, testApp } from './helpers.ts';
 import { processQueue } from '../src/server/mail/worker.ts';
@@ -49,7 +50,7 @@ describe('e-invoices', () => {
     const sent = await admin.post('/invoices/send-mail', { invoiceIds: [draft.id] });
     expect(sent.status, JSON.stringify(sent.body)).toBe(201);
     expect(sent.body.toPrint).toEqual([]);
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     const found = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent('to:rechnung@lindenhof.example')}`)).json()).messages as { ID: string; Attachments: number }[];
     expect(found[0]!.Attachments).toBe(2);
     const msg = await (await fetch(`${MAILPIT}/api/v1/message/${found[0]!.ID}`)).json() as { Attachments: { FileName: string }[] };
