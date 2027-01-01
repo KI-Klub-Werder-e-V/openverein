@@ -1,6 +1,6 @@
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 417 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -199,7 +199,8 @@ Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-S
 | `getFeeSchedule` | `GET /fee-schedule` | Automatische Vorschau des Beitragslaufs (Tag im Monat, Vorlauf) |  |  |
 | `putFeeSchedule` | `PUT /fee-schedule` | Automatische Vorschau einrichten oder abschalten (läuft mit den Rechten der Person, die sie einrichtet) | ja | `body` |
 | `getFeeRunsId` | `GET /fee-runs/{id}` | Beitragslauf mit Vorschau |  | `id` |
-| `postFeeRunsIdPost` | `POST /fee-runs/{id}/post` | Rechnungen ausstellen: Abrechnungen und Rechnungen aus der Vorschau erstellen (Status posted). Scheitert, wenn sich Daten seit der Vorschau geändert haben. | ja | `id`, `body` |
+| `postFeeRunsIdDiscounts` | `POST /fee-runs/{id}/discounts` | Haushaltsrabatte nach Abwahl neu berechnen | ja | `id`, `body` |
+| `postFeeRunsIdPost` | `POST /fee-runs/{id}/post` | Forderungen und gewählte Dokumente aus der Vorschau erstellen (Status posted). Scheitert, wenn sich Daten seit der Vorschau geändert haben. | ja | `id`, `body` |
 | `postFeeRunsIdCancel` | `POST /fee-runs/{id}/cancel` | Vorschau verwerfen oder ausgestellten Lauf mit Stornorechnungen aufheben (nur solange kein Geld eingegangen ist) | ja | `id`, `body` |
 
 ## 9.9 Rechnungen (`invoices`)
@@ -255,6 +256,7 @@ Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-S
 | `getMembersIdMandateNoticePdf` | `GET /members/{id}/mandate-notice.pdf` | Mitteilung der Mandatsdaten als PDF-Brief (IBAN verdeckt) |  | `id` |
 | `postMandateNoticesLettersPdf` | `POST /mandate-notices/letters.pdf` | Mitteilungen der Mandatsdaten als ein PDF zum Drucken (nach Postleitzahl, für Duplexdruck) | ja | `body` |
 | `postMandateNoticesSend` | `POST /mandate-notices/send` | Mandatsdaten per E-Mail mitteilen; wer Briefe bevorzugt oder keine Adresse hat, wird zum Drucken gelistet, wer kein Mandat hat, ausgelassen | ja | `body` |
+| `postCollectionRunsConfirmNotice` | `POST /collection-runs/confirm-notice` | Anderweitig versandte SEPA-Ankündigung bestätigen | ja | `body` |
 | `getCollectionRunsCandidates` | `GET /collection-runs/candidates` | Offene Posten mit Einzugsbereitschaft |  |  |
 | `postPrenotificationsLettersPdf` | `POST /prenotifications/letters.pdf` | Vorabankündigungen für Rechnungen, die vor dem Mandat ausgestellt wurden, als ein PDF zum Drucken (gilt mit dem Druck als angekündigt) | ja | `body` |
 | `postPrenotificationsSend` | `POST /prenotifications/send` | Vorabankündigungen für Rechnungen, die vor dem Mandat ausgestellt wurden, per E-Mail (Rechnung im Anhang); einziehbar, sobald die E-Mail versendet ist. Wer Briefe bevorzugt oder keine Adresse hat, wird zum Drucken gelistet. | ja | `body` |

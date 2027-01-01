@@ -36,11 +36,12 @@ export async function dunningLetterPdf(db: Db, organizationId: string, invoiceId
   doc.font('text').fontSize(7).fillColor(muted).text(sender, mm(20), mm(47), { width: mm(85), lineBreak: false, ellipsis: true });
   doc.font('text').fontSize(10).fillColor(ink).text(snap.recipient.lines.join('\n'), mm(20), mm(53), { width: mm(85) });
   doc.font('text').fontSize(9).fillColor(muted).text(`${org.city ?? ''}, ${formatDate(today)}`, mm(125), mm(53), { width: width - mm(100), align: 'right' });
-  doc.font('bold').fontSize(14).fillColor(ink).text(`${dun?.label ?? 'Zahlungserinnerung'} zur Rechnung ${inv.number}`, left, mm(100), { width });
+  const label = inv.document_type === 'invoice' ? 'Rechnung' : 'Beitragsforderung';
+  doc.font('bold').fontSize(14).fillColor(ink).text(`${dun?.label ?? 'Zahlungserinnerung'} zur ${label} ${inv.number}`, left, mm(100), { width });
   doc.moveDown(1).font('text').fontSize(10.5).fillColor(ink);
   const first = snap.recipient.name.split(' ')[0];
   doc.text(`Hallo ${first},`, { width });
-  doc.moveDown(0.6).text(`unsere Rechnung ${inv.number} vom ${formatDate(inv.issue_date!)} über ${euro(Number(inv.total_cents))} war am ${inv.due_date ? formatDate(inv.due_date) : '…'} fällig. Bei uns sind davon noch ${euro(open)} offen.`, { width, lineGap: 2 });
+  doc.moveDown(0.6).text(`unsere ${label} ${inv.number} vom ${formatDate(inv.issue_date!)} über ${euro(Number(inv.total_cents))} war am ${inv.due_date ? formatDate(inv.due_date) : '…'} fällig. Bei uns sind davon noch ${euro(open)} offen.`, { width, lineGap: 2 });
   // The fee as it stands now: a cancelled fee invoice is not claimed, a partly paid one with what is still open.
   const feeOpen = !dun || Number(dun.fee_cents) <= 0 ? 0 : dun.fee_number ? (dun.fee_status === 'cancelled' || dun.fee_status === 'written_off' ? 0 : Number(dun.fee_total) - Number(dun.fee_paid)) : Number(dun.fee_cents);
   if (feeOpen > 0) doc.moveDown(0.6).text(`Für diese Mahnung berechnen wir ${euro(feeOpen)}${dun?.fee_number ? ` (Rechnung ${dun.fee_number})` : ''}.`, { width });

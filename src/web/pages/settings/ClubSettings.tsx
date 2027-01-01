@@ -1,3 +1,4 @@
+import { FeeDocumentFields } from '../../components/FeeDocumentFields.tsx';
 import { useState, type CSSProperties, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -166,6 +167,11 @@ export function ClubSettings({ me }: { me: Me }) {
           </dd>
         </dl>
       </section>
+      <section className="section" aria-labelledby="fee-documents">
+        <h2 id="fee-documents">Dokumente bei Beitragsläufen</h2>
+        <p>Diese Vorgaben gelten für neue Vorschauen. Du kannst sie für jeden Lauf anpassen.</p>
+        <FeeDocumentFields value={org.feeDocuments} disabled={!canWrite} change={feeDocuments => save({ feeDocuments })} />
+      </section>
       <section className="section" aria-labelledby="letterhead">
         <h2 id="letterhead">Briefkopf und Bankverbindung</h2>
         <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Steht auf jeder Rechnung. Mit IBAN druckt OpenVerein einen GiroCode, den Mitglieder mit der Banking-App scannen.</p>
@@ -183,7 +189,7 @@ export function ClubSettings({ me }: { me: Me }) {
           <dd>
             <div className="inline-edit">
               <input className="input" type="number" min={1} max={60} style={{ width: 88 }} aria-label="Vorabankündigung in Tagen" disabled={!canWrite} defaultValue={org.prenotificationDays} onBlur={(e) => Number(e.target.value) !== org.prenotificationDays && void save({ prenotificationDays: Number(e.target.value) })} />
-              <span>Tage zwischen Rechnung und Lastschrift</span>
+              <span>Kalendertage zwischen Versand und Lastschrift</span>
             </div>
             <p className="meta">Standard sind 14 Tage. Eine kürzere Frist nur, wenn sie im Mandat vereinbart ist.</p>
           </dd>

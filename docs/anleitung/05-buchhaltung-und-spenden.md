@@ -506,7 +506,7 @@ Nach dem Export bietet OpenVerein „Sperrdatum auf … setzen“ an. Der Link f
 
 Buchhaltung → „Export“ → Abschnitt „Betriebsprüfung“ → „Paket 2025“ oder „Paket 2026“.
 
-Das Paket enthält index.xml im Beschreibungsstandard und Tabellen für Buchungen, Buchungszeilen, Konten, Rechnungen und Debitoren. Belege sind nicht als Tabelle dabei. Jeder Abruf wird protokolliert.
+Das Paket enthält index.xml im Beschreibungsstandard und Tabellen für Buchungen, Buchungszeilen, Konten, Rechnungen und Debitoren. Gibt es im Wirtschaftsjahr Beitragsforderungen ohne Rechnung, enthält das Paket zusätzlich `beitraege.csv` mit deren Referenzen, Dokumentenarten und Stornos. Belege sind nicht als Tabelle dabei. Jeder Abruf wird protokolliert.
 
 ### Gesamtexport (alles, auch alle Dateien)
 

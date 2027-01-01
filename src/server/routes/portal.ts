@@ -406,7 +406,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     return (await ownInvoices(u)).map((i) => {
       const openCents = ['open', 'partially_paid'].includes(i.status) ? i.total_cents - i.paid_cents : 0;
       const directDebit = (i.recipient as IssueSnapshot | null)?.paymentMethod === 'direct_debit';
-      return { id: i.id, number: i.number, kind: i.kind, status: i.status, issueDate: i.issue_date, dueDate: i.due_date, totalCents: i.total_cents, openCents, directDebit, paypal: paypal && openCents > 0 && !directDebit && RECEIVABLE_KINDS.includes(i.kind) };
+      return { id: i.id, number: i.number, documentType: i.document_type, kind: i.kind, status: i.status, issueDate: i.issue_date, dueDate: i.due_date, totalCents: i.total_cents, openCents, directDebit, paypal: paypal && openCents > 0 && !directDebit && RECEIVABLE_KINDS.includes(i.kind) };
     });
   });
 
@@ -425,7 +425,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     const p = await db.insertInto('paypal_payment').values({ organization_id: u.organizationId, invoice_id: inv.id, amount_cents: b.open, env: c.env, client_id: c.clientId }).returning('id').executeTakeFirstOrThrow();
     const base = baseUrlOf(await db.selectFrom('organization').select('hostname').where('id', '=', u.organizationId).executeTakeFirst());
     try {
-      const o = await createOrder({ paymentId: p.id, amountCents: b.open, description: `Rechnung ${inv.number ?? ''}`.trim(), returnUrl: `${base}/portal/rechnungen?zahlung=${p.id}`, cancelUrl: `${base}/portal/rechnungen?abgebrochen=1` }, c);
+      const o = await createOrder({ paymentId: p.id, amountCents: b.open, description: `${inv.document_type === 'invoice' ? 'Rechnung' : 'Beitrag'} ${inv.number ?? ''}`.trim(), returnUrl: `${base}/portal/rechnungen?zahlung=${p.id}`, cancelUrl: `${base}/portal/rechnungen?abgebrochen=1` }, c);
       await db.updateTable('paypal_payment').set({ paypal_order_id: o.orderId }).where('id', '=', p.id).execute();
       reply.status(201);
       return { paymentId: p.id, url: o.approveUrl };

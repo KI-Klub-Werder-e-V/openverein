@@ -1,10 +1,11 @@
+import { FeeDocumentFields } from '../components/FeeDocumentFields.tsx';
 import { SortTable, SortHead, SortedRows } from '../components/SortTable.tsx';
 import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { Me } from '../../shared/auth.ts';
-import { formatDate } from '../../shared/dates.ts';
-import { euro, PAYMENT_METHOD_LABEL, type FeeRun, type WarningCode } from '../../shared/fees.ts';
+import { addDays, formatDate } from '../../shared/dates.ts';
+import { documentLabels, type FeeDocuments, euro, PAYMENT_METHOD_LABEL, type FeeRun, type WarningCode } from '../../shared/fees.ts';
 import { Field } from '../components/Field.tsx';
 import { MandateLetters } from '../components/MandateLetters.tsx';
 import { SendInvoiceMail } from '../components/SendInvoiceMail.tsx';
@@ -104,13 +105,13 @@ type Filter = 'all' | 'warn' | 'off' | Code;
 
 /** P5: one row per cause with what it means for the money; "other" is a warning stored before causes had codes. */
 const CAUSE: Record<Code, { what: string; why: string }> = {
-  no_mandate: { what: 'Lastschrift gewählt, aber kein gültiges Mandat', why: 'Die Rechnung entsteht, eingezogen wird nichts, bis ein Mandat vorliegt.' },
-  no_payment_method: { what: 'Keine Zahlungsart festgelegt', why: 'Die Rechnung entsteht ohne Zahlungsweg; mit „Überweisung“ steht die Bankverbindung des Vereins darauf.' },
+  no_mandate: { what: 'Lastschrift gewählt, aber kein gültiges Mandat', why: 'Eine SEPA-Ankündigung braucht ein gültiges Mandat.' },
+  no_payment_method: { what: 'Keine Zahlungsart festgelegt', why: 'Prüfe die Auswahl für „Nicht festgelegt“.' },
   zero_amount: { what: 'Betrag 0 €', why: 'Für diese Mitglieder entsteht keine Rechnung.' },
   resigned: { what: 'Gekündigt', why: 'Berechnet wird nur bis zum Austrittsdatum.' },
   other: { what: 'Sonstige Hinweise', why: '' },
 };
-const STEPS = ['Vorschau prüfen', 'Rechnungen ausstellen', 'Rechnungen verschicken', 'Lastschriften einziehen', 'Zahlungen abgleichen'];
+const STEPS = ['Vorschau prüfen', 'Forderungen buchen', 'Dokumente verschicken', 'Lastschriften einziehen', 'Zahlungen abgleichen'];
 const PAGE = 50;
 
 const names = (ms: Member[]) => `${ms.slice(0, 3).map((m) => m.name).join(', ')}${ms.length > 3 ? ` und ${ms.length - 3} weitere` : ''}.`;
@@ -135,33 +136,49 @@ export function FeeRunDetail({ me }: { me: Me }) {
   const [askMandate, setAskMandate] = useState<string[]>();
   const r = run.data;
 
+  const [override, setOverride] = useState<{ id: string; value: FeeDocuments }>();
+  const documents = override && override.id === id ? override.value : r?.documents;
+  const discounts = useQuery({
+    queryKey: ['fee-discounts', id, [...excluded]],
+    enabled: r?.status === 'preview' && !!r.households.length && excluded.size > 0,
+    queryFn: () => api<Record<string, number>>(`/fee-runs/${id}/discounts`, { method: 'POST', body: { excludeLineKeys: [...excluded] } }),
+    retry: false,
+  });
   const included = useMemo(() => {
-    if (!r) return { invoices: 0, total: 0 };
+    const counts = { invoice: 0, notice: 0, sepa: 0, none: 0 };
+    if (!r || !documents) return { invoices: 0, total: 0, counts };
     let invoices = 0;
     let total = 0;
-    // Household members share one invoice; the discount shown is the preview's (it is recomputed when posting).
+    // Household members share one receivable.
     const inHousehold = new Map(r.households.flatMap((h) => h.memberIds.map((id) => [id, h.householdId] as const)));
     const householdSums = new Map<string, number>();
     for (const m of r.members) {
       const sum = m.lines.filter((l) => !excluded.has(l.key)).reduce((s, l) => s + l.amountCents, 0);
       const hh = inHousehold.get(m.memberId);
       if (hh) householdSums.set(hh, (householdSums.get(hh) ?? 0) + sum);
-      else if (sum > 0) invoices++;
+      else if (sum > 0) {
+        invoices++;
+        counts[documents[m.paymentMethod]]++;
+      }
       total += sum;
     }
     for (const h of r.households) {
       const sum = householdSums.get(h.householdId) ?? 0;
-      if (sum - h.discountCents > 0) invoices++;
-      total -= Math.min(h.discountCents, sum);
+      const discount = discounts.data?.[h.householdId] ?? h.discountCents;
+      if (sum - discount > 0) {
+        invoices++;
+        counts[documents[h.paymentMethod]]++;
+      }
+      total -= Math.min(discount, sum);
     }
-    return { invoices, total };
-  }, [r, excluded]);
+    return { invoices, total, counts };
+  }, [r, excluded, documents, discounts.data]);
 
   async function act(path: 'post' | 'cancel') {
     setBusy(true);
     setError(undefined);
     try {
-      const next = await api<FeeRun>(`/fee-runs/${id}/${path}`, { method: 'POST', body: path === 'post' ? { excludeLineKeys: [...excluded] } : {} });
+      const next = await api<FeeRun>(`/fee-runs/${id}/${path}`, { method: 'POST', body: path === 'post' ? { documents, excludeLineKeys: [...excluded] } : {} });
       qc.setQueryData(['fee-run', id], next);
       void qc.invalidateQueries({ queryKey: ['fee-runs'] });
       void qc.invalidateQueries({ queryKey: ['invoices'] });
@@ -209,7 +226,7 @@ export function FeeRunDetail({ me }: { me: Me }) {
 
   const toggle = (keys: string[], on: boolean) => setExcluded((s) => { const n = new Set(s); for (const k of keys) if (on) n.delete(k); else n.add(k); return n; });
 
-  if (!r) return <FeesLayout><div className="skeleton" style={{ width: '50%' }} /></FeesLayout>;
+  if (!r || !documents) return <FeesLayout><div className="skeleton" style={{ width: '50%' }} /></FeesLayout>;
 
   const billable = r.members.filter((m) => m.lines.length > 0);
   const byCause = new Map<Code, Member[]>();
@@ -225,6 +242,7 @@ export function FeeRunDetail({ me }: { me: Me }) {
     .filter((m) => filter === 'all' || (filter === 'warn' ? m.warnings.length > 0 : filter === 'off' ? m.lines.some((l) => excluded.has(l.key)) : m.warningCodes.includes(filter)))
     .filter((m) => !q || m.name.toLowerCase().includes(q) || m.membershipNumber.includes(q));
   const preview = r.status === 'preview';
+  const mixed = r.documentCounts.notice + r.documentCounts.none + r.documentCounts.sepa > 0;
   const editable = preview && canWrite;
   const step = r.status === 'posted' ? 2 : 0;
   const methods = Object.entries(clean.reduce<Record<string, number>>((acc, m) => ({ ...acc, [m.paymentMethod]: (acc[m.paymentMethod] ?? 0) + 1 }), {}))
@@ -254,10 +272,17 @@ export function FeeRunDetail({ me }: { me: Me }) {
         </>
       )}
 
+      {preview && <section className="section">
+        <h3>Dokumente für diesen Lauf</h3>
+        <FeeDocumentFields value={documents} disabled={!editable || busy} change={value => setOverride({ id: r.id, value })} />
+        {discounts.isError && <p role="alert">Rabatte konnten nicht berechnet werden. Prüfe die Auswahl erneut.</p>}
+        <p aria-live="polite">{Object.entries(included.counts).map(([type, count]) => `${documentLabels[type as keyof typeof documentLabels]} · ${count}`).join(' / ')} · Beitragsfrei {billable.filter(m => !m.totalCents && !isOff(m)).length}</p>
+        {included.counts.sepa > 0 && <p className="alert alert-warn">Abbuchung am {formatDate(r.debitDate)}. Versende die Ankündigung spätestens am {formatDate(addDays(r.debitDate, -r.noticeDays))} ({r.noticeDays} Kalendertage Vorlauf). Ein Download zählt nicht als Versand. Bestätige Briefversand unter Lastschriften.</p>}
+      </section>}
       <dl className="fr-sumline">
         <div className="total"><dt>Summe</dt><dd>{euro(preview ? included.total : r.totals.totalCents)}</dd></div>
         <div><dt>Mitglieder</dt><dd>{r.totals.members}</dd></div>
-        <div><dt>{preview ? 'Rechnungen' : 'Rechnungen ausgestellt'}</dt><dd>{preview ? included.invoices : r.invoiceCount}</dd></div>
+        <div><dt>{preview ? 'Rechnungen' : 'Rechnungen ausgestellt'}</dt><dd>{preview ? included.counts.invoice : r.invoiceCount}</dd></div>
         <div><dt>Nachberechnungen</dt><dd>{r.totals.catchUpLines}</dd></div>
       </dl>
 
@@ -267,21 +292,22 @@ export function FeeRunDetail({ me }: { me: Me }) {
       {r.status === 'posted' && (
         <section className="fr-done" aria-labelledby="fr-done">
           <h3 id="fr-done">Ausgestellt am {new Date(r.postedAt!).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}: {r.invoiceCount === 1 ? '1 Rechnung' : `${r.invoiceCount} Rechnungen`}</h3>
+          {mixed && <p>Beitragsmitteilungen · {r.documentCounts.notice} / SEPA-Ankündigungen · {r.documentCounts.sepa} / Ohne Dokument · {r.documentCounts.none}</p>}
           <div className="actions-inline">
-            <Link className="btn" to={`/rechnungen?lauf=${r.id}`}>Rechnungen ansehen</Link>
-            {canMail && <SendInvoiceMail feeRunId={r.id} label="Per E-Mail verschicken" />}
+            <Link className="btn" to={`/rechnungen?lauf=${r.id}`}>{mixed ? 'Forderungen ansehen' : 'Rechnungen ansehen'}</Link>
+            {canMail && r.invoiceCount + r.documentCounts.sepa + r.documentCounts.notice > 0 && <SendInvoiceMail feeRunId={r.id} editable={!mixed} label="Per E-Mail verschicken" />}
             <Link className="btn btn-ghost" to="/bank/lastschriften">Lastschriften einziehen</Link>
           </div>
           {canWrite && (
             <div className="fr-undo">
               <h4>Lauf aufheben</h4>
               {r.collectedInvoices > 0 ? (
-                <p>Nicht mehr möglich: Für {r.collectedInvoices === 1 ? 'eine Rechnung' : `${r.collectedInvoices} Rechnungen`} ist schon Geld eingegangen, eine Lastschrift läuft oder sie ist ausgebucht. Storniere stattdessen einzelne Rechnungen unter „Rechnungen ansehen“.</p>
+                <p>Nicht mehr möglich: Für {r.collectedInvoices === 1 ? 'eine Forderung' : `${r.collectedInvoices} Forderungen`} ist schon Geld eingegangen, eine Lastschrift läuft oder sie ist ausgebucht. Prüfe die einzelnen Forderungen unter „Rechnungen“.</p>
               ) : (
                 <>
-                  <p>Storniert alle {r.invoiceCount} Rechnungen dieses Laufs mit Stornorechnungen; beide bleiben mit ihren Nummern im Archiv. Die Zeiträume werden wieder frei und kommen im nächsten Lauf wieder. Möglich, solange für keine Rechnung Geld eingegangen ist.</p>
+                  <p>Storniert alle Forderungen dieses Laufs. Nur für Rechnungen entstehen Stornorechnungen. Die Zeiträume werden wieder frei und kommen im nächsten Lauf wieder. {mixed ? 'Möglich, solange für keine Forderung Geld eingegangen ist.' : 'Möglich, solange für keine Rechnung Geld eingegangen ist.'}</p>
                   {confirmUndo
-                    ? <div className="actions-inline"><button className="btn btn-danger" disabled={busy} aria-busy={busy} onClick={() => void act('cancel')}>Ja, {r.invoiceCount} Rechnungen stornieren</button><button className="btn btn-ghost" onClick={() => setConfirmUndo(false)}>Nein, behalten</button></div>
+                    ? <div className="actions-inline"><button className="btn btn-danger" disabled={busy} aria-busy={busy} onClick={() => void act('cancel')}>Ja, {mixed ? 'alle Forderungen' : `${r.invoiceCount} Rechnungen`} stornieren</button><button className="btn btn-ghost" onClick={() => setConfirmUndo(false)}>Nein, behalten</button></div>
                     : <button className="btn" onClick={() => setConfirmUndo(true)}>Lauf aufheben …</button>}
                 </>
               )}
@@ -289,7 +315,7 @@ export function FeeRunDetail({ me }: { me: Me }) {
           )}
         </section>
       )}
-      {r.status === 'cancelled' && <div className="alert alert-warn" style={{ marginBottom: 'var(--s-5)' }}>Dieser Lauf ist aufgehoben. {r.invoiceCount > 0 ? 'Seine Rechnungen sind storniert, die Zeiträume wieder frei.' : 'Es wurde nichts ausgestellt.'}</div>}
+      {r.status === 'cancelled' && <div className="alert alert-warn" style={{ marginBottom: 'var(--s-5)' }}>Dieser Lauf ist aufgehoben. {r.postedAt ? 'Seine Forderungen sind storniert, die Zeiträume wieder frei.' : 'Es wurde nichts ausgestellt.'}</div>}
 
       {preview && billable.length > 0 && (
         <section aria-labelledby="fr-issues">
@@ -315,12 +341,12 @@ export function FeeRunDetail({ me }: { me: Me }) {
 
       {r.households.length > 0 && (
         <section className="fr-block" aria-labelledby="hh">
-          <div className="fr-section-line"><h3 id="hh">Haushalte ({r.households.length})</h3><span className="meta">Eine Rechnung je Haushalt an die zahlende Person, mit dem Familienrabatt als eigener Position.</span></div>
+          <div className="fr-section-line"><h3 id="hh">Haushalte ({r.households.length})</h3><span className="meta">Eine Forderung je Haushalt an die zahlende Person, mit dem Familienrabatt als eigener Position.</span></div>
           <ul className="timeline">
             {r.households.map((h) => (
               <li key={h.householdId} style={{ gridTemplateColumns: '1fr auto' }}>
                 <span><span className="name">{h.name}</span> <span className="meta">· zahlt: {h.payerName} · {h.memberIds.length} Mitglieder · {h.label}</span></span>
-                <span className="num">{h.discountCents ? `− ${euro(h.discountCents)}` : '–'}</span>
+                <span className="num">{(discounts.data?.[h.householdId] ?? h.discountCents) ? `− ${euro(discounts.data?.[h.householdId] ?? h.discountCents)}` : '–'}</span>
               </li>
             ))}
           </ul>
@@ -405,10 +431,11 @@ export function FeeRunDetail({ me }: { me: Me }) {
         <div className="fr-confirmbar">
           <p>
             {offCount > 0 && <>{offCount} {offCount === 1 ? 'Mitglied hat' : 'Mitglieder haben'} abgewählte Positionen, sie kommen im nächsten Lauf wieder. </>}
-            Ausgestellte Rechnungen lassen sich nicht ändern, nur stornieren; den ganzen Lauf kannst Du aufheben, solange kein Geld eingegangen ist.
+            Gebuchte Forderungen kannst Du stornieren. Den ganzen Lauf kannst Du aufheben, solange kein Geld eingegangen ist und kein Einzug läuft.
           </p>
-          <button className="btn btn-primary" aria-busy={busy} disabled={busy || included.invoices === 0} onClick={() => void act('post')}>
-            {included.invoices === 1 ? '1 Rechnung' : `${included.invoices} Rechnungen`} über {euro(included.total)} ausstellen
+          <button className="btn btn-primary" aria-busy={busy} disabled={busy || discounts.isFetching || discounts.isError || included.invoices === 0} onClick={() => void act('post')}>
+            {included.counts.invoice !== included.invoices ? `${included.invoices} ${included.invoices === 1 ? 'Forderung' : 'Forderungen'} über ${euro(included.total)} buchen` : <>
+            {included.invoices === 1 ? '1 Rechnung' : `${included.invoices} Rechnungen`} über {euro(included.total)} ausstellen</>}
           </button>
         </div>
       )}

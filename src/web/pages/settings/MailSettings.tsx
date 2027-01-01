@@ -77,7 +77,7 @@ export function MailSettings({ me }: { me: Me }) {
 
       <section className="section" aria-labelledby="texts">
         <h2 id="texts">Texte</h2>
-        <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Diese Texte nutzt OpenVerein beim Rechnungs- und Mahnversand, für SEPA-Mandate, Einladungen und Glückwünsche. Eigene Vorlagen legst Du beim Schreiben einer E-Mail an.</p>
+        <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '70ch' }}>Diese Texte nutzt OpenVerein für Beitragsmitteilungen, SEPA-Lastschriftankündigungen, Rechnungen, Mahnungen, SEPA-Mandate, Einladungen und Glückwünsche. Eigene Vorlagen legst Du beim Schreiben einer E-Mail an.</p>
         <ul className="timeline">
           {templates.data?.map((t) => (
             <li key={t.id} style={{ gridTemplateColumns: '1fr auto' }}>
@@ -111,32 +111,38 @@ export function MailSettings({ me }: { me: Me }) {
 export function TemplateSheet({ template, onClose, onSaved }: { template: MailTemplate | null; onClose: () => void; onSaved: () => void }) {
   const [error, setError] = useState<string>();
   const [content, setContent] = useState<MailContent>({ body: template?.body ?? '', bodyHtml: template?.bodyHtml });
-  const [html, setHtml] = useState('');
+  const [subject, setSubject] = useState(template?.subject ?? '');
+  const [preview, setPreview] = useState({ subject: '', html: '' });
+  const placeholders = template?.key === 'fee_notice' || template?.key === 'fee_sepa'
+    ? ['vorname', 'nachname', 'name', 'mitgliedsnummer', 'verein', 'portal', 'beitragsreferenz', 'beitragszeitraum', 'betrag', 'faellig',
+      ...(template.key === 'fee_sepa' ? ['einzugsdatum', 'mandatsreferenz', 'glaeubiger_id'] : [])]
+    : Object.keys(PLACEHOLDERS);
   useEffect(() => {
     if (!template) return;
     let current = true;
-    const timer = setTimeout(() => void api<{ html: string }>('/messages/preview', { method: 'POST', body: { ...content, subject: template.subject } })
-      .then((r) => { if (current) setHtml(r.html); }, () => { if (current) setHtml(''); }), 180);
+    const timer = setTimeout(() => void api<{ subject: string; html: string }>('/messages/preview', { method: 'POST', body: { ...content, subject } })
+      .then((r) => { if (current) setPreview(r); }, () => { if (current) setPreview({ subject: '', html: '' }); }), 180);
     return () => { current = false; clearTimeout(timer); };
-  }, [template, content]);
+  }, [template, content, subject]);
   return (
-    <Sheet title={template?.name ?? 'Vorlage'} open={!!template} onClose={onClose}>
+    <Sheet title={template?.name ?? 'Vorlage'} open={!!template} onClose={onClose} footer={template && (
+      <>
+        <button type="submit" form="mail-template-form" className="btn btn-primary">Speichern</button>
+        {template.custom && <button type="button" className="btn btn-ghost" onClick={() => void api(`/mail-templates/${template.id}`, { method: 'DELETE' }).then(() => { onSaved(); onClose(); })}>{template.key ? 'Auf Standard zurücksetzen' : 'Löschen'}</button>}
+      </>
+    )}>
       {template && (
-        <form key={template.id} noValidate onSubmit={(e) => {
+        <form id="mail-template-form" key={template.id} noValidate onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
           setError(undefined);
-          void api(`/mail-templates/${template.id}`, { method: 'PUT', body: { name: f.get('name') ?? template.name, subject: f.get('subject'), ...content, category: template.category } }).then(() => { onSaved(); onClose(); }, (err) => setError(err instanceof ApiError ? (err.problem.errors?.map((x) => x.message).join(' ') ?? err.problem.title) : 'Das hat nicht geklappt.'));
+          void api(`/mail-templates/${template.id}`, { method: 'PUT', body: { name: f.get('name') ?? template.name, subject, ...content, category: template.category } }).then(() => { onSaved(); onClose(); }, (err) => setError(err instanceof ApiError ? (err.problem.errors?.map((x) => x.message).join(' ') ?? err.problem.title) : 'Das hat nicht geklappt.'));
         }}>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           {!template.key && <div className="field"><label htmlFor="tname">Name</label><input id="tname" name="name" className="input" defaultValue={template.name} /></div>}
-          <div className="field"><label htmlFor="tsubj">Betreff</label><input id="tsubj" name="subject" className="input" defaultValue={template.subject} /></div>
-          <div className="field"><label htmlFor="tbody">Text</label><Suspense fallback={<p>Editor wird geladen …</p>}><MailEditor id="tbody" initial={content} onChange={setContent} placeholders={Object.keys(PLACEHOLDERS)} /></Suspense></div>
-          <h3>Vorschau mit Beispieldaten</h3><MailPreview html={html} />
-          <div className="actions-row">
-            <button type="submit" className="btn btn-primary">Speichern</button>
-            {template.custom && <button type="button" className="btn btn-ghost" onClick={() => void api(`/mail-templates/${template.id}`, { method: 'DELETE' }).then(() => { onSaved(); onClose(); })}>{template.key ? 'Auf Standard zurücksetzen' : 'Löschen'}</button>}
-          </div>
+          <div className="field"><label htmlFor="tsubj">Betreff</label><input id="tsubj" name="subject" className="input" value={subject} onChange={e => setSubject(e.target.value)} /></div>
+          <div className="field"><label htmlFor="tbody">Text</label><Suspense fallback={<p>Editor wird geladen …</p>}><MailEditor id="tbody" initial={content} onChange={setContent} placeholders={placeholders} /></Suspense></div>
+          <h3>Vorschau mit Beispieldaten</h3><p><strong>{preview.subject}</strong></p><MailPreview html={preview.html} />
         </form>
       )}
     </Sheet>

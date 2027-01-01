@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cents } from './fees.ts';
+import { cents, documentType } from './fees.ts';
 import { patchOf } from './patch.ts';
 
 export const INVOICE_STATUS_LABEL = {
@@ -49,6 +49,7 @@ export const allocationDto = z.object({ id: z.uuid(), amountCents: z.number(), b
 export const dunningDto = z.object({ level: z.number(), label: z.string(), feeCents: z.number(), at: z.string(), feeInvoiceId: z.uuid().nullable() });
 
 export const invoiceListItem = z.object({
+  documentType,
   id: z.uuid(),
   number: z.string().nullable(),
   kind: z.enum(['membership', 'other', 'credit_note', 'cancellation', 'dunning_fee']),

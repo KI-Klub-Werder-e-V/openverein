@@ -1,5 +1,6 @@
+import type { DocumentType } from '../../shared/fees.ts';
 import { activeContacts } from './externalContacts.ts';
-import { formatDate, todayIn } from '../../shared/dates.ts';
+import { addDays, formatDate, todayIn } from '../../shared/dates.ts';
 import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { personLines } from '../invoices/service.ts';
 import { letterhead, mm } from '../letterhead.ts';
@@ -9,7 +10,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { resolveTxt } from 'node:dns/promises';
-import { customPlaceholders, fill, SYSTEM_TEMPLATES, type SystemTemplateKey } from '../../shared/mail.ts';
+import { contributionDunning, customPlaceholders, fill, SYSTEM_TEMPLATES, type SystemTemplateKey } from '../../shared/mail.ts';
 import { displayName } from '../../shared/members.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
@@ -276,7 +277,10 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       }, await conditionsForEmail(db, actor.organizationId, p.email));
     }
     // A sample recipient meets the conditions the way the club's own switches say; a member the way they would get the mail.
-    if (!req.body.memberId) return preview({ vorname: 'Mia', nachname: 'Muster', name: 'Mia Muster', verein: 'Beispielverein', mitgliedsnummer: '1001', betrag: '25,00 €', rechnungsnummer: 'R-1001', portal: 'https://example.org/portal', link: 'https://example.org/', code: '123456' }, await exampleConditions(db, actor.organizationId));
+    if (!req.body.memberId) return preview({ vorname: 'Mia', nachname: 'Muster', name: 'Mia Muster', verein: 'Beispielverein', mitgliedsnummer: '1001', betrag: '25,00 €',
+      beitragsreferenz: 'B-123456789ABC', beitragszeitraum: '01.01.2027–31.12.2027', faellig: '15.03.2027',
+      einzugsdatum: '16.03.2027', mandatsreferenz: '1001-1', glaeubiger_id: 'DE98ZZZ09999999999',
+      rechnungsnummer: 'R-1001', portal: 'https://example.org/portal', link: 'https://example.org/', code: '123456' }, await exampleConditions(db, actor.organizationId));
     const today = await orgToday(db, actor.organizationId);
     const m = await db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').innerJoin('organization', 'organization.id', 'member.organization_id')
       .select(['person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.custom', 'member.membership_number', 'organization.name as org', 'organization.hostname as hostname', 'person.email'])
@@ -316,7 +320,7 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
           /** Without it, invoices that already went out by e-mail with this text (for dunning: at their current level) are left out. */
           resend: z.boolean().default(false),
         }),
-        response: { 201: z.object({ messages: z.array(messageDto), sent: z.number(), alreadySent: z.number(), toPrint: z.array(z.object({ invoiceId: z.uuid(), number: z.string(), name: z.string(), reason: z.string() })) }) },
+        response: { 201: z.object({ messages: z.array(messageDto), sent: z.number(), alreadySent: z.number(), expired: z.array(z.object({ number: z.string(), name: z.string() })), toPrint: z.array(z.object({ invoiceId: z.uuid(), number: z.string(), name: z.string(), reason: z.string() })) }) },
       },
     },
     async (req, reply) => {
@@ -325,35 +329,39 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       requirePermission(actor, 'invoices', 'read');
       if (scopeOf(actor, 'invoices', 'read') !== null || scopeOf(actor, 'communication', 'write') !== null) throw new Problem(403, 'forbidden', 'Dafür fehlt Dir die Berechtigung.', undefined, { permission: 'invoices:read (ganzer Verein)' });
       if (!req.body.invoiceIds?.length && !req.body.feeRunId) throw new Problem(400, 'validation', 'Bitte Rechnungen oder einen Beitragslauf angeben.');
-      const text = await templateFor(actor.organizationId, req.body.template);
       let q = db
         .selectFrom('invoice')
         .innerJoin('person', 'person.id', 'invoice.recipient_person_id')
         .leftJoin('invoice_einvoice', 'invoice_einvoice.invoice_id', 'invoice.id')
-        .select(['invoice.id', 'invoice.number', 'invoice.member_id', 'invoice.status', 'invoice.recipient_person_id', 'person.email', 'person.preferred_channel', 'person.einvoice_address', 'invoice.recipient', 'invoice_einvoice.invoice_id as einvoiced'])
+        .select(['invoice.document_type', 'invoice.id', 'invoice.number', 'invoice.member_id', 'invoice.status', 'invoice.recipient_person_id', 'person.email', 'person.preferred_channel', 'person.einvoice_address', 'invoice.recipient', 'invoice_einvoice.invoice_id as einvoiced'])
         .where('invoice.organization_id', '=', actor.organizationId)
         .where('invoice.kind', '!=', 'cancellation');
       q = req.body.feeRunId ? q.where('invoice.fee_run_id', '=', req.body.feeRunId) : q.where('invoice.id', 'in', req.body.invoiceIds!);
       // Dunning mails only make sense for invoices that are still open.
       if (req.body.template === 'dunning') q = q.where('invoice.status', 'in', ['open', 'partially_paid']);
+      else q = q.where('invoice.document_type', '!=', 'none');
       const rows = await q.orderBy('invoice.number').execute();
       const suppressed = new Set((await db.selectFrom('suppression').select('email_hash').where('organization_id', '=', actor.organizationId).where('reason', 'in', ['bounce', 'manual']).execute()).map((s) => s.email_hash));
       // One invoice mailing at a time per club: the "already sent" check and the new deliveries are one step,
       // so two people sending the same invoices at once do not both send them (Codex review of #7).
-      const { ids, sent, alreadySent, toPrint } = await db.transaction().execute(async (tx) => {
+      const { ids, sent, alreadySent, expired, toPrint } = await db.transaction().execute(async (tx) => {
         await sql`select pg_advisory_xact_lock(hashtext(${`invoice-mail:${actor.organizationId}`}))`.execute(tx);
         const mailed = new Set(
-          req.body.resend || !rows.length
+          !rows.length
             ? []
-            : (await tx.selectFrom('delivery').innerJoin('message', 'message.id', 'delivery.message_id').select('delivery.invoice_id').where('delivery.invoice_id', 'in', rows.map((r) => r.id)).where('delivery.status', 'in', ['queued', 'sending', 'sent']).where(sql<boolean>`message.recipient_filter->>'template' = ${req.body.template}`)
+            : (await tx.selectFrom('delivery').innerJoin('message', 'message.id', 'delivery.message_id').select('delivery.invoice_id').where('delivery.invoice_id', 'in', rows.map((r) => r.id)).where('delivery.status', 'in', req.body.resend ? ['queued', 'sending'] : ['queued', 'sending', 'sent']).where(sql<boolean>`message.recipient_filter->>'template' = ${req.body.template}`)
                 // A dunning mail renders the latest level when the worker claims it. A sent one counts only for the level it
                 // carried (claimed after that level was applied), so the next level can go out; one still waiting always blocks.
                 .$if(req.body.template === 'dunning', (w) => w.where(sql<boolean>`(delivery.status <> 'sent' or coalesce(delivery.claimed_at, delivery.created_at) > coalesce((select max(e.created_at) from dunning_event e where e.invoice_id = delivery.invoice_id), '-infinity'))`))
                 .execute()).map((r) => r.invoice_id),
         );
         let alreadySent = 0;
+        const expired: { number: string; name: string }[] = [];
+        const needsNotice = req.body.template !== 'dunning' && rows.some(r => r.document_type === 'sepa');
+        const earliest = needsNotice ? addDays(await orgToday(tx, actor.organizationId),
+          (await tx.selectFrom('organization').select('prenotification_days').where('id', '=', actor.organizationId).executeTakeFirstOrThrow()).prenotification_days) : null;
         const toPrint: { invoiceId: string; number: string; name: string; reason: string }[] = [];
-        const send: { personId: string; memberId: string | null; email: string; invoiceId: string }[] = [];
+        const send: { documentType: DocumentType; personId: string; memberId: string | null; email: string; invoiceId: string }[] = [];
         for (const r of rows) {
           if (mailed.has(r.id)) {
             alreadySent++;
@@ -361,36 +369,44 @@ export const messageRoutes: FastifyPluginAsyncZod = async (app) => {
           }
           const name = (r.recipient as { recipient: { name: string } } | null)?.recipient.name ?? '';
           if (r.status === 'draft' || r.status === 'cancelled' || !r.number) continue;
+          if (earliest && r.document_type === 'sepa' && ((r.recipient as { debitDate?: string })?.debitDate ?? '') < earliest) {
+            expired.push({ number: r.number, name });
+            continue;
+          }
           // An e-invoice goes to the recipient's e-invoice mailbox (BT-49) when that is an e-mail address; a letter cannot carry it.
           const einvoiceTo = r.einvoiced && r.einvoice_address?.includes('@') ? r.einvoice_address : null;
           const email = einvoiceTo ?? r.email;
           const reason = !einvoiceTo && r.preferred_channel === 'letter' ? 'bevorzugt Brief' : !email ? 'keine E-Mail-Adresse' : suppressed.has(emailHash(email)) ? 'Adresse unzustellbar' : null;
           if (reason) toPrint.push({ invoiceId: r.id, number: r.number, name, reason });
-          else send.push({ personId: r.recipient_person_id, memberId: r.member_id, email: email!, invoiceId: r.id });
+          else send.push({ documentType: r.document_type, personId: r.recipient_person_id, memberId: r.member_id, email: email!, invoiceId: r.id });
         }
         // One delivery per person and message: several invoices for one person go out as separate messages.
         const batches: (typeof send)[] = [];
         for (const s of send) {
-          const batch = batches.find((b) => !b.some((x) => x.personId === s.personId));
+          const batch = batches.find((b) => b[0]!.documentType === s.documentType && !b.some((x) => x.personId === s.personId));
           if (batch) batch.push(s);
           else batches.push([s]);
         }
         const ids: string[] = [];
+        const templates = await tx.selectFrom('mail_template').select(['key', 'subject', 'body', 'body_html'])
+          .where('organization_id', '=', actor.organizationId).where('key', 'in', [req.body.template, 'fee_notice', 'fee_sepa']).execute();
         for (const b of batches) {
-          const id = await createMessage(tx, actor, { kind: 'invoices', category: 'notice', subject: req.body.subject ?? text.subject, body: req.body.body ?? text.body, bodyHtml: req.body.bodyHtml ?? (req.body.body === undefined ? text.body_html : null), filter: { template: req.body.template, invoiceIds: b.map((x) => x.invoiceId) } }, b);
+          const type = b[0]!.documentType;
+          const key = req.body.template === 'dunning' || type === 'invoice' ? req.body.template : type === 'sepa' ? 'fee_sepa' : 'fee_notice';
+          const own = templates.find(t => t.key === key);
+          const text = own ?? (key === 'dunning' && type !== 'invoice' ? contributionDunning : SYSTEM_TEMPLATES[key]);
+          const content = type === 'invoice' || key === 'dunning'
+            ? { subject: req.body.subject ?? text.subject, body: req.body.body ?? text.body, bodyHtml: req.body.bodyHtml ?? (req.body.body === undefined ? own?.body_html : null) }
+            : { subject: text.subject, body: text.body, bodyHtml: own?.body_html };
+          const id = await createMessage(tx, actor, { kind: 'invoices', category: 'notice', ...content, filter: { template: req.body.template, invoiceIds: b.map((x) => x.invoiceId) } }, b);
           ids.push(id);
         }
-        return { ids, sent: send.length, alreadySent, toPrint };
+        return { ids, sent: send.length, alreadySent, expired, toPrint };
       });
       reply.status(201);
-      return { messages: await Promise.all(ids.map((id) => dto(actor, id))), sent, alreadySent, toPrint };
+      return { messages: await Promise.all(ids.map((id) => dto(actor, id))), sent, alreadySent, expired, toPrint };
     },
   );
-
-  async function templateFor(organizationId: string, key: SystemTemplateKey) {
-    const t = await db.selectFrom('mail_template').select(['subject', 'body', 'body_html']).where('organization_id', '=', organizationId).where('key', '=', key).executeTakeFirst();
-    return t ?? { ...SYSTEM_TEMPLATES[key], body_html: null };
-  }
 
   const templateDto = z.object({ bodyHtml: z.string().nullable(), id: z.string(), key: z.enum(TEMPLATE_KEYS).nullable(), name: z.string(), subject: z.string(), body: z.string(), category: z.enum(['notice', 'newsletter']), custom: z.boolean() });
   const templateInput = z.object({ bodyHtml: formattedBody, name: z.string().trim().min(1).max(100), subject: z.string().trim().min(1).max(200).refine(noConditionsInSubject, SUBJECT_NO_CONDITIONS), body: z.string().trim().min(1).max(50_000).superRefine(conditionsInText), category: z.enum(['notice', 'newsletter']).default('notice') });

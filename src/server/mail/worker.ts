@@ -140,7 +140,7 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
   };
   const attachments: { filename: string; content: Buffer; contentType: string }[] = [];
   if (d.invoice_id) {
-    const inv = await db.selectFrom('invoice').select(['number', 'status', 'total_cents', 'paid_cents', 'due_date']).where('id', '=', d.invoice_id).executeTakeFirstOrThrow();
+    const inv = await db.selectFrom('invoice').select(['document_type', 'recipient', 'number', 'status', 'total_cents', 'paid_cents', 'due_date']).where('id', '=', d.invoice_id).executeTakeFirstOrThrow();
     const dunning = (d.recipient_filter as { template?: string } | null)?.template === 'dunning';
     if (inv.status === 'cancelled') return done({ status: 'skipped', error: 'Rechnung inzwischen storniert' });
     if ((dunning || d.message_kind === 'prenotifications') && !['open', 'partially_paid'].includes(inv.status)) return done({ status: 'skipped', error: 'Rechnung inzwischen bezahlt oder ausgebucht' });
@@ -166,11 +166,34 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
       values.glaeubiger_id = p.creditor_id;
       values.einzugsdatum = formatDate(p.collect_from);
     }
-    const { pdf, number } = await storedPdf(db, d.organization_id, d.invoice_id);
-    attachments.push({ filename: `${number}.pdf`, content: pdf, contentType: 'application/pdf' });
+    if (!dunning && (inv.document_type === 'notice' || inv.document_type === 'sepa')) {
+      const periods = await db.selectFrom('invoice_line')
+        .innerJoin('assessment', 'assessment.id', 'invoice_line.assessment_id')
+        .select(['assessment.period_start', 'assessment.period_end']).distinct()
+        .where('invoice_line.invoice_id', '=', d.invoice_id).where('assessment.organization_id', '=', d.organization_id)
+        .orderBy('assessment.period_start').orderBy('assessment.period_end').execute();
+      values.beitragsreferenz = inv.number ?? '';
+      values.beitragszeitraum = periods.map(p => formatDate(p.period_start) + '–' + formatDate(p.period_end)).join(', ');
+    }
+    if (inv.document_type === 'sepa' && !dunning) {
+      const org = await db.selectFrom('organization').select(['prenotification_days', 'creditor_id']).where('id', '=', d.organization_id).executeTakeFirstOrThrow();
+      const snap = inv.recipient as import('../invoices/service.ts').IssueSnapshot;
+      values.einzugsdatum = formatDate(snap.debitDate);
+      values.mandatsreferenz = snap.mandateReference ?? '';
+      values.glaeubiger_id = snap.creditorId ?? '';
+      const active = await db.selectFrom('sepa_mandate').select('id').where('id', '=', snap.mandateId!).where('status', '=', 'active').where('account_holder', '=', snap.accountHolder!).executeTakeFirst();
+      const external = await db.selectFrom('sepa_prenotification').select('id').where('invoice_id', '=', d.invoice_id).where('sent_on', 'is not', null).executeTakeFirst();
+      if (external || !active || inv.status !== 'open' || inv.paid_cents || org.creditor_id !== snap.creditorId || addDays(await orgToday(db, d.organization_id), org.prenotification_days) > snap.debitDate!) {
+        return done({ status: 'skipped', error: 'Ankündigung überholt. Prüfe Betrag, Mandat und Vorlauf.' });
+      }
+    }
+    if (inv.document_type === 'invoice' || (!dunning && inv.document_type !== 'none')) {
+      const { pdf, number } = await storedPdf(db, d.organization_id, d.invoice_id);
+      attachments.push({ filename: `${number}.pdf`, content: pdf, contentType: 'application/pdf' });
+    }
     // E-invoice recipients get the XRechnung next to the PDF; the XML is the legally relevant document for them.
     const e = await db.selectFrom('invoice_einvoice').select('xml').where('invoice_id', '=', d.invoice_id).executeTakeFirst();
-    if (e) attachments.push({ filename: `${number}.xml`, content: decryptBytes(e.xml), contentType: 'application/xml' });
+    if (e) attachments.push({ filename: `${inv.number}.xml`, content: decryptBytes(e.xml), contentType: 'application/xml' });
   }
   if (d.donation_receipt_id) {
     const r = await db.selectFrom('donation_receipt').select(['number', 'status', 'total_cents', 'pdf']).where('id', '=', d.donation_receipt_id).executeTakeFirstOrThrow();

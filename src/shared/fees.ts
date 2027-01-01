@@ -139,6 +139,7 @@ export type WarningCode = PreviewMember['warningCodes'][number];
 
 export const previewHousehold = z.object({
   householdId: z.uuid(),
+  paymentMethod: z.enum(PAYMENT_METHODS),
   name: z.string(),
   payerName: z.string(),
   memberIds: z.array(z.uuid()),
@@ -147,6 +148,16 @@ export const previewHousehold = z.object({
 });
 export type PreviewHouseholdDto = z.infer<typeof previewHousehold>;
 
+export const documentLabels = { invoice: 'Rechnung', notice: 'Beitragsmitteilung', sepa: 'SEPA-Lastschriftankündigung', none: 'Kein externes Dokument' } as const;
+export const documentType = z.enum(['invoice', 'notice', 'sepa', 'none']);
+export type DocumentType = z.infer<typeof documentType>;
+const ordinary = documentType.exclude(['sepa']);
+export const feeDocuments = z.strictObject({
+  transfer: ordinary, cash: ordinary, direct_debit: documentType, none: ordinary.exclude(['notice']),
+});
+export type FeeDocuments = z.infer<typeof feeDocuments>;
+export const defaultDocuments: FeeDocuments = { transfer: 'invoice', cash: 'invoice', direct_debit: 'invoice', none: 'invoice' };
+
 export const feeRunCreate = z.object({
   until: isoDate,
   issueDate: isoDate.optional(),
@@ -154,6 +165,9 @@ export const feeRunCreate = z.object({
   groupId: z.uuid().nullish(),
 });
 export const feeRun = z.object({
+  documents: feeDocuments,
+  debitDate: isoDate,
+  noticeDays: z.number(),
   id: z.uuid(),
   until: z.string(),
   issueDate: z.string(),
@@ -166,13 +180,14 @@ export const feeRun = z.object({
   /** households billed on one invoice to the payer, with their family discount */
   households: z.array(previewHousehold),
   totals: z.object({ members: z.number(), lines: z.number(), totalCents: z.number(), catchUpLines: z.number(), warnings: z.number() }),
+  documentCounts: z.object({ invoice: z.number(), sepa: z.number(), notice: z.number(), none: z.number() }),
   invoiceCount: z.number(),
   /** invoices with a payment, write-off or running direct debit: while above 0 the run cannot be undone */
   collectedInvoices: z.number(),
 });
 export type FeeRun = z.infer<typeof feeRun>;
-export const feeRunSummary = feeRun.omit({ members: true, households: true });
-export const feeRunPost = z.object({ excludeLineKeys: z.array(z.string()).max(100_000).default([]) });
+export const feeRunSummary = feeRun.omit({ documents: true, debitDate: true, noticeDays: true, members: true, households: true });
+export const feeRunPost = z.object({ documents: feeDocuments.optional(), excludeLineKeys: z.array(z.string()).max(100_000).default([]) });
 
 /** Euro text as typed ("36,00", "1.234,5", "36 €") to cents; null if it is not an amount. */
 export function parseEuro(input: string): number | null {

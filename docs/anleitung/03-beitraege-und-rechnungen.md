@@ -206,7 +206,24 @@ Wenn ein Aufnahmeformular den Haushaltstarif anbietet, kann man sich gemeinsam n
 
 ---
 
-## 4. Beitragslauf: Beitragsrechnungen erstellen
+## 4. Beitragslauf und Dokumente
+
+Unter **Einstellungen → Verein → Dokumente bei Beitragsläufen** wählst Du je Zahlungsart eine Vorgabe. Anfangs ist überall „Rechnung“ eingestellt. Eine Vorschau übernimmt die Vorgaben beim Erstellen. Änderungen in „Dokumente für diesen Lauf“ gelten nur für diesen Lauf.
+
+- Die Rechnung nutzt den bisherigen Nummernkreis. Für Leistungen außerhalb des ideellen Bereichs brauchst Du weiterhin eine Rechnung.
+- Die Beitragsmitteilung enthält die Positionen, Fälligkeit und Zahlungsinformationen. Bei Lastschrift kündigst Du den Einzug zusätzlich an.
+- Die SEPA-Lastschriftankündigung nennt einen festen Einzugstermin. Prüfe das Mandat, beide Anschriften und die Gläubiger-ID.
+- „Kein externes Dokument“ erzeugt bei positivem Betrag eine Forderung ohne PDF. Du findest sie unter „Rechnungen“ mit einer Referenz, die mit B- beginnt. Dort kannst Du wie gewohnt Zahlungen erfassen, mahnen und stornieren.
+
+### Versand und Einzug
+
+Plane für eine Ankündigung normalerweise 14 Kalendertage ab Versand ein. Eine andere Frist setzt eine entsprechende Vereinbarung voraus. Die Vorschau plant ab heute drei zusätzliche Kalendertage für Buchung und Versand ein und verschiebt den Einzug gegebenenfalls auf den nächsten Bankarbeitstag. Beachte zusätzlich den Vorlauf Deiner Bank. Ein PDF-Download bestätigt keinen Versand. Bei E-Mail zählt der erfolgreiche Versand durch den Mailserver. Für einen Brief oder eine anderweitige Ankündigung öffne **Bank → Lastschriften → Externen Versand bestätigen**. Trage tatsächlichen Versandtag und angekündigten Einzugstag ein. Prüfe vorher Betrag, Mandat und Gläubiger-ID. Nach Teilzahlung, Rücklastschrift oder Terminänderung musst Du die aktuellen Daten erneut ankündigen und den neuen Versand dort bestätigen.
+
+Bei mehreren offenen Ankündigungen kannst Du unter „Externen Versand gesammelt bestätigen“ alle Posten mit demselben Versand- und Einzugstag auswählen. Prüfe die Beträge und Mandatsreferenzen. Scheitert eine Prüfung, bleibt die gesamte Auswahl unbestätigt.
+
+Beim E-Mail-Versand listet OpenVerein Ankündigungen mit zu kurzem Vorlauf separat auf. Die übrigen Dokumente werden weiter verschickt. Mahnungen nutzen auch ohne Rechnung Deine Mahnvorlage. Prüfe vor dem Versand, ob der Text auf einen Rechnungsanhang verweist. Über „E-Mail anpassen“ kannst Du ihn für diesen Versand ändern.
+
+Gib bei Überweisungen die vollständige B-Referenz als Verwendungszweck an. Bei passendem offenen Betrag kann OpenVerein die Zahlung automatisch zuordnen. Bei Teilzahlungen erhältst Du einen Vorschlag.
 
 Ein Beitragslauf rechnet alle Zeiträume ab, die bis zu einem Stichtag beginnen. Du siehst immer zuerst eine Vorschau. Gebucht wird erst, wenn Du bestätigst.
 
@@ -227,22 +244,18 @@ Oben stehen „Mitglieder“, „Positionen“, „davon Nachberechnung“ und �
 Prüf diese Teile:
 
 - **„Hinweise“:** zum Beispiel „Keine Zahlungsart festgelegt.“, „Lastschrift gewählt, aber kein aktives SEPA-Mandat.“, „Betrag 0 €: es wird keine Rechnung erstellt.“ oder „Gekündigt zum …“. Ein Klick auf den Namen öffnet das Mitglied.
-- **„Haushalte“:** eine Rechnung je Haushalt an die zahlende Person, mit dem Familienrabatt als eigener Position.
+- **„Haushalte“:** eine Forderung je Haushalt an die zahlende Person, mit dem Familienrabatt als eigener Position.
 - **Tabelle:** „Mitglied“, „Position“, „Wie berechnet“, „Betrag“. Das Schild „Nachberechnung“ steht bei Zeiträumen, die schon vorbei sind, zum Beispiel wenn ein Mitglied rückwirkend eingetragen wurde.
 - Hat ein Mitglied mehrere Positionen, etwa zwei Beitragsjahre, stehen sie zusammen. Darunter folgt „Summe <Name> (… Positionen)“ mit dem Betrag der Positionen, die berechnet werden. Bei Haushalten kommt diese Summe auf die gemeinsame Rechnung der zahlenden Person.
 - Unter der Tabelle: „… weitere Mitglieder sind bis zum Stichtag schon abgerechnet“.
 
 Einzelne Positionen nicht berechnen: Häkchen vor der Position entfernen. Abgewählte Positionen tauchen im nächsten Lauf wieder auf.
 
-Ein Mitglied mit 0 € (zum Beispiel ein Ehrenmitglied) bekommt keine Rechnung. Der Zeitraum gilt trotzdem als abgerechnet.
+Ein Mitglied mit 0 € (zum Beispiel ein Ehrenmitglied) erhält kein Dokument. Der Zeitraum bleibt für spätere Läufe offen.
 
 ### Buchen
 
-1. „[Anzahl] Rechnungen buchen“.
-2. OpenVerein fragt: „Jetzt … Rechnungen über … ausstellen? Das lässt sich nur mit Stornorechnungen rückgängig machen.“
-3. „Ja, buchen“.
-
-Danach steht „Gebucht am …: … Rechnungen.“ Mit „Rechnungen ansehen“ kommst Du zur Liste dieses Laufs.
+Prüfe die Anzahl je Dokumentenart und die Gesamtsumme. Bestätige mit „ausstellen“ oder „buchen“. Über „Rechnungen ansehen“ oder „Forderungen ansehen“ kommst Du zu den Posten und den gespeicherten PDFs.
 
 Hat sich seit der Vorschau etwas geändert (Beitrag, Mitglied, Haushalt), meldet OpenVerein „Daten haben sich seit der Vorschau geändert.“ Dann:
 
@@ -253,17 +266,25 @@ Hat sich seit der Vorschau etwas geändert (Beitrag, Mitglied, Haushalt), meldet
 
 Du kannst einen Lauf jederzeit wiederholen, zum Beispiel für neue Mitglieder. Ein Zeitraum wird nie zweimal abgerechnet. Der neue Lauf enthält nur, was noch fehlt.
 
-### Rechnungen verschicken
+### E-Mail-Vorlagen für den Beitragslauf
+
+Öffne **Einstellungen → E-Mail → Texte**. Bei „Beitragsmitteilung“ und „SEPA-Lastschriftankündigung“ kannst Du jeweils unter „Bearbeiten“ den Betreff und den formatierten Text anpassen. Die Vorschau zeigt beide mit Beispieldaten. „Auf Standard zurücksetzen“ entfernt die eigene Fassung.
+
+Beide Vorlagen unterstützen unter anderem `{{beitragsreferenz}}`, `{{beitragszeitraum}}`, `{{betrag}}` und `{{faellig}}`. Die Ankündigung kennt außerdem `{{einzugsdatum}}`, `{{mandatsreferenz}}` und `{{glaeubiger_id}}`. Nutze für den Abbuchungstag das Einzugsdatum, denn es kann von der Fälligkeit abweichen.
+
+Beim Einzel- und Sammelversand wählt OpenVerein den Text passend zum jeweiligen PDF. Änderungen gelten für künftig eingereihte Nachrichten. Die separate Vorabankündigung zu einer bereits ausgestellten Rechnung hat eine eigene Vorlage.
+
+### Dokumente verschicken
 
 1. Im gebuchten Lauf → „Per E-Mail verschicken“.
-2. „Alle Rechnungen dieses Laufs per E-Mail senden?“ → „Ja, senden“.
+2. „Alle Dokumente dieses Laufs per E-Mail senden?“ → „Ja, senden“.
 3. OpenVerein meldet, wie viele E-Mails unterwegs sind. „Zustellung“ zeigt den Stand je Empfänger.
 4. Darunter steht „Als Brief drucken:“ mit allen, die keine E-Mail bekommen. Der Grund steht in Klammern: „bevorzugt Brief“, „keine E-Mail-Adresse“ oder „Adresse unzustellbar“.
 5. „Alle … Briefe als ein PDF“: eine Druckdatei, nach Postleitzahl sortiert, für beidseitigen Druck.
 
 Gut zu wissen:
 
-- Jede E-Mail hat die Rechnung als PDF im Anhang. Bei E-Rechnungs-Empfängern hängt zusätzlich die XRechnung an.
+- Jede E-Mail enthält das gewählte PDF. Posten ohne Dokument werden übersprungen. Für einen erneuten Versand öffne den einzelnen Posten und wähle nach der Versandprüfung „Erneut senden“. Bei E-Rechnungs-Empfängern hängt zusätzlich die XRechnung an.
 - Ob jemand Briefe will, steht im Mitglied bei „Post per“: „E-Mail“, „Brief“ oder „Keine Post“. Bei „Keine Post“ mit E-Mail-Adresse geht die Rechnung trotzdem per E-Mail.
 - Den Text der E-Mail änderst Du unter Einstellungen → „E-Mail“ → Abschnitt „Texte“ → beim Rechnungstext „Bearbeiten“.
 - Schickst Du noch einmal, lässt OpenVerein Rechnungen aus, die schon per E-Mail gingen: „… schon früher per E-Mail verschickt, diesmal ausgelassen.“ Ein zweites Mal verschicken geht in der Oberfläche noch nicht.

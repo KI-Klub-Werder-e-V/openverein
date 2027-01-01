@@ -188,7 +188,8 @@ export function Collections({ me }: { me: Me }) {
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const chosen = ready.filter((c) => !excluded.has(c.invoiceId));
   const latestDue = chosen.flatMap((c) => [c.dueDate ?? '', c.collectFrom ?? '']).sort().at(-1) ?? '';
-  const unannounced = (candidates.data ?? []).filter((c) => c.readiness === 'no_prenotification');
+  const pending = (candidates.data ?? []).filter(c => c.requiresConfirmation && c.readiness === 'no_prenotification');
+  const unannounced = (candidates.data ?? []).filter((c) => !c.requiresConfirmation && c.readiness === 'no_prenotification');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -216,13 +217,14 @@ export function Collections({ me }: { me: Me }) {
           <button aria-pressed={kind === 'transfer'} onClick={() => setKind('transfer')}>Gutschriften überweisen</button>
         </div>
       </div>
+      {canWrite && pending.length > 1 && <NoticeConfirmation candidates={pending} />}
       {kind === 'debit' && canWrite && unannounced.length > 0 && <CatchUpPrenotification invoiceIds={unannounced.map((c) => c.invoiceId)} canMail={me.permissions.communication === 'write'} />}
       <div className="table-wrap">
         {candidates.data?.length === 0 ? (
           <div className="empty-state"><h3>Nichts offen.</h3><p>{kind === 'debit' ? 'Offene Rechnungen von Mitgliedern mit Zahlungsart Lastschrift erscheinen hier.' : 'Offene Gutschriften erscheinen hier.'}</p></div>
         ) : (
           <SortTable className="table" aria-label="Offene Posten">
-            <thead><tr><th scope="col" className="cb" /><SortHead column="number">Rechnung</SortHead><SortHead column="recipientName">Empfänger:in</SortHead><SortHead column="dueDate" className="num hide-sm">Fällig</SortHead><SortHead column="openCents" className="num">Betrag</SortHead><SortHead column="readiness">Bereit?</SortHead></tr></thead>
+            <thead><tr><th scope="col" className="cb" /><SortHead column="number">Referenz</SortHead><SortHead column="recipientName">Empfänger:in</SortHead><SortHead column="dueDate" className="num hide-sm">Fällig</SortHead><SortHead column="openCents" className="num">Betrag</SortHead><SortHead column="readiness">Bereit?</SortHead></tr></thead>
             <tbody>
               <SortedRows rows={candidates.data} by={{
                 number: c => c.number,
@@ -237,7 +239,12 @@ export function Collections({ me }: { me: Me }) {
                   <td>{c.memberId ? <Link to={`/mitglieder/${c.memberId}`}>{c.recipientName}</Link> : c.recipientName}{c.mandateReference && <div className="meta">Mandat {c.mandateReference}</div>}</td>
                   <td className="num hide-sm">{formatDate(c.dueDate)}</td>
                   <td className="num">{euro(c.openCents)}</td>
-                  <td><span className="status" data-s={c.readiness === 'ok' ? 'active' : c.readiness === 'in_run' ? 'future' : 'applicant'}><span className="label-sm">{READINESS_LABEL[c.readiness]}</span></span></td>
+                  <td><span className="status" data-s={c.readiness === 'ok' ? 'active' : c.readiness === 'in_run' ? 'future' : 'applicant'}><span className="label-sm"> {READINESS_LABEL[c.readiness]}</span></span>
+                    {c.requiresConfirmation && ['ok', 'no_prenotification'].includes(c.readiness) && <>
+                      {c.collectFrom && <p>Einzug genau am {formatDate(c.collectFrom)}</p>}
+                      {canWrite && <NoticeConfirmation candidates={[c]} />}
+                    </>}
+                  </td>
                 </tr>
               )}</SortedRows>
             </tbody>
@@ -464,5 +471,51 @@ export function BookBar({ chosen, act }: { chosen: BankTx[]; act: (path: string,
         </>
       ) : <span className="muted">Einnahmen und Ausgaben bitte getrennt auswählen.</span>}
     </form>
+  );
+}
+
+function NoticeConfirmation({ candidates }: { candidates: Candidate[] }) {
+  const bulk = candidates.length > 1;
+  const first = candidates[0]!;
+  const qc = useQueryClient();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  async function confirm(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const selected = new Set(data.getAll('notice'));
+    const items = candidates.filter(c => !bulk || selected.has(c.invoiceId)).map(c => ({
+      invoiceId: c.invoiceId, amountCents: c.openCents, mandateReference: c.mandateReference,
+    }));
+    if (!items.length) return setError('Wähle mindestens eine Forderung aus.');
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api('/collection-runs/confirm-notice', { method: 'POST', body: {
+        items,
+        sentOn: data.get('sentOn'), collectionDate: data.get('collectionDate'),
+      } });
+      await qc.invalidateQueries({ queryKey: ['candidates'] });
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details key={bulk ? 'bulk' : first.collectFrom}>
+      <summary>{bulk ? 'Externen Versand gesammelt bestätigen' : 'Externen Versand bestätigen'}</summary>
+      <form onSubmit={confirm}>
+        <p>Bestätige nur tatsächlich versandte Ankündigungen mit dem angegebenen Betrag und Mandat. Die Angabe ersetzt den bisherigen Termin.</p>
+        {candidates.map(c => <div key={`${c.invoiceId}-${c.openCents}-${c.mandateReference}`}><label>
+          {bulk && <input type="checkbox" name="notice" value={c.invoiceId} />}
+          {c.number} · {c.recipientName} · {euro(c.openCents)} · Mandat {c.mandateReference}
+        </label></div>)}
+        <Field label="Versandt am" name="sentOn" type="date" required />
+        <Field label="Angekündigter Einzug" name="collectionDate" type="date" defaultValue={bulk ? undefined : first.collectFrom ?? first.plannedDate ?? undefined} required />
+        {error && <p role="alert" className="field-error">{error}</p>}
+        <button className="btn" disabled={busy}>Versand bestätigen</button>
+      </form>
+    </details>
   );
 }

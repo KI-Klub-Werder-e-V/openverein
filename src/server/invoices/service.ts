@@ -12,7 +12,10 @@ import { assertNotLive } from '../sepa/live.ts';
 import { epcPayload, formatIban, renderInvoicePdf } from './pdf.ts';
 import { decrypt, encryptBytes } from '../crypto.ts';
 import { missingFields, xrechnungCii, type XInvoice } from './xrechnung.ts';
-import { euro } from '../../shared/fees.ts';
+import { isValidCreditorId } from '../../shared/iban.ts';
+import { lastUseOf } from '../members/status.ts';
+import { isTargetDay } from '../sepa/pain.ts';
+import { euro, documentLabels, type DocumentType } from '../../shared/fees.ts';
 
 /** Everything the PDF needs, frozen at issue time so the document never changes afterwards. */
 export interface IssueSnapshot {
@@ -22,6 +25,9 @@ export interface IssueSnapshot {
   paymentMethod: string | null;
   cancelsNumber: string | null;
   /** SEPA pre-notification data, frozen at issue (direct debit only) */
+  debitDate?: string;
+  mandateId?: string;
+  accountHolder?: string;
   mandateReference?: string | null;
   creditorId?: string | null;
   /** a household invoice: its payment method comes from the payer's mandate, not from the member it is filed under */
@@ -49,11 +55,22 @@ export function personLines(p: { kind: string; first_name: string | null; last_n
   return { name, lines };
 }
 
-/**
- * Issues a draft: assigns the next gapless number in this transaction, freezes recipient and letterhead,
- * fixes the total from the lines and opens the receivable. Content is immutable afterwards (DB trigger).
- */
-export async function issueInvoice(tx: Db, organizationId: string, invoiceId: string, issueDate: string, dueDate?: string | null, opts: { paymentMethod?: PaymentMethod; household?: boolean; logo?: Buffer } = {}) {
+export function issueInvoice(tx: Db, organizationId: string, invoiceId: string, issueDate: string, dueDate?: string | null) {
+  return postReceivable(tx, organizationId, invoiceId, issueDate, dueDate, { documentType: 'invoice' });
+}
+
+interface PostingOptions {
+  documentType: DocumentType;
+  today?: string;
+  debitDate?: string;
+  paymentMethod?: PaymentMethod;
+  household?: boolean;
+  logo?: Buffer;
+}
+
+/** Post the common financial record. Only the invoice branch takes a number,
+ * uses invoice templates and issues an optional XRechnung. */
+export async function postReceivable(tx: Db, organizationId: string, invoiceId: string, issueDate: string, dueDate: string | null | undefined, opts: PostingOptions) {
   const inv = await tx.selectFrom('invoice').selectAll().where('id', '=', invoiceId).where('organization_id', '=', organizationId).forUpdate().executeTakeFirstOrThrow();
   if (inv.status !== 'draft') throw new Problem(409, 'not-draft', 'Die Rechnung ist bereits ausgestellt.');
   const lines = await tx.selectFrom('invoice_line').select(['total_cents', 'tax_rate', 'sphere', 'account_id']).where('invoice_id', '=', inv.id).execute();
@@ -74,7 +91,8 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
     city: billing.billingCity ?? null, country: billing.billingCountry || recipient.country,
   } : recipient;
   const member = inv.member_id ? await tx.selectFrom('member').select(['membership_number', 'payment_method']).where('id', '=', inv.member_id).executeTakeFirst() : undefined;
-  const mandate = await tx.selectFrom('sepa_mandate').select('reference').where('person_id', '=', inv.recipient_person_id).where('status', '=', 'active').executeTakeFirst();
+  const mandate = await tx.selectFrom('sepa_mandate').select(['id', 'reference', 'account_holder', 'type', 'first_collected', 'signed_on'])
+    .select(sql<string>`(${lastUseOf} + interval '36 months')::date::text`.as('valid_until')).where('organization_id', '=', organizationId).where('person_id', '=', inv.recipient_person_id).where('status', '=', 'active').forShare().executeTakeFirst();
   const cancels = inv.cancels_invoice_id ? await tx.selectFrom('invoice').select(['number', 'recipient']).where('id', '=', inv.cancels_invoice_id).executeTakeFirst() : undefined;
 
   // The sphere the booking will use: the line's, else its account's default (lines without an account post to the fee
@@ -85,14 +103,32 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
   // A cancellation says what the invoice it cancels said, whatever the accounts look like now.
   const memberFee = cancels ? !!(cancels.recipient as IssueSnapshot | null)?.memberFee : isMemberFee(inv, lines.map((l) => ({ taxRate: Number(l.tax_rate), sphere: sphereOf(l) })));
   const isCancellation = inv.kind === 'cancellation';
+  const { documentType } = opts;
+  const method = opts.paymentMethod ?? member?.payment_method ?? null;
+  if (documentType !== 'invoice') {
+    if (!memberFee || !inv.fee_run_id) throw new Problem(409, 'invoice-required', 'Für Beiträge außerhalb des ideellen Bereichs brauchst Du eine Rechnung.');
+    if (documentType !== 'none') {
+      if (![org.street, org.postal_code, org.city, person.street, person.postal_code, person.city, personLines(person).name].every(v => v?.trim())) {
+        throw new Problem(409, 'address-required', `Ergänze die Anschriften von Verein und Zahlungspflichtigem (${personLines(person).name}).`);
+      }
+      if (method === 'transfer' && !org.iban) throw new Problem(409, 'missing-iban', 'Ergänze die IBAN des Vereins für Überweisungen.');
+    }
+    if (documentType === 'sepa') {
+      if (!opts.today || method !== 'direct_debit' || !mandate || (mandate.type === 'one_off' && mandate.first_collected) || mandate.signed_on > opts.today || mandate.valid_until < (opts.debitDate ?? opts.today) || !org.creditor_id || !isValidCreditorId(org.creditor_id)) {
+        throw new Problem(409, 'mandate-required', `Prüfe Mandat und Gläubiger-ID für ${personLines(person).name}.`);
+      }
+      if (!opts.debitDate || !isTargetDay(opts.debitDate) || opts.debitDate < addDays(opts.today, org.prenotification_days)) throw new Problem(409, 'notice-period', 'Die Vorankündigungsfrist ist zu kurz. Erstelle die Vorschau neu.');
+    }
+  }
   const pattern = isCancellation ? org.cancellation_number_pattern : org.invoice_number_pattern;
   const taken = async (n: string) => !!(await tx.selectFrom('invoice').select('id').where('organization_id', '=', organizationId).where('number', '=', n).executeTakeFirst());
-  const number = await nextNumber(tx, organizationId, isCancellation ? 'cancellation' : 'invoice', pattern, issueDate, taken);
+  const number = documentType !== 'invoice' ? `B-${inv.id.slice(-12).toUpperCase()}` : await nextNumber(tx, organizationId, isCancellation ? 'cancellation' : 'invoice', pattern, issueDate, taken);
   const snapshot: IssueSnapshot = {
     recipient: personLines(person),
     membershipNumber: member?.membership_number ?? null,
     org: { name: org.name, street: org.street, postalCode: org.postal_code, city: org.city, email: org.email, iban: org.iban, bic: org.bic, bankName: org.bank_name, isDemo: org.is_demo, smallBusiness: org.small_business },
-    paymentMethod: opts.paymentMethod ?? member?.payment_method ?? null,
+    paymentMethod: method,
+    ...(documentType === 'sepa' ? { debitDate: opts.debitDate, mandateId: mandate!.id, accountHolder: mandate!.account_holder } : {}),
     cancelsNumber: cancels?.number ?? null,
     mandateReference: mandate?.reference ?? null,
     creditorId: org.creditor_id,
@@ -117,14 +153,14 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
     const t = own ?? (isCancellation || inv.kind === 'credit_note' ? null : template);
     return t ? fillInvoiceText(t, values) : null;
   };
-  const coverText = textOf(inv.cover_text, org.invoice_cover_template);
-  const closingText = textOf(inv.closing_text, org.invoice_closing_template);
+  const coverText = documentType !== 'invoice' ? inv.cover_text : textOf(inv.cover_text, org.invoice_cover_template);
+  const closingText = documentType !== 'invoice' ? null : textOf(inv.closing_text, org.invoice_closing_template);
   // E-invoice for recipients that asked for one: created once at issue, refused with the missing fields named.
   // A cancellation follows its original invoice (e-invoiced or not), not the recipient's current setting.
   const wantsEinvoice = isCancellation
     ? !!(inv.cancels_invoice_id && (await tx.selectFrom('invoice_einvoice').select('invoice_id').where('invoice_id', '=', inv.cancels_invoice_id).executeTakeFirst()))
     : person.einvoice_format === 'xrechnung';
-  if (wantsEinvoice) {
+  if (documentType === 'invoice' && wantsEinvoice) {
     const linesFull = await tx.selectFrom('invoice_line').leftJoin('assessment', 'assessment.id', 'invoice_line.assessment_id').select(['invoice_line.text', 'invoice_line.quantity', 'invoice_line.total_cents', 'invoice_line.tax_rate', 'assessment.period_start', 'assessment.period_end']).where('invoice_line.invoice_id', '=', inv.id).orderBy('invoice_line.position').execute();
     const debit = snapshot.paymentMethod === 'direct_debit' && snapshot.mandateReference && org.creditor_id ? await tx.selectFrom('sepa_mandate').select('iban_encrypted').where('reference', '=', snapshot.mandateReference).where('person_id', '=', person.id).executeTakeFirst() : undefined;
     const x: Omit<XInvoice, 'lines'> = {
@@ -142,7 +178,7 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
   await tx
     .updateTable('invoice')
     .set({
-      number,
+      number, document_type: documentType,
       status,
       recipient: JSON.stringify(snapshot),
       issue_date: issueDate,
@@ -156,7 +192,7 @@ export async function issueInvoice(tx: Db, organizationId: string, invoiceId: st
     .where('id', '=', inv.id)
     .execute();
   // Freeze branded invoices at issue, before the club can replace its logo.
-  if (org.logo_file_id) {
+  if (documentType !== 'none' && (org.logo_file_id || documentType !== 'invoice')) {
     const logo = 'logo' in opts ? opts.logo : await loadPdfLogo(tx, organizationId);
     await getOrRenderPdf(tx, organizationId, inv.id, logo);
   }
@@ -195,15 +231,23 @@ async function getOrRenderPdf(db: Db, organizationId: string, invoiceId: string,
   const inv = await db.selectFrom('invoice').selectAll().where('id', '=', invoiceId).where('organization_id', '=', organizationId).executeTakeFirst();
   if (!inv) throw new Problem(404, 'not-found', 'Rechnung nicht gefunden.');
   if (inv.status === 'draft' || !inv.number || !inv.issue_date) throw new Problem(409, 'not-issued', 'Entwürfe haben noch kein PDF.');
+  if (inv.document_type === 'none') throw new Problem(404, 'no-document', 'Für diese Forderung gibt es kein Dokument.');
   if (inv.pdf) return { pdf: inv.pdf, number: inv.number };
 
   const snap = inv.recipient as IssueSnapshot;
-  const lines = await db.selectFrom('invoice_line').selectAll().where('invoice_id', '=', inv.id).orderBy('position').execute();
+  const lines = await db.selectFrom('invoice_line').leftJoin('assessment', 'assessment.id', 'invoice_line.assessment_id')
+    .selectAll('invoice_line').select(['assessment.period_start', 'assessment.period_end'])
+    .where('invoice_line.invoice_id', '=', inv.id).orderBy('position').execute();
   const titles: Record<InvoiceKind, string> = { membership: 'Beitragsrechnung', other: 'Rechnung', credit_note: 'Gutschrift', cancellation: 'Stornorechnung', dunning_fee: 'Mahngebühr' };
   const receivable = RECEIVABLE_KINDS.includes(inv.kind);
   const amount = euro(inv.total_cents);
   let paymentText: string;
-  if (inv.kind === 'cancellation') paymentText = `Diese Stornorechnung hebt die Rechnung ${snap.cancelsNumber ?? ''} vollständig auf. Ein bereits gezahlter Betrag wird erstattet oder verrechnet.`;
+  const notice = inv.document_type !== 'invoice';
+  if (inv.document_type === 'sepa') {
+    paymentText = `Wir ziehen ${amount} am ${formatDate(snap.debitDate!)} per SEPA-Lastschrift ein. Kontoinhaber: ${snap.accountHolder}. Mandatsreferenz: ${snap.mandateReference}. Gläubiger-ID: ${snap.creditorId}.`;
+  } else if (notice && snap.paymentMethod === 'cash') paymentText = `Bitte zahle ${amount} bis zum ${formatDate(inv.due_date)} in bar.`;
+  else if (notice && snap.paymentMethod === 'direct_debit') paymentText = 'Zahlungsart: SEPA-Lastschrift. Den Einzug kündigen wir gesondert an.';
+  else if (inv.kind === 'cancellation') paymentText = `Diese Stornorechnung hebt die Rechnung ${snap.cancelsNumber ?? ''} vollständig auf. Ein bereits gezahlter Betrag wird erstattet oder verrechnet.`;
   else if (inv.kind === 'credit_note') paymentText = `Wir erstatten Dir ${amount}.`;
   else if (snap.paymentMethod === 'direct_debit' && snap.mandateReference) {
     // SEPA pre-notification on the invoice: amount, earliest collection date, mandate reference, creditor ID.
@@ -211,13 +255,14 @@ async function getOrRenderPdf(db: Db, organizationId: string, invoiceId: string,
   } else if (snap.paymentMethod === 'direct_debit') paymentText = `Den Betrag von ${amount} ziehen wir per SEPA-Lastschrift ein, sobald Dein Mandat vorliegt.`;
   else if (snap.org.iban) paymentText = `Bitte überweise ${amount} bis zum ${formatDate(inv.due_date)} auf unser Konto ${formatIban(snap.org.iban)}${snap.org.bic ? ` (BIC ${snap.org.bic})` : ''}. Verwendungszweck: ${inv.number}.`;
   else paymentText = `Bitte zahle ${amount} bis zum ${formatDate(inv.due_date)}. Verwendungszweck: ${inv.number}.`;
-  const epc = receivable && snap.paymentMethod !== 'direct_debit' && snap.org.iban && inv.total_cents > 0
+  const epc = (!notice || snap.paymentMethod === 'transfer') && receivable && snap.paymentMethod !== 'direct_debit' && snap.org.iban && inv.total_cents > 0
     ? epcPayload({ name: snap.org.name, iban: snap.org.iban, bic: snap.org.bic, amountCents: inv.total_cents, remittance: inv.number })
     : null;
 
   const pdf = await renderInvoicePdf({
     logo,
-    title: inv.kind === 'cancellation' && snap.cancelsNumber ? `Stornorechnung zu ${snap.cancelsNumber}:` : titles[inv.kind],
+    notice,
+    title: notice ? documentLabels[inv.document_type] : inv.kind === 'cancellation' && snap.cancelsNumber ? `Stornorechnung zu ${snap.cancelsNumber}:` : titles[inv.kind],
     number: inv.number,
     issueDate: inv.issue_date,
     dueDate: receivable ? inv.due_date : null,
@@ -225,7 +270,10 @@ async function getOrRenderPdf(db: Db, organizationId: string, invoiceId: string,
     recipientLines: snap.recipient.lines,
     coverText: inv.cover_text,
     closingText: inv.closing_text,
-    lines: lines.map((l) => ({ text: l.text, quantity: Number(l.quantity), unitCents: l.unit_cents, totalCents: l.total_cents, taxRate: Number(l.tax_rate) })),
+    lines: lines.map((l) => ({
+      text: notice && l.period_start && l.period_end && (!l.text.includes(formatDate(l.period_start)) || !l.text.includes(formatDate(l.period_end)))
+        ? `${l.text} (${formatDate(l.period_start)}–${formatDate(l.period_end)})` : l.text,
+      quantity: Number(l.quantity), unitCents: l.unit_cents, totalCents: l.total_cents, taxRate: Number(l.tax_rate) })),
     totalCents: inv.total_cents,
     negative: inv.kind === 'cancellation' || inv.kind === 'credit_note',
     paymentText,
@@ -341,7 +389,7 @@ export async function cancelInvoice(tx: Db, organizationId: string, invoiceId: s
     { organizationId, kind: 'cancellation', personId: inv.recipient_person_id, memberId: inv.member_id, cancelsInvoiceId: inv.id, feeRunId: inv.fee_run_id, createdBy },
     lines.map((l) => ({ text: l.text, quantity: Number(l.quantity), unitCents: l.unit_cents, taxRate: Number(l.tax_rate), discount: l.discount, accountId: l.account_id, sphere: l.sphere, costCenterId: l.cost_center_id })),
   );
-  const issued = await issueInvoice(tx, organizationId, cancelId, issueDate, undefined, opts);
+  const issued = await postReceivable(tx, organizationId, cancelId, issueDate, undefined, { ...opts, documentType: inv.document_type === 'invoice' ? 'invoice' : 'none' });
   await tx.updateTable('invoice').set({ status: 'cancelled', updated_at: new Date() }).where('id', '=', inv.id).execute();
   const assessmentIds = lines.map((l) => l.assessment_id).filter((x): x is string => !!x);
   if (assessmentIds.length) await tx.updateTable('assessment').set({ status: 'cancelled' }).where('id', 'in', assessmentIds).execute();
