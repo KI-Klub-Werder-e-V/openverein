@@ -464,3 +464,45 @@ describe('correcting fees before billing (#138)', () => {
     expect(res.body.title).toContain('Preis ab diesem Datum');
   });
 });
+
+describe('members of a fee plan at a date', () => {
+  it('includes both boundaries, switches, gaps and concurrent add-ons without billing', async () => {
+    const { planId, memberId, assignmentId } = await setup({ join: '2021-01-01' });
+    const path = `/fee-plans/${planId}/members`;
+    const other = await admin.post('/fee-plans', { name: 'Wechsel', version: { validFrom: '2020-01-01', amountCents: 500, intervalMonths: 12 } });
+    const otherPath = `/fee-plans/${other.body.id}/members`;
+    expect((await admin.get(otherPath)).body).toEqual([]);
+    expect((await admin.patch(`/fee-assignments/${assignmentId}`, { validTo: '2022-12-31' })).status).toBe(200);
+    const assign = `/members/${memberId}/fee-assignments`;
+    expect((await admin.post(assign, { feePlanId: other.body.id, validFrom: '2023-01-01' })).status).toBe(201);
+    expect((await admin.post(assign, { feePlanId: planId, validFrom: '2090-01-01', isMain: false })).status).toBe(201);
+    expect((await admin.post(assign, { feePlanId: planId, validFrom: '2090-01-02', isMain: false })).status).toBe(409);
+    const eva = [expect.objectContaining({ id: memberId, lastName: 'Beispiel' })];
+    for (const at of ['2021-01-01', '2022-12-31', '2090-01-01', '2091-02-01']) {
+      expect((await admin.get(`${path}?at=${at}`)).body).toEqual(eva);
+    }
+    for (const at of ['2020-12-31', '2023-01-01', '2089-12-31']) {
+      expect((await admin.get(`${path}?at=${at}`)).body).toEqual([]);
+    }
+    expect((await admin.get(otherPath + '?at=2022-12-31')).body).toEqual([]);
+    expect((await admin.get(otherPath + '?at=2023-01-01')).body).toEqual(eva);
+    expect((await admin.get(otherPath + '?at=2090-01-01')).body).toEqual(eva);
+    expect((await admin.get(path + '?at=2025-02-29')).status).toBe(400);
+    expect((await admin.get(`/fee-plans/${crypto.randomUUID()}/members`)).status).toBe(404);
+    expect(await ctx.db.selectFrom('assessment').select('id').execute()).toHaveLength(0);
+  });
+
+  it('sorts members and respects current read scopes even for a historical date', async () => {
+    const { planId, memberId } = await setup({ join: '2021-01-01' });
+    const path = `/fee-plans/${planId}/members`;
+    const second = await admin.post('/members', { lastName: 'Anton', joinDate: '2021-01-01' });
+    expect((await admin.post(`/members/${second.body.id}/fee-assignments`, { feePlanId: planId, validFrom: '2021-01-01' })).status).toBe(201);
+    expect((await admin.get(path)).body).toMatchObject([{ lastName: 'Anton' }, { lastName: 'Beispiel' }]);
+    const groupId = (await admin.post('/groups', { name: 'Tennis', shortCode: 'TEN', kind: 'division' })).body.id;
+    expect((await admin.post('/group-memberships', { groupId, memberId, validFrom: '2023-01-01' })).status).toBe(201);
+    const lead = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Kassenwart', [groupId]) });
+    expect((await lead.get(path + '?at=2021-01-01')).body).toMatchObject([{ id: memberId }]);
+    const trainer = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Trainer:in') });
+    expect((await trainer.get(path)).status).toBe(403);
+  });
+});

@@ -12,6 +12,7 @@ import { Field } from '../components/Field.tsx';
 import { InlineEdit } from '../components/InlineEdit.tsx';
 import { MoneyField } from '../components/MoneyField.tsx';
 import { PageHead } from '../components/PageHead.tsx';
+import { MembersAt } from '../components/MembersAt.tsx';
 import { Sheet } from '../components/Sheet.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { todayLocal } from '../lib/hooks.ts';
@@ -217,7 +218,7 @@ function PlanSheet({ me, plan, canWrite, onClose }: { me: Me; plan: Plan | null;
                 {canWrite ? <InlineEdit label="Positionstext" value={plan.lineText} onSave={(lineText) => api(`/fee-plans/${plan.id}`, { method: 'PATCH', body: { lineText } }).then(refresh)} /> : plan.lineText}
                 <p className="meta">Platzhalter: {'{plan}'}, {'{period_start}'}, {'{period_end}'}, {'{member_number}'}</p>
               </dd>
-              <dt>Mitglieder</dt>
+              <dt>Mitglieder heute oder künftig</dt>
               <dd>{plan.assignedMembers}</dd>
             </dl>
           </section>
@@ -285,6 +286,7 @@ function PlanSheet({ me, plan, canWrite, onClose }: { me: Me; plan: Plan | null;
               {!plan.billed && plan.assignedMembers > 0 && <p className="meta">Löschen entfernt auch die {plan.assignedMembers} Zuordnung(en) dieser Beitragsart.</p>}
             </section>
           )}
+          {(me.permissions.members ?? 'none') !== 'none' && <MembersAt key={plan.id} resource="fee-plans" id={plan.id} />}
         </>
       )}
     </Sheet>
