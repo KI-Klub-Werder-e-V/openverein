@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { todayIn } from '../src/shared/dates.ts';
 import { signIn } from './helpers.ts';
 
 test('donations: exemption data, record a donation from a non-member, issue a receipt', async ({ page }) => {
@@ -6,7 +7,7 @@ test('donations: exemption data, record a donation from a non-member, issue a re
   await page.goto('/spenden/einstellungen');
   await page.getByLabel('Finanzamt').fill('Musterstadt');
   await page.getByLabel('Steuernummer').fill('12/345/67890');
-  await page.getByLabel('Datum des Bescheids').fill('2025-05-01');
+  await page.getByLabel('Datum des Bescheids').fill(`${Number(todayIn('Europe/Berlin').slice(0, 4)) - 1}-05-01`);
   await page.getByLabel('Veranlagungszeitraum').fill('2021–2023');
   await page.getByLabel('Begünstigte Zwecke (wie im Bescheid)').fill('des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)');
   await page.getByRole('button', { name: 'Speichern' }).click();

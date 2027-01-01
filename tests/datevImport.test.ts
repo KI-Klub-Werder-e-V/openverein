@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { syncAllocations } from '../src/server/ledger/service.ts';
+import { maxDate } from '../src/shared/dates.ts';
 import { client, enrollTotp, reset, setupClub, testApp, userWithRole, otherClub } from './helpers.ts';
 
 const ctx = await testApp();
@@ -256,7 +257,7 @@ describe('DATEV Buchungsstapel import', () => {
     expect((await admin.get(`/members/${m.id}/statement`)).body.balanceCents).toBe(5000);
     expect(await ctx.db.selectFrom('allocation').select('status').where('invoice_id', '=', inv.id).execute()).toEqual([{ status: 'reversed' }]);
     expect((await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'invoice.payment_reversed').where('entity_id', '=', inv.id).execute())).toHaveLength(1);
-    expect((await admin.get('/ledger/reports/euer?from=2026-01-01&to=2026-12-31')).body.totals.incomeCents).toBe(2000);
+    expect((await admin.get(`/ledger/reports/euer?from=2026-01-01&to=${maxDate('2026-12-31', reverse.body.date)}`)).body.totals.incomeCents).toBe(2000);
     // The batch's other entries reverse one by one as before.
     expect((await admin.post(`/ledger/entries/${entry('Spende Bäckerei')}/reverse`, {})).status).toBe(201);
   });
