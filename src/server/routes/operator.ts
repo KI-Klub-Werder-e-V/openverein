@@ -16,7 +16,6 @@ import { createClub } from './auth.ts';
 const tags = ['operator'];
 const hostname = z.string().trim().toLowerCase().max(253).regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'Bitte einen Hostnamen wie verein.example.org angeben.');
 const tenant = z.object({ id: z.uuid(), name: z.string(), hostname: z.string().nullable(), members: z.number(), users: z.number(), createdAt: z.string() });
-const INVITE_DAYS = 7;
 CONSTRAINT_MESSAGES.organization_hostname_key = 'Dieser Hostname gehört schon einem Verein.';
 
 /**
@@ -52,7 +51,7 @@ export const operatorRoutes: FastifyPluginAsyncZod = async (app) => {
     const token = randomBytes(32).toString('base64url');
     const org = await db.transaction().execute(async (tx) => {
       const { org, user } = await createClub(tx, { name: b.clubName, isDemo: false, hostname: b.hostname, admin: { email: b.adminEmail, name: b.adminName, passwordHash: null } });
-      await tx.updateTable('app_user').set({ invite_token_hash: sha256(token), invite_expires_at: new Date(Date.now() + INVITE_DAYS * 86_400_000) }).where('id', '=', user.id).execute();
+      await tx.updateTable('app_user').set({ invite_token_hash: sha256(token), invite_expires_at: new Date(Date.now() + config.inviteDays * 86_400_000) }).where('id', '=', user.id).execute();
       await audit(tx, org.id, null, { action: 'organization.provisioned', entityType: 'organization', entityId: org.id, diff: { hostname: [null, b.hostname] } });
       return org;
     });

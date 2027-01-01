@@ -7,7 +7,7 @@ import { loadGrants, mfaRequired, type Actor } from '../policy.ts';
 import { capGrants, type PersonalToken } from '../agents/tokens.ts';
 
 export const SESSION_COOKIE = 'ov_session';
-const IDLE_MS = 8 * 60 * 60 * 1000; // admin idle timeout (spec auth: 8 h)
+const IDLE_MS = config.sessionIdleHours * 60 * 60 * 1000; // admin idle timeout (default 8 h)
 
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 

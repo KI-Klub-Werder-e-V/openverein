@@ -24,7 +24,10 @@ const webauthnResponse = z.looseObject({ id: z.string() });
 const webauthnOptions = z.looseObject({ challenge: z.string() });
 
 const MAX_FAILS = 5;
-const RESET_MINUTES = 60;
+const RESET_MINUTES = config.passwordResetMinutes;
+// Minimum wait between two password reset e-mails for the same account.
+const RESET_COOLDOWN_MINUTES = 5;
+const stepUpWindow = config.stepUpMinutes === 1 ? 'eine Minute' : `${config.stepUpMinutes} Minuten`;
 // A real hash so unknown e-mails, locked accounts and wrong passwords all cost one Argon2 verification.
 const dummyHash = await hashPassword('openverein-timing-equaliser');
 const isLocked = (u: AppUser) => u.locked_until !== null && u.locked_until > new Date();
@@ -56,7 +59,7 @@ async function meOf(db: Db, user: AppUser, grants?: Grant[], session?: Actor['mf
 }
 
 // Sign-in ticket between password and code: user id and expiry, signed. Valid five minutes.
-const TICKET_MS = 5 * 60_000;
+const TICKET_MS = config.loginTicketMinutes * 60_000;
 export const ticketFor = (userId: string) => {
   const exp = Date.now() + TICKET_MS;
   return `${userId}.${exp}.${blindIndex(`login-ticket:${userId}:${exp}`).slice(0, 32)}`;
@@ -280,7 +283,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     return { recoveryCodes: codes };
   });
 
-  app.post('/auth/step-up', { ...limited, schema: { tags: ['auth'], summary: 'Kritische Aktion mit Code bestätigen (gilt zehn Minuten)', body: z.object({ code: totpCode }), response: { 200: z.object({ ok: z.boolean() }) } } }, async (req) => {
+  app.post('/auth/step-up', { ...limited, schema: { tags: ['auth'], summary: `Kritische Aktion mit Code bestätigen (gilt ${stepUpWindow})`, body: z.object({ code: totpCode }), response: { 200: z.object({ ok: z.boolean() }) } } }, async (req) => {
     const actor = requireActor(req);
     requirePerson(actor);
     const ok = await db.transaction().execute(async (tx) => {
@@ -417,7 +420,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     return authenticationOptions(db, req, reply, 'step_up', actor.id);
   });
 
-  app.post('/auth/step-up/passkey/verify', { ...limited, schema: { tags: ['auth'], summary: 'Kritische Aktion per Passkey bestätigen (gilt zehn Minuten)', body: z.object({ response: webauthnResponse }), response: { 200: z.object({ ok: z.boolean() }) } } }, async (req, reply) => {
+  app.post('/auth/step-up/passkey/verify', { ...limited, schema: { tags: ['auth'], summary: `Kritische Aktion per Passkey bestätigen (gilt ${stepUpWindow})`, body: z.object({ response: webauthnResponse }), response: { 200: z.object({ ok: z.boolean() }) } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePerson(actor);
     const verified = await verifyAssertion(db, req, reply, 'step_up', req.body.response, actor.id);
@@ -534,7 +537,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         .updateTable('app_user')
         .set({ reset_token_hash: sha256(token), reset_expires_at: new Date(Date.now() + RESET_MINUTES * 60_000) })
         .where('id', '=', user.id)
-        .where((eb) => eb.or([eb('reset_expires_at', 'is', null), eb('reset_expires_at', '<', new Date(Date.now() + (RESET_MINUTES - 5) * 60_000))]))
+        .where((eb) => eb.or([eb('reset_expires_at', 'is', null), eb('reset_expires_at', '<', new Date(Date.now() + (RESET_MINUTES - RESET_COOLDOWN_MINUTES) * 60_000))]))
         .executeTakeFirst();
       if (!r.numUpdatedRows) return false;
       await audit(tx, user.organization_id, null, { action: 'auth.password_reset_requested', entityType: 'app_user', entityId: user.id });

@@ -1,3 +1,4 @@
+import { config } from './config.ts';
 import type { Db, Level } from './db.ts';
 import { forbidden, Problem } from './http/problem.ts';
 
@@ -41,16 +42,17 @@ const MFA_ROLES = ['tax_adviser', 'cash_auditor', 'board'];
 /** Whether these grants oblige the user to use TOTP: write access to finance, or the tax-adviser / cash-auditor / board roles. */
 export const mfaRequired = (grants: Grant[]) => grants.some((g) => MFA_ROLES.includes(g.builtinKey ?? '') || FINANCE_MODULES.some((m) => g.permissions[m] === 'write'));
 
-const STEP_UP_MS = 10 * 60_000;
+const STEP_UP_MS = config.stepUpMinutes * 60_000;
 /**
- * Critical actions need a TOTP confirmation from the last ten minutes. API tokens are exempt: they carry no second factor
- * and are themselves created under step-up.
+ * Critical actions need a TOTP confirmation from the last step-up window (default ten minutes). API tokens are exempt:
+ * they carry no second factor and are themselves created under step-up.
  */
 export function requireStepUp(actor: Actor) {
   if (!actor.mfa) return;
   if (!actor.mfa.enrolled) throw new Problem(403, 'totp-required', 'Dafür brauchst Du die Anmeldung mit zweitem Faktor.', 'Richte sie unter Einstellungen → Sicherheit ein.');
   if (!actor.mfa.at || Date.now() - actor.mfa.at.getTime() > STEP_UP_MS) {
-    throw new Problem(403, 'step-up-required', actor.mfa.oidc ? 'Bitte melde Dich kurz neu beim Vereins-Konto an.' : 'Bitte bestätige mit Deinem Code aus der Authenticator-App.', 'Für diese Aktion muss die letzte Bestätigung jünger als zehn Minuten sein.', actor.mfa.oidc ? { via: 'oidc' } : undefined);
+    const windowText = config.stepUpMinutes === 1 ? 'eine Minute' : `${config.stepUpMinutes} Minuten`;
+    throw new Problem(403, 'step-up-required', actor.mfa.oidc ? 'Bitte melde Dich kurz neu beim Vereins-Konto an.' : 'Bitte bestätige mit Deinem Code aus der Authenticator-App.', `Für diese Aktion muss die letzte Bestätigung jünger als ${windowText} sein.`, actor.mfa.oidc ? { via: 'oidc' } : undefined);
   }
 }
 

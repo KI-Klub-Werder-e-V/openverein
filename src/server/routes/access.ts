@@ -19,6 +19,7 @@ import {
   userCreate,
   userPatch,
 } from '../../shared/access.ts';
+import { config } from '../config.ts';
 import { audit } from '../audit.ts';
 import { sendSystemMail } from '../mail/system.ts';
 import { requireActor, sha256 } from '../auth/session.ts';
@@ -36,7 +37,7 @@ import { patchOf } from '../../shared/patch.ts';
 CONSTRAINT_MESSAGES.role_organization_id_name_key = 'Eine Rolle mit diesem Namen gibt es schon.';
 
 const idParam = z.object({ id: z.uuid() });
-const INVITE_DAYS = 7;
+const INVITE_DAYS = config.inviteDays;
 
 const RANK: Record<Level, number> = { none: 0, read: 1, write: 2 };
 

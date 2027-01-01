@@ -42,6 +42,18 @@ services:
       OIDC_TRUST_MFA_ISSUER: ${OIDC_TRUST_MFA_ISSUER:-}
       # Obergrenze der Dateien im Gesamtexport (docs/operations.md, "Wenn ein Verein geht").
       FULL_EXPORT_MAX_MB: ${FULL_EXPORT_MAX_MB:-500}
+      # Sitzungs-, Step-Up- und Token-Timeouts (leer = Defaults aus src/server/config.ts).
+      SESSION_IDLE_HOURS: ${SESSION_IDLE_HOURS:-}
+      PORTAL_SESSION_IDLE_DAYS: ${PORTAL_SESSION_IDLE_DAYS:-}
+      STEP_UP_MINUTES: ${STEP_UP_MINUTES:-}
+      OIDC_STEP_UP_FRESH_MINUTES: ${OIDC_STEP_UP_FRESH_MINUTES:-}
+      OIDC_FLOW_MINUTES: ${OIDC_FLOW_MINUTES:-}
+      LOGIN_TICKET_MINUTES: ${LOGIN_TICKET_MINUTES:-}
+      PASSWORD_RESET_MINUTES: ${PASSWORD_RESET_MINUTES:-}
+      INVITE_DAYS: ${INVITE_DAYS:-}
+      PORTAL_CODE_MINUTES: ${PORTAL_CODE_MINUTES:-}
+      WEBAUTHN_CHALLENGE_MINUTES: ${WEBAUTHN_CHALLENGE_MINUTES:-}
+      OAUTH_CODE_MINUTES: ${OAUTH_CODE_MINUTES:-}
     volumes: [files:/data]
     depends_on:
       db: { condition: service_healthy }
