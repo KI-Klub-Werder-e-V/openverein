@@ -160,15 +160,19 @@ describe('restore one club', () => {
   it('brings club A back from an older backup, leaves club B alone, and keeps erasures', async () => {
     const otherClub = await rowsOf(db, b.id);
     const backup = createDb(backupUrl);
-    // A backup from before the newest migration.
+    // A backup from before the newest migration, with the actions of the hosted edition allowed too.
     await sql`alter table operator_event drop constraint operator_event_action_check`.execute(backup);
-    await sql`alter table operator_event add constraint operator_event_action_check check (action in ('tenant.exported', 'tenant.purged'))`.execute(backup);
+    await sql`alter table operator_event add constraint operator_event_action_check check (action in ('tenant.exported', 'tenant.purged') or action like 'cloud.%')`.execute(backup);
     await sql`delete from schema_migration where name = '0165_tenant_restored.sql'`.execute(backup);
     const saved = await rowsOf(backup, a.id);
     await backup.destroy();
 
     const r = await restore();
     expect(r.erased).toBe(1);
+    const migrated = createDb(backupUrl);
+    for (const action of ['tenant.exported', 'tenant.purged', 'tenant.restored', 'cloud.signup']) await migrated.insertInto('operator_event').values({ action: action as 'tenant.restored', organization_id: a.id, hostname: null, detail: null }).execute();
+    await expect(migrated.insertInto('operator_event').values({ action: 'unbekannt' as 'tenant.restored', organization_id: a.id, hostname: null, detail: null }).execute()).rejects.toThrow(/operator_event_action_check/);
+    await migrated.destroy();
     expect(await rowsOf(db, b.id)).toEqual(otherClub);
 
     // Untouched tables are identical to the backup, down to microseconds and ids (member: Gustav, anonymised again).
