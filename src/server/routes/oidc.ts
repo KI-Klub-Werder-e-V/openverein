@@ -16,7 +16,7 @@ import { ticketFor, userActor } from './auth.ts';
 
 const tags = ['auth'];
 const COOKIE = 'ov_oidc';
-const FLOW_MS = 10 * 60_000;
+const FLOW_MS = config.oidcFlowMinutes * 60_000;
 const settingsDto = z.object({ enabled: z.boolean(), issuer: z.string().nullable(), clientId: z.string().nullable(), label: z.string().nullable(), hasSecret: z.boolean(), redirectUri: z.string() });
 
 /** The flow cookie (PKCE verifier, state, nonce) is signed, so it cannot be forged or swapped between clubs. */
@@ -41,7 +41,7 @@ function unpackFlow(raw: string | undefined) {
 const oidcFetch = guardedFetch(() => config.oidcAllowPrivate);
 
 /** A provider re-authentication for a step-up must be this fresh (it was asked for with max_age=0). */
-const STEP_UP_FRESH_MS = 5 * 60_000;
+const STEP_UP_FRESH_MS = config.oidcStepUpFreshMinutes * 60_000;
 /** A same-site path to return to after a step-up; never another host. */
 const returnPath = z.string().max(300).regex(/^\/(?![/\\])[A-Za-z0-9/_\-.~%?=&+,:]*$/);
 

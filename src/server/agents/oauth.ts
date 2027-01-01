@@ -18,7 +18,7 @@ import { assertRoom, lockOwner, newToken } from './tokens.ts';
  * audience `mcp` (`ov_oat_`): valid only at /mcp, and only at its club's host.
  * The person consents in the web app (admin access, after its login and a fresh second factor) or the portal (member).
  */
-const CODE_TTL_MS = 5 * 60 * 1000;
+const CODE_TTL_MS = config.oauthCodeMinutes * 60 * 1000;
 export const GRANT_DAYS = [30, 90] as const;
 export const ACCESS_SCOPES = ['read', 'write'] as const;
 

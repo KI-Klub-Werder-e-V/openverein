@@ -1,12 +1,40 @@
 import { fileURLToPath } from 'node:url';
 const env = process.env;
 
+export function readTimeouts(source: Record<string, string | undefined>) {
+  return {
+    // Admin session idle timeout in hours (default 8 h, max 90 d / 2160 h).
+    sessionIdleHours: sessionIdleHours(source.SESSION_IDLE_HOURS),
+    // Member portal session idle timeout in days (default 30 d).
+    portalSessionIdleDays: intEnv('PORTAL_SESSION_IDLE_DAYS', source.PORTAL_SESSION_IDLE_DAYS, 30, 1, 365),
+    // Step-up confirmation validity for critical actions, in minutes (default 10 min).
+    stepUpMinutes: intEnv('STEP_UP_MINUTES', source.STEP_UP_MINUTES, 10, 1, 1440),
+    // Maximum age of an OIDC re-authentication accepted as step-up, in minutes (default 5 min).
+    oidcStepUpFreshMinutes: intEnv('OIDC_STEP_UP_FRESH_MINUTES', source.OIDC_STEP_UP_FRESH_MINUTES, 5, 1, 60),
+    // Lifetime of an in-progress OIDC sign-in flow cookie, in minutes (default 10 min).
+    oidcFlowMinutes: intEnv('OIDC_FLOW_MINUTES', source.OIDC_FLOW_MINUTES, 10, 1, 60),
+    // Lifetime of the intermediate login ticket between password and second factor, in minutes (default 5 min).
+    loginTicketMinutes: intEnv('LOGIN_TICKET_MINUTES', source.LOGIN_TICKET_MINUTES, 5, 1, 60),
+    // Lifetime of a password reset e-mail link, in minutes (default 60 min).
+    passwordResetMinutes: intEnv('PASSWORD_RESET_MINUTES', source.PASSWORD_RESET_MINUTES, 60, 5, 1440),
+    // Lifetime of a user invitation link, in days (default 7 d).
+    inviteDays: intEnv('INVITE_DAYS', source.INVITE_DAYS, 7, 1, 90),
+    // Lifetime of a one-time member portal login code, in minutes (default 10 min).
+    portalCodeMinutes: intEnv('PORTAL_CODE_MINUTES', source.PORTAL_CODE_MINUTES, 10, 1, 60),
+    // Lifetime of a WebAuthn/Passkey challenge, in minutes (default 5 min).
+    webauthnChallengeMinutes: intEnv('WEBAUTHN_CHALLENGE_MINUTES', source.WEBAUTHN_CHALLENGE_MINUTES, 5, 1, 60),
+    // Lifetime of an OAuth authorization code for MCP agents, in minutes (default 5 min).
+    oauthCodeMinutes: intEnv('OAUTH_CODE_MINUTES', source.OAUTH_CODE_MINUTES, 5, 1, 60),
+  };
+}
+
 export const config = {
   port: Number(env.PORT ?? 3300),
   /** API requests per minute and client address (one office behind one address shares it) */
   rateLimitPerMinute: Math.max(Number(env.RATE_LIMIT_PER_MINUTE ?? 600) || 600, 60),
   databaseUrl: env.DATABASE_URL ?? 'postgres://openverein:openverein@localhost:54329/openverein',
   cookieSecure: env.COOKIE_SECURE === 'true',
+  ...readTimeouts(env),
   // Comma-separated proxy addresses/CIDRs whose X-Forwarded-For is trusted (e.g. "127.0.0.1,172.16.0.0/12").
   // Empty = trust no proxy, so clients cannot pick their own rate-limit key.
   trustProxy: (env.TRUST_PROXY ?? '').split(',').map((s) => s.trim()).filter(Boolean),
@@ -59,4 +87,18 @@ export function demoResetHours(v: string | undefined) {
   if (v === undefined || v === '') return 24;
   if (!/^\d+$/.test(v.trim()) || Number(v) > 24 * 24) throw new Error(`DEMO_RESET_HOURS muss eine ganze Zahl von 0 bis 576 sein, nicht „${v}“.`);
   return Number(v);
+}
+
+/** Parses a bounded whole-number environment variable; anything else stops the start so a typo cannot silently change a timeout. */
+export function intEnv(name: string, v: string | undefined, fallback: number, min: number, max: number) {
+  if (v === undefined || v === '') return fallback;
+  const trimmed = v.trim();
+  const n = Number(trimmed);
+  if (!/^\d+$/.test(trimmed) || n < min || n > max) throw new Error(`${name} muss eine ganze Zahl von ${min} bis ${max} sein, nicht „${v}“.`);
+  return n;
+}
+
+/** Whole hours before an idle admin session expires (1 h to 90 days / 2160 h, default 8 h); anything else stops the start. */
+export function sessionIdleHours(v: string | undefined) {
+  return intEnv('SESSION_IDLE_HOURS', v, 8, 1, 90 * 24);
 }

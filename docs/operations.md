@@ -13,6 +13,24 @@ Beim Mailserver fragt `install` nach Server mit Port (z. B. `smtp.example.org:58
 
 Weitere Einstellungen trägst Du in `deploy/.env` ein, zum Beispiel `RATE_LIMIT_PER_MINUTE`, `MULTI_TENANT`, `OPERATOR_TOKEN`, `MAIL_PER_MINUTE_MAX` oder `DEMO_MODE` (Bedeutung und Voreinstellung in `.env.example`). Sie gelten nach `./ovctl update`. `DATABASE_URL`, `PUBLIC_URL`, `COOKIE_SECURE`, `PORT` und `FILES_DIR` setzt `deploy/compose.yml` selbst; `TRUST_PROXY` nur mit `REVERSE_PROXY=external`.
 
+### Sitzungs-, Step-Up- und Token-Timeouts
+
+Alle Auth- und Sitzungs-Timeouts lassen sich über `deploy/.env` anpassen. Ungültige Werte (keine ganze Zahl oder außerhalb der Grenzen) verhindern den Serverstart, damit Tippfehler keinen Timeout stillschweigend aushebeln.
+
+| Variable | Bedeutung | Standard | Bereich |
+|---|---|---|---|
+| `SESSION_IDLE_HOURS` | Leerlauf-Timeout für Admin-Sitzungen (Stunden) | `8` | `1–2160` (max. 90 Tage) |
+| `PORTAL_SESSION_IDLE_DAYS` | Leerlauf-Timeout für Portal-Sitzungen (Tage) | `30` | `1–365` |
+| `STEP_UP_MINUTES` | Gültigkeit einer Step-Up-Bestätigung (Minuten) | `10` | `1–1440` |
+| `OIDC_STEP_UP_FRESH_MINUTES` | Maximales Alter einer OIDC-Neuanmeldung als Step-Up (Minuten) | `5` | `1–60` |
+| `OIDC_FLOW_MINUTES` | Laufzeit des OIDC-Anmelde-Cookies (Minuten) | `10` | `1–60` |
+| `LOGIN_TICKET_MINUTES` | Laufzeit des Zwischen-Tickets vor dem zweiten Faktor (Minuten) | `5` | `1–60` |
+| `PASSWORD_RESET_MINUTES` | Gültigkeit des Passwort-Reset-Links (Minuten) | `60` | `5–1440` |
+| `INVITE_DAYS` | Gültigkeit von Admin- und Betreiber-Einladungslinks (Tage) | `7` | `1–90` |
+| `PORTAL_CODE_MINUTES` | Gültigkeit selbst angeforderter Portal-Einmalcodes (Minuten) | `10` | `1–60` |
+| `WEBAUTHN_CHALLENGE_MINUTES` | Gültigkeit einer Passkey-Challenge (Minuten) | `5` | `1–60` |
+| `OAUTH_CODE_MINUTES` | Gültigkeit eines OAuth-Autorisierungscodes für MCP-Clients (Minuten) | `5` | `1–60` |
+
 Caddy holt das HTTPS-Zertifikat selbst. Öffne `https://<domain>` und lege den Verein und den ersten Admin an.
 
 ### Vorhandenen Reverse Proxy (NGINX, Traefik) verwenden
@@ -147,7 +165,7 @@ Für Vereine ohne Technik-Ehrenamtliche kann ein Betreiber mehrere Vereine auf e
      -d '{"clubName":"TSV Musterstadt 1890 e.V.","hostname":"tsv-musterstadt.example-hosting.de","adminName":"Erika Mustermann","adminEmail":"vorstand@tsv-musterstadt.de"}'
    ```
 
-   Der Admin bekommt eine Einladung per E-Mail mit einem Link auf den Hostnamen des Vereins (die Antwort enthält den Link ebenfalls, er gilt sieben Tage). `GET /api/v1/operator/tenants` listet die Vereine; `PATCH /api/v1/operator/tenants/<id>` ändert einen Hostnamen oder Namen.
+   Der Admin bekommt eine Einladung per E-Mail mit einem Link auf den Hostnamen des Vereins (die Antwort enthält den Link ebenfalls, er gilt standardmäßig sieben Tage, konfigurierbar über `INVITE_DAYS`). `GET /api/v1/operator/tenants` listet die Vereine; `PATCH /api/v1/operator/tenants/<id>` ändert einen Hostnamen oder Namen.
 
 Beim Hosting für andere gehen E-Mails von der Adresse des Betreibers (`MAIL_FROM`) mit dem Namen des Vereins hinaus. Die eigene Adresse des Vereins wird zum Reply-To. So kann kein Verein über den gemeinsamen Server im Namen der Domain eines anderen Vereins senden. `MAIL_PER_MINUTE_MAX` (Voreinstellung 60) begrenzt die Senderate je Verein. Aufnahmeformulare und öffentliche Kalender antworten nur auf dem Hostnamen ihres eigenen Vereins. Stellst Du eine bestehende Installation mit einem Verein auf `MULTI_TENANT=true` um, setze zuerst den Hostnamen des Vereins (`PATCH /api/v1/operator/tenants/<id>`), sonst kann sich niemand anmelden.
 

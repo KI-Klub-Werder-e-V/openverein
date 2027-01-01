@@ -59,8 +59,8 @@ function demoReceipt() {
   });
   return standIn;
 }
-const PORTAL_IDLE_MS = 30 * 24 * 60 * 60 * 1000; // members stay signed in on their phone for 30 days of use
-const CODE_TTL_MS = 10 * 60 * 1000;
+const PORTAL_IDLE_MS = config.portalSessionIdleDays * 24 * 60 * 60 * 1000; // members stay signed in on their phone (default 30 days)
+const CODE_TTL_MS = config.portalCodeMinutes * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 const tags = ['portal'];
 

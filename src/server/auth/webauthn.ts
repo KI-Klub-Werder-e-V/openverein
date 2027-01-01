@@ -12,7 +12,7 @@ import type { Db } from '../db.ts';
 /** Passkeys (WebAuthn/FIDO2): registration and assertion ceremonies, challenge handling. */
 
 const CHALLENGE_COOKIE = 'ov_wa';
-const CHALLENGE_MS = 5 * 60_000;
+const CHALLENGE_MS = config.webauthnChallengeMinutes * 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RP_NAME = 'OpenVerein';
 
