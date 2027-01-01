@@ -22,6 +22,11 @@ export function CustomFieldSettings({ me }: { me: Me }) {
   const [error, setError] = useState<string>();
   const [deleting, setDeleting] = useState<CustomField | null>(null);
   const [confirm, setConfirm] = useState('');
+  const [editing, setEditing] = useState<CustomField | null>(null);
+  const [editLabel, setEditLabel] = useState('');
+  const [editOptions, setEditOptions] = useState('');
+  const [editRequired, setEditRequired] = useState(false);
+  const [editSensitive, setEditSensitive] = useState(false);
 
   async function run(fn: () => Promise<unknown>) {
     setError(undefined);
@@ -42,6 +47,15 @@ export function CustomFieldSettings({ me }: { me: Me }) {
       setAdding(false);
       setLabel('');
       setType('text');
+    }
+  }
+  async function saveEdit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!editing) return;
+    const isChoice = editing.type === 'select' || editing.type === 'multiselect';
+    const options = isChoice ? editOptions.split('\n').map((o) => o.trim()).filter(Boolean) : undefined;
+    if (await run(() => api(`/custom-fields/${editing.id}`, { method: 'PATCH', body: { label: editLabel, ...(options !== undefined ? { options } : {}), required: editRequired, sensitive: editSensitive } }))) {
+      setEditing(null);
     }
   }
 
@@ -71,8 +85,9 @@ export function CustomFieldSettings({ me }: { me: Me }) {
                   <td>
                     {canWrite && (
                       <span style={{ display: 'inline-flex', gap: 'var(--s-1)' }}>
+                        <button className="btn btn-ghost" aria-label={`${f.label} bearbeiten`} onClick={() => { setDeleting(null); setAdding(false); setEditing(f); setEditLabel(f.label); setEditOptions(f.options.join('\n')); setEditRequired(f.required); setEditSensitive(f.sensitive); }}>Bearbeiten</button>
                         <button className="btn btn-ghost" aria-label={`${f.label} ${f.archived ? 'wieder zeigen' : 'archivieren'}`} onClick={() => void run(() => api(`/custom-fields/${f.id}`, { method: 'PATCH', body: { archived: !f.archived } }))}>{f.archived ? 'Zeigen' : 'Archivieren'}</button>
-                        <button className="btn btn-ghost" aria-label={`${f.label} löschen`} onClick={() => { setDeleting(f); setConfirm(''); }}>Löschen …</button>
+                        <button className="btn btn-ghost" aria-label={`${f.label} löschen`} onClick={() => { setEditing(null); setDeleting(f); setConfirm(''); }}>Löschen …</button>
                       </span>
                     )}
                   </td>
@@ -82,6 +97,17 @@ export function CustomFieldSettings({ me }: { me: Me }) {
           </SortTable>
         )}
       </div>
+      {editing && (
+        <form className="inline-form" style={{ maxWidth: 560, marginTop: 'var(--s-4)' }} noValidate onSubmit={(e) => void saveEdit(e)}>
+          <div className="field"><label htmlFor="cf-edit-label">Bezeichnung</label><input id="cf-edit-label" className="input" value={editLabel} onChange={(e) => setEditLabel(e.target.value)} autoFocus /></div>
+          {(editing.type === 'select' || editing.type === 'multiselect') && (
+            <div className="field"><label htmlFor="cf-edit-options">Auswahlmöglichkeiten (eine pro Zeile)</label><textarea id="cf-edit-options" className="textarea" value={editOptions} onChange={(e) => setEditOptions(e.target.value)} /></div>
+          )}
+          <label className="check"><input type="checkbox" checked={editRequired} onChange={(e) => setEditRequired(e.target.checked)} /> Pflichtfeld bei neuen Mitgliedern</label>
+          <label className="check"><input type="checkbox" checked={editSensitive} onChange={(e) => setEditSensitive(e.target.checked)} /> Sensibel (z. B. Gesundheit): nur für Zugänge für den ganzen Verein</label>
+          <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Änderungen speichern</button><button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>Abbrechen</button></div>
+        </form>
+      )}
       {deleting && (
         <form className="inline-form" style={{ maxWidth: 560, marginTop: 'var(--s-4)' }} noValidate onSubmit={(e) => { e.preventDefault(); void run(() => api(`/custom-fields/${deleting.id}`, { method: 'DELETE', body: { confirm } })).then((ok) => ok && setDeleting(null)); }}>
           <p>{deleting.valueCount ? `${deleting.valueCount} Personen haben einen Wert in „${deleting.label}“. Die Werte werden endgültig gelöscht. Gib zur Bestätigung den Namen des Feldes ein.` : `„${deleting.label}“ hat keine Werte und wird gelöscht.`}</p>
