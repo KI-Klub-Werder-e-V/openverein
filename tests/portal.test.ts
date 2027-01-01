@@ -184,7 +184,7 @@ describe('member portal', () => {
     const person = (await admin.get(`/members/${m}`)).body.personId;
     await admin.patch('/organization', { street: 'Weg 1', postalCode: '12345', city: 'Musterstadt' });
     await admin.patch(`/members/${m}`, { street: 'Lindenweg 3', postalCode: '12345', city: 'Musterstadt' });
-    const d = await admin.post('/donations', { personId: person, date: `${year}-01-10`, amountCents: 5000 });
+    const d = await admin.post('/donations', { personId: person, date: `${year}-01-01`, amountCents: 5000 });
     const rc = await admin.post('/donation-receipts', { personId: person, donationIds: [d.body.id] });
     expect(rc.status, JSON.stringify(rc.body)).toBe(201);
     const mine = (await get('/portal/donation-receipts', cookie)).json();
@@ -349,7 +349,7 @@ describe('member portal', () => {
     await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null });
     await admin.patch(`/members/${m.id}`, { street: 'Lindenweg 3', postalCode: '12345', city: 'Musterstadt' });
     const person = (await admin.get(`/members/${m.id}`)).body.personId;
-    const d = await admin.post('/donations', { personId: person, date: `${year}-01-10`, amountCents: 5000 });
+    const d = await admin.post('/donations', { personId: person, date: `${year}-01-01`, amountCents: 5000 });
     await admin.post('/donation-receipts', { personId: person, donationIds: [d.body.id] });
     expect((await get('/portal/me', cookie)).json().documents).toBe(true);
 

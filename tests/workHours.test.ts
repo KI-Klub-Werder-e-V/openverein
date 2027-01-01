@@ -35,7 +35,7 @@ describe('work hours', () => {
     // A later rule (2026) changes nothing about 2025; the running year cannot be settled yet.
     await admin.put('/work-hours/settings', { fromYear: 2026, required: 12, rateCents: 2000, ageFrom: 18, ageTo: 65 });
     expect((await admin.get('/work-hours?year=2025')).body.settings).toMatchObject({ required: 10, rateCents: 1500 });
-    expect((await admin.post('/work-hours/settle', { year: 2026 })).body.type).toMatch(/year-open$/);
+    expect((await admin.post('/work-hours/settle', { year: new Date().getFullYear() })).body.type).toMatch(/year-open$/);
     // With age limits, the overview needs the birth-date right (it would give birth years away).
     const adviser = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Steuerberatung') });
     expect((await adviser.get('/work-hours?year=2025')).status).toBe(403);

@@ -267,7 +267,9 @@ describe('booking without invoice', () => {
     const undo = await admin.post(`/bank-transactions/${fees[0]}/unmatch`);
     expect(undo.status, JSON.stringify(undo.body)).toBe(200);
     expect(undo.body).toMatchObject({ status: 'unmatched', journalNumber: null });
-    expect((await admin.get('/ledger/entries?from=2026-01-01&to=2026-12-31')).body.some((e: { text: string }) => e.text.startsWith('Storno Nr.'))).toBe(true);
+    // Undone today, whatever year that is.
+    const now = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
+    expect((await admin.get(`/ledger/entries?from=${now}&to=${now}`)).body.some((e: { text: string }) => e.text.startsWith('Storno Nr.'))).toBe(true);
   });
 });
 
