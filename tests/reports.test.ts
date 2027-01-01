@@ -87,6 +87,62 @@ describe('census (Bestandserhebung)', () => {
 });
 
 describe('honours (Ehrungen)', () => {
+  it('applies the club age only to anniversaries and restores the original results when cleared', async () => {
+    const path = '/reports/honours?year=2027&anniversaryYears=25';
+    const other = await ctx.db.insertInto('organization').values({ name: 'Anderer Verein', anniversary_minimum_age: 18 }).returning('id').executeTakeFirstOrThrow();
+    const member = (await admin.post('/members', { lastName: 'Silber', birthDate: '1988-06-15', joinDate: '1998-03-01' })).body;
+    const missing = (await admin.post('/members', { lastName: 'Ohne', joinDate: '2002-03-01' })).body;
+    await admin.post('/members', { lastName: 'Rund', birthDate: '1977-05-01', joinDate: '2010-03-01' });
+    await admin.post('/members', { kind: 'organisation', companyName: 'Firma', joinDate: '2002-05-01' });
+    await admin.post(`/members/${member.id}/honours`, { title: 'Nadel', awardedOn: '2027-01-05' });
+    const history = (await admin.get(`/members/${member.id}`)).body.timeline;
+    const before = (await admin.get(path)).body;
+    expect(before.anniversaryMinimumAge).toBeNull();
+    expect(before.anniversaries.map((h: { name: string }) => h.name)).toEqual(['Ohne', 'Firma']);
+    expect(before.birthdays).toHaveLength(1);
+    expect(before.awarded).toHaveLength(1);
+    const setAge = (anniversaryMinimumAge: unknown) => admin.patch('/organization', { anniversaryMinimumAge });
+    for (const value of [-1, 14.5, 121, '14']) expect((await setAge(value)).status).toBe(400);
+    expect((await setAge(0)).body.anniversaryMinimumAge).toBe(0);
+    expect((await setAge(14)).status).toBe(200);
+    expect((await admin.get('/organization')).body.anniversaryMinimumAge).toBe(14);
+    const after = (await admin.get(path)).body;
+    expect(after).toMatchObject({
+      anniversaryMinimumAge: 14, birthdays: before.birthdays, awarded: before.awarded,
+      anniversaries: [{ memberId: member.id, years: 25, date: '2027-06-15' }],
+    });
+    expect(after.anniversaryWarnings).toHaveLength(2);
+    expect(after.anniversaryWarnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ memberId: missing.id, reason: expect.stringContaining('Geburtsdatum') }),
+      expect.objectContaining({ name: 'Firma', reason: expect.stringContaining('Geburtsdatum') }),
+    ]));
+    const limited = client(ctx.app, { cookie: await userWithRole(ctx.app, cookie, 'Steuerberatung') });
+    expect((await limited.get(path)).body).toMatchObject({ anniversaries: null, birthdays: null, anniversaryWarnings: [] });
+    expect((await limited.patch('/organization', { anniversaryMinimumAge: null })).status).toBe(403);
+    expect((await setAge(16)).status).toBe(200);
+    expect((await admin.get(path)).body.anniversaries).toEqual([]);
+    expect((await setAge(null)).status).toBe(200);
+    expect((await admin.get(path)).body).toEqual(before);
+    expect((await admin.get(`/members/${member.id}`)).body).toMatchObject({ joinDate: '1998-03-01', timeline: history });
+    expect(await ctx.db.selectFrom('organization').select('anniversary_minimum_age').where('id', '=', other.id).executeTakeFirst()).toEqual({ anniversary_minimum_age: 18 });
+  });
+
+  it('checks the adjusted day inclusively and counts a new membership only from re-entry', async () => {
+    await admin.patch('/organization', { anniversaryMinimumAge: 14 });
+    for (const exitDate of ['2027-06-14', '2027-06-15', '2000-01-01']) {
+      const m = (await admin.post('/members', { lastName: exitDate, birthDate: '1988-06-15', joinDate: '1998-03-01' })).body;
+      expect((await admin.post(`/members/${m.id}/resign`, { noticeDate: '1999-01-01', exitDate })).status).toBe(200);
+    }
+    await admin.post('/members', { lastName: '2000-01-01', birthDate: '1988-06-15', joinDate: '2007-09-10' });
+    for (const birthDate of ['2013-01-01', '2014-12-31']) {
+      expect((await admin.post('/members', { lastName: 'Jung', birthDate, joinDate: '2017-01-01' })).status).toBe(201);
+    }
+    expect((await admin.get('/reports/honours?year=2027')).body.anniversaries).toMatchObject([
+      { name: '2027-06-15', date: '2027-06-15', years: 25 },
+      { name: '2000-01-01', date: '2027-09-10', years: 20 },
+    ]);
+  });
+
   it('combines anniversary years with the calendar year and filters only anniversaries', async () => {
     const members = [];
     for (const years of [10, 25, 50, 75]) {

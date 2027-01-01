@@ -1,6 +1,8 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { fiscalYear } from '../../shared/ledger.ts';
-import { anniversaryYearsFilter, birthdayAgesFilter, birthdayMilestone, isHonouredAnniversary, isRoundBirthday, sameDay } from '../../shared/honours.ts';
+import { todayIn } from '../../shared/dates.ts';
+import { anniversaryMinimumAge } from '../../shared/organization.ts';
+import { anniversaryStart, anniversaryYearsFilter, birthdayAgesFilter, birthdayMilestone, isHonouredAnniversary, isRoundBirthday, sameDay } from '../../shared/honours.ts';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { requireActor } from '../auth/session.ts';
@@ -127,12 +129,21 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
         birthdayAges: birthdayAgesFilter.optional().describe('Runde Altersstufen, durch Kommas getrennt. 100 steht für alle Geburtstage ab 100.'),
         anniversaryYears: anniversaryYearsFilter.optional().describe('Jubiläumsstufen von 10 bis 100 in Fünferschritten, durch Kommas getrennt.'),
       }),
-      response: { 200: z.object({ anniversaries: z.array(honour), birthdays: z.array(honour).nullable(), awarded: z.array(awarded) }) },
+      response: { 200: z.object({
+        anniversaryMinimumAge,
+        anniversaryWarnings: z.array(z.object({ memberId: z.uuid(), name: z.string(), reason: z.string() })),
+        anniversaries: z.array(honour).nullable(),
+        birthdays: z.array(honour).nullable(),
+        awarded: z.array(awarded),
+      }) },
     },
   }, async (req) => {
     const actor = requireActor(req);
     requirePermission(actor, 'members', 'read');
-    const today = await orgToday(db, actor.organizationId);
+    const org = await db.selectFrom('organization').select(['time_zone', 'anniversary_minimum_age'])
+      .where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
+    const today = todayIn(org.time_zone);
+    const minimumAge = org.anniversary_minimum_age;
     const { year, anniversaryYears, birthdayAges } = req.query;
     const base = db.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id')
       .select(['member.id', 'member.join_date', 'member.exit_date', 'person.birth_date', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name'])
@@ -143,16 +154,22 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
     const nameOf = (r: (typeof rows)[number]) => displayName({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name });
     // Honoured is who is a member on the day itself, not who is one today.
     const memberOn = (r: (typeof rows)[number], date: string) => !!r.join_date && r.join_date <= date && (!r.exit_date || r.exit_date >= date);
-    const anniversaries = rows
-      .filter((r) => r.join_date)
-      .map((r) => ({ r, years: year - Number(r.join_date!.slice(0, 4)) }))
-      .filter(({ years }) => isHonouredAnniversary(years))
-      .filter(({ years }) => !anniversaryYears || anniversaryYears.includes(years))
-      .map(({ r, years }) => ({ r, memberId: r.id, name: nameOf(r), date: sameDay(r.join_date!, year), years }))
-      .filter((h) => memberOn(h.r, h.date))
-      .map(({ r: _r, ...h }) => h)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, 'de'));
-    const birthdays = restrictedFields(actor).has('birth_date')
+    const hideBirthDate = restrictedFields(actor).has('birth_date');
+    // An adjusted anniversary date and milestone can reveal the full birth date.
+    const anniversaryWarnings: { memberId: string; name: string; reason: string }[] = [];
+    const anniversaries = hideBirthDate && minimumAge !== null ? null : rows.flatMap((r) => {
+      if ((r.exit_date && r.exit_date < `${year}-01-01`) || (r.join_date && r.join_date > `${year}-12-31`)) return [];
+      const result = anniversaryStart(r.join_date, r.birth_date, minimumAge);
+      if (result.error !== undefined) {
+        if (minimumAge !== null) anniversaryWarnings.push({ memberId: r.id, name: nameOf(r), reason: result.error });
+        return [];
+      }
+      const years = year - Number(result.start.slice(0, 4));
+      if (!isHonouredAnniversary(years) || (anniversaryYears && !anniversaryYears.includes(years))) return [];
+      const date = sameDay(result.start, year);
+      return memberOn(r, date) ? [{ memberId: r.id, name: nameOf(r), date, years }] : [];
+    }).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, 'de'));
+    const birthdays = hideBirthDate
       ? null
       : rows
           .filter((r) => r.birth_date && r.kind === 'natural')
@@ -165,7 +182,7 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
     const visible = new Map(rows.map((r) => [r.id, nameOf(r)]));
     const given = await db.selectFrom('honour').selectAll().where('organization_id', '=', actor.organizationId).where('awarded_on', '>=', `${year}-01-01`).where('awarded_on', '<=', `${year}-12-31`).orderBy('awarded_on').execute();
     const awardedList = given.filter((h) => visible.has(h.member_id)).map((h) => ({ id: h.id, memberId: h.member_id, name: visible.get(h.member_id)!, title: h.title, awardedOn: h.awarded_on, decision: h.decision }));
-    return { anniversaries, birthdays, awarded: awardedList };
+    return { anniversaryMinimumAge: minimumAge, anniversaryWarnings, anniversaries, birthdays, awarded: awardedList };
   });
 
   app.post('/members/:id/honours', { schema: { tags: ['members'], summary: 'Verliehene Ehrung eintragen (z. B. Ehrennadel), mit Datum und Beschluss', params: z.object({ id: z.uuid() }), body: z.object({ title: z.string().trim().min(1, 'Pflichtfeld.').max(200), awardedOn: z.iso.date(), decision: z.string().trim().max(500).nullish() }), response: { 201: awarded } } }, async (req, reply) => {

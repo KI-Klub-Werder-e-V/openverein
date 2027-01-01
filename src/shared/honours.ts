@@ -32,3 +32,15 @@ export function parseHonourSelection(params: URLSearchParams, key: typeof ANNIVE
 const isLeap = (y: number) => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
 /** The same calendar day in `year`; 29 February falls on 28 February in other years. */
 export const sameDay = (date: string, year: number) => (date.slice(5) === '02-29' && !isLeap(year) ? `${year}-02-28` : `${year}${date.slice(4)}`);
+
+const calendarDate = z.iso.date();
+
+/** Only for the honours report. Each membership period starts afresh. */
+export function anniversaryStart(join: string | null, birth: string | null, minimumAge: number | null) {
+  if (!join || !calendarDate.safeParse(join).success) return { error: 'Eintrittsdatum fehlt oder ist ungültig.' };
+  if (minimumAge === null) return { start: join };
+  if (!birth || !calendarDate.safeParse(birth).success) return { error: 'Geburtsdatum fehlt oder ist ungültig.' };
+  if (birth > join) return { error: 'Geburtsdatum liegt nach dem Eintritt.' };
+  const threshold = sameDay(birth, Number(birth.slice(0, 4)) + minimumAge);
+  return { start: threshold > join ? threshold : join };
+}
