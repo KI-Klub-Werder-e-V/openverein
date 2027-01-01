@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
+import { maxDate, todayIn } from '../src/shared/dates.ts';
 import { client, reset, setupClub, testApp } from './helpers.ts';
 
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
@@ -11,8 +12,10 @@ afterAll(() => ctx.close());
 let admin: ReturnType<typeof client>;
 let cookie: string;
 let acc: (n: string) => string;
+const today = () => todayIn('Europe/Berlin');
+const currentYear = () => Number(today().slice(0, 4));
 // A notice from last year keeps the tests valid in later years.
-const settings = { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${new Date().getFullYear() - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null };
+const settings = { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${currentYear() - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null };
 const donor = { lastName: 'Krause', firstName: 'Bernd', street: 'Bäckerweg 3', postalCode: '12345', city: 'Musterstadt' };
 
 beforeEach(async () => {
@@ -54,24 +57,25 @@ describe('donations', () => {
     expect((await admin.post(`/donations/${d.body.id}/void`, { reason: 'Betrag falsch erfasst' })).status).toBe(204);
     expect((await admin.get('/donations?year=2026')).body).toHaveLength(0);
     expect((await admin.post('/donation-receipts/annual', { year: 2026 })).body.issued).toBe(0);
-    const journal = (await admin.get('/ledger/entries?from=2026-01-01&to=2030-12-31')).body as { source: string; reversedBy: number | null }[];
+    const journal = (await admin.get(`/ledger/entries?from=2026-01-01&to=${maxDate('2026-12-31', today())}`)).body as { source: string; reversedBy: number | null }[];
     expect(journal.find((e) => e.source === 'donation')!.reversedBy).not.toBeNull();
     expect((await admin.get('/donations/donors?q=krau')).body).toEqual([expect.objectContaining({ personId: d.body.personId, name: 'Bernd Krause' })]);
     // Donation postings are corrected at the donation.
-    const entry = (await admin.get('/ledger/entries?from=2026-01-01&to=2030-12-31')).body.find((e: { source: string }) => e.source === 'donation');
+    const entry = (await admin.get(`/ledger/entries?from=2026-01-01&to=${maxDate('2026-12-31', today())}`)).body.find((e: { source: string }) => e.source === 'donation');
     expect((await admin.post(`/ledger/entries/${entry.id}/reverse`, {})).status).toBe(409);
   });
 
   it('runs the annual receipts as collective receipts per donor and skips donors without address', async () => {
+    const year = currentYear() - 1;
     await admin.put('/donations/settings', settings);
-    const a = await admin.post('/donations', { donor, date: '2026-01-10', amountCents: 5000 });
-    await admin.post('/donations', { personId: a.body.personId, date: '2026-06-10', amountCents: 7000, waiver: true });
-    const m = (await admin.post('/members', { lastName: 'Ohneadresse', joinDate: '2024-01-01' })).body;
-    await admin.post('/donations', { personId: m.personId, date: '2026-02-01', amountCents: 1000 });
-    const run = await admin.post('/donation-receipts/annual', { year: 2026 });
+    const a = await admin.post('/donations', { donor, date: `${year}-01-10`, amountCents: 5000 });
+    await admin.post('/donations', { personId: a.body.personId, date: `${year}-06-10`, amountCents: 7000, waiver: true });
+    const m = (await admin.post('/members', { lastName: 'Ohneadresse', joinDate: `${year - 2}-01-01` })).body;
+    await admin.post('/donations', { personId: m.personId, date: `${year}-02-01`, amountCents: 1000 });
+    const run = await admin.post('/donation-receipts/annual', { year });
     expect(run.body.issued).toBe(1);
     expect(run.body.skipped).toEqual([{ donorName: 'Ohneadresse', reason: expect.stringContaining('Anschrift') }]);
-    const receipts = (await admin.get('/donation-receipts?year=2026')).body;
+    const receipts = (await admin.get(`/donation-receipts?year=${year}`)).body;
     expect(receipts[0]).toMatchObject({ kind: 'collective', totalCents: 12000, donationCount: 2 });
   });
 
@@ -184,12 +188,13 @@ describe('donations', () => {
   });
 
   it('sends receipts by e-mail with the PDF and collects the rest as one letter PDF', async () => {
+    const year = currentYear() - 1;
     setMailer(null);
     await admin.put('/donations/settings', settings);
-    const withMail = await admin.post('/donations', { donor: { ...donor, email: 'spender@example.org' }, date: '2026-03-01', amountCents: 10000 });
-    const withoutMail = await admin.post('/donations', { donor: { ...donor, lastName: 'Papier' }, date: '2026-03-02', amountCents: 2000 });
-    await admin.post('/donation-receipts/annual', { year: 2026 });
-    const receipts = (await admin.get('/donation-receipts?year=2026')).body as { id: string; personId: string }[];
+    const withMail = await admin.post('/donations', { donor: { ...donor, email: 'spender@example.org' }, date: `${year}-03-01`, amountCents: 10000 });
+    const withoutMail = await admin.post('/donations', { donor: { ...donor, lastName: 'Papier' }, date: `${year}-03-02`, amountCents: 2000 });
+    await admin.post('/donation-receipts/annual', { year });
+    const receipts = (await admin.get(`/donation-receipts?year=${year}`)).body as { id: string; personId: string }[];
     expect(receipts).toHaveLength(2);
     // Two sends at once (double click): each receipt goes out once.
     const [sent, twin] = await Promise.all([admin.post('/donation-receipts/send', { receiptIds: receipts.map((r) => r.id) }), admin.post('/donation-receipts/send', { receiptIds: receipts.map((r) => r.id) })]);
@@ -200,7 +205,7 @@ describe('donations', () => {
     await processQueue(ctx.db);
     const found = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent('to:spender@example.org')}`)).json()).messages as { Subject: string; Attachments: number }[];
     expect(found[0]).toMatchObject({ Attachments: 1 });
-    expect(found[0]!.Subject).toMatch(/^Deine Zuwendungsbestätigung ZB-2026/);
+    expect(found[0]!.Subject).toMatch(new RegExp(`^Deine Zuwendungsbestätigung ZB-${currentYear()}-`));
     const letters = await ctx.app.inject({ method: 'POST', url: '/api/v1/donation-receipts/letters.pdf', headers: { cookie, 'content-type': 'application/json' }, payload: { receiptIds: [sent.body.toPrint[0].receiptId] } });
     expect(letters.statusCode).toBe(200);
     expect(letters.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
