@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { addBusinessDays } from '../src/server/sepa/pain.ts';
-import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, reset, setupClub, testApp, userWithRole, today as day } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -267,9 +267,8 @@ describe('booking without invoice', () => {
     const undo = await admin.post(`/bank-transactions/${fees[0]}/unmatch`);
     expect(undo.status, JSON.stringify(undo.body)).toBe(200);
     expect(undo.body).toMatchObject({ status: 'unmatched', journalNumber: null });
-    // Undone today, whatever year that is.
-    const now = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
-    expect((await admin.get(`/ledger/entries?from=${now}&to=${now}`)).body.some((e: { text: string }) => e.text.startsWith('Storno Nr.'))).toBe(true);
+    // Undone today, whatever year that is (from yesterday: the test may run across midnight).
+    expect((await admin.get(`/ledger/entries?from=${day(-1)}&to=${day()}`)).body.some((e: { text: string }) => e.text.startsWith('Storno Nr.'))).toBe(true);
   });
 });
 
