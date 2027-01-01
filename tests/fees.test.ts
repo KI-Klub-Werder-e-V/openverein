@@ -133,7 +133,7 @@ describe('fee run', () => {
     const cancel = await admin.post(`/fee-runs/${posted.body.id}/cancel`);
     expect(cancel.body.status).toBe('cancelled');
     const items = (await admin.get('/invoices')).body.items;
-    expect(items.map((i: { number: string; status: string }) => [i.number, i.status]).sort()).toEqual([[expect.stringMatching(/^R-\d{4}-00001$/), 'cancelled'], [expect.stringMatching(/^S-\d{4}-00001$/), 'issued']]);
+    expect(items.map((i: { number: string; status: string }) => [i.number, i.status]).sort()).toEqual([['R-2026-00001', 'cancelled'], [expect.stringMatching(/^S-\d{4}-00001$/), 'issued']]);
     const again = await postRun();
     expect(again.posted.body.invoiceCount).toBe(1);
   });

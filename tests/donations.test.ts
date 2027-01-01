@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
-import { client, reset, setupClub, testApp } from './helpers.ts';
+import { client, reset, setupClub, testApp, today } from './helpers.ts';
 
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18025';
 
@@ -189,7 +189,7 @@ describe('donations', () => {
     const withMail = await admin.post('/donations', { donor: { ...donor, email: 'spender@example.org' }, date: '2026-03-01', amountCents: 10000 });
     const withoutMail = await admin.post('/donations', { donor: { ...donor, lastName: 'Papier' }, date: '2026-03-02', amountCents: 2000 });
     await admin.post('/donation-receipts/annual', { year: 2026 });
-    const receipts = (await admin.get('/donation-receipts?year=2026')).body as { id: string; personId: string }[];
+    const receipts = (await admin.get(`/donation-receipts?year=${today().slice(0, 4)}`)).body as { id: string; personId: string; number: string }[];
     expect(receipts).toHaveLength(2);
     // Two sends at once (double click): each receipt goes out once.
     const [sent, twin] = await Promise.all([admin.post('/donation-receipts/send', { receiptIds: receipts.map((r) => r.id) }), admin.post('/donation-receipts/send', { receiptIds: receipts.map((r) => r.id) })]);
@@ -200,7 +200,7 @@ describe('donations', () => {
     await processQueue(ctx.db);
     const found = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent('to:spender@example.org')}`)).json()).messages as { Subject: string; Attachments: number }[];
     expect(found[0]).toMatchObject({ Attachments: 1 });
-    expect(found[0]!.Subject).toMatch(/^Deine Zuwendungsbestätigung ZB-\d{4}-/);
+    expect(receipts.map((r) => r.number)).toContain(/^Deine Zuwendungsbestätigung (ZB-\d{4}-\d+)/.exec(found[0]!.Subject)?.[1]);
     const letters = await ctx.app.inject({ method: 'POST', url: '/api/v1/donation-receipts/letters.pdf', headers: { cookie, 'content-type': 'application/json' }, payload: { receiptIds: [sent.body.toPrint[0].receiptId] } });
     expect(letters.statusCode).toBe(200);
     expect(letters.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');

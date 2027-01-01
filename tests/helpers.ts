@@ -35,6 +35,9 @@ export async function reset(db: Db) {
   });
 }
 
+/** Today where the test clubs are (Berlin), shifted by whole days: documents and reversals get this date. */
+export const today = (days = 0) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
+
 type App = Awaited<ReturnType<typeof testApp>>['app'];
 
 /** Runs the first-run setup and returns the session cookie header for later requests. */

@@ -3,7 +3,7 @@ import { config } from '../src/server/config.ts';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { syncAllocations } from '../src/server/ledger/service.ts';
-import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, enrollTotp, reset, setupClub, testApp, userWithRole, today } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -257,9 +257,8 @@ describe('DATEV Buchungsstapel import', () => {
     expect((await admin.get(`/members/${m.id}/statement`)).body.balanceCents).toBe(5000);
     expect(await ctx.db.selectFrom('allocation').select('status').where('invoice_id', '=', inv.id).execute()).toEqual([{ status: 'reversed' }]);
     expect((await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'invoice.payment_reversed').where('entity_id', '=', inv.id).execute())).toHaveLength(1);
-    // The reversal is booked today, whatever year that is.
-    const now = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
-    expect((await admin.get(`/ledger/reports/euer?from=${now}&to=${now}`)).body.totals.incomeCents).toBe(-5000);
+    // The reversal is booked today, whatever year that is (from yesterday: the test may run across midnight).
+    expect((await admin.get(`/ledger/reports/euer?from=${today(-1)}&to=${today()}`)).body.totals.incomeCents).toBe(-5000);
     // The batch's other entries reverse one by one as before.
     expect((await admin.post(`/ledger/entries/${entry('Spende Bäckerei')}/reverse`, {})).status).toBe(201);
   });

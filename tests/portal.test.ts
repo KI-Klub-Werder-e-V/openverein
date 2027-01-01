@@ -3,7 +3,7 @@ import { decrypt } from '../src/server/crypto.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { randomBytes } from 'node:crypto';
-import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, reset, setupClub, testApp, userWithRole, today } from './helpers.ts';
 import { PORTAL_COOKIE } from '../src/server/routes/portal.ts';
 import { sha256 } from '../src/server/auth/session.ts';
 
@@ -179,7 +179,7 @@ describe('member portal', () => {
     expect((await admin.get(`/members/${m}`)).body).toMatchObject({ status: 'resigned', exitDate: exit });
 
     // The member's own donation receipts, as PDF; a cancelled one stays listed but is not handed out.
-    const year = new Date().getFullYear();
+    const year = Number(today().slice(0, 4));
     await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null });
     const person = (await admin.get(`/members/${m}`)).body.personId;
     await admin.patch('/organization', { street: 'Weg 1', postalCode: '12345', city: 'Musterstadt' });
@@ -345,7 +345,7 @@ describe('member portal', () => {
     await ctx.app.inject({ method: 'POST', url: `/api/v1/files?name=Satzung.pdf&folderId=${shared.id}`, headers: { cookie: adminCookie, 'content-type': 'application/octet-stream', 'x-file-type': 'application/pdf' }, payload: '%PDF satzung' });
     expect((await get('/portal/documents', cookie)).json()).toEqual([]);
     expect((await get('/portal/me', cookie)).json().documents).toBe(false);
-    const year = new Date().getFullYear();
+    const year = Number(today().slice(0, 4));
     await admin.put('/donations/settings', { kind: 'freistellung', office: 'Musterstadt', taxNumber: '12/345/67890', date: `${year - 1}-05-01`, period: '2021–2023', purposes: 'des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)', signer: 'Erika Mustermann, Kassenwartin', machineNotifiedOn: null });
     await admin.patch(`/members/${m.id}`, { street: 'Lindenweg 3', postalCode: '12345', city: 'Musterstadt' });
     const person = (await admin.get(`/members/${m.id}`)).body.personId;
