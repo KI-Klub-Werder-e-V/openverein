@@ -143,10 +143,9 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'members', 'write');
     requireClubWide(actor, 'fees', 'write');
-    const today = await orgToday(db, actor.organizationId);
     return db.transaction().execute(async (tx) => {
       await lockFees(tx, actor.organizationId);
-      return (await changeHouseholdTariff(tx, actor, req.params.id, req.body.feePlanId, req.body.validFrom, today, true))!;
+      return (await changeHouseholdTariff(tx, actor, req.params.id, req.body.feePlanId, req.body.validFrom, true))!;
     });
   });
 
@@ -154,10 +153,9 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'members', 'write');
     requireClubWide(actor, 'fees', 'write');
-    const today = await orgToday(db, actor.organizationId);
     await db.transaction().execute(async (tx) => {
       await lockFees(tx, actor.organizationId);
-      await changeHouseholdTariff(tx, actor, req.params.id, req.body.feePlanId, req.body.validFrom, today);
+      await changeHouseholdTariff(tx, actor, req.params.id, req.body.feePlanId, req.body.validFrom);
     });
     return (await dto(actor, [req.params.id]))[0]!;
   });

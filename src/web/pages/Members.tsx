@@ -333,8 +333,8 @@ function MassEdit({ ids, sample, initial, canFees, canMembers, onClose, onDone }
   const [action, setAction] = useState<BulkAction>(initial);
   const [method, setMethod] = useState<string>('transfer');
   const [groupId, setGroupId] = useState('');
-  const plans = useQuery({ queryKey: ['fee-plans', false], queryFn: () => api<{ id: string; name: string; status: string }[]>('/fee-plans'), enabled: canFees });
-  const activePlans = plans.data?.filter((p) => p.status === 'active') ?? [];
+  const plans = useQuery({ queryKey: ['fee-plans', false], queryFn: () => api<{ id: string; name: string; status: string; householdMinMembers: number | null }[]>('/fee-plans'), enabled: canFees });
+  const activePlans = plans.data?.filter((p) => p.status === 'active' && !p.householdMinMembers) ?? [];
   const [planId, setPlanId] = useState('');
   const [isMain, setIsMain] = useState(true);
   const plan = planId || activePlans[0]?.id || '';

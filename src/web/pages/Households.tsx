@@ -336,9 +336,9 @@ function HouseholdSheet({ h, canWrite, canRules, onClose }: { h: Household; canW
               <option value="">Haushaltstarif beenden</option>
               {plans.data?.filter((p) => p.householdMinMembers).map((p) => <option key={p.id} value={p.id}>{p.name} ({householdSizeLabel(p.householdMinMembers!, p.householdMaxMembers)})</option>)}
             </select></div>
-            <div className="field"><label htmlFor="hh-tariff-from">Tarifwechsel ab</label><input id="hh-tariff-from" name="tariffFrom" type="date" className="input" min={todayLocal()} required /></div>
+            <div className="field"><label htmlFor="hh-tariff-from">Tarifwechsel ab</label><input id="hh-tariff-from" name="tariffFrom" type="date" className="input" defaultValue={todayLocal()} required /></div>
           </div>
-          <p className="hint">Beim Wechsel enden die bisherigen Hauptbeiträge vor dem Stichtag. Zusatzbeiträge bleiben bestehen. Nach dem Beenden kannst Du wieder Einzelbeiträge zuordnen.</p>
+          <p className="hint">Du kannst auch einen noch nicht abgerechneten Stichtag in der Vergangenheit wählen. Beim Wechsel enden die bisherigen Hauptbeiträge vor dem Stichtag. Zusatzbeiträge bleiben bestehen. Nach dem Beenden kannst Du wieder Einzelbeiträge zuordnen.</p>
           <button className="btn">Tarifwechsel prüfen</button>
         </form>)}
       </section>}

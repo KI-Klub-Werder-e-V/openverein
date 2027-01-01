@@ -464,3 +464,78 @@ describe('correcting fees before billing (#138)', () => {
     expect(res.body.title).toContain('Preis ab diesem Datum');
   });
 });
+
+describe('explicit fee switches', () => {
+  it('keeps the original assignment when a same-day replacement has no price yet', async () => {
+    const validFrom = '2024-01-01';
+    const { memberId, assignmentId } = await setup({ join: validFrom });
+    const next = await admin.post('/fee-plans', { name: 'Später', version: { validFrom: '2024-04-01', amountCents: 500, intervalMonths: 1 } });
+    const denied = await admin.post(`/members/${memberId}/fee-assignments`, { replacesAssignmentId: assignmentId, feePlanId: next.body.id, validFrom });
+    expect(denied.status).toBe(409);
+    expect(denied.body.type).toContain('fee-price');
+    expect((await admin.get(`/members/${memberId}/fees`)).body.assignments).toMatchObject([{ id: assignmentId, validFrom, validTo: null }]);
+  });
+
+  it('replaces an unbilled assignment starting today and schedules a future switch', async () => {
+    const today = todayIn('Europe/Berlin');
+    const { memberId, planId, assignmentId } = await setup({ join: today });
+    const path = `/members/${memberId}/fee-assignments`;
+    const other = await admin.post('/fee-plans', { name: 'Monat', version: { validFrom: today, amountCents: 300, intervalMonths: 1 } });
+    const now = await admin.post(path, { replacesAssignmentId: assignmentId, feePlanId: other.body.id, validFrom: today });
+    expect(now.status).toBe(201);
+    const later = addMonths(today, 1);
+    expect((await admin.post(path, { replacesAssignmentId: now.body.id, feePlanId: planId, validFrom: later })).status).toBe(201);
+    expect((await admin.get(`/members/${memberId}/fees`)).body.assignments).toMatchObject([
+      { id: now.body.id, validFrom: today }, { feePlanId: planId, validFrom: later },
+    ]);
+  });
+
+  it('splits a prorated year, applies the historical age bracket and preserves a scheduled free plan', async () => {
+    const { memberId, assignmentId } = await setup({ join: '2024-01-01' });
+    const path = `/members/${memberId}/fee-assignments`;
+    const member = await ctx.db.selectFrom('member').select('person_id').where('id', '=', memberId).executeTakeFirstOrThrow();
+    await ctx.db.updateTable('person').set({ birth_date: '2006-12-01' }).where('id', '=', member.person_id).execute();
+    const youth = (await admin.post('/fee-plans', { name: 'Staffel', version: { validFrom: '2024-04-01', amountCents: 9000, intervalMonths: 3, ageBrackets: [{ upToAge: 17, amountCents: 3000 }] } })).body.id;
+    const free = (await admin.post('/fee-plans', { name: 'Frei', version: { validFrom: '2020-01-01', amountCents: 0, intervalMonths: 1 } })).body.id;
+    const change = { replacesAssignmentId: assignmentId, feePlanId: youth };
+    expect((await admin.post(path, { ...change, validFrom: '2024-03-01' })).status).toBe(409);
+    expect((await admin.post(path, { ...change, validFrom: '2024-04-15' })).status).toBe(409);
+    expect((await admin.post(path, { ...change, feePlanId: free, validFrom: '2024-10-01' })).status).toBe(201);
+    const fixed = (await admin.post('/fee-plans', { name: 'Ganzes Jahr', version: { validFrom: '2024-01-01', amountCents: 5000, intervalMonths: 12, proration: 'none' } })).body.id;
+    expect((await admin.post(path, { ...change, feePlanId: fixed, validFrom: '2024-04-01' })).body.type).toContain('tariff-period');
+    expect((await admin.post(path, { ...change, validFrom: '2024-11-01' })).status).toBe(409);
+    expect((await admin.post(path, { ...change, validFrom: '2024-04-01', validTo: '2024-12-01' })).status).toBe(409);
+    expect((await admin.post(path, { ...change, validFrom: '2024-04-01' })).status).toBe(201);
+    expect((await admin.get(`/members/${memberId}/fees`)).body.assignments).toMatchObject([
+      { id: assignmentId, validTo: '2024-03-31' },
+      { feePlanId: youth, validFrom: '2024-04-01', validTo: '2024-09-30' },
+      { feePlanId: free, validFrom: '2024-10-01', validTo: null },
+    ]);
+    const { run, posted } = await postRun('2024-12-31');
+    expect(run.totals.totalCents).toBe(3000 + 2 * 3000);
+    expect(posted.status).toBe(200);
+    expect((await admin.post('/fee-runs', { until: '2024-12-31' })).body.totals.totalCents).toBe(0);
+  });
+
+  it('protects billed rows and invoices while allowing independent add-ons and a later main switch', async () => {
+    const { memberId, assignmentId } = await setup({ join: '2024-01-01' });
+    const path = `/members/${memberId}/fee-assignments`;
+    const plan = async (name: string) => (await admin.post('/fee-plans', { name, version: { validFrom: '2024-01-01', amountCents: 500, intervalMonths: 1 } })).body.id;
+    const main = await plan('Monat');
+    expect((await postRun('2024-01-01')).posted.status).toBe(200);
+    const snapshot = async () => ({
+      invoices: await ctx.db.selectFrom('invoice').selectAll().execute(),
+      assessments: await ctx.db.selectFrom('assessment').selectAll().execute(),
+    });
+    const before = await snapshot();
+    const change = { feePlanId: main, replacesAssignmentId: assignmentId };
+    const denied = await admin.post(path, { ...change, validFrom: '2024-12-01' });
+    expect(denied.status).toBe(409);
+    expect(denied.body.title).toContain('01.01.2025');
+    const extra = await admin.post(path, { feePlanId: await plan('Sport'), isMain: false, validFrom: '2024-01-01' });
+    expect((await admin.post(path, { feePlanId: await plan('Tanz'), isMain: false, replacesAssignmentId: extra.body.id, validFrom: '2024-05-01' })).status).toBe(201);
+    expect((await admin.post(path, { ...change, validFrom: '2025-01-01' })).status).toBe(201);
+    expect(await snapshot()).toEqual(before);
+    expect((await admin.post('/fee-runs', { until: '2025-01-01' })).body.totals.totalCents).toBe(14 * 500);
+  });
+});

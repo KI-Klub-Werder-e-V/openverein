@@ -492,7 +492,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
             await audit(tx, actor.organizationId, actor, { action: 'household.created', entityType: 'household', entityId: householdId });
           }
           await tx.updateTable('member').set({ household_id: householdId, updated_at: new Date() }).where('id', 'in', memberIds).execute();
-          await changeHouseholdTariff(tx, actor, householdId, planId, tariffFrom, today);
+          await changeHouseholdTariff(tx, actor, householdId, planId, tariffFrom);
         }
         if (planId && !isTariff) {
           await tx.insertInto('fee_assignment').values({ organization_id: actor.organizationId, member_id: memberId, fee_plan_id: planId, is_main: true, valid_from: joinDate }).execute();

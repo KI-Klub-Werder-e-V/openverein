@@ -1,7 +1,8 @@
 import type { z } from 'zod';
-import { formatDate } from '../../shared/dates.ts';
+import { addDays, formatDate } from '../../shared/dates.ts';
 import { PAYMENT_METHOD_LABEL } from '../../shared/fees.ts';
 import { displayName, type bulkBody, type bulkResult } from '../../shared/members.ts';
+import { checkPeriodBoundary, memberAt, requirePrice } from '../fees/switch.ts';
 import { lockFees } from '../fees/lock.ts';
 import { audit } from '../audit.ts';
 import type { Db } from '../db.ts';
@@ -52,9 +53,10 @@ export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bul
       if (module === 'fees') await lockFees(tx, actor.organizationId);
       let plan: { id: string; name: string } | undefined;
       if (feePlanId) {
-        const p = await tx.selectFrom('fee_plan').select(['id', 'name', 'status']).where('id', '=', feePlanId).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+        const p = await tx.selectFrom('fee_plan').select(['id', 'name', 'status', 'household_min_members']).where('id', '=', feePlanId).where('organization_id', '=', actor.organizationId).executeTakeFirst();
         if (!p) throw new Problem(404, 'not-found', 'Beitrag nicht gefunden.');
         if (p.status !== 'active') throw new Problem(409, 'plan-retired', 'Der Beitrag ist stillgelegt.');
+        if (p.household_min_members) throw new Problem(409, 'household-tariff', 'Ordne diesen Beitrag dem Haushalt zu.');
         plan = p;
       }
       // Decided inside the transaction, with the memberships that give a scoped actor the right locked: a
@@ -68,7 +70,7 @@ export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bul
             : (await tx.selectFrom('group_membership').select('member_id').where('organization_id', '=', actor.organizationId).where('member_id', 'in', ids).where('group_id', 'in', scope).where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>=', today)])).forShare().execute()).map((r) => r.member_id),
       );
       const rows = new Map(
-        (await tx.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.id', 'member.membership_number', 'member.payment_method', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name']).where('member.organization_id', '=', actor.organizationId).where('member.id', 'in', ids).execute()).map((r) => [r.id, r]),
+        (await tx.selectFrom('member').innerJoin('person', 'person.id', 'member.person_id').select(['member.id', 'member.join_date', 'member.exit_date', 'member.status', 'member.membership_number', 'member.payment_method', 'person.kind', 'person.first_name', 'person.last_name', 'person.company_name']).where('member.organization_id', '=', actor.organizationId).where('member.id', 'in', ids).execute()).map((r) => [r.id, r]),
       );
       for (const id of ids) {
         const m = rows.get(id);
@@ -86,15 +88,16 @@ export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bul
           await audit(tx, actor.organizationId, actor, { action: 'member.payment_method', entityType: 'member', entityId: id, diff: { paymentMethod: [m.payment_method, paymentMethod] } });
           changes.push({ ...change, before: PAYMENT_METHOD_LABEL[m.payment_method], after: PAYMENT_METHOD_LABEL[paymentMethod!], from: m.payment_method });
         } else if (action === 'assign_fee') {
+          if (!memberAt(m, on!)) {
+            skipped.push({ id, reason: 'Der Beitragsbeginn liegt außerhalb der Mitgliedschaft.' });
+            continue;
+          }
           // Mirrors the exclusion constraints on fee_assignment for an open-ended range from `on`, so a conflict
           // skips the member instead of aborting the whole run.
-          const overlapping = await tx
-            .selectFrom('fee_assignment')
-            .innerJoin('fee_plan', 'fee_plan.id', 'fee_assignment.fee_plan_id')
-            .select(['fee_assignment.fee_plan_id', 'fee_assignment.is_main', 'fee_plan.name'])
-            .where('fee_assignment.member_id', '=', id)
-            .where((eb) => eb.or([eb('fee_assignment.valid_to', 'is', null), eb('fee_assignment.valid_to', '>=', on!)]))
-            .execute();
+          const previousDay = addDays(on!, -1);
+          const assignments = await tx.selectFrom('fee_assignment').selectAll().where('member_id', '=', id)
+            .where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>=', previousDay)])).execute();
+          const overlapping = assignments.filter((a) => a.valid_to !== previousDay);
           if (overlapping.some((a) => a.fee_plan_id === plan!.id)) {
             skipped.push({ id, reason: 'Hat diesen Beitrag zu diesem Datum schon.' });
             continue;
@@ -102,6 +105,15 @@ export async function memberBulk(db: Db, actor: Actor, input: z.infer<typeof bul
           const main = isMain && overlapping.find((a) => a.is_main);
           if (main) {
             skipped.push({ id, reason: 'Hat zu diesem Datum schon einen Hauptbeitrag.' });
+            continue;
+          }
+          const previous = assignments.filter((a) => a.valid_to === previousDay && a.is_main === isMain && (isMain || a.fee_plan_id === plan!.id));
+          try {
+            if (previous.length) await requirePrice(tx, plan!.id, on!);
+            await checkPeriodBoundary(tx, previous, on!);
+          } catch (error) {
+            if (!(error instanceof Problem)) throw error;
+            skipped.push({ id, reason: error.message });
             continue;
           }
           const a = await tx.insertInto('fee_assignment').values({ organization_id: actor.organizationId, member_id: id, fee_plan_id: plan!.id, is_main: isMain, valid_from: on! }).returning('id').executeTakeFirstOrThrow();

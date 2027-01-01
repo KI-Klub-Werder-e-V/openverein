@@ -1,21 +1,20 @@
+import { addDays } from '../../shared/dates.ts';
 import type { TariffPreview } from '../../shared/households.ts';
 import { nameOf } from '../../shared/members.ts';
-import { addDays } from '../../shared/dates.ts';
 import { audit } from '../audit.ts';
 import type { Db } from '../db.ts';
-import { periodContaining } from './engine.ts';
+import { checkPeriodBoundary, checkSwitch, endPrevious, memberAt, requirePrice } from './switch.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import type { Actor } from '../policy.ts';
 
 /** Caller holds the club's fee lock. Dates are inclusive; old main fees end on the preceding day. */
-export async function changeHouseholdTariff(tx: Db, actor: Actor, householdId: string, planId: string | null, validFrom: string, today: string, previewOnly = false): Promise<TariffPreview | undefined> {
+export async function changeHouseholdTariff(tx: Db, actor: Actor, householdId: string, planId: string | null, validFrom: string, previewOnly = false): Promise<TariffPreview | undefined> {
   const org = actor.organizationId;
-  if (validFrom < today) throw new Problem(409, 'tariff-date', 'Der Tarifwechsel darf nicht in der Vergangenheit liegen.');
   const house = await tx.selectFrom('household').selectAll().where('id', '=', householdId).where('organization_id', '=', org).forUpdate().executeTakeFirst();
   if (!house) throw notFound('Haushalt');
   const members = await tx.selectFrom('member').select(['id', 'person_id', 'join_date', 'exit_date', 'status']).where('organization_id', '=', org)
     .where('household_id', '=', house.id).orderBy('id').forUpdate().execute();
-  const active = members.filter((m) => !['applicant', 'rejected'].includes(m.status) && m.join_date && m.join_date <= validFrom && (!m.exit_date || m.exit_date >= validFrom));
+  const active = members.filter((m) => memberAt(m, validFrom));
   const payer = active.find((m) => m.person_id === house.payer_person_id);
   const plan = planId ? await tx.selectFrom('fee_plan').selectAll().where('organization_id', '=', org).where('id', '=', planId).where('status', '=', 'active').executeTakeFirst() : null;
   if (planId && !plan?.household_min_members) throw new Problem(409, 'household-plan', 'Wähle einen aktiven Haushaltstarif.');
@@ -25,8 +24,7 @@ export async function changeHouseholdTariff(tx: Db, actor: Actor, householdId: s
     if (plan.household_max_members !== null && active.length > plan.household_max_members) {
       throw new Problem(409, 'household-size', `Am Stichtag dürfen höchstens ${plan.household_max_members} Mitglieder im Haushalt sein.`);
     }
-    const price = await tx.selectFrom('fee_plan_version').select('id').where('fee_plan_id', '=', plan.id).where('valid_from', '<=', validFrom).executeTakeFirst();
-    if (!price) throw new Problem(409, 'household-price', 'Für den Haushaltstarif gibt es zum Stichtag noch keinen Preis.');
+    await requirePrice(tx, plan.id, validFrom, 'household-price');
   }
 
   const affected = await tx.selectFrom('fee_assignment').selectAll()
@@ -41,32 +39,12 @@ export async function changeHouseholdTariff(tx: Db, actor: Actor, householdId: s
   if (affected.some((a) => a.valid_from > validFrom || (a.tariff_household_id && a.tariff_household_id !== house.id))) {
     throw new Problem(409, 'scheduled-fee', 'Es gibt bereits eine andere geplante Beitragszuordnung.', 'Prüfe die Hauptbeiträge und wähle einen passenden Wechseltermin.');
   }
-  const affectedMembers = [...new Set([...active.map((m) => m.id), ...affected.map((a) => a.member_id)])];
-  if (affectedMembers.length) {
-    const billed = await tx.selectFrom('assessment').select('period_end').where('member_id', 'in', affectedMembers)
-      .where('charge_slot', '=', 'main').where('status', '<>', 'cancelled').where('period_end', '>=', validFrom)
-      .orderBy('period_end', 'desc').executeTakeFirst();
-    if (billed) throw new Problem(409, 'billed-period', `Hauptbeiträge sind schon bis ${billed.period_end} abgerechnet.`, 'Wähle einen späteren Stichtag.');
-  }
-  if (!validFrom.endsWith('-01') && affected.some((a) => a.valid_from < validFrom && a.override_cents !== 0)) {
-    throw new Problem(409, 'tariff-month', 'Wähle für den Wechsel den ersten Tag eines Monats.', 'So wird beim Wechsel kein Monat doppelt berechnet.');
-  }
+  await checkSwitch(tx, affected, validFrom, plan ? active.map((m) => m.id) : []);
 
-  const cut = affected.filter((a) => a.valid_from < validFrom && a.override_cents !== 0);
-  if (cut.length) {
-    const versions = await tx.selectFrom('fee_plan_version').select(['fee_plan_id', 'interval_months', 'anchor', 'proration'])
-      .where('fee_plan_id', 'in', [...new Set(cut.map((a) => a.fee_plan_id))]).where('valid_from', '<', validFrom)
-      .orderBy('valid_from', 'desc').execute();
-    for (const a of cut) {
-      const current = versions.find((v) => v.fee_plan_id === a.fee_plan_id);
-      if (!current?.interval_months || current.proration !== 'none') continue;
-      const origin = a.first_period_start && a.first_period_start > a.valid_from ? a.first_period_start : a.valid_from;
-      if (origin > validFrom) continue;
-      const [start] = periodContaining(validFrom, current.interval_months, current.anchor, origin);
-      if (start !== validFrom) {
-        throw new Problem(409, 'tariff-period', 'Ein bisheriger Beitrag wird ohne anteilige Berechnung abgerechnet.', 'Wähle den Beginn des nächsten Beitragszeitraums.');
-      }
-    }
+  if (plan && active.length) {
+    const ended = await tx.selectFrom('fee_assignment').selectAll().where('member_id', 'in', active.map((m) => m.id))
+      .where('is_main', '=', true).where('valid_to', '=', addDays(validFrom, -1)).execute();
+    await checkPeriodBoundary(tx, ended, validFrom);
   }
 
   if (previewOnly) {
@@ -80,16 +58,7 @@ export async function changeHouseholdTariff(tx: Db, actor: Actor, householdId: s
       ending: affected.map((r) => ({ memberName: names.get(r.member_id) ?? 'Ehemaliges Haushaltsmitglied', planName: plans.get(r.fee_plan_id) ?? 'Beitrag', validFrom: r.valid_from })),
     };
   }
-  for (const old of affected) {
-    if (old.valid_from === validFrom) {
-      if (await tx.selectFrom('assessment').select('id').where('assignment_id', '=', old.id).executeTakeFirst()) {
-        throw new Problem(409, 'billed-period', 'Die Zuordnung hat bereits Abrechnungshistorie. Wähle einen späteren Stichtag.');
-      }
-      await tx.deleteFrom('fee_assignment').where('id', '=', old.id).execute();
-    } else {
-      await tx.updateTable('fee_assignment').set({ valid_to: addDays(validFrom, -1) }).where('id', '=', old.id).execute();
-    }
-  }
+  for (const old of affected) await endPrevious(tx, old, validFrom);
 
   if (plan && payer) {
     await tx.insertInto('fee_assignment').values(active.map((member) => ({
@@ -106,6 +75,7 @@ export async function changeHouseholdTariff(tx: Db, actor: Actor, householdId: s
     }))).execute();
   }
   await audit(tx, org, actor, { action: 'household.tariff_changed', entityType: 'household', entityId: house.id, diff: {
+    previousAssignments: [affected.map((a) => ({ id: a.id, planId: a.fee_plan_id, memberId: a.member_id, from: a.valid_from, to: a.valid_to })), null],
     tariff: [affected.find((a) => a.tariff_household_id)?.fee_plan_id ?? null, planId],
     validFrom: [null, validFrom], members: [null, active.map((member) => member.id)],
   } });

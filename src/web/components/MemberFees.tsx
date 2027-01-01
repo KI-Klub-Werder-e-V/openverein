@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import { Link } from 'react-router';
-import { formatDate } from '../../shared/dates.ts';
+import { addDays, formatDate } from '../../shared/dates.ts';
 import { euro, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type memberFees, type Plan } from '../../shared/fees.ts';
 import type { InvoiceListItem } from '../../shared/invoices.ts';
 import { api, ApiError } from '../lib/api.ts';
@@ -21,7 +21,11 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
   const invoices = useQuery({ queryKey: ['invoices', `member=${memberId}`], queryFn: () => api<{ items: InvoiceListItem[] }>(`/invoices?memberId=${memberId}&status=all&limit=10`), enabled: canSeeInvoices });
   const [until, setUntil] = useState(`${todayLocal().slice(0, 4)}-12-31`);
   const calc = useQuery({ queryKey: ['fee-calc', memberId, until, fees.data], queryFn: () => api<Calc>(`/members/${memberId}/fee-calculator?until=${until}`), enabled: !!fees.data?.assignments.length });
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null);
+  const replacing = fees.data?.assignments.find((a) => a.id === adding);
+  const [start, setStart] = useState('');
+  const [ending, setEnding] = useState<string | null>(null);
+
   /** assignment whose pause/reduction form is open */
   const [adjusting, setAdjusting] = useState<string | null>(null);
   /** assignment whose correction form is open (only while nothing is billed) */
@@ -29,6 +33,15 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
   const [error, setError] = useState<ApiError>();
   // Fee changes touch the member record too (payment method): the sheet reloads its version.
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['member-fees', memberId] }), qc.invalidateQueries({ queryKey: ['member', memberId] })]);
+
+  function openAssignment(id: string, date: string) {
+    setError(undefined);
+    setEditingA(null);
+    setAdjusting(null);
+    setEnding(null);
+    setStart(date);
+    setAdding(id);
+  }
 
   async function call(fn: () => Promise<unknown>) {
     setError(undefined);
@@ -49,9 +62,9 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
     if (override === 'NaN') return;
     const ok = await call(() => api(`/members/${memberId}/fee-assignments`, {
       method: 'POST',
-      body: { feePlanId: f.get('feePlanId'), isMain: f.get('isMain') === 'main', validFrom: f.get('validFrom'), overrideCents: override ? Number(override) : null, overrideReason: f.get('overrideReason') || null },
+      body: { feePlanId: f.get('feePlanId'), replacesAssignmentId: replacing?.id, isMain: replacing?.isMain ?? (f.get('isMain') === 'main'), validFrom: start, overrideCents: override ? Number(override) : null, overrideReason: f.get('overrideReason') || null },
     }));
-    if (ok) setAdding(false);
+    if (ok) setAdding(null);
   }
 
   async function edit(e: FormEvent<HTMLFormElement>, id: string) {
@@ -70,7 +83,7 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
   return (
     <section className="sheet-section" aria-labelledby="s-fees">
       <h3 id="s-fees">Beiträge</h3>
-      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.detail ?? error.problem.title}</div>}
+      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{error.problem.errors?.map((x) => x.message).join(' ') ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
       {f && (
         <>
           <dl className="facts">
@@ -107,11 +120,22 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
                 </span>
                 {canWrite && !a.householdTariff && (
                   <span className="actions-inline">
-                    {!a.billed && <button className="btn btn-ghost" onClick={() => { setError(undefined); setAdding(false); setAdjusting(null); setEditingA(editingA === a.id ? null : a.id); }}>Bearbeiten</button>}
+                    {!a.billed && <button className="btn btn-ghost" onClick={() => { setError(undefined); setEnding(null); setAdding(null); setAdjusting(null); setEditingA(editingA === a.id ? null : a.id); }}>Bearbeiten</button>}
                     {!a.billed && <button className="btn btn-ghost" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'DELETE', body: {} }))}>Löschen</button>}
-                    {!a.validTo && adjusting !== a.id && <button className="btn btn-ghost" onClick={() => { setError(undefined); setEditingA(null); setAdjusting(a.id); }}>Pausieren oder ermäßigen</button>}
-                    {!a.validTo && <button className="btn btn-ghost" onClick={() => void call(() => api(`/fee-assignments/${a.id}`, { method: 'PATCH', body: { validTo: todayLocal() } }))}>Beenden</button>}
+                    {!a.validTo && adjusting !== a.id && <button className="btn btn-ghost" onClick={() => { setError(undefined); setAdding(null); setEnding(null); setEditingA(null); setAdjusting(a.id); }}>Pausieren oder ermäßigen</button>}
+                    <button className="btn btn-ghost" onClick={() => openAssignment(a.id, todayLocal())}>Wechseln</button>
+                    {!a.validTo && <button className="btn btn-ghost" onClick={() => { setError(undefined); setAdding(null); setEditingA(null); setAdjusting(null); setEnding(a.id); }}>Beenden</button>}
                   </span>
+                )}
+                {ending === a.id && (
+                  <form className="inline-form" onSubmit={async (e) => {
+                    e.preventDefault();
+                    const validTo = new FormData(e.currentTarget).get('validTo');
+                    if (await call(() => api(`/fee-assignments/${a.id}`, { method: 'PATCH', body: { validTo } }))) setEnding(null);
+                  }}>
+                    <Field label="Letzter Beitragstag" name="validTo" type="date" min={a.validFrom} required defaultValue={todayLocal()} />
+                    <div className="actions-row"><button className="btn btn-primary">Ende speichern</button><button type="button" className="btn btn-ghost" onClick={() => setEnding(null)}>Abbrechen</button></div>
+                  </form>
                 )}
                 {adjusting === a.id && <AdjustmentForm planName={a.planName} error={error} onCancel={() => setAdjusting(null)} onSave={async (body) => { if (await call(() => api(`/fee-assignments/${a.id}/adjustments`, { method: 'POST', body }))) setAdjusting(null); }} />}
               </li>
@@ -136,30 +160,35 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
               </form>
             );
           })()}
-          {canWrite && !adding && <div className="actions-row"><button className="btn" onClick={() => setAdding(true)}>Beitrag zuordnen</button></div>}
+          {canWrite && !adding && <div className="actions-row"><button className="btn" onClick={() => openAssignment('new', joinDate ?? todayLocal())}>Beitrag zuordnen</button></div>}
           {adding && (
-            <form className="inline-form" noValidate onSubmit={add}>
+            <form key={adding} className="inline-form" onSubmit={add}>
+              {replacing && <p className="hint">{replacing.planName} ({replacing.isMain ? 'Hauptbeitrag' : 'Zusatzbeitrag'}) {start === replacing.validFrom ? 'wird ab Beginn ersetzt.' : start && start > replacing.validFrom ? `endet am ${formatDate(addDays(start, -1))}.` : 'soll gewechselt werden.'} Pausen und Ermäßigungen werden nicht übertragen.</p>}
               <div className="form-row">
                 <div className="field">
                   <label htmlFor="fp">Beitragsart</label>
-                  <select id="fp" name="feePlanId" className="select" style={{ width: '100%' }}>
-                    {plans.data?.filter((p) => !p.householdMinMembers).map((p) => <option key={p.id} value={p.id}>{p.name}{p.current && ` (${euro(p.current.amountCents)})`}</option>)}
+                  <select id="fp" name="feePlanId" className="select" required defaultValue={replacing ? '' : undefined} style={{ width: '100%' }}>
+                    {replacing && <option value="" disabled>Beitragsart wählen</option>}
+                    {plans.data?.filter((p) => !p.householdMinMembers).map((p) => {
+                      const price = p.versions.findLast((v) => v.validFrom <= start);
+                      return <option key={p.id} value={p.id}>{p.name} ({price ? euro(price.amountCents) : 'noch kein Preis'})</option>;
+                    })}
                   </select>
                 </div>
-                <Field label="ab" name="validFrom" type="date" defaultValue={joinDate && joinDate > todayLocal() ? joinDate : (joinDate ?? todayLocal())} />
+                <Field label="ab" name="validFrom" type="date" required value={start} onChange={(e) => setStart(e.target.value)} min={replacing?.validFrom ?? joinDate ?? undefined} max={replacing?.validTo ?? undefined} />
               </div>
               <div className="form-row">
-                <div className="field">
+                {!replacing && <div className="field">
                   <label htmlFor="ism">Art</label>
                   <select id="ism" name="isMain" className="select" style={{ width: '100%' }} defaultValue={f.assignments.some((a) => a.isMain && !a.validTo) ? 'addon' : 'main'}>
                     <option value="main">Hauptbeitrag</option>
                     <option value="addon">Zusatzbeitrag (z. B. Abteilung)</option>
                   </select>
-                </div>
+                </div>}
                 <MoneyField label="Individueller Betrag (optional)" name="overrideCents" />
               </div>
               <Field label="Grund für den individuellen Betrag" name="overrideReason" placeholder="z. B. Ermäßigung laut Vorstandsbeschluss" error={error?.fieldError('overrideReason')} />
-              <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary">Zuordnen</button><button type="button" className="btn btn-ghost" onClick={() => setAdding(false)}>Abbrechen</button></div>
+              <div className="actions-row" style={{ marginTop: 0 }}><button className="btn btn-primary" disabled={!start || (adding !== 'new' && !replacing)}>{replacing ? 'Wechsel speichern' : 'Zuordnen'}</button><button type="button" className="btn btn-ghost" onClick={() => setAdding(null)}>Abbrechen</button></div>
             </form>
           )}
           {f.assignments.length > 0 && (

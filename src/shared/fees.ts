@@ -61,6 +61,7 @@ export function householdSizeLabel(minimum: number, maximum: number | null) {
 export type Plan = z.infer<typeof plan>;
 
 export const assignmentInput = z.object({
+  replacesAssignmentId: z.uuid().optional(),
   feePlanId: z.uuid(),
   isMain: z.boolean().default(true),
   validFrom: isoDate,

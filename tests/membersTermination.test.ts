@@ -213,6 +213,28 @@ describe('mass edit (M09)', () => {
 describe('bulk fee assignment (#171)', () => {
   const plan = async (name: string) => (await admin.post('/fee-plans', { name, version: { validFrom: '2020-01-01', amountCents: 12000, intervalMonths: 12 } })).body.id as string;
 
+  it('requires a current price only for the member switching directly from another plan', async () => {
+    const a = await member('Becker');
+    const b = await member('Braun');
+    const old = await plan('Bisher');
+    const next = await admin.post('/fee-plans', { name: 'Später', version: { validFrom: '2025-01-01', amountCents: 500, intervalMonths: 1 } });
+    expect((await admin.post(`/members/${a}/fee-assignments`, { feePlanId: old, validFrom: '2024-01-01', validTo: '2024-05-31' })).status).toBe(201);
+    const run = await admin.post('/members/bulk', { ids: [a, b], action: 'assign_fee', feePlanId: next.body.id, date: '2024-06-01' });
+    expect(run.body.changes).toMatchObject([{ id: b }]);
+    expect(run.body.skipped).toMatchObject([{ id: a, reason: expect.stringContaining('noch keinen Preis') }]);
+  });
+
+  it('skips only the member whose previous contribution would charge the same month', async () => {
+    const a = await member('Becker');
+    const b = await member('Braun');
+    const old = await plan('Bisher');
+    const next = await plan('Neu');
+    expect((await admin.post(`/members/${a}/fee-assignments`, { feePlanId: old, validFrom: '2024-01-01', validTo: '2024-05-10' })).status).toBe(201);
+    const run = await admin.post('/members/bulk', { ids: [a, b], action: 'assign_fee', feePlanId: next, date: '2024-05-11' });
+    expect(run.body.changes).toMatchObject([{ id: b }]);
+    expect(run.body.skipped).toMatchObject([{ id: a, reason: expect.stringContaining('01.06.2024') }]);
+  });
+
   it('assigns a main fee to many members, skips conflicts with a reason, audits each and can be undone', async () => {
     const adults = await plan('Erwachsene');
     const old = await plan('Alt');

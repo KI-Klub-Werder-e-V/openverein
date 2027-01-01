@@ -114,11 +114,13 @@ Hat das Mitglied schon einen Hauptbeitrag, meldet OpenVerein: „Das Mitglied ha
 ### Zuordnung beenden
 
 1. Im Mitglied → Abschnitt „Beiträge“ → bei der Zuordnung „Beenden“.
-2. Das Ende ist immer der heutige Tag.
+2. Wähle den letzten Beitragstag und klicke auf „Ende speichern“.
 
-Ist schon über heute hinaus abgerechnet (zum Beispiel der ganze Jahresbeitrag), lehnt OpenVerein ab: „Bis … ist bereits abgerechnet. Storniere die Rechnung, um früher zu beenden.“
+### Beitrag wechseln
 
-Ein anderes Enddatum als heute kannst Du in der Oberfläche noch nicht wählen. Über die API geht es: `PATCH /api/v1/fee-assignments/{id}` mit `validTo`.
+Wähle beim bisherigen Haupt- oder Zusatzbeitrag „Wechseln“. Wähle die neue Beitragsart und den ersten Tag des neuen Beitrags. Prüfe das angezeigte Ende und klicke auf „Wechsel speichern“. Beim Wechsel zum 1. Januar endet der alte Beitrag am 31. Dezember. Liegt der Stichtag genau auf dem Beginn, ersetzt Du die bisherige Zuordnung. Prüfe Pausen und Ermäßigungen für die neue Zuordnung gesondert.
+
+Auch vergangene Termine sind möglich. Bereits abgerechnete Zeiträume sind geschützt. OpenVerein zeigt Dir die Abrechnungsgrenze an. Bei monatsanteiliger Berechnung wählst Du den Beginn eines Beitragsmonats, ohne anteilige Berechnung den Beginn eines neuen Beitragszeitraums.
 
 ### Zahlungsart je Mitglied
 
@@ -189,7 +191,7 @@ Eine Regel gilt bis zur nächsten Regel. Die alten Regeln bleiben in der Liste s
 2. Unter **Mitglieder → Haushalte** den Haushalt mit seinen Mitgliedern und einem zahlenden Mitglied anlegen.
 3. Im Haushalt den Tarif und das Datum unter **Haushaltstarif** wählen. Prüfe die betroffenen Hauptbeiträge und bestätige den Wechsel.
 
-Die bisherigen Hauptbeiträge enden vor dem Stichtag. Bereits abgerechnete Zeiträume dürfen sich mit dem neuen Tarif nicht überschneiden. Der Tarif bringt genau einen Hauptbetrag auf die gemeinsame Rechnung. Zusatzbeiträge bleiben erhalten. Einen neuen Preis pflegst Du bei der Beitragsart. Die Vorschau weist darauf hin, wenn die Mindestzahl oder das zahlende Mitglied für einen Zeitraum fehlt.
+Auch hier kannst Du einen vergangenen Stichtag wählen. Die bisherigen Hauptbeiträge enden vor dem Stichtag. Für den Rückweg wähle „Haushaltstarif beenden“ und ordne den Mitgliedern anschließend ab demselben Stichtag Einzelbeiträge zu. Bereits abgerechnete Zeiträume dürfen sich mit dem neuen Tarif nicht überschneiden. Der Tarif bringt genau einen Hauptbetrag auf die gemeinsame Rechnung. Zusatzbeiträge bleiben erhalten. Einen neuen Preis pflegst Du bei der Beitragsart. Die Vorschau weist darauf hin, wenn die Mindestzahl oder das zahlende Mitglied für einen Zeitraum fehlt.
 
 Wenn ein Aufnahmeformular den Haushaltstarif anbietet, kann man sich gemeinsam neu anmelden oder den Anschluss an ein bestehendes Mitglied beantragen. Beim Anschluss wählt die Geschäftsstelle die vorhandene Mitgliedschaft bei der Aufnahme aus. Bei einer gemeinsamen Anmeldung ist die zuerst eingetragene volljährige Person für die Zahlung zuständig.
 
@@ -614,10 +616,7 @@ Im Lauf „Lauf aufheben“ → „Ja, aufheben“. Danach Fehler beheben und ne
 
 **Ein Mitglied wechselt die Beitragsart (zum Beispiel von Jugend zu Erwachsene).**
 Für Altersgrenzen brauchst Du keinen Wechsel: Nimm Altersstufen (Abschnitt 1).
-Sonst:
-1. Im Mitglied → „Beiträge“ → beim alten Hauptbeitrag „Beenden“. Das Ende ist heute.
-2. „Beitrag zuordnen“ mit der neuen Beitragsart, „ab“ morgen.
-Ist der alte Beitrag schon über heute hinaus abgerechnet, lehnt „Beenden“ ab. Dann entweder die Rechnung stornieren oder das Ende über die API auf das Ende des abgerechneten Zeitraums setzen.
+Für einen Tarifwechsel wähle beim bisherigen Beitrag „Wechseln“ (Abschnitt „Beitrag wechseln“).
 
 **Der Verein erhöht den Beitrag.**
 Menü → „Beiträge“ → Beitragsart → „Neuer Preis ab Datum“. Nicht den alten Preis ändern und keine neue Beitragsart anlegen.
@@ -650,5 +649,4 @@ Von Hand nimmt die Rechnung nicht mehr als den offenen Betrag an. Buch den offen
 - Rechnungs- und Angebotsentwürfe in der Oberfläche bearbeiten.
 - Artikel in der Oberfläche ändern.
 - Mahnstufen und das Nummernmuster für Angebote in der Oberfläche ändern.
-- Das Ende einer Beitragszuordnung auf ein anderes Datum als heute setzen.
 - Rechnungen an Personen schreiben, die nicht als Mitglied angelegt sind.
