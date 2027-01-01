@@ -12,7 +12,10 @@ import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
-import { actorFromRequest } from './auth/session.ts';
+import { actorFromRequest, sha256 } from './auth/session.ts';
+import { ensureOrgKeyLoaded, type OrgKey } from './crypto.ts';
+import { runWithOrg } from './rls.ts';
+import { tenantForRequest } from './tenant.ts';
 import { config } from './config.ts';
 import type { Db } from './db.ts';
 import type { Actor } from './policy.ts';
@@ -74,6 +77,7 @@ declare module 'fastify' {
   }
   interface FastifyRequest {
     actor: Actor | null;
+    tenantScope: { organizationId: string; orgKey: OrgKey } | null;
   }
 }
 
@@ -102,6 +106,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
   app.decorate('db', db);
   app.decorate('authRateLimit', opts.authRateLimit ?? 10);
   app.decorateRequest('actor', null);
+  app.decorateRequest('tenantScope', null);
 
   await app.register(cookie);
   await app.register(rateLimit, {
@@ -174,6 +179,26 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
       throw new Problem(403, 'demo', 'In der Demo ist das gesperrt.', 'Zugänge, Rollen, API-Schlüssel, Uploads, Importe und Mailserver-Einstellungen lassen sich in der öffentlichen Demo nicht ändern.');
     }
     req.actor = await actorFromRequest(db, req, reply);
+    // Resolve tenant context for RLS and envelope encryption before entering the callback hook below.
+    let orgId = req.actor?.organizationId ?? req.agentToken?.organization_id;
+    const routeUrl = req.routeOptions.url ?? req.url.split('?')[0]!;
+    if (!orgId && routeUrl.startsWith('/api/v1/portal/') && !routeUrl.startsWith('/api/v1/portal/auth/')) {
+      const token = req.cookies.ov_portal;
+      if (token) {
+        orgId = (await db.selectFrom('portal_session').select('organization_id').where('token_hash', '=', sha256(token)).where('expires_at', '>', new Date()).executeTakeFirst())?.organization_id;
+      }
+    }
+    if (!orgId && config.multiTenant && /^\/api\/v1\/(public\/|forms\/|applications\/public|portal\/auth\/)/.test(routeUrl)) {
+      orgId = (await tenantForRequest(db, req))?.id;
+    }
+    if (orgId) {
+      req.tenantScope = { organizationId: orgId, orgKey: await ensureOrgKeyLoaded(db, orgId) };
+    }
+  });
+  // Callback form keeps AsyncLocalStorage active across preHandler (idempotency), handler and onSend.
+  app.addHook('onRequest', (req, _reply, done) => {
+    if (req.tenantScope) return runWithOrg(req.tenantScope.organizationId, done, req.tenantScope.orgKey);
+    done();
   });
   registerIdempotency(app, db);
 

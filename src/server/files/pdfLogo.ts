@@ -12,7 +12,7 @@ export async function loadPdfLogo(db: Db, organizationId: string): Promise<Buffe
     .where('file.mime_type', 'in', [...PROFILE_PHOTO_TYPES]).executeTakeFirst();
   if (!file?.sha256) return;
   try {
-    const bytes = await getBlob(file.sha256);
+    const bytes = await getBlob(organizationId, file.sha256);
     return await sharp(bytes, { limitInputPixels: 40_000_000 }).autoOrient()
       .resize({ width: 540, height: 180, fit: 'inside', withoutEnlargement: true })
       .png().toBuffer();

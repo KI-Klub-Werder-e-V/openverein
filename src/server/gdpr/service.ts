@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { sql } from 'kysely';
 import { audit } from '../audit.ts';
 import { config } from '../config.ts';
-import { encrypt } from '../crypto.ts';
+import { encrypt, ensureOrgKeyLoaded } from '../crypto.ts';
 import type { Db } from '../db.ts';
 import { deleteChain, deletionBlocker, lockChain } from '../files/chain.ts';
 import { emailHash } from '../mail/worker.ts';
@@ -112,8 +112,9 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
   // Rules deleted earlier still name the person in their audit trail; every payer-rule event records the personId.
   const pastRules = await tx.selectFrom('audit_event').select('entity_id').distinct().where('organization_id', '=', organizationId).where('entity_type', '=', 'bank_rule').where(sql<boolean>`diff->'personId' ? ${personId}`).execute();
   ruleIds.push(...pastRules.flatMap((r) => (r.entity_id ? [r.entity_id] : [])));
+  const orgKey = await ensureOrgKeyLoaded(tx, organizationId);
   // Expense claims stay as vouchers, but the payout details are no longer needed.
-  await tx.updateTable('expense_claim').set({ account_holder: ANONYMOUS, iban_encrypted: encrypt('') }).where('person_id', '=', personId).execute();
+  await tx.updateTable('expense_claim').set({ account_holder: ANONYMOUS, iban_encrypted: encrypt('', orgKey) }).where('person_id', '=', personId).execute();
   const members = (await tx.selectFrom('member').select('id').where('person_id', '=', personId).execute()).map((m) => m.id);
   const fileIds: string[] = [];
   // Tasks about the person ("Müller wegen Rückstand anrufen") go with their audit trail; honours go too.
@@ -156,7 +157,7 @@ export async function anonymise(tx: Db, organizationId: string, personId: string
   await tx.updateTable('collection_item').set({ amended_from_iban_encrypted: null }).where('person_id', '=', personId).execute();
   // A random hash, so bank matching no longer suggests this person for that IBAN.
   for (const m of await tx.selectFrom('sepa_mandate').select('id').where('person_id', '=', personId).execute()) {
-    await tx.updateTable('sepa_mandate').set({ account_holder: ANONYMOUS, iban_encrypted: encrypt(''), iban_hash: randomBytes(32).toString('hex'), amended_from_iban_encrypted: null, revoke_reason: null, updated_at: new Date() }).where('id', '=', m.id).execute();
+    await tx.updateTable('sepa_mandate').set({ account_holder: ANONYMOUS, iban_encrypted: encrypt('', orgKey), iban_hash: randomBytes(32).toString('hex'), amended_from_iban_encrypted: null, revoke_reason: null, updated_at: new Date() }).where('id', '=', m.id).execute();
   }
   await tx.updateTable('delivery').set({ status: 'skipped', error: null }).where('person_id', '=', personId).where('status', 'in', ['queued', 'sending']).execute();
   await tx.updateTable('delivery').set({ email: '', error: null }).where('person_id', '=', personId).execute();

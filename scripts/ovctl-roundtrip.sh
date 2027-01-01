@@ -46,6 +46,24 @@ expect_state() {
 say "install"
 ./ovctl install
 dc exec -T app node -e "fetch('http://localhost:3300/api/v1/setup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({clubName:'Roundtrip e.V.',name:'Ada Admin',email:'ada@example.org',password:'ein-sehr-langes-passwort'})}).then(r=>process.exit(r.ok?0:1))"
+# Upload a real file through the API so backup/restore verifies the per-org files/<orgId>/<ab>/<sha> layout.
+dc exec -T app node -e "
+(async () => {
+  const login = await fetch('http://localhost:3300/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'ada@example.org', password: 'ein-sehr-langes-passwort' }),
+  });
+  if (!login.ok) process.exit(1);
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const up = await fetch('http://localhost:3300/api/v1/files?name=roundtrip.pdf&retentionClass=document', {
+    method: 'POST',
+    headers: { cookie, 'content-type': 'application/octet-stream', 'x-file-type': 'application/pdf' },
+    body: Buffer.from('%PDF-1.4 roundtrip'),
+  });
+  if (!up.ok) process.exit(1);
+})().catch(() => process.exit(1));
+"
 set_state 'Stand A'
 sql "insert into person (organization_id, last_name) select id, 'Wiederkehr' from organization" >/dev/null
 

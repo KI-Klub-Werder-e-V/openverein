@@ -1,7 +1,15 @@
 import type { ContactDetails } from '../shared/contacts.ts';
-import { Kysely, PostgresDialect, type Generated, type ColumnType, type Selectable } from 'kysely';
+import {
+  Kysely,
+  PostgresDialect,
+  sql,
+  type Generated,
+  type ColumnType,
+  type Selectable,
+} from 'kysely';
 import type { SystemTemplateKey } from '../shared/mail.ts';
 import pg from 'pg';
+import { currentTenant } from './rls.ts';
 
 // DATE columns stay strings ("2026-03-01"): legal dates must never shift with time zones.
 pg.types.setTypeParser(1082, (v) => v);
@@ -99,6 +107,7 @@ export interface OrganizationTable {
   paypal_client_id: string | null;
   paypal_client_secret_encrypted: string | null;
   paypal_webhook_id: string | null;
+  data_key_encrypted: Generated<string | null>;
 }
 
 export interface AppUserTable {
@@ -1678,10 +1687,125 @@ export interface DonationReceiptItemTable {
 
 export type AppUser = Selectable<AppUserTable>;
 
+type RoleMode = 'already' | 'set_role' | 'none';
+const TENANT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function assertTenantUuid(orgId: string): string {
+  if (!TENANT_UUID_RE.test(orgId)) {
+    throw new Error(`Invalid organization id for RLS context: ${orgId}`);
+  }
+  return orgId;
+}
+
+/**
+ * Splits connections into two lazy pools:
+ * - `systemPool` (max 10): auth lookups, operator API, migrations and system tasks (never switches role).
+ * - `appPool` (max 10): tenant-scoped queries only. Each client switches into `openverein_app` once on first
+ *   use and never leaves it; switching between clubs only updates `app.current_org_id`, and consecutive
+ *   queries for the same club pay zero extra roundtrips.
+ */
+function createTenantPool(connectionString: string) {
+  const systemPool = new pg.Pool({ connectionString, max: 10 });
+  const appPool = new pg.Pool({ connectionString, max: 10 });
+  const orgByClient = new WeakMap<pg.PoolClient, string>();
+  let roleModePromise: Promise<RoleMode> | null = null;
+
+  const getRoleMode = (): Promise<RoleMode> => {
+    if (!roleModePromise) {
+      roleModePromise = systemPool
+        .query<{ mode: RoleMode }>(`
+          select case
+            when current_user = 'openverein_app' then 'already'
+            when exists (select 1 from pg_roles where rolname = 'openverein_app')
+             and (
+               pg_has_role(current_user, 'openverein_app', 'MEMBER')
+               or exists (select 1 from pg_roles where rolname = current_user and rolsuper)
+             ) then 'set_role'
+            else 'none'
+          end as mode
+        `)
+        .then((r) => r.rows[0]?.mode ?? 'none')
+        .catch(() => 'none');
+    }
+    return roleModePromise;
+  };
+
+  return {
+    options: appPool.options,
+    async connect() {
+      const tenant = currentTenant();
+      if (tenant?.kind !== 'org') {
+        return systemPool.connect();
+      }
+      const want = assertTenantUuid(tenant.organizationId);
+      const client = await appPool.connect();
+      try {
+        const prev = orgByClient.get(client);
+        if (prev !== want) {
+          if (prev === undefined) {
+            const mode = await getRoleMode();
+            const sqlText =
+              mode === 'set_role'
+                ? `set role openverein_app; select set_config('app.current_org_id', '${want}', false)`
+                : `select set_config('app.current_org_id', '${want}', false)`;
+            await client.query(sqlText);
+          } else {
+            await client.query(`select set_config('app.current_org_id', '${want}', false)`);
+          }
+          orgByClient.set(client, want);
+        }
+        return client;
+      } catch (err) {
+        orgByClient.delete(client);
+        client.release(err as Error);
+        throw err;
+      }
+    },
+    async end() {
+      await Promise.all([systemPool.end(), appPool.end()]);
+    },
+  };
+}
+
 export function createDb(connectionString: string) {
   return new Kysely<Database>({
-    dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString, max: 10 }) }),
+    dialect: new PostgresDialect({ pool: createTenantPool(connectionString) }),
   });
+}
+
+/**
+ * Verifies that RLS tenant isolation is actually active in the database when `MULTI_TENANT=true`.
+ * Prevents silent fallback to unprotected queries (e.g. after `pg_restore --no-owner` on a server
+ * where `openverein_app` or `openverein_operator` was not created).
+ */
+export async function verifyTenantRoles(db: Db): Promise<void> {
+  const res = await sql<{ has_app: boolean; has_op: boolean; can_use_app: boolean; has_policy: boolean }>`
+    select
+      exists (select 1 from pg_roles where rolname = 'openverein_app') as has_app,
+      exists (select 1 from pg_roles where rolname = 'openverein_operator') as has_op,
+      (
+        current_user = 'openverein_app'
+        or (
+          exists (select 1 from pg_roles where rolname = 'openverein_app')
+          and (
+            pg_has_role(current_user, 'openverein_app', 'MEMBER')
+            or exists (select 1 from pg_roles where rolname = current_user and rolsuper)
+          )
+        )
+      ) as can_use_app,
+      exists (
+        select 1 from pg_policy p
+        join pg_class c on c.oid = p.polrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relname = 'organization' and p.polname = 'tenant_isolation'
+      ) as has_policy
+  `.execute(db);
+  const row = res.rows[0];
+  if (!row?.has_app || !row?.has_op || !row?.can_use_app || !row?.has_policy) {
+    throw new Error(
+      'MULTI_TENANT=true erfordert die Datenbankrollen openverein_app und openverein_operator sowie aktive RLS-Policies (siehe docs/operations.md zur Rücksicherung auf einen neuen PostgreSQL-Server).',
+    );
+  }
 }
 
 export type Db = Kysely<Database>;

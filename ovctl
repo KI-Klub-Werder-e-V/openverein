@@ -151,7 +151,7 @@ cmd_backup() {
   # Every stored file the database knows must be in the archive.
   missing="$(comm -23 \
     <(dc exec -T db psql -U openverein -d openverein -Atc 'select distinct sha256 from file' | sort) \
-    <(tar -tzf "$dir/files.tar.gz" | sed -n 's#^\./files/[0-9a-f][0-9a-f]/\([0-9a-f]\{64\}\)$#\1#p' | sort))"
+    <(tar -tzf "$dir/files.tar.gz" | sed -nE 's#^\./files/([0-9a-f-]{36}/)?[0-9a-f]{2}/([0-9a-f]{64})$#\2#p' | sort))"
   dc start app
   if [ -n "$missing" ]; then
     # Keep it: the database dump is intact and may be the newest one. Only the last incomplete backup stays.

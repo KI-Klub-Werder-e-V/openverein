@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { decrypt } from '../src/server/crypto.ts';
+import { decrypt, ensureOrgKeyLoaded } from '../src/server/crypto.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { randomBytes } from 'node:crypto';
@@ -145,15 +145,16 @@ describe('member portal', () => {
     expect(acc.status, JSON.stringify(acc.body)).toBe(200);
     expect(acc.body.needsNewMandate).toBe(false);
     const mandate = await ctx.db.selectFrom('sepa_mandate').selectAll().executeTakeFirstOrThrow();
-    expect(decrypt(mandate.iban_encrypted)).toBe('DE89370400440532013000');
+    const orgKey = await ensureOrgKeyLoaded(ctx.db, mandate.organization_id);
+    expect(decrypt(mandate.iban_encrypted, orgKey)).toBe('DE89370400440532013000');
     expect(mandate.amendment_pending).toBe(true);
-    expect(decrypt(mandate.amended_from_iban_encrypted!)).toBe('DE02120300000000202051');
+    expect(decrypt(mandate.amended_from_iban_encrypted!, orgKey)).toBe('DE02120300000000202051');
 
     // Someone else's account needs a new mandate; nothing changes.
     await change({ field: 'iban', iban: 'DE02120300000000202051', accountHolder: 'Peter Partner' });
     const other = (await admin.get('/change-requests')).body.find((p: { field: string }) => p.field === 'iban');
     expect((await admin.post(`/change-requests/${other.id}/accept`, {})).body.needsNewMandate).toBe(true);
-    expect(decrypt((await ctx.db.selectFrom('sepa_mandate').select('iban_encrypted').executeTakeFirstOrThrow()).iban_encrypted)).toBe('DE89370400440532013000');
+    expect(decrypt((await ctx.db.selectFrom('sepa_mandate').select('iban_encrypted').executeTakeFirstOrThrow()).iban_encrypted, orgKey)).toBe('DE89370400440532013000');
   });
 
   it('turns a portal resignation into dates once the board confirms it, and shares documents', async () => {

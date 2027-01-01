@@ -21,7 +21,17 @@ beforeEach(async () => {
 
 const upload = (query: string, body: string | Buffer, as = cookie, type = 'application/pdf') =>
   ctx.app.inject({ method: 'POST', url: `/api/v1/files?${query}`, headers: { cookie: as, 'content-type': 'application/octet-stream', 'x-file-type': type }, payload: body });
-const blobs = async () => (await Promise.all((await readdir(config.filesDir)).map((d) => readdir(join(config.filesDir, d))))).flat();
+const blobPaths = async (dir = config.filesDir): Promise<string[]> => {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const out: string[] = [];
+  for (const e of entries) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...(await blobPaths(p)));
+    else out.push(p);
+  }
+  return out;
+};
+const blobs = () => blobPaths();
 
 describe('documents', () => {
   it('stores identical bytes once, serves them back verified, and keeps versions', async () => {
@@ -53,7 +63,7 @@ describe('documents', () => {
     await admin.patch(`/files/${held.id}`, { legalHold: false, retentionClass: 'document' });
     expect((await admin.del(`/files/${held.id}`)).status).toBe(204);
     expect(await sweepFiles(ctx.db)).toBe(0); // bytes are younger than an hour
-    for (const d of await readdir(config.filesDir)) for (const n of await readdir(join(config.filesDir, d))) await utimes(join(config.filesDir, d, n), new Date(0), new Date(0));
+    for (const p of await blobPaths()) await utimes(p, new Date(0), new Date(0));
     expect(await sweepFiles(ctx.db)).toBe(1);
     expect(await blobs()).toHaveLength(1); // the voucher stays
   });

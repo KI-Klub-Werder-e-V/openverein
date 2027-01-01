@@ -10,7 +10,7 @@ import { hashPassword, passwordProblem, verifyPassword } from '../auth/password.
 import { destroySession, insertSession, requireActor, setSessionCookie, sha256 } from '../auth/session.ts';
 import type { AppUser, Db } from '../db.ts';
 import { Problem } from '../http/problem.ts';
-import { blindIndex, decrypt, encrypt } from '../crypto.ts';
+import { blindIndex, decrypt, encrypt, ensureOrgKeyLoaded, generateOrgKey } from '../crypto.ts';
 import { type Actor, contactLevel, scopeOf, level, loadGrants, mfaRequired, MODULES, requireStepUp, type Grant, restrictedFields, requirePerson } from '../policy.ts';
 import { newSecret, otpauthUri, recoveryCodes, verifyCode } from '../auth/totp.ts';
 import { notifications, notificationSettings } from '../mail/notifications.ts';
@@ -75,7 +75,8 @@ export async function checkSecondFactor(tx: Db, user: AppUser, code: string): Pr
   // that (letters, and always "abcd-efgh-jkmn"), so the shape alone tells the two apart.
   if (/^\d{6}$/.test(code)) {
     if (!user.totp_secret_encrypted || !user.totp_enabled_at) return null;
-    const step = verifyCode(decrypt(user.totp_secret_encrypted), code);
+    const orgKey = await ensureOrgKeyLoaded(tx, user.organization_id);
+    const step = verifyCode(decrypt(user.totp_secret_encrypted, orgKey), code);
     if (step === null || (user.totp_last_step !== null && step <= user.totp_last_step)) return null;
     await tx.updateTable('app_user').set({ totp_last_step: step }).where('id', '=', user.id).execute();
     return 'totp';
@@ -638,7 +639,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
 /** A club with its built-in roles, its chart of accounts and a first admin (setup, or the operator under managed hosting). */
 export async function createClub(tx: Db, v: { name: string; isDemo: boolean; hostname: string | null; admin: { email: string; name: string; passwordHash: string | null } }) {
-  const org = await tx.insertInto('organization').values({ name: v.name, is_demo: v.isDemo, hostname: v.hostname }).returningAll().executeTakeFirstOrThrow();
+  const org = await tx.insertInto('organization').values({ name: v.name, is_demo: v.isDemo, hostname: v.hostname, data_key_encrypted: generateOrgKey().wrapped }).returningAll().executeTakeFirstOrThrow();
   const user = await tx
     .insertInto('app_user')
     .values({ organization_id: org.id, email: v.admin.email, name: v.admin.name, password_hash: v.admin.passwordHash })

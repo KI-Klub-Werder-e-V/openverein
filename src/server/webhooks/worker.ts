@@ -5,8 +5,9 @@ import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { sql } from 'kysely';
 import { config } from '../config.ts';
-import { decrypt } from '../crypto.ts';
+import { decrypt, ensureOrgKeyLoaded } from '../crypto.ts';
 import type { Db } from '../db.ts';
+import { runWithOrg } from '../rls.ts';
 
 const MAX_ATTEMPTS = 6;
 /** Minutes until the next try after attempt n (1-based). */
@@ -74,39 +75,42 @@ export const signature = (secret: string, timestamp: number, body: string) => 's
 export async function processWebhooks(db: Db) {
   let n = 0;
   for (;;) {
-    const d = await sql<{ id: string; webhook_id: string; event: string; entity_type: string; entity_id: string | null; occurred_at: Date; attempts: number }>`
+    const d = await sql<{ id: string; organization_id: string; webhook_id: string; event: string; entity_type: string; entity_id: string | null; occurred_at: Date; attempts: number }>`
       update webhook_delivery set status = 'sending', claimed_at = now(), attempts = attempts + 1
       where id = (
         select id from webhook_delivery
         where (status = 'queued' and next_attempt_at <= now()) or (status = 'sending' and claimed_at < now() - interval '10 minutes')
         order by next_attempt_at for update skip locked limit 1)
-      returning id, webhook_id, event, entity_type, entity_id, occurred_at, attempts`.execute(db).then((r) => r.rows[0]);
+      returning id, organization_id, webhook_id, event, entity_type, entity_id, occurred_at, attempts`.execute(db).then((r) => r.rows[0]);
     if (!d) return n;
     n++;
-    const hook = await db.selectFrom('webhook').select(['url', 'secret_encrypted', 'active']).where('id', '=', d.webhook_id).executeTakeFirst();
-    const body = JSON.stringify({ id: d.id, event: d.event, entityType: d.entity_type, entityId: d.entity_id, occurredAt: d.occurred_at.toISOString() });
-    let status: number | null = null;
-    let error: string | null = null;
-    if (!hook || !hook.active) error = 'Webhook ist deaktiviert.';
-    else {
-      try {
-        assertWebhookTarget(hook.url);
-        const ts = Math.floor(Date.now() / 1000);
-        status = await post(hook.url, { 'content-type': 'application/json', 'user-agent': 'OpenVerein-Webhook/1', 'x-openverein-event': d.event, 'x-openverein-delivery': d.id, 'x-openverein-timestamp': String(ts), 'x-openverein-signature': signature(decrypt(hook.secret_encrypted), ts, body) }, body);
-        if (status < 200 || status >= 300) error = `Antwort ${status}`;
-      } catch (err) {
-        error = (err as Error).message.slice(0, 300);
+    const orgKey = await ensureOrgKeyLoaded(db, d.organization_id);
+    await runWithOrg(d.organization_id, async () => {
+      const hook = await db.selectFrom('webhook').select(['url', 'secret_encrypted', 'active']).where('id', '=', d.webhook_id).executeTakeFirst();
+      const body = JSON.stringify({ id: d.id, event: d.event, entityType: d.entity_type, entityId: d.entity_id, occurredAt: d.occurred_at.toISOString() });
+      let status: number | null = null;
+      let error: string | null = null;
+      if (!hook || !hook.active) error = 'Webhook ist deaktiviert.';
+      else {
+        try {
+          assertWebhookTarget(hook.url);
+          const ts = Math.floor(Date.now() / 1000);
+          status = await post(hook.url, { 'content-type': 'application/json', 'user-agent': 'OpenVerein-Webhook/1', 'x-openverein-event': d.event, 'x-openverein-delivery': d.id, 'x-openverein-timestamp': String(ts), 'x-openverein-signature': signature(decrypt(hook.secret_encrypted, orgKey), ts, body) }, body);
+          if (status < 200 || status >= 300) error = `Antwort ${status}`;
+        } catch (err) {
+          error = (err as Error).message.slice(0, 300);
+        }
       }
-    }
-    if (!error) {
-      await db.updateTable('webhook_delivery').set({ status: 'sent', sent_at: new Date(), response_status: status, error: null }).where('id', '=', d.id).execute();
-    } else {
-      const last = d.attempts >= MAX_ATTEMPTS || !hook?.active;
-      const next = sql<Date>`now() + make_interval(mins => ${BACKOFF[Math.min(d.attempts, BACKOFF.length) - 1]!})`;
-      await db.updateTable('webhook_delivery').set({ status: last ? 'failed' : 'queued', response_status: status, error, next_attempt_at: next }).where('id', '=', d.id).execute();
-      // A receiver that just failed gets a break: the rest of its queue waits for the same backoff.
-      if (hook?.active) await sql`update webhook_delivery set next_attempt_at = greatest(next_attempt_at, ${next}) where webhook_id = ${d.webhook_id} and status = 'queued'`.execute(db);
-    }
+      if (!error) {
+        await db.updateTable('webhook_delivery').set({ status: 'sent', sent_at: new Date(), response_status: status, error: null }).where('id', '=', d.id).execute();
+      } else {
+        const last = d.attempts >= MAX_ATTEMPTS || !hook?.active;
+        const next = sql<Date>`now() + make_interval(mins => ${BACKOFF[Math.min(d.attempts, BACKOFF.length) - 1]!})`;
+        await db.updateTable('webhook_delivery').set({ status: last ? 'failed' : 'queued', response_status: status, error, next_attempt_at: next }).where('id', '=', d.id).execute();
+        // A receiver that just failed gets a break: the rest of its queue waits for the same backoff.
+        if (hook?.active) await sql`update webhook_delivery set next_attempt_at = greatest(next_attempt_at, ${next}) where webhook_id = ${d.webhook_id} and status = 'queued'`.execute(db);
+      }
+    }, orgKey);
   }
 }
 

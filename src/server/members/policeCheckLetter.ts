@@ -64,7 +64,7 @@ export async function letterOrg(db: Db, organizationId: string, withSignature = 
       ? `Der Verein verfolgt ausschließlich und unmittelbar gemeinnützige Zwecke; das hat das Finanzamt ${o.exemption_office} mit ${notice} vom ${formatDate(o.exemption_date)}${number} festgestellt.`
       : 'Der Verein verfolgt ausschließlich und unmittelbar gemeinnützige Zwecke.',
     template: o.police_check_letter_template ?? LETTER_TEMPLATE,
-    signature: sig ? await getBlob(sig.sha256) : null,
+    signature: sig ? await getBlob(organizationId, sig.sha256) : null,
     registerNumber: o.register_number,
     email: o.email,
     phone: o.einvoice_contact_phone,

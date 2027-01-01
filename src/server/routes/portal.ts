@@ -550,7 +550,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     let name = uploadName(req, req.query.name, 200);
     // The public demo hosts no visitors' files: the checked upload is replaced by a stand-in, so the flow still ends.
     if (config.demoMode) [bytes, type, name] = [await demoReceipt(), 'application/pdf', 'Musterbeleg (Demo).pdf'];
-    const sha = await putBlob(bytes);
+    const sha = await putBlob(u.organizationId, bytes);
     // Temporary until a claim uses it; abandoned uploads expire like other temporary files.
     const f = await db.insertInto('file').values({ organization_id: u.organizationId, folder_id: null, member_id: null, purpose: 'receipt', sha256: sha, size_bytes: bytes.length, mime_type: type, name, retention_class: 'temporary', retain_until: null, uploaded_by: null }).returning('id').executeTakeFirstOrThrow();
     reply.status(201);
@@ -592,7 +592,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     // Stored without camera metadata (GPS and the like), so no copy holds it.
     const bytes = stripPhotoMetadata(req.body as Buffer, type);
     if (!bytes) throw new Problem(415, 'file-type', 'Das Foto lässt sich nicht lesen. Bitte als JPG, PNG oder WebP neu speichern.');
-    const sha = await putBlob(bytes);
+    const sha = await putBlob(u.organizationId, bytes);
     await db.transaction().execute(async (tx) => {
       const f = await tx.insertInto('file').values({ organization_id: u.organizationId, folder_id: null, member_id: m.memberId, purpose: 'photo', sha256: sha, size_bytes: bytes.length, mime_type: type, name: `Profilfoto.${type.split('/')[1]}`, retention_class: 'document', retain_until: null, uploaded_by: null }).returning('id').executeTakeFirstOrThrow();
       const old = await setPhoto(tx, u.organizationId, m.memberId, f.id);
@@ -621,7 +621,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       .where('file.member_id', '=', m.memberId).where('file.purpose', '=', 'photo').executeTakeFirst();
     // Only image types we accepted are ever served (a stored type outside the list is not trusted).
     if (!f || !(PROFILE_PHOTO_TYPES as readonly string[]).includes(f.mime_type)) throw notFound('Foto');
-    return reply.header('content-type', f.mime_type).header('x-content-type-options', 'nosniff').header('cache-control', 'private, no-store').send(await getBlob(f.sha256));
+    return reply.header('content-type', f.mime_type).header('x-content-type-options', 'nosniff').header('cache-control', 'private, no-store').send(await getBlob(u.organizationId, f.sha256));
   });
 
 
@@ -680,7 +680,7 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
       .header('x-content-type-options', 'nosniff')
       // Chrome's PDF viewer refuses sandboxed documents.
       .header('content-security-policy', f.mime_type === 'application/pdf' ? "default-src 'none'" : "default-src 'none'; sandbox")
-      .send(await getBlob(f.sha256));
+      .send(await getBlob(u.organizationId, f.sha256));
   });
 
   // ---------- Member directory (change portal-verzeichnis) ----------

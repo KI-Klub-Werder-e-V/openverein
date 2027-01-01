@@ -240,7 +240,7 @@ export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
       if (q.folderId && q.memberId) throw new Problem(400, 'validation', 'Entweder Ordner oder Mitglied.');
       await assertPlace(actor, { folder_id: q.folderId ?? null, member_id: q.memberId ?? null }, 'write');
       const bytes = bytesOf(req.body);
-      const sha = await putBlob(bytes);
+      const sha = await putBlob(actor.organizationId, bytes);
       const today = await orgToday(db, actor.organizationId);
       const f = await db.transaction().execute(async (tx) => {
         const f = await tx
@@ -263,7 +263,7 @@ export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
       const actor = requireActor(req);
       const old = await loadFile(actor, req.params.id, 'write');
       const bytes = bytesOf(req.body);
-      const sha = await putBlob(bytes);
+      const sha = await putBlob(actor.organizationId, bytes);
       const today = await orgToday(db, actor.organizationId);
       const f = await db.transaction().execute(async (tx) => {
         // Read place and hold from the locked row, so a move or hold set a moment ago is carried over.
@@ -300,7 +300,7 @@ export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/files/:id/content', { schema: { tags, summary: 'Datei herunterladen (die gespeicherten Bytes, mit Prüfsummenkontrolle)', params: idParam, querystring: z.object({ inline: z.enum(['true', 'false']).optional() }) } }, async (req, reply) => {
     const actor = requireActor(req);
     const f = await loadFile(actor, req.params.id, 'read');
-    const bytes = await getBlob(f.sha256);
+    const bytes = await getBlob(actor.organizationId, f.sha256);
     // Only PDFs and raster images may render inline; everything else downloads, never sniffed, never scripted.
     const inline = req.query.inline === 'true' && /^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(f.mime_type);
     return reply

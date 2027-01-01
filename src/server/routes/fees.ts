@@ -1,4 +1,6 @@
 import { loadPdfLogo } from '../files/pdfLogo.ts';
+import { ensureOrgKeyLoaded } from '../crypto.ts';
+import { runWithOrg } from '../rls.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { baseUrlOf } from '../tenant.ts';
 import { sql, type Selectable } from 'kysely';
@@ -71,7 +73,8 @@ export async function runFeeSchedules(db: Db) {
     try {
       if (!user || user.status !== 'active' || user.organization_id !== o.id) throw new Problem(409, 'schedule-user', 'Das Konto, das die automatische Vorschau eingerichtet hat, ist nicht mehr aktiv.');
       const actor: Actor = { kind: 'user', id: user.id, userId: user.id, name: user.name, organizationId: o.id, grants: await loadGrants(db, user.id) };
-      const run = await scheduledRun(actor, until);
+      const orgKey = await ensureOrgKeyLoaded(db, o.id);
+      const run = await runWithOrg(o.id, () => scheduledRun!(actor, until), orgKey);
       made = true;
       if (!run) continue;
       created++;

@@ -82,7 +82,7 @@ export const profileRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'members', 'read');
     const f = await db.selectFrom('member_profile').innerJoin('file', 'file.id', 'member_profile.photo_file_id').select(['file.sha256', 'file.mime_type']).where('member_profile.member_id', '=', req.params.id).where('member_profile.organization_id', '=', actor.organizationId).where('file.purpose', '=', 'photo').executeTakeFirst();
     if (!f || !PHOTO_TYPES.includes(f.mime_type)) throw notFound('Foto');
-    return reply.headers({ 'content-type': f.mime_type, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' }).send(await getBlob(f.sha256));
+    return reply.headers({ 'content-type': f.mime_type, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' }).send(await getBlob(actor.organizationId, f.sha256));
   });
 
   // The board approves exactly the version it read: the member may have changed it since.
@@ -235,7 +235,7 @@ export const profileRoutes: FastifyPluginAsyncZod = async (app) => {
     reply.headers({ ...publicHeaders, etag, 'content-type': f.type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cross-origin-resource-policy': 'cross-origin' });
     if (req.headers['if-none-match'] === etag) return reply.status(304).send();
     // Stripped again on the way out: photos stored before uploads were cleaned carry their metadata.
-    const clean = stripPhotoMetadata(await getBlob(f.sha256), f.type);
+    const clean = stripPhotoMetadata(await getBlob(org.id, f.sha256), f.type);
     if (!clean) throw notFound('Foto');
     return reply.send(clean);
   });

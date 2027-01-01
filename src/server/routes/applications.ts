@@ -11,7 +11,7 @@ import { lockFees } from '../fees/lock.ts';
 import { INTERVAL_LABEL, versionInput } from '../../shared/fees.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
-import { blindIndex, decrypt, encrypt } from '../crypto.ts';
+import { blindIndex, decrypt, encrypt, ensureOrgKeyLoaded } from '../crypto.ts';
 import { emailHash } from '../mail/worker.ts';
 import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
@@ -225,7 +225,8 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
           snapshot = { club: org.name, creditorId: org.creditor_id, text: MANDATE_TEXT(org.name, org.creditor_id) };
         } else if (data.mandate && org.mandate_signature === 'required') throw invalid('signature', 'Bitte unterschreib das Lastschriftmandat.');
       }
-      const signatureSha = signature ? await putBlob(signature) : null;
+      const orgKey = await ensureOrgKeyLoaded(db, f.organization_id);
+      const signatureSha = signature ? await putBlob(f.organization_id, signature) : null;
       const to = data.guardian?.email ?? data.email;
       const acceptedAt = new Date();
       // The IBAN never sits in the payload; it is stored encrypted, and not at all for spam.
@@ -245,7 +246,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
             consent: JSON.stringify({ text: f.consent_text, version: f.consent_version, acceptedAt: acceptedAt.toISOString() }),
             application_date: today,
             email_hash: emailHash(to),
-            iban_encrypted: !spam && mandate ? encrypt(mandate.iban) : null,
+            iban_encrypted: !spam && mandate ? encrypt(mandate.iban, orgKey) : null,
             iban_last4: !spam && mandate ? mandate.iban.slice(-4) : null,
             token_mac: reused ? null : (token?.mac ?? null),
             status: spam ? 'spam' : 'new',
@@ -514,7 +515,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
             // Printed under the text the person signed; applications from before the snapshot use today's settings.
             const signed = (a.mandate_snapshot as MandateSnapshot | null) ?? { club: org.name, creditorId: org.creditor_id, text: MANDATE_TEXT(org.name, org.creditor_id) };
             const logo = await loadPdfLogo(tx, actor.organizationId);
-            const pdf = await (async () => signedMandatePdf({ ...signed, logo, reference: m.reference, signedOn: m.signed_on, member: `${data.firstName} ${data.lastName}`, accountHolder: mandate.accountHolder, iban, signature: await getBlob(sig.sha256), signedAt: a.signed_at!, ip: a.signature_ip }))().catch((err: unknown) => {
+            const pdf = await (async () => signedMandatePdf({ ...signed, logo, reference: m.reference, signedOn: m.signed_on, member: `${data.firstName} ${data.lastName}`, accountHolder: mandate.accountHolder, iban, signature: await getBlob(actor.organizationId, sig.sha256), signedAt: a.signed_at!, ip: a.signature_ip }))().catch((err: unknown) => {
               req.log.warn({ err }, 'signed mandate PDF failed');
               return null;
             });
@@ -525,7 +526,7 @@ export const applicationRoutes: FastifyPluginAsyncZod = async (app) => {
               }
               await audit(tx, actor.organizationId, actor, { action: 'mandate.signature_unusable', entityType: 'member', entityId: memberId, diff: { reference: [null, m.reference] } });
             } else {
-              const sha = await putBlob(pdf);
+              const sha = await putBlob(actor.organizationId, pdf);
               const doc = await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: memberId, purpose: 'document', sha256: sha, size_bytes: pdf.length, mime_type: 'application/pdf', name: `SEPA-Mandat ${m.reference} (online unterschrieben).pdf`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
               await tx.updateTable('sepa_mandate').set({ signature_file_id: doc.id }).where('id', '=', m.id).execute();
               await audit(tx, actor.organizationId, actor, { action: 'mandate.signed_online', entityType: 'member', entityId: memberId, diff: { reference: [null, m.reference], file: [null, doc.id], sha256: [null, sha] } });

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { codeAt, currentStep } from '../src/server/auth/totp.ts';
 import { MIGRATIONS_TABLE } from '../src/server/migrate.ts';
+import { clearOrgKeyCache } from '../src/server/crypto.ts';
 import { sql } from 'kysely';
 import { buildApp } from '../src/server/app.ts';
 import { createDb, type Db } from '../src/server/db.ts';
@@ -20,6 +21,7 @@ export async function testApp() {
  * triggers off for this one transaction (needs a superuser, which only the test database has).
  */
 export async function reset(db: Db) {
+  clearOrgKeyCache();
   const { rows } = await sql<{ tablename: string }>`select tablename from pg_tables where schemaname = 'public' and tablename <> ${MIGRATIONS_TABLE}`.execute(db);
   if (!rows.length) return;
   await db.transaction().execute(async (tx) => {

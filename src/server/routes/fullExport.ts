@@ -1,10 +1,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { blindIndex, decryptBytes } from '../crypto.ts';
+import { createReadStream } from 'node:fs';
+import { PassThrough, pipeline, Transform } from 'node:stream';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
-import { getBlob } from '../files/store.ts';
+import { blindIndex, createDecryptStream, ensureOrgKeyLoaded } from '../crypto.ts';
+import { resolveBlobPath } from '../files/store.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { isClubAdmin, requireStepUp, type Actor } from '../policy.ts';
 import { jobDto, jobSchema } from './jobs.ts';
@@ -58,8 +60,34 @@ export const fullExportRoutes: FastifyPluginAsyncZod = async (app) => {
     if (exp < Date.now() || !timingSafeEqual(Buffer.from(sig), Buffer.from(linkSig(req.params.id, actor.id, exp)))) throw new Problem(403, 'link-expired', 'Der Download-Link ist abgelaufen.', 'Fordere ihn neu an.');
     const f = await db.selectFrom('file').select(['id', 'sha256', 'name']).where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).where('purpose', '=', 'export').where('created_at', '>', new Date(Date.now() - 7 * 86_400_000)).executeTakeFirst();
     if (!f) throw notFound('Export');
-    const bytes = decryptBytes(await getBlob(f.sha256));
-    await audit(db, actor.organizationId, actor, { action: 'export.full_downloaded', entityType: 'file', entityId: f.id, diff: { sha256: [null, createHash('sha256').update(bytes).digest('hex')] } });
-    return reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="${f.name}"`).header('cache-control', 'private, no-store').send(bytes);
+    const orgKey = await ensureOrgKeyLoaded(db, actor.organizationId);
+    const blobPath = await resolveBlobPath(actor.organizationId, f.sha256);
+    const plainHash = createHash('sha256');
+    const auditTap = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        plainHash.update(chunk);
+        cb(null, chunk);
+      },
+      flush(cb) {
+        void audit(db, actor.organizationId, actor, {
+          action: 'export.full_downloaded',
+          entityType: 'file',
+          entityId: f.id,
+          diff: { sha256: [null, plainHash.digest('hex')] },
+        }).then(() => cb(), cb);
+      },
+    });
+    const src = createReadStream(blobPath);
+    const dec = createDecryptStream(orgKey);
+    const out = new PassThrough();
+    pipeline(src, dec, auditTap, out, (err) => {
+      if (err && !out.destroyed) out.destroy(err);
+    });
+    out.once('close', () => {
+      src.destroy();
+      dec.destroy();
+      auditTap.destroy();
+    });
+    return reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="${f.name}"`).header('cache-control', 'private, no-store').send(out);
   });
 };

@@ -107,7 +107,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'ledger', 'write');
     const bytes = req.body as Buffer;
     if (!Buffer.isBuffer(bytes) || !bytes.length) throw new Problem(400, 'empty', 'Die Datei ist leer.');
-    const sha = await putBlob(bytes);
+    const sha = await putBlob(actor.organizationId, bytes);
     // Temporary until a receipt uses it: abandoned uploads expire like other temporary files.
     const f = await db.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: null, purpose: 'receipt', sha256: sha, size_bytes: bytes.length, mime_type: String(req.headers['x-file-type'] ?? 'application/octet-stream').slice(0, 100).replace(/[^\w.+/-]/g, '') || 'application/octet-stream', name: uploadName(req, req.query.name, 200), retention_class: 'temporary', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
     const dup = await db.selectFrom('receipt').innerJoin('file', 'file.id', 'receipt.file_id').select(['receipt.supplier', 'receipt.receipt_date']).where('receipt.organization_id', '=', actor.organizationId).where('file.sha256', '=', sha).where('receipt.status', '<>', 'void').executeTakeFirst();
@@ -183,7 +183,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!f) throw notFound('Auslage');
     // Uploaded by members: shown as a download, never rendered inline as HTML.
     const safe = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(f.mime_type) ? f.mime_type : 'application/octet-stream';
-    return reply.header('content-type', safe).header('content-disposition', `${safe === 'application/octet-stream' ? 'attachment' : 'inline'}; filename="${f.name.replace(/[^\w.\- ]/g, '_')}"`).header('x-content-type-options', 'nosniff').header('cache-control', 'private, no-store').send(await getBlob(f.sha256));
+    return reply.header('content-type', safe).header('content-disposition', `${safe === 'application/octet-stream' ? 'attachment' : 'inline'}; filename="${f.name.replace(/[^\w.\- ]/g, '_')}"`).header('x-content-type-options', 'nosniff').header('cache-control', 'private, no-store').send(await getBlob(actor.organizationId, f.sha256));
   });
 
   app.post('/expense-claims/:id/approve', { schema: { tags, summary: 'Auslage annehmen: wird ein offener Beleg (Erstattung danach wie jeder Beleg bezahlen)', params: idParam, body: z.object({ accountId: z.uuid(), sphere: bookingLine.shape.sphere, taxRateId: z.uuid().nullish(), costCenterId: z.uuid().nullish() }), response: { 200: expenseClaim } } }, async (req) => {
@@ -268,7 +268,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
       doc.moveTo(doc.page.margins.left, doc.y + 2).lineTo(doc.page.margins.left + 300, doc.y + 2).lineWidth(0.5).stroke();
       doc.fontSize(8).fillColor('#5f6874').text('(Unterschrift)', doc.page.margins.left, doc.y + 5);
     }, 'Eigenbeleg');
-    const sha = await putBlob(bytes);
+    const sha = await putBlob(actor.organizationId, bytes);
     const today = await orgToday(db, actor.organizationId);
     const id = await db.transaction().execute(async (tx) => {
       const f = await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: null, purpose: 'receipt', sha256: sha, size_bytes: bytes.length, mime_type: 'application/pdf', name: `Eigenbeleg-${b.date}.pdf`, retention_class: 'voucher', retain_until: addYears(`${today.slice(0, 4)}-12-31`, 8), uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow();
@@ -313,7 +313,7 @@ export const receiptRoutes: FastifyPluginAsyncZod = async (app) => {
     requireClubWide(actor, 'ledger', 'read');
     const f = await db.selectFrom('receipt').innerJoin('file', 'file.id', 'receipt.file_id').select(['file.sha256', 'file.mime_type', 'file.name']).where('receipt.id', '=', req.params.id).where('receipt.organization_id', '=', actor.organizationId).executeTakeFirst();
     if (!f) throw notFound('Belegdatei');
-    const bytes = await getBlob(f.sha256);
+    const bytes = await getBlob(actor.organizationId, f.sha256);
     if (sha256Of(bytes) !== f.sha256) throw new Problem(500, 'integrity', 'Die gespeicherte Datei ist beschädigt.');
     // Inline only for types the browser renders safely; everything else downloads.
     const inline = /^(application\/pdf|image\/(png|jpeg|webp))$/.test(f.mime_type);
