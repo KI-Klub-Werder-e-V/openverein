@@ -16,6 +16,12 @@ describe('deploy/compose.yml', () => {
     const missing = [...read].filter((k) => !fixed.includes(k) && !new RegExp(`^ {6}${k}:`, 'm').test(app));
     expect(missing).toEqual([]);
   });
+
+  it('serves a club address with the same settings as a single club', () => {
+    const block = (file: string) => readFileSync(join(root, 'deploy', file), 'utf8').match(/\tencode[\s\S]*?\n\t}\n/)?.[0];
+    expect(block('Caddyfile')).toContain('reverse_proxy app:3300');
+    expect(block('Caddyfile.multi')).toBe(block('Caddyfile'));
+  });
 });
 
 describe('ovctl smtp_url', () => {

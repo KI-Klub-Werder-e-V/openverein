@@ -138,7 +138,7 @@ Das klappt nur, wenn die Löschdatei das Zurückspielen übersteht. `ovctl resto
 Für Vereine ohne Technik-Ehrenamtliche kann ein Betreiber mehrere Vereine auf einer OpenVerein-Installation betreuen. Jede Tabelle trägt bereits den Verein (`organization_id`). Jeder Verein ist unter seinem eigenen Hostnamen erreichbar, zum Beispiel `tsv-musterstadt.example-hosting.de`.
 
 1. Setze `MULTI_TENANT=true` und ein `OPERATOR_TOKEN` aus mindestens 32 zufälligen Zeichen (aus Deinem Secret-Speicher). `DEMO_MODE` lässt sich damit nicht kombinieren. Die offene Einrichtungsseite ist dann geschlossen.
-2. Lass den Hostnamen jedes Vereins auf den Server zeigen. Nutze mit Caddy ein Wildcard-Zertifikat oder On-Demand-TLS, beschränkt auf die Hostnamen, die Du angelegt hast (Caddys `ask`-Endpunkt). So kann niemand den Server dazu bringen, Zertifikate für beliebige Namen anzufordern.
+2. Lass den Hostnamen jedes Vereins auf den Server zeigen (A- und AAAA-Eintrag oder CNAME). Das Zertifikat holt der mitgelieferte Caddy selbst, siehe „Zertifikate für die Adressen der Vereine“.
 3. Lege einen Verein mit seinem ersten Admin an:
 
    ```sh
@@ -154,6 +154,17 @@ Beim Hosting für andere gehen E-Mails von der Adresse des Betreibers (`MAIL_FRO
 Was ein Verein sieht und tut, bleibt in seinem Verein: Mitglieder, E-Mails, Dateien, das Portal (es meldet Mitglieder für den Verein an, dessen Hostnamen sie verwenden) und der Gesamtexport unter Einstellungen → Gesamtexport. Eine E-Mail-Adresse kann nur in einem Verein ein Admin-Zugang sein. E-Mails gehen je Verein hinaus, jeweils mit eigener Rate und eigenem Pausenschalter.
 
 Als Betreiber verarbeitest Du die Daten der Vereine in deren Auftrag: Schließe mit jedem Verein einen Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO). `docs/avv-vorlage.md` ist eine deutsche Vorlage mit den technischen und organisatorischen Maßnahmen, die OpenVerein mitbringt, und einem Teil für Deinen eigenen Betrieb.
+
+### Zertifikate für die Adressen der Vereine
+
+Steht `MULTI_TENANT=true` in `deploy/.env`, startet Caddy nach `./ovctl update` mit `deploy/Caddyfile.multi` statt mit `deploy/Caddyfile`. Ruft jemand die Adresse eines Vereins zum ersten Mal auf, fragt Caddy die App, ob es diesen Hostnamen gibt (`GET /api/v1/system/tls-allowed?domain=…`), und holt dann das Zertifikat. Der erste Aufruf dauert deshalb einige Sekunden. Du musst keine Datei ändern, wenn ein Verein dazukommt. Zeigt ein fremder Name auf Deinen Server, antwortet die App mit 404, und Caddy fordert nichts an.
+
+- Lege den Verein zuerst an (Schritt 3), dann ruf seine Adresse auf. Vorher gibt es für sie kein Zertifikat.
+- Die Route antwortet nur mit 200 oder 404, ohne Inhalt. Wer sie von außen aufruft, erfährt nur, ob ein Name hier bedient wird.
+- `./ovctl doctor` prüft das Zertifikat von `DOMAIN`, nicht die der Vereine.
+- Let's Encrypt begrenzt, wie viele neue Zertifikate es je registrierter Domain und Woche ausstellt. Legst Du viele Vereine unter einer eigenen Domain an (`*.example-hosting.de`), nimm besser ein Wildcard-Zertifikat.
+
+**Alternative: Wildcard-Zertifikat an einem eigenen Proxy.** Ein Wildcard-Zertifikat braucht die DNS-Prüfung (DNS-01) und damit einen API-Zugang zu Deinem DNS-Anbieter. Der mitgelieferte Caddy kann das nicht. Installiere mit `REVERSE_PROXY=external` (siehe „Vorhandenen Reverse Proxy verwenden“), hol dort das Zertifikat für `*.example-hosting.de` und leite alle Hostnamen an die App weiter. Der Proxy muss den `Host` unverändert durchreichen, denn daran erkennt die App den Verein. Ein Wildcard gilt nur für eine Ebene und nicht für eigene Domains der Vereine; für die braucht Dein Proxy eigene Zertifikate. Kann er On-Demand-TLS, darf er dieselbe Route fragen, direkt an der App und ohne `X-Forwarded-For`.
 
 ### Wenn ein Verein geht
 

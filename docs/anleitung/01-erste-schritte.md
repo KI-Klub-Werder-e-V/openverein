@@ -134,7 +134,7 @@ Auf dem Server wirken nur diese Werte:
 
 **Zum `DATA_KEY`:** Er verschlüsselt alle IBANs. Ohne ihn sind die Bankdaten in einem Backup nicht mehr lesbar. Kopiere ihn gleich nach der Installation in den Passwortmanager des Vereins. Bewahre ihn **nicht** im selben Ordner wie die Backups auf. Startet der Server mit einem anderen Schlüssel, hält er an mit „DATA_KEY passt nicht zu dieser Datenbank“. Das schützt Deine Daten. Trag dann den alten Schlüssel wieder ein.
 
-Andere Variablen aus `.env.example` (zum Beispiel `RATE_LIMIT_PER_MINUTE`, `MULTI_TENANT`) wirken im Server-Setup nicht, wenn Du sie nur in `deploy/.env` schreibst. `deploy/compose.yml` reicht sie nicht an die App weiter.
+Andere Variablen aus `.env.example` (zum Beispiel `RATE_LIMIT_PER_MINUTE`, `MULTI_TENANT`) kannst Du ebenfalls in `deploy/.env` eintragen. Sie gelten nach `./ovctl update`. Mehrere Vereine auf einem Server beschreibt [operations.md](../operations.md).
 
 ### 2.5 Sichern, zurückspielen, aktualisieren, prüfen
 

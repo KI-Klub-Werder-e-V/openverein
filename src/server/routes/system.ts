@@ -52,6 +52,14 @@ export const systemRoutes: FastifyPluginAsyncZod = async (app) => {
     return { ok: true };
   });
 
+  // Caddy's on-demand TLS asks here before it fetches a certificate (deploy/Caddyfile.multi). Caddy asks directly, without
+  // X-Forwarded-For, and always from one address, so only requests that came through the proxy count against the limit.
+  app.get('/system/tls-allowed', { config: { rateLimit: { allowList: (req) => !req.headers['x-forwarded-for'] } }, schema: { hide: true, security: [], querystring: z.object({ domain: z.string() }) } }, async (req, reply) => {
+    const domain = req.query.domain.toLowerCase();
+    const known = config.multiTenant && (domain === new URL(config.publicUrl).hostname || !!(await app.db.selectFrom('organization').select('id').where('hostname', '=', domain).executeTakeFirst()));
+    return reply.status(known ? 200 : 404).send();
+  });
+
   app.get('/config', { schema: { security: [], tags: ['system'], summary: 'Öffentliche Einstellungen der Instanz', response: { 200: z.object({ demo: z.boolean(), demoLogin: z.object({ email: z.string(), password: z.string() }).nullable(), demoMemberEmail: z.string().nullable(), demoResetHours: z.number().nullable(), githubStars: z.number().nullable() }) } } }, async () => ({
     demo: config.demoMode,
     demoLogin: config.demoMode ? DEMO_LOGIN : null,

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/server/app.ts';
 import { config } from '../src/server/config.ts';
 import { encrypt } from '../src/server/crypto.ts';
 import { replayErasures } from '../src/server/gdpr/service.ts';
@@ -196,6 +197,36 @@ describe('managed hosting (several clubs)', () => {
       expect(r.status).toBe(400);
     } finally {
       config.oidcAllowHttp = before;
+    }
+  });
+
+  it('tells Caddy which host names get a certificate, without throttling it', async () => {
+    await club('TSV A', 'verein-a.example.org', 'admin-a@example.org');
+    const perMinute = config.rateLimitPerMinute;
+    config.rateLimitPerMinute = 3;
+    const app = await buildApp(ctx.db, { serveWeb: false });
+    config.rateLimitPerMinute = perMinute;
+    const ask = async (domain: string, headers = {}) => {
+      const r = await app.inject({ url: `/api/v1/system/tls-allowed?domain=${domain}`, headers: { host: 'app:3300', ...headers } });
+      expect(r.body).toBe('');
+      return r.statusCode;
+    };
+    try {
+      expect(await ask('verein-a.example.org')).toBe(200);
+      expect(await ask('Verein-A.example.org')).toBe(200);
+      expect(await ask(new URL(config.publicUrl).hostname)).toBe(200);
+      for (const d of ['verein-b.example.org', 'x.verein-a.example.org', 'example.org', '']) expect(await ask(d)).toBe(404);
+      // From outside (through the proxy) the limit counts.
+      const outside = () => app.inject({ url: '/api/v1/system/tls-allowed?domain=verein-a.example.org', headers: { 'x-forwarded-for': '203.0.113.9' } });
+      const codes = [];
+      for (let i = 0; i < 4; i++) codes.push((await outside()).statusCode);
+      expect(codes).toEqual([200, 200, 200, 429]);
+      expect(await ask('verein-a.example.org')).toBe(200);
+      config.multiTenant = false;
+      expect(await ask('verein-a.example.org')).toBe(404);
+      expect(await ask(new URL(config.publicUrl).hostname)).toBe(404);
+    } finally {
+      await app.close();
     }
   });
 });
