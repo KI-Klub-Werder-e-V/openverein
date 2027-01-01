@@ -3,16 +3,23 @@ import { codeAt, currentStep } from '../src/server/auth/totp.ts';
 import { MIGRATIONS_TABLE } from '../src/server/migrate.ts';
 import { sql } from 'kysely';
 import { buildApp } from '../src/server/app.ts';
+import { enforceClubIsolation } from '../src/server/clubIsolation.ts';
+import { config } from '../src/server/config.ts';
 import { createDb, type Db } from '../src/server/db.ts';
 
-const url = process.env.TEST_DATABASE_URL ?? 'postgres://openverein:openverein@localhost:54329/openverein_test';
+export const testUrl = process.env.TEST_DATABASE_URL ?? 'postgres://openverein:openverein@localhost:54329/openverein_test';
 
 export async function testApp() {
-  const db = createDb(url);
+  const db = createDb(testUrl);
   await reset(db);
-  const app = await buildApp(db, { serveWeb: false, authRateLimit: 10_000 });
+  // The app gets the server's own connection, which several clubs share under row-level security; background work runs on it too
+  // (`asOperator(() => processJobs(ctx.appDb))`). Tests look at the database through one that sees everything.
+  await enforceClubIsolation(db);
+  config.clubIsolation = true;
+  const appDb = createDb(testUrl, { perClub: true });
+  const app = await buildApp(appDb, { serveWeb: false, authRateLimit: 10_000 });
   await app.ready();
-  return { app, db, close: async () => { await app.close(); await db.destroy(); } };
+  return { app, db, appDb, close: async () => { await app.close(); await appDb.destroy(); await db.destroy(); } };
 }
 
 /**
@@ -27,6 +34,9 @@ export async function reset(db: Db) {
     await sql.raw(`truncate ${rows.map((r) => `"${r.tablename}"`).join(', ')} restart identity cascade`).execute(tx);
   });
 }
+
+/** Today where the test clubs are (Berlin), shifted by whole days: documents and reversals get this date. */
+export const today = (days = 0) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
 
 type App = Awaited<ReturnType<typeof testApp>>['app'];
 
@@ -45,11 +55,11 @@ export async function setupClub(app: App, overrides: Partial<{ clubName: string;
 }
 
 /** Sets up TOTP for the signed-in user; returns the secret and the recovery codes. */
-export async function enrollTotp(app: App, cookie: string, password = 'ein-sehr-langes-passwort') {
-  const setup = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/setup', headers: { cookie }, payload: { password } });
+export async function enrollTotp(app: App, cookie: string, password = 'ein-sehr-langes-passwort', host = 'localhost') {
+  const setup = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/setup', headers: { cookie, host }, payload: { password } });
   if (setup.statusCode !== 200) throw new Error(`totp setup failed: ${setup.body}`);
   const secret = setup.json().secret as string;
-  const enable = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/enable', headers: { cookie }, payload: { code: codeAt(secret, currentStep()) } });
+  const enable = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/enable', headers: { cookie, host }, payload: { code: codeAt(secret, currentStep()) } });
   if (enable.statusCode !== 200) throw new Error(`totp enable failed: ${enable.body}`);
   return { secret, recoveryCodes: enable.json().recoveryCodes as string[] };
 }
@@ -58,8 +68,8 @@ export async function enrollTotp(app: App, cookie: string, password = 'ein-sehr-
 export const totpNow = (secret: string, offset = 0) => codeAt(secret, currentStep() + offset);
 
 /** JSON request helper bound to a cookie or bearer token. */
-export function client(app: App, auth: { cookie?: string; token?: string }) {
-  const headers = { ...(auth.cookie ? { cookie: auth.cookie } : {}), ...(auth.token ? { authorization: `Bearer ${auth.token}` } : {}) };
+export function client(app: App, auth: { cookie?: string; token?: string; host?: string }) {
+  const headers = { ...(auth.host ? { host: auth.host } : {}), ...(auth.cookie ? { cookie: auth.cookie } : {}), ...(auth.token ? { authorization: `Bearer ${auth.token}` } : {}) };
   const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, payload?: unknown) => {
     // A fresh idempotency key per call, as the web client does.
     // PATCH needs If-Match; tests that are not about concurrency overwrite on purpose (`*`).

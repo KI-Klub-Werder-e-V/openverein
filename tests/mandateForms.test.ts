@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { processQueue } from '../src/server/mail/worker.ts';
@@ -79,7 +80,7 @@ describe('mandate forms', () => {
     const again = await admin.post('/mandate-forms/send', { memberIds: [a, b] });
     expect(again.body).toMatchObject({ sent: 0, alreadyQueued: 2, messageId: null });
 
-    expect(await processQueue(ctx.db)).toBe(2);
+    expect(await asOperator(() => processQueue(ctx.appDb))).toBe(2);
     const mails = await inbox('alpha@example.org');
     expect(mails).toHaveLength(1);
     expect(mails[0]).toMatchObject({ Subject: 'Bitte um ein SEPA-Lastschriftmandat', Attachments: 1 });
@@ -140,7 +141,7 @@ describe('mandate notices', () => {
     expect(sent.body).toMatchObject({ sent: 1, alreadyQueued: 0, toPrint: [{ memberId: b.id, reason: 'bevorzugt Brief' }], withoutMandate: [{ memberId: none, name: 'Eva Ohne' }] });
     expect((await admin.post('/mandate-notices/send', { memberIds: [a.id] })).body).toMatchObject({ sent: 0, alreadyQueued: 1 });
 
-    expect(await processQueue(ctx.db, { baseUrl: 'https://verein.example' })).toBe(1);
+    expect(await asOperator(() => processQueue(ctx.appDb, { baseUrl: 'https://verein.example' }))).toBe(1);
     const [mail] = await inbox('alpha@example.org');
     expect(mail).toMatchObject({ Subject: expect.stringContaining('Dein SEPA-Lastschriftmandat'), Attachments: 0 });
     const msg = await (await fetch(`${MAILPIT}/api/v1/message/${mail!.ID}`)).json();

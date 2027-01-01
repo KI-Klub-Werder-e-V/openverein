@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { formattedBody, renderMail } from '../src/server/mail/render.ts';
 import { processQueue } from '../src/server/mail/worker.ts';
@@ -40,7 +41,7 @@ describe('conditions in mail texts', () => {
 
     const all = await admin.post('/messages', { subject: 'Bank', body, filter: { mode: 'all' } });
     expect(all.status, JSON.stringify(all.body)).toBe(201);
-    await processQueue(ctx.db, { baseUrl: 'https://verein.example' });
+    await asOperator(() => processQueue(ctx.appDb, { baseUrl: 'https://verein.example' }));
 
     const free = await textOf('frei@example.org');
     expect(free).toContain(IN_PORTAL);

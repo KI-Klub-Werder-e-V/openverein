@@ -1,9 +1,10 @@
+import { asOperator } from '../src/server/club.ts';
 import sharp from 'sharp';
 import * as store from '../src/server/files/store.ts';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runFeeSchedules } from '../src/server/routes/fees.ts';
-import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, reset, setupClub, testApp, userWithRole, today } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -133,7 +134,7 @@ describe('fee run', () => {
     const cancel = await admin.post(`/fee-runs/${posted.body.id}/cancel`);
     expect(cancel.body.status).toBe('cancelled');
     const items = (await admin.get('/invoices')).body.items;
-    expect(items.map((i: { number: string; status: string }) => [i.number, i.status]).sort()).toEqual([['R-2026-00001', 'cancelled'], ['S-2026-00001', 'issued']]);
+    expect(items.map((i: { number: string; status: string }) => [i.number, i.status]).sort()).toEqual([['R-2026-00001', 'cancelled'], [`S-${today().slice(0, 4)}-00001`, 'issued']]);
     const again = await postRun();
     expect(again.posted.body.invoiceCount).toBe(1);
   });
@@ -349,8 +350,8 @@ describe('review fixes', () => {
     const s = await admin.put('/fee-schedule', { day: 1, leadDays: 30 });
     expect(s.status, JSON.stringify(s.body)).toBe(200);
     expect(s.body.setBy).toBeTruthy();
-    expect(await runFeeSchedules(ctx.db)).toBe(1);
-    expect(await runFeeSchedules(ctx.db)).toBe(0);
+    expect(await asOperator(() => runFeeSchedules(ctx.appDb))).toBe(1);
+    expect(await asOperator(() => runFeeSchedules(ctx.appDb))).toBe(0);
     const runs = (await admin.get('/fee-runs')).body;
     expect(runs).toHaveLength(1);
     expect(runs[0].status).toBe('preview');

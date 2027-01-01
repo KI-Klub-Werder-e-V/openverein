@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 import { capGrants } from '../agents/tokens.ts';
+import { asClub } from '../club.ts';
 import type { Db, JobKind } from '../db.ts';
 import { JobError, type Job, type JobContext } from './job.ts';
 import { Problem } from '../http/problem.ts';
@@ -67,7 +68,7 @@ export async function processJobs(db: Db) {
         const now = await currentActor(tx, job, true);
         if (JSON.stringify(now.grants) !== JSON.stringify(actor.grants) || now.mfa?.enrolled !== actor.mfa?.enrolled) throw new JobError('Die Rechte haben sich geändert, seit die Aufgabe begann. Bitte neu starten.');
       };
-      const result = await HANDLERS[job.kind]({ db, job, actor, progress, owned });
+      const result = await asClub(job.organization_id, () => HANDLERS[job.kind]({ db, job, actor, progress, owned }));
       await finish({ status: 'done', result_file_id: result.fileId ?? null, result: result.result === undefined ? null : JSON.stringify(result.result) });
     } catch (err) {
       if (!(err instanceof JobError)) console.error('job failed', job.id, job.kind, err);

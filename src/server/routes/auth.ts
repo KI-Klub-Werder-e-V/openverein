@@ -108,7 +108,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/setup',
-    { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Verein und erstes Admin-Konto anlegen (nur einmal möglich)', body: setupBody, response: { 201: me } } },
+    { config: { ...limited.config, allClubs: true }, schema: { ...publicRoute, tags: ['auth'], summary: 'Verein und erstes Admin-Konto anlegen (nur einmal möglich)', body: setupBody, response: { 201: me } } },
     async (req, reply) => {
       const alreadySetUp = () => new Problem(409, 'already-set-up', 'Der Verein ist bereits eingerichtet.');
       // On a public demo, a visitor must never get to create the club between a reset and the reseed.

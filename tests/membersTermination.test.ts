@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { processJobs } from '../src/server/jobs/worker.ts';
@@ -305,7 +306,7 @@ describe('bulk fee assignment rights (#171)', () => {
     const queued = await kasse.post('/members/bulk', { ids, action: 'assign_fee', feePlanId: adults, date: '2027-01-01' });
     expect(queued.status, JSON.stringify(queued.body)).toBe(202);
     await ctx.db.updateTable('app_user').set({ totp_enabled_at: null }).where('email', '=', 'kassenwart@example.org').execute();
-    await processJobs(ctx.db);
+    await asOperator(() => processJobs(ctx.appDb));
     const job = await ctx.db.selectFrom('job').select(['status', 'error']).where('id', '=', queued.body.id).executeTakeFirstOrThrow();
     expect(job.status).toBe('failed');
     expect(await ctx.db.selectFrom('fee_assignment').select('id').where('fee_plan_id', '=', adults).execute()).toHaveLength(0);

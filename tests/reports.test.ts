@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { readXlsx } from '../src/shared/xlsx.ts';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
@@ -169,10 +170,10 @@ describe('member lists', () => {
     await admin.post('/members', { firstName: 'Olga', lastName: 'Ohne', email: 'olga@example.org', birthDate: `${year - 30}${today.slice(4)}`, joinDate: `${year - 25}${today.slice(4)}` });
     const { emailHash } = await import('../src/server/mail/worker.ts');
     await ctx.db.insertInto('suppression').values({ organization_id: org, email_hash: emailHash('olga@example.org'), reason: 'unsubscribe', created_at: new Date() }).execute();
-    expect(await runGreetings(ctx.db)).toBe(0);
+    expect(await asOperator(() => runGreetings(ctx.appDb))).toBe(0);
     await admin.patch('/organization', { birthdayGreetings: 'round', anniversaryGreetings: true });
-    expect(await runGreetings(ctx.db)).toBe(2);
-    expect(await runGreetings(ctx.db)).toBe(0);
+    expect(await asOperator(() => runGreetings(ctx.appDb))).toBe(2);
+    expect(await asOperator(() => runGreetings(ctx.appDb))).toBe(0);
     const h = await admin.post(`/members/${m}/honours`, { title: 'Silberne Ehrennadel', awardedOn: `${year}-03-14`, decision: 'Vorstandsbeschluss vom 01.02.' });
     expect(h.status, JSON.stringify(h.body)).toBe(201);
     const report = (await admin.get(`/reports/honours?year=${year}`)).body;

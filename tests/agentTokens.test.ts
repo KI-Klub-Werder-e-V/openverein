@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLimiter, newToken, PER_HOUR, PER_MINUTE } from '../src/server/agents/tokens.ts';
 import { sha256 } from '../src/server/auth/session.ts';
@@ -213,7 +214,7 @@ describe('review fixes (claude-counsel on #122)', () => {
     const m = (await admin.post('/members', { lastName: 'Job', joinDate: '2024-01-01' })).body.id;
     const job = await ctx.db.insertInto('job').values({ organization_id: org, kind: 'member_bulk', created_by: tok.user_id, token_id: tok.id, params: JSON.stringify({ ids: [m], action: 'add_to_group', groupId: g, date: '2026-01-01' }) } as never).returning('id').executeTakeFirstOrThrow();
     await ctx.db.updateTable('personal_token').set({ revoked_at: new Date() }).where('id', '=', tok.id).execute();
-    await processJobs(ctx.db);
+    await asOperator(() => processJobs(ctx.appDb));
     expect((await ctx.db.selectFrom('job').select('status').where('id', '=', job.id).executeTakeFirstOrThrow()).status).toBe('failed');
   });
 });

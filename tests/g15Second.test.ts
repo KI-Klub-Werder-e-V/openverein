@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,7 +48,7 @@ describe('G15 second review', () => {
       await sleep(300);
     });
     await sleep(50);
-    await sweepFiles(ctx.db);
+    await asOperator(() => sweepFiles(ctx.appDb));
     await keep;
     expect(await ctx.db.selectFrom('file').select('id').execute()).toHaveLength(1);
   });

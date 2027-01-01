@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { afterAll, beforeEach, expect, it } from 'vitest';
 import { client, reset, setupClub, testApp } from './helpers.ts';
 import { HOME, JPEG_GPS, PNG } from './photos.ts';
@@ -63,7 +64,7 @@ it('sets portal name and logo, serves the logo cleaned and versioned, and replac
   expect((await get(b.logoUrl.replace('/api/v1', ''))).statusCode).toBe(404);
   expect(await ctx.db.selectFrom('file').select('id').where('purpose', '=', 'logo').execute()).toHaveLength(1);
   // The sweep keeps the referenced logo's bytes.
-  await sweepFiles(ctx.db);
+  await asOperator(() => sweepFiles(ctx.appDb));
   expect((await get((await get('/public/branding')).json().logoUrl.replace('/api/v1', ''))).statusCode).toBe(200);
 
   expect((await admin.del('/organization/logo')).body).toMatchObject({ hasLogo: false });

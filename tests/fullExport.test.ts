@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { createHash } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -49,7 +50,7 @@ describe('full export', () => {
     expect(started.body.status).toBe('queued');
     // One at a time: a second start while the first is queued is refused.
     expect((await admin.post('/exports/full', {})).status).toBe(409);
-    expect(await processJobs(ctx.db)).toBe(1);
+    expect(await asOperator(() => processJobs(ctx.appDb))).toBe(1);
     const job = (await admin.get(`/jobs/${started.body.id}`)).body;
     expect(job).toMatchObject({ status: 'done', progress: 100, label: 'Gesamtexport', resultPath: '/einstellungen/export' });
     expect((await admin.get('/jobs')).body).toHaveLength(1);
@@ -98,7 +99,7 @@ describe('full export', () => {
     await ctx.db.insertInto('file').values({ organization_id: org, folder_id: null, member_id: null, purpose: 'document', sha256: 'a'.repeat(64), size_bytes: (config.fullExportMaxMb + 1) * 1024 * 1024, mime_type: 'application/pdf', name: 'gross.pdf', retention_class: 'temporary', retain_until: null, uploaded_by: null }).execute();
     const started = await admin.post('/exports/full', {});
     expect(started.status, JSON.stringify(started.body)).toBe(202);
-    await processJobs(ctx.db);
+    await asOperator(() => processJobs(ctx.appDb));
     const job = await ctx.db.selectFrom('job').select(['status', 'error']).where('id', '=', started.body.id).executeTakeFirstOrThrow();
     expect(job.status).toBe('failed');
     expect(job.error).toContain('zu groß');
@@ -111,7 +112,7 @@ describe('full export', () => {
     expect(started.status, JSON.stringify(started.body)).toBe(202);
     const user = await ctx.db.selectFrom('app_user').select('id').where('email', '=', 'zweit@example.org').executeTakeFirstOrThrow();
     await ctx.db.deleteFrom('role_grant').where('user_id', '=', user.id).execute();
-    await processJobs(ctx.db);
+    await asOperator(() => processJobs(ctx.appDb));
     const job = await ctx.db.selectFrom('job').selectAll().where('id', '=', started.body.id).executeTakeFirstOrThrow();
     expect(job.status).toBe('failed');
     expect(job.error).toContain('nur Admins');
@@ -119,7 +120,7 @@ describe('full export', () => {
 
     // A job left running by a crashed process is picked up again after its claim went stale; after two attempts it fails.
     const crashed = await ctx.db.insertInto('job').values({ organization_id: job.organization_id, kind: 'full_export', created_by: job.created_by, status: 'running', attempts: 2, claimed_at: new Date(Date.now() - 3_600_000) }).returning('id').executeTakeFirstOrThrow();
-    await processJobs(ctx.db);
+    await asOperator(() => processJobs(ctx.appDb));
     expect((await ctx.db.selectFrom('job').select(['status', 'error']).where('id', '=', crashed.id).executeTakeFirstOrThrow())).toMatchObject({ status: 'failed', error: 'Die Aufgabe wurde unterbrochen. Starte sie neu.' });
   });
 });

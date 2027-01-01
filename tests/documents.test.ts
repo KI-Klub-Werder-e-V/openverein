@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { mkdtemp, readdir, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,9 +53,9 @@ describe('documents', () => {
     expect((await admin.del(`/files/${held.id}`)).status).toBe(409);
     await admin.patch(`/files/${held.id}`, { legalHold: false, retentionClass: 'document' });
     expect((await admin.del(`/files/${held.id}`)).status).toBe(204);
-    expect(await sweepFiles(ctx.db)).toBe(0); // bytes are younger than an hour
+    expect(await asOperator(() => sweepFiles(ctx.appDb))).toBe(0); // bytes are younger than an hour
     for (const d of await readdir(config.filesDir)) for (const n of await readdir(join(config.filesDir, d))) await utimes(join(config.filesDir, d, n), new Date(0), new Date(0));
-    expect(await sweepFiles(ctx.db)).toBe(1);
+    expect(await asOperator(() => sweepFiles(ctx.appDb))).toBe(1);
     expect(await blobs()).toHaveLength(1); // the voucher stays
   });
 
@@ -87,17 +88,17 @@ describe('documents', () => {
     // A hold on the current version protects the whole chain from the 7-day expiry.
     await admin.patch(`/files/${v2.id}`, { legalHold: true });
     await ctx.db.updateTable('file').set({ created_at: new Date(Date.now() - 8 * 86_400_000), temporary_since: new Date(Date.now() - 8 * 86_400_000) }).execute();
-    await sweepFiles(ctx.db);
+    await asOperator(() => sweepFiles(ctx.appDb));
     expect(await ctx.db.selectFrom('file').select('id').execute()).toHaveLength(2);
     await admin.patch(`/files/${v2.id}`, { legalHold: false });
-    await sweepFiles(ctx.db);
+    await asOperator(() => sweepFiles(ctx.appDb));
     expect(await ctx.db.selectFrom('file').select('id').execute()).toHaveLength(0);
 
     // An old document made temporary today keeps its seven days from today (Codex review of #5).
     const old = (await upload('name=Alt.pdf', 'alt')).json();
     await ctx.db.updateTable('file').set({ created_at: new Date(Date.now() - 700 * 86_400_000) }).where('id', '=', old.id).execute();
     await admin.patch(`/files/${old.id}`, { retentionClass: 'temporary' });
-    await sweepFiles(ctx.db);
+    await asOperator(() => sweepFiles(ctx.appDb));
     expect(await ctx.db.selectFrom('file').select('id').where('id', '=', old.id).execute()).toHaveLength(1);
 
     // The name travels in a header, not in the URL.

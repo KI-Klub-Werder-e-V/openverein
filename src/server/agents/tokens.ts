@@ -97,6 +97,8 @@ const CAPPED_OPEN = new Set(['GET /api/v1/auth/me']);
 /** Marks in-process calls of the MCP server: only they may carry an MCP-only token, and they log as channel mcp. */
 export const INTERNAL_HEADER = 'x-ov-internal';
 export const internalSecret = randomUUID();
+/** A tool call that /mcp makes to our own API, in the same process. */
+export const isInternalCall = (req: Pick<FastifyRequest, 'headers'>) => req.headers[INTERNAL_HEADER] === internalSecret;
 
 /**
  * Resolves a personal token before the actor: checks audience, read-only and the limit, and logs the call once
@@ -113,7 +115,7 @@ export function registerAgentTokens(app: FastifyInstance, db: Db) {
     if (!isPersonalToken(raw)) return;
     const t = await findToken(db, raw);
     if (!t) throw new Problem(401, 'invalid-token', 'Das Token ist ungültig, abgelaufen oder widerrufen.');
-    const inner = req.headers[INTERNAL_HEADER] === internalSecret;
+    const inner = isInternalCall(req);
     const outerMcp = req.agentChannel === 'mcp';
     if (t.audience === 'mcp' && !inner && !outerMcp) throw new Problem(401, 'invalid-token', 'Dieses Token gilt nur für den MCP-Zugang (/mcp).');
     // Managed hosting: a token works only at its own club's host (RFC 8707 audience), never as another club's.
@@ -149,7 +151,7 @@ export function registerAgentTokens(app: FastifyInstance, db: Db) {
 }
 
 function logCall(db: Db, req: FastifyRequest, t: PersonalToken, status: number) {
-  const inner = req.headers[INTERNAL_HEADER] === internalSecret;
+  const inner = isInternalCall(req);
   const channel = inner ? 'mcp' : req.headers['x-ov-channel'] === 'cli' ? 'cli' : 'rest';
   // The route pattern, never the URL: no ids or query in the log.
   const operation = `${req.method} ${(req.routeOptions.url ?? 'unbekannt').replace(/^\/api\/v1/, '')}`.slice(0, 200);

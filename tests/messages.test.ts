@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
@@ -32,7 +33,7 @@ describe('messages', () => {
 
     const sent = await admin.post('/messages', { subject: 'Hallo {{vorname}}', body: 'Liebe {{vorname}} {{nachname}},\n\nbis Samstag!\n{{verein}}', filter: { mode: 'all' } });
     expect(sent.status, JSON.stringify(sent.body)).toBe(201);
-    expect(await processQueue(ctx.db)).toBe(1);
+    expect(await asOperator(() => processQueue(ctx.appDb))).toBe(1);
     const mails = await inbox('eva.post@example.org');
     expect(mails[0]!.Subject).toBe('Hallo Eva');
     const detail = (await admin.get(`/messages/${sent.body.id}`)).body;
@@ -44,7 +45,7 @@ describe('messages', () => {
   it('newsletters carry an unsubscribe link that stops newsletters but not club notices', async () => {
     await member('Abo', 'abo@example.org');
     const nl = await admin.post('/messages', { subject: 'Rundschreiben', body: 'Neuigkeiten', category: 'newsletter', filter: { mode: 'all' } });
-    await processQueue(ctx.db, { baseUrl: 'https://verein.example' });
+    await asOperator(() => processQueue(ctx.appDb, { baseUrl: 'https://verein.example' }));
     const msg = await (await fetch(`${MAILPIT}/api/v1/message/${(await inbox('abo@example.org'))[0]!.ID}`)).json();
     const token = String(msg.Text).match(/abmelden#([^\s]+)/)![1]!;
     expect(msg.Text).not.toContain('List-Unsubscribe'); // header, not body
@@ -62,7 +63,7 @@ describe('messages', () => {
     let calls = 0;
     setMailer({ sendMail: async () => { calls++; throw Object.assign(new Error('550 mailbox unavailable'), { responseCode: 550, code: 'EENVELOPE', rejected: ['nobody@example.org'] }); } } as never);
     const m = await admin.post('/messages', { subject: 'X', body: 'Y', filter: { mode: 'all' } });
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     expect((await admin.get(`/messages/${m.body.id}`)).body.deliveries[0].status).toBe('bounced');
     expect((await admin.post('/messages/recipients', { filter: { mode: 'all' } })).body.excluded[0].reason).toContain('gesperrt');
     expect(calls).toBe(1);
@@ -70,18 +71,18 @@ describe('messages', () => {
     await member('Temp', 'temp@example.org');
     setMailer({ sendMail: async () => { throw Object.assign(new Error('421 try later'), { responseCode: 421 }); } } as never);
     const t = await admin.post('/messages', { subject: 'X', body: 'Y', filter: { mode: 'members', memberIds: [(await admin.get('/members?q=temp')).body.items[0].id] } });
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     expect((await admin.get(`/messages/${t.body.id}`)).body.deliveries[0].status).toBe('queued');
-    expect(await processQueue(ctx.db)).toBe(0); // backoff: not due yet
+    expect(await asOperator(() => processQueue(ctx.appDb))).toBe(0); // backoff: not due yet
 
     // A wrong SMTP password pauses the queue instead of blocking every address.
     await ctx.db.updateTable('delivery').set({ next_attempt_at: new Date(0) }).execute();
     setMailer({ sendMail: async () => { throw Object.assign(new Error('535 auth failed'), { responseCode: 535, code: 'EAUTH' }); } } as never);
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     expect((await admin.get('/organization')).body.mailPausedReason).toContain('535');
     expect((await admin.get(`/messages/${t.body.id}`)).body.deliveries[0].status).toBe('queued');
     expect((await admin.post('/messages/recipients', { filter: { mode: 'all' } })).body.recipients).toHaveLength(1);
-    expect(await processQueue(ctx.db)).toBe(0);
+    expect(await asOperator(() => processQueue(ctx.appDb))).toBe(0);
     await admin.post('/mail/resume', {});
     expect((await admin.get('/organization')).body.mailPausedReason).toBeNull();
   });
@@ -92,7 +93,7 @@ describe('messages', () => {
     const m = await admin.post('/messages', { subject: 'X', body: 'Y', filter: { mode: 'members', memberIds: [id] } });
     // A draft has no PDF: building the attachment throws before anything is sent, on the third and last attempt.
     await ctx.db.updateTable('delivery').set({ invoice_id: draft.id, attempts: 2 }).execute();
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     const detail = (await admin.get(`/messages/${m.body.id}`)).body;
     expect(detail.deliveries[0].status).toBe('failed');
     expect(detail.status).toBe('sent');
@@ -113,7 +114,7 @@ describe('messages', () => {
     expect((await admin.post('/invoices/send-mail', { invoiceIds: ids })).body).toMatchObject({ sent: 0, alreadySent: 1 });
     expect(res.body.toPrint).toHaveLength(1);
     expect(res.body.toPrint[0].reason).toBe('bevorzugt Brief');
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     const mails = await inbox('rechnung@example.org');
     expect(mails[0]!.Subject).toMatch(/^Deine Rechnung R-\d{4}-00001$/);
     expect(mails[0]!.Attachments).toBe(1);
@@ -142,7 +143,7 @@ describe('messages', () => {
     expect(pv.body.body).toContain('/portal/anmelden');
     // Bulk mails fill it from the worker's base URL.
     await admin.post('/messages', { subject: 'Anmeldung', body: 'Melde Dich an: {{portal}}', filter: { mode: 'all' } });
-    await processQueue(ctx.db, { baseUrl: 'https://verein.example' });
+    await asOperator(() => processQueue(ctx.appDb, { baseUrl: 'https://verein.example' }));
     const bulk = await (await fetch(`${MAILPIT}/api/v1/message/${(await inbox('portal@example.org'))[0]!.ID}`)).json();
     expect(String(bulk.Text)).toContain('https://verein.example/portal/anmelden');
     // System mails (here the invitation) fill it too.
@@ -164,7 +165,7 @@ describe('messages', () => {
     const res = await admin.post('/invoices/send-mail', { invoiceIds: [d.body.id, paid.body.id], template: 'dunning' });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     expect(res.body.sent).toBe(1);
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     expect((await inbox('offen@example.org'))[0]!.Subject).toMatch(/^Erinnerung R-\d{4}-00001: 30,00\s€ offen$/);
 
     const del = (await admin.get(`/messages/${res.body.messages[0].id}`)).body.deliveries[0];
@@ -189,14 +190,14 @@ describe('messages', () => {
     expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
     const mails: { subject: string }[] = [];
     setMailer({ sendMail: async (x: { subject: string }) => { mails.push(x); return {}; } } as never);
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     expect((await admin.post(`/invoices/${d.body.id}/dunning`, { level: 2 })).status).toBe(200);
     expect((await dun()).body).toMatchObject({ sent: 1, alreadySent: 0 });
     expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
     // A mail still waiting blocks the next level: it goes out with the latest level, once (Codex review of #196).
     expect((await admin.post(`/invoices/${d.body.id}/dunning`, { level: 3 })).status).toBe(200);
     expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     expect(mails).toHaveLength(2);
     // Sent with level 3, it now counts for level 3.
     expect((await dun()).body).toMatchObject({ sent: 0, alreadySent: 1 });
@@ -213,7 +214,7 @@ describe('messages', () => {
     expect(both.map((r) => r.body.sent).sort()).toEqual([0, 1]);
     // The address is corrected before the queue runs: the old one gets nothing.
     await admin.patch(`/members/${m}`, { email: 'richtig@example.org' });
-    await processQueue(ctx.db);
+    await asOperator(() => processQueue(ctx.appDb));
     expect(await inbox('doppelt@example.org')).toHaveLength(0);
     const del = await ctx.db.selectFrom('delivery').select(['status', 'error']).where('invoice_id', '=', d.body.id).executeTakeFirstOrThrow();
     expect(del).toMatchObject({ status: 'skipped', error: 'Adresse inzwischen geändert' });
@@ -229,7 +230,7 @@ it('renders sanitized, personalized HTML and plain text in preview and both mail
   const m = await admin.post('/messages', { ...content, filter: { mode: 'members', memberIds: [id] } });
   expect(m.status, JSON.stringify(m.body)).toBe(201);
   expect(m.body.body).toContain('Training');
-  expect(await processQueue(ctx.db)).toBe(1);
+  expect(await asOperator(() => processQueue(ctx.appDb))).toBe(1);
   const stored = await admin.put('/mail-templates/application_received', { ...content, name: 'Eingang' });
   expect(stored.status).toBe(200);
   expect(stored.body.bodyHtml).toContain('<ol>');
@@ -305,7 +306,7 @@ it('keeps editor lines and empty paragraphs identical in preview and delivered m
   expect(draft.body.body).toContain('Hallo Eva,\nwie geht es dir?\nViele Grüße\nTSV Musterstadt 1890 e.V.\n\nNeuer Absatz\n\n\nEnde');
   const sent = await admin.post('/messages', { ...content, filter: { mode: 'members', memberIds: [id] } });
   expect(sent.status).toBe(201);
-  expect(await processQueue(ctx.db)).toBe(1);
+  expect(await asOperator(() => processQueue(ctx.appDb))).toBe(1);
   const [item] = await inbox('zeilen@example.org');
   const mail = await (await fetch(`${MAILPIT}/api/v1/message/${item!.ID}`)).json();
   expect(mail.HTML.trim()).toBe(draft.body.html);

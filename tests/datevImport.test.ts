@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { config } from '../src/server/config.ts';
 import { sql } from 'kysely';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { syncAllocations } from '../src/server/ledger/service.ts';
-import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, enrollTotp, reset, setupClub, testApp, userWithRole, today } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -256,7 +257,8 @@ describe('DATEV Buchungsstapel import', () => {
     expect((await admin.get(`/members/${m.id}/statement`)).body.balanceCents).toBe(5000);
     expect(await ctx.db.selectFrom('allocation').select('status').where('invoice_id', '=', inv.id).execute()).toEqual([{ status: 'reversed' }]);
     expect((await ctx.db.selectFrom('audit_event').select('id').where('action', '=', 'invoice.payment_reversed').where('entity_id', '=', inv.id).execute())).toHaveLength(1);
-    expect((await admin.get('/ledger/reports/euer?from=2026-01-01&to=2026-12-31')).body.totals.incomeCents).toBe(2000);
+    // The reversal is booked today, whatever year that is (from yesterday: the test may run across midnight).
+    expect((await admin.get(`/ledger/reports/euer?from=${today(-1)}&to=${today()}`)).body.totals.incomeCents).toBe(-5000);
     // The batch's other entries reverse one by one as before.
     expect((await admin.post(`/ledger/entries/${entry('Spende Bäckerei')}/reverse`, {})).status).toBe(201);
   });
@@ -286,6 +288,9 @@ describe('DATEV Buchungsstapel import', () => {
   it('keeps clubs apart', async () => {
     await importChart();
     const { run } = await importBatch();
+    // The program's own filters alone must hold: no help from the database here (clubIsolation.test.ts tests that).
+    config.clubIsolation = false;
+    onTestFinished(() => void (config.clubIsolation = true));
     const { createClub } = await import('../src/server/routes/auth.ts');
     const { hashPassword } = await import('../src/server/auth/password.ts');
     await ctx.db.transaction().execute((tx) => hashPassword('ein-sehr-langes-passwort').then((passwordHash) => createClub(tx, { name: 'Anderer Verein', isDemo: false, hostname: null, admin: { email: 'fremd@example.org', name: 'Fremd Admin', passwordHash } })));

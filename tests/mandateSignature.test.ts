@@ -1,3 +1,4 @@
+import { asOperator } from '../src/server/club.ts';
 import { MANDATE_TEXT } from '../src/shared/applications.ts';
 import { crc32, deflateSync } from 'node:zlib';
 import { sql } from 'kysely';
@@ -283,7 +284,7 @@ describe('mandate signature', () => {
     await sql`alter table application disable trigger application_payload_immutable`.execute(ctx.db);
     await ctx.db.updateTable('application').set({ created_at: new Date(Date.now() - 31 * 86_400_000) }).execute();
     await sql`alter table application enable trigger application_payload_immutable`.execute(ctx.db);
-    await pruneApplications(ctx.db);
+    await asOperator(() => pruneApplications(ctx.appDb));
     expect(await ctx.db.selectFrom('application').select('id').execute()).toHaveLength(0);
     expect(await ctx.db.selectFrom('file').select('id').execute()).toHaveLength(0);
   });
