@@ -263,7 +263,7 @@ export const privacyRoutes: FastifyPluginAsyncZod = async (app) => {
       let name = d.name.replace(/[\\/]/g, '_');
       for (let k = 2; used.has(name); k++) name = `${k}-${d.name.replace(/[\\/]/g, '_')}`;
       used.add(name);
-      attachments.push({ name: `dateien/${name}`, data: await getBlob(d.sha256) });
+      attachments.push({ name: `dateien/${name}`, data: await getBlob(actor.organizationId, d.sha256) });
     }
     const file = zip([{ name: 'daten.json', data: json }, { name: 'auskunft.pdf', data: await exportPdf(title, sections, await loadPdfLogo(db, actor.organizationId)) }, ...attachments]);
     await audit(db, actor.organizationId, actor, { action: 'person.exported', entityType: 'person', entityId: p.id });

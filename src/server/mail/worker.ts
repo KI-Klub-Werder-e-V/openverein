@@ -5,7 +5,8 @@ import { baseUrlOf } from '../tenant.ts';
 import { config } from '../config.ts';
 import { sql } from 'kysely';
 import { customPlaceholders, fill, textToHtml, type PlaceholderValues } from '../../shared/mail.ts';
-import { blindIndex, decryptBytes } from '../crypto.ts';
+import { blindIndex, decryptBytes, ensureOrgKeyLoaded } from '../crypto.ts';
+import { runWithOrg } from '../rls.ts';
 import type { Db } from '../db.ts';
 import { storedPdf } from '../invoices/service.ts';
 import { Problem } from '../http/problem.ts';
@@ -48,10 +49,35 @@ const isSetupError = (err: unknown) => {
 export async function processQueue(db: Db, opts: { baseUrl?: string; limit?: number } = {}) {
   await sql`delete from notification_queue where created_at <= now() - interval '1 day'
     or (finished and claimed_at <= now() - interval '1 minute')`.execute(db);
-  // Each club with its own rate and pause switch (several clubs under managed hosting).
-  const orgs = await db.selectFrom('organization').select(['id', 'mail_per_minute', 'hostname']).where('mail_paused_reason', 'is', null).orderBy('created_at').execute();
+  // Only query clubs that actually have due deliveries or notifications, so idle clubs cost nothing on a tick.
+  const orgs = (await sql<{ id: string; mail_per_minute: number; hostname: string | null }>`
+    select o.id, o.mail_per_minute, o.hostname
+    from organization o
+    where o.mail_paused_reason is null
+      and (
+        exists (
+          select 1 from delivery d
+          where d.organization_id = o.id
+            and ((d.status = 'queued' and d.next_attempt_at <= now())
+              or (d.status = 'sending' and d.claimed_at < now() - interval '10 minutes'))
+        )
+        or exists (
+          select 1 from notification_queue n
+          where n.organization_id = o.id
+            and not n.finished and n.attempts < 3 and n.due_at <= now()
+            and n.created_at > now() - interval '1 day'
+        )
+      )
+    order by o.created_at`.execute(db)).rows;
   let sent = 0;
-  for (const org of orgs) sent += await processClub(db, org, { ...opts, baseUrl: config.multiTenant ? baseUrlOf(org) : opts.baseUrl });
+  for (const org of orgs) {
+    try {
+      const orgKey = await ensureOrgKeyLoaded(db, org.id);
+      sent += await runWithOrg(org.id, () => processClub(db, org, { ...opts, baseUrl: config.multiTenant ? baseUrlOf(org) : opts.baseUrl }), orgKey);
+    } catch (err) {
+      console.error(`mail worker failed for org ${org.id}`, err);
+    }
+  }
   return sent;
 }
 
@@ -71,7 +97,7 @@ async function processClub(db: Db, org: { id: string; mail_per_minute: number },
     // Reserve a small share for personal notices even during long mailing campaigns.
     const notices = await claimNotifications(tx, org.id, Math.min(5, Math.ceil(budget / 3)));
     // Rows that crashed past their last attempt are given up instead of retried forever.
-    await tx.updateTable('delivery').set({ status: 'failed', error: 'Versand abgebrochen (zu viele Versuche).' }).where('status', '=', 'sending').where('attempts', '>=', MAX_ATTEMPTS).where('claimed_at', '<', sql<Date>`now() - interval '10 minutes'`).execute();
+    await tx.updateTable('delivery').set({ status: 'failed', error: 'Versand abgebrochen (zu viele Versuche).' }).where('organization_id', '=', org.id).where('status', '=', 'sending').where('attempts', '>=', MAX_ATTEMPTS).where('claimed_at', '<', sql<Date>`now() - interval '10 minutes'`).execute();
     const rows = await sql<{ id: string }>`
       select d.id from delivery d
       where d.organization_id = ${org.id}

@@ -200,7 +200,7 @@ export async function applyImport(db: Db, organizationId: string, source: Source
       if (row.photo) {
         // Stored without camera metadata, like an upload.
         const { type, bytes } = cleanPhoto(p)!;
-        const sha = await putBlob(bytes);
+        const sha = await putBlob(organizationId, bytes);
         const f = await tx.insertInto('file').values({ organization_id: organizationId, folder_id: null, member_id: row.memberId!, purpose: 'photo', sha256: sha, size_bytes: bytes.length, mime_type: type, name: `Profilfoto.${type.split('/')[1]}`, retention_class: 'document', retain_until: null, uploaded_by: null }).returning('id').executeTakeFirstOrThrow();
         // The photo was part of the profile KI Klub published: it keeps the profile's approval.
         await tx.updateTable('member_profile').set({ photo_file_id: f.id }).where('id', '=', created.id).execute();

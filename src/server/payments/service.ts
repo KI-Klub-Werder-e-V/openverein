@@ -7,7 +7,8 @@
 import { sql } from 'kysely';
 import type { Db } from '../db.ts';
 import { audit } from '../audit.ts';
-import { decrypt } from '../crypto.ts';
+import { decrypt, ensureOrgKeyLoaded } from '../crypto.ts';
+import { runWithOrg } from '../rls.ts';
 import { effectivePaymentMethod, insertAllocation, RECEIVABLE_KINDS, refreshPayment, type IssueSnapshot } from '../invoices/service.ts';
 import { orgToday } from '../members/query.ts';
 import { isLive } from '../sepa/live.ts';
@@ -23,7 +24,8 @@ const lockInvoice = (tx: Db, invoiceId: string) => sql`select pg_advisory_xact_l
 export async function paypalConfigOf(db: Db, organizationId: string, opts: { enabled: boolean } = { enabled: true }): Promise<PaypalConfig | null> {
   const o = await db.selectFrom('organization').select(['name', 'paypal_enabled', 'paypal_env', 'paypal_client_id', 'paypal_client_secret_encrypted', 'paypal_webhook_id']).where('id', '=', organizationId).executeTakeFirst();
   if (!o || (opts.enabled && !o.paypal_enabled) || !o.paypal_client_id || !o.paypal_client_secret_encrypted) return null;
-  return { env: o.paypal_env, clientId: o.paypal_client_id, secret: decrypt(o.paypal_client_secret_encrypted), webhookId: o.paypal_webhook_id, baseUrl: paypalBaseUrl(o.paypal_env), brandName: o.name };
+  const orgKey = await ensureOrgKeyLoaded(db, organizationId);
+  return { env: o.paypal_env, clientId: o.paypal_client_id, secret: decrypt(o.paypal_client_secret_encrypted, orgKey), webhookId: o.paypal_webhook_id, baseUrl: paypalBaseUrl(o.paypal_env), brandName: o.name };
 }
 
 /**
@@ -209,10 +211,13 @@ export async function checkUnclearPayments(db: Db, log: (msg: string) => void, f
     let paid = 0;
     for (const row of rows) {
       try {
-        const c = await paypalConfigOf(db, row.organization_id, { enabled: false });
-        if (!c) continue;
-        const cl = await claim(db, row.id, c);
-        if (cl.result === 'claimed' && (await settle(db, cl.payment, c, 'check', log, f)) === 'paid') paid++;
+        const orgKey = await ensureOrgKeyLoaded(db, row.organization_id);
+        await runWithOrg(row.organization_id, async () => {
+          const c = await paypalConfigOf(db, row.organization_id, { enabled: false });
+          if (!c) return;
+          const cl = await claim(db, row.id, c);
+          if (cl.result === 'claimed' && (await settle(db, cl.payment, c, 'check', log, f)) === 'paid') paid++;
+        }, orgKey);
       } catch (err) {
         log(`PayPal check of ${row.id} failed: ${String(err)}`);
       }

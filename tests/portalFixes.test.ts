@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp, waitText } from '../src/server/app.ts';
 import { config } from '../src/server/config.ts';
-import { decrypt } from '../src/server/crypto.ts';
+import { decrypt, ensureOrgKeyLoaded } from '../src/server/crypto.ts';
 import { issueLoginCode } from '../src/server/routes/portal.ts';
 import { client, reset, setupClub, testApp } from './helpers.ts';
 
@@ -74,9 +74,9 @@ describe('portal fixes from the persona run', () => {
     const claim = { memberId: m.id, purpose: '2 Volleybälle', spentOn: '2026-03-02', amountCents: 2380, payout: 'mandate', fileId: (await upload(cookie)).json().id };
     const sub = await inject('POST', '/portal/expenses', cookie, claim);
     expect(sub.statusCode, sub.body).toBe(201);
-    const row = await ctx.db.selectFrom('expense_claim').select(['account_holder', 'iban_encrypted']).where('id', '=', sub.json().id).executeTakeFirstOrThrow();
+    const row = await ctx.db.selectFrom('expense_claim').select(['organization_id', 'account_holder', 'iban_encrypted']).where('id', '=', sub.json().id).executeTakeFirstOrThrow();
     expect(row.account_holder).toBe('Clara Fischer');
-    expect(decrypt(row.iban_encrypted)).toBe('DE89370400440532013000');
+    expect(decrypt(row.iban_encrypted, await ensureOrgKeyLoaded(ctx.db, row.organization_id))).toBe('DE89370400440532013000');
     const log = await ctx.db.selectFrom('audit_event').select('diff').where('action', '=', 'expense_claim.submitted').executeTakeFirstOrThrow();
     expect(log.diff).toMatchObject({ payout: [null, 'mandate'] });
 

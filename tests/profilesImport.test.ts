@@ -99,8 +99,8 @@ describe('KI Klub profile import', () => {
     }]);
     // The imported photo is stored without its camera metadata.
     const { getBlob } = await import('../src/server/files/store.ts');
-    const f = await ctx.db.selectFrom('file').select('sha256').where('purpose', '=', 'photo').executeTakeFirstOrThrow();
-    expect((await getBlob(f.sha256)).includes(HOME)).toBe(false);
+    const f = await ctx.db.selectFrom('file').select(['organization_id', 'sha256']).where('purpose', '=', 'photo').executeTakeFirstOrThrow();
+    expect((await getBlob(f.organization_id, f.sha256)).includes(HOME)).toBe(false);
     // Eve's own (hidden) profile is untouched.
     expect((await ctx.db.selectFrom('member_profile').select(['bio', 'hidden']).where('bio', '=', 'Eigene Fassung.').executeTakeFirstOrThrow()).hidden).toBe(true);
     expect(await ctx.db.selectFrom('audit_event').select('id').where('action', 'in', ['profile.imported', 'profile_types.updated']).execute()).toHaveLength(4);

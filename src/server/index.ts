@@ -1,9 +1,12 @@
+import { readdir, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { checkUnclearPayments } from './payments/service.ts';
 import { buildApp } from './app.ts';
 import { config } from './config.ts';
 import { assertDataKey } from './crypto.ts';
 import { verifyDataKey } from './keyCheck.ts';
-import { createDb } from './db.ts';
+import { createDb, verifyTenantRoles } from './db.ts';
 import { sweepFiles } from './files/store.ts';
 import { pruneSignIns } from './routes/portal.ts';
 import { pruneAgentCalls } from './agents/tokens.ts';
@@ -25,6 +28,21 @@ import { pruneIdempotencyKeys } from './http/idempotency.ts';
 assertDataKey();
 await migrate(config.databaseUrl);
 const db = createDb(config.databaseUrl);
+if (config.multiTenant) {
+  try {
+    await verifyTenantRoles(db);
+  } catch (err) {
+    console.error((err as Error).message);
+    process.exit(1);
+  }
+}
+// Clean up any leftover temp export directories from an earlier crash.
+for (const entry of await readdir(tmpdir()).catch(() => [] as string[])) {
+  if (!entry.startsWith('ov-export-')) continue;
+  const p = join(tmpdir(), entry);
+  const st = await stat(p).catch(() => null);
+  if (st?.isDirectory()) await rm(p, { recursive: true, force: true }).catch(() => undefined);
+}
 try {
   await verifyDataKey(db);
 } catch (err) {
@@ -63,8 +81,8 @@ if (config.demoMode) {
 await app.listen({ port: config.port, host: '0.0.0.0' });
 
 // Date-driven status changes (future → active, resigned → former, mandate expiry). Hourly is enough: dates, not times, matter.
-const refresh = () =>
-  Promise.all([
+const refresh = async () => {
+  const results = await Promise.allSettled([
     refreshMemberStatuses(db).then((n) => n && app.log.info(`${n} member statuses updated`)),
     applyAgeMoves(db).then((n) => n && app.log.info(`${n} members moved by age rule`)),
     sweepFiles(db).then((n) => n && app.log.info(`${n} unused files removed`)),
@@ -79,7 +97,11 @@ const refresh = () =>
     pruneGreetings(db),
     prunePoliceChecks(db).then((n) => n && app.log.info(`${n} police check records deleted (§ 72a)`)),
     runFeeSchedules(db).then((n) => n && app.log.info(`${n} scheduled fee-run previews created`)),
-  ]).catch((err) => app.log.error(err));
+  ]);
+  for (const r of results) {
+    if (r.status === 'rejected') app.log.error(r.reason);
+  }
+};
 await refresh();
 setInterval(refresh, 60 * 60 * 1000).unref();
 // PayPal captures with an unclear outcome: settled with PayPal hourly, off the start path (each call has its own timeout).

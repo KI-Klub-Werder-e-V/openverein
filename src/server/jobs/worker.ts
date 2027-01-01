@@ -5,6 +5,8 @@ import { JobError, type Job, type JobContext } from './job.ts';
 import { Problem } from '../http/problem.ts';
 import type { Actor } from '../policy.ts';
 import { backgroundActor } from '../auth/background.ts';
+import { ensureOrgKeyLoaded } from '../crypto.ts';
+import { runWithOrg } from '../rls.ts';
 import { runFullExport } from '../exports/fullJob.ts';
 import { runMemberBulk } from '../members/bulkJob.ts';
 
@@ -55,20 +57,23 @@ export async function processJobs(db: Db) {
       continue;
     }
     try {
-      const actor = await currentActor(db, job);
-      const progress = async (share: number, detail?: string) => {
-        const r = await db.updateTable('job').set({ progress: Math.min(99, Math.round(share * 100)), claimed_at: new Date(), ...(detail !== undefined && { detail }) }).where('id', '=', job.id).where('attempts', '=', job.attempts).where('status', '=', 'running').executeTakeFirst();
-        if (!Number(r.numUpdatedRows)) throw new JobError('Die Aufgabe wurde inzwischen neu gestartet.');
-      };
-      const owned = async (tx: Db) => {
-        const row = await tx.selectFrom('job').select('id').where('id', '=', job.id).where('attempts', '=', job.attempts).where('status', '=', 'running').forUpdate().executeTakeFirst();
-        if (!row) throw new JobError('Die Aufgabe wurde inzwischen neu gestartet.');
-        // The rights as they are now, in this transaction: a revoked token or changed role stops the job before it writes.
-        const now = await currentActor(tx, job, true);
-        if (JSON.stringify(now.grants) !== JSON.stringify(actor.grants) || now.mfa?.enrolled !== actor.mfa?.enrolled) throw new JobError('Die Rechte haben sich geändert, seit die Aufgabe begann. Bitte neu starten.');
-      };
-      const result = await HANDLERS[job.kind]({ db, job, actor, progress, owned });
-      await finish({ status: 'done', result_file_id: result.fileId ?? null, result: result.result === undefined ? null : JSON.stringify(result.result) });
+      const orgKey = await ensureOrgKeyLoaded(db, job.organization_id);
+      await runWithOrg(job.organization_id, async () => {
+        const actor = await currentActor(db, job);
+        const progress = async (share: number, detail?: string) => {
+          const r = await db.updateTable('job').set({ progress: Math.min(99, Math.round(share * 100)), claimed_at: new Date(), ...(detail !== undefined && { detail }) }).where('id', '=', job.id).where('attempts', '=', job.attempts).where('status', '=', 'running').executeTakeFirst();
+          if (!Number(r.numUpdatedRows)) throw new JobError('Die Aufgabe wurde inzwischen neu gestartet.');
+        };
+        const owned = async (tx: Db) => {
+          const row = await tx.selectFrom('job').select('id').where('id', '=', job.id).where('attempts', '=', job.attempts).where('status', '=', 'running').forUpdate().executeTakeFirst();
+          if (!row) throw new JobError('Die Aufgabe wurde inzwischen neu gestartet.');
+          // The rights as they are now, in this transaction: a revoked token or changed role stops the job before it writes.
+          const now = await currentActor(tx, job, true);
+          if (JSON.stringify(now.grants) !== JSON.stringify(actor.grants) || now.mfa?.enrolled !== actor.mfa?.enrolled) throw new JobError('Die Rechte haben sich geändert, seit die Aufgabe begann. Bitte neu starten.');
+        };
+        const result = await HANDLERS[job.kind]({ db, job, actor, progress, owned });
+        await finish({ status: 'done', result_file_id: result.fileId ?? null, result: result.result === undefined ? null : JSON.stringify(result.result) });
+      }, orgKey);
     } catch (err) {
       if (!(err instanceof JobError)) console.error('job failed', job.id, job.kind, err);
       // Messages of our own refusals (JobError, Problem) are for the user; anything else stays in the log.

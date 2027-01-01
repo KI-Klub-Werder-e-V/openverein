@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -7,7 +8,7 @@ import { sha256 } from '../auth/session.ts';
 import { config } from '../config.ts';
 import { CONSTRAINT_MESSAGES, notFound, Problem } from '../http/problem.ts';
 import { sendSystemMail } from '../mail/system.ts';
-import { buildFullExport } from '../exports/full.ts';
+import { buildFullExportToFile } from '../exports/full.ts';
 import { baseUrlOf } from '../tenant.ts';
 import { lockClub, purgeTenant } from '../tenantPurge.ts';
 import { erasuresSince, lockErasures } from '../gdpr/service.ts';
@@ -83,22 +84,32 @@ export const operatorRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/operator/tenants/:id/export.zip', { schema: { tags, summary: 'Gesamtexport eines Vereins zur Übergabe (Betreiber)', security: [], params: z.object({ id: z.uuid() }) } }, async (req, reply) => {
     const o = await db.selectFrom('organization').select(['id', 'hostname']).where('id', '=', req.params.id).executeTakeFirst();
     if (!o) throw notFound('Verein');
-    const { file, manifest } = await buildFullExport(db, o.id);
-    // A deletion that committed before the export's snapshot leaves a valid but empty archive: refuse it.
-    if (manifest.counts.organization !== 1) throw notFound('Verein');
-    // Checked and recorded in one transaction under the club and erasure locks (Codex review G18): a purge or an
-    // erasure either committed before (the club is gone, or the count moved: refused) or waits until the export is
-    // recorded, so no archive leaves with data deleted before it was handed over.
-    await db.transaction().execute(async (tx) => {
-      await lockClub(tx, o.id);
-      await lockErasures(tx, o.id);
-      if (!(await tx.selectFrom('organization').select('id').where('id', '=', o.id).executeTakeFirst())) throw notFound('Verein');
-      if (await erasuresSince(tx, o.id, manifest.counts.erasure_log ?? 0)) throw new Problem(409, 'erased-meanwhile', 'Während des Exports wurde eine Person anonymisiert.', 'Rufe den Export noch einmal ab.');
-      await tx.insertInto('operator_event').values({ action: 'tenant.exported', organization_id: o.id, hostname: o.hostname, detail: JSON.stringify({ sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length }) }).execute();
-    });
+    const exp = await buildFullExportToFile(db, o.id);
+    try {
+      // A deletion that committed before the export's snapshot leaves a valid but empty archive: refuse it.
+      if (exp.manifest.counts.organization !== 1) throw notFound('Verein');
+      // Checked and recorded in one transaction under the club and erasure locks (Codex review G18): a purge or an
+      // erasure either committed before (the club is gone, or the count moved: refused) or waits until the export is
+      // recorded, so no archive leaves with data deleted before it was handed over.
+      await db.transaction().execute(async (tx) => {
+        await lockClub(tx, o.id);
+        await lockErasures(tx, o.id);
+        if (!(await tx.selectFrom('organization').select('id').where('id', '=', o.id).executeTakeFirst())) throw notFound('Verein');
+        if (await erasuresSince(tx, o.id, exp.manifest.counts.erasure_log ?? 0)) throw new Problem(409, 'erased-meanwhile', 'Während des Exports wurde eine Person anonymisiert.', 'Rufe den Export noch einmal ab.');
+        await tx.insertInto('operator_event').values({ action: 'tenant.exported', organization_id: o.id, hostname: o.hostname, detail: JSON.stringify({ sha256: exp.sha256, bytes: exp.sizeBytes }) }).execute();
+      });
+    } catch (err) {
+      await exp.cleanup();
+      throw err;
+    }
     req.log.warn({ organizationId: o.id }, 'operator downloaded full export');
+    const stream = createReadStream(exp.path);
+    const done = () => void exp.cleanup();
+    stream.once('close', done);
+    stream.once('error', done);
+    reply.raw.once('close', done);
     // The whole club in clear text: no cache may keep it (the operator token is not a standard auth header).
-    return reply.header('cache-control', 'private, no-store').header('content-type', 'application/zip').header('content-disposition', `attachment; filename="openverein-${o.hostname ?? o.id}.zip"`).send(file);
+    return reply.header('cache-control', 'private, no-store').header('content-type', 'application/zip').header('content-length', String(exp.sizeBytes)).header('content-disposition', `attachment; filename="openverein-${o.hostname ?? o.id}.zip"`).send(stream);
   });
 
   app.delete('/operator/tenants/:id', { schema: { tags, summary: 'Verein mit allen Daten endgültig löschen; zur Bestätigung den Hostnamen angeben (Betreiber)', security: [], params: z.object({ id: z.uuid() }), body: z.object({ confirmHostname: z.string().trim().toLowerCase() }), response: { 200: z.object({ deleted: z.record(z.string(), z.number()) }) } } }, async (req) => {

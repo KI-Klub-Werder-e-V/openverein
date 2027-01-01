@@ -185,8 +185,8 @@ describe('approval and public feed', () => {
       expect(bytes.includes(HOME)).toBe(true);
       const up = await ctx.app.inject({ method: 'POST', url: `/api/v1/portal/profiles/${m.id}/photo`, headers: { cookie: m.pc, 'content-type': 'application/octet-stream', 'x-file-type': type }, payload: bytes });
       expect(up.statusCode, up.body).toBe(200);
-      const f = await ctx.db.selectFrom('file').innerJoin('member_profile', 'member_profile.photo_file_id', 'file.id').select('file.sha256').executeTakeFirstOrThrow();
-      const stored = await getBlob(f.sha256);
+      const f = await ctx.db.selectFrom('file').innerJoin('member_profile', 'member_profile.photo_file_id', 'file.id').select(['file.organization_id', 'file.sha256']).executeTakeFirstOrThrow();
+      const stored = await getBlob(f.organization_id, f.sha256);
       expect(stored.includes(HOME), type).toBe(false);
       expect((await served()).includes(HOME), type).toBe(false);
     }
@@ -204,7 +204,8 @@ describe('approval and public feed', () => {
     const broken = Buffer.concat([JPEG_GPS.subarray(0, 30)]);
     expect((await ctx.app.inject({ method: 'POST', url: `/api/v1/portal/profiles/${m.id}/photo`, headers: { cookie: m.pc, 'content-type': 'application/octet-stream', 'x-file-type': 'image/jpeg' }, payload: broken })).statusCode).toBe(415);
     // A photo stored before uploads were cleaned is cleaned on its way out.
-    const sha = await putBlob(JPEG_GPS);
+    const orgId = (await ctx.db.selectFrom('organization').select('id').executeTakeFirstOrThrow()).id;
+    const sha = await putBlob(orgId, JPEG_GPS);
     await ctx.db.updateTable('file').set({ sha256: sha, size_bytes: JPEG_GPS.length, mime_type: 'image/jpeg' }).where('purpose', '=', 'photo').execute();
     expect((await served()).includes(HOME)).toBe(false);
     // A cache that kept the uncleaned copy under the stored hash gets the clean photo, not a 304.

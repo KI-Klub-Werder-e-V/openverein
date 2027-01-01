@@ -90,12 +90,12 @@ it.each(['missing', 'checksum', 'undecodable'] as const)('issues a PDF without i
     const res = await ctx.app.inject({ method: 'POST', url: '/api/v1/organization/logo', headers: { cookie, 'content-type': 'application/octet-stream' }, payload: png });
     expect(res.statusCode).toBe(200);
     const sha = sha256Of(png);
-    const path = join(directory, sha.slice(0, 2), sha);
     const broken = Buffer.from('ungültige Bilddaten');
     const org = await ctx.db.selectFrom('organization').select(['id', 'logo_file_id']).executeTakeFirstOrThrow();
+    const path = join(directory, org.id, sha.slice(0, 2), sha);
     if (failure === 'missing') await rm(path);
     if (failure === 'checksum') await writeFile(path, broken);
-    if (failure === 'undecodable') await ctx.db.updateTable('file').set({ sha256: await putBlob(broken) }).where('id', '=', org.logo_file_id!).execute();
+    if (failure === 'undecodable') await ctx.db.updateTable('file').set({ sha256: await putBlob(org.id, broken) }).where('id', '=', org.logo_file_id!).execute();
 
     expect((await admin.post(`/invoices/${draft.body.id}/issue`, {})).status).toBe(200);
     expect(warning).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ organizationId: org.id, error: expect.any(Error) }));

@@ -58,9 +58,9 @@ describe('full export', () => {
     const run = { body: { id: job.resultFileId as string } };
     // Without a fresh link no download; the stored blob is encrypted.
     expect((await ctx.app.inject({ url: `/api/v1/exports/full/${run.body.id}?exp=${Date.now() + 1000}&sig=${'0'.repeat(64)}`, headers: { cookie } })).statusCode).toBe(403);
-    const stored = await ctx.db.selectFrom('file').select('sha256').where('id', '=', run.body.id).executeTakeFirstOrThrow();
+    const stored = await ctx.db.selectFrom('file').select(['organization_id', 'sha256']).where('id', '=', run.body.id).executeTakeFirstOrThrow();
     const { getBlob } = await import('../src/server/files/store.ts');
-    expect((await getBlob(stored.sha256)).includes(Buffer.from('manifest.json'))).toBe(false);
+    expect((await getBlob(stored.organization_id, stored.sha256)).includes(Buffer.from('manifest.json'))).toBe(false);
     const link = (await admin.post(`/exports/full/${run.body.id}/link`, {})).body.url as string;
     const res = await ctx.app.inject({ url: link, headers: { cookie } });
     const files = unzip(res.rawPayload);

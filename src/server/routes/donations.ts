@@ -197,7 +197,7 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
     const sig = org.receipt_machine_notified_on && org.signature_file_id && org.signature_signer
       ? await tx.selectFrom('file').select('sha256').where('id', '=', org.signature_file_id).where('organization_id', '=', actor.organizationId).executeTakeFirst()
       : undefined;
-    const machine = sig ? { signature: await getBlob(sig.sha256) } : undefined;
+    const machine = sig ? { signature: await getBlob(actor.organizationId, sig.sha256) } : undefined;
     const pdf = await renderReceiptPdf({
       logo: await loadPdfLogo(tx, actor.organizationId),
       number,

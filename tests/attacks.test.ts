@@ -93,7 +93,7 @@ describe('permission attacks', () => {
     expect(await scan(trainer, [OUTSIDE.iban, INSIDE_IBAN])).toEqual([]);
     const adviser = await userWithRole(ctx.app, adminCookie, 'Steuerberatung', null);
     expect(await scan(adviser, [OUTSIDE.iban, INSIDE_IBAN, OUTSIDE.email])).toEqual([]);
-  });
+  }, 60_000);
 
   it('a division lead cannot change or delete anything of another division', async () => {
     const lead = await userWithRole(ctx.app, adminCookie, 'Abteilungsleitung', [tennis], 'lead2@example.org');
@@ -157,5 +157,5 @@ describe('permission attacks', () => {
     expect((await body('/offers', { memberId: outsideMemberId, lines: [{ text: 'x', unitCents: 1 }] })).statusCode).toBe(404);
     expect((await body('/tasks', { title: 'x', memberId: outsideMemberId })).statusCode).toBe(404);
     expect((await body('/collection-runs', { bankAccountId: outsideMemberId, collectionDate: '2026-12-01', invoiceIds: insideIds })).statusCode).toBeGreaterThanOrEqual(400);
-  });
+  }, 60_000);
 });

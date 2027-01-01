@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { decrypt, decryptBytes, encrypt } from '../src/server/crypto.ts';
+import { decrypt, decryptBytes, encrypt, ensureOrgKeyLoaded } from '../src/server/crypto.ts';
 import { addBusinessDays } from '../src/server/sepa/pain.ts';
 import { client, reset, setupClub, testApp } from './helpers.ts';
 
@@ -68,12 +68,13 @@ describe('G13 second review', () => {
     const number = (await admin.get(`/invoices/${inv.id}`)).body.number as string;
     const run = await admin.post('/collection-runs', { bankAccountId: accountId, collectionDate: addBusinessDays(today(), 3), invoiceIds: [inv.id] });
     expect(run.status, JSON.stringify(run.body)).toBe(201);
-    const f = await ctx.db.selectFrom('collection_file').select('xml_encrypted').executeTakeFirstOrThrow();
+    const f = await ctx.db.selectFrom('collection_file').select(['organization_id', 'xml_encrypted']).executeTakeFirstOrThrow();
+    const orgKey = await ensureOrgKeyLoaded(ctx.db, f.organization_id);
     const xml = (() => {
       try {
-        return decrypt(f.xml_encrypted);
+        return decrypt(f.xml_encrypted, orgKey);
       } catch {
-        return decryptBytes(Buffer.from(f.xml_encrypted, 'base64')).toString();
+        return decryptBytes(Buffer.from(f.xml_encrypted, 'base64'), orgKey).toString();
       }
     })();
     expect(/<Ustrd>([^<]*)<\/Ustrd>/.exec(xml)![1]).toContain(number);

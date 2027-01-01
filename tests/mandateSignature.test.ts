@@ -252,8 +252,8 @@ describe('mandate signature', () => {
   it('accepts the application even when the stored signature cannot be embedded', async () => {
     const r = await (await tryer())(INK);
     expect(r.statusCode).toBe(201);
-    const stored = await ctx.db.selectFrom('application').select('signature_file_id').executeTakeFirstOrThrow();
-    await ctx.db.updateTable('file').set({ sha256: await putBlob(Buffer.from('kein Bild')) }).where('id', '=', stored.signature_file_id!).execute();
+    const stored = await ctx.db.selectFrom('application').select(['organization_id', 'signature_file_id']).executeTakeFirstOrThrow();
+    await ctx.db.updateTable('file').set({ sha256: await putBlob(stored.organization_id, Buffer.from('kein Bild')) }).where('id', '=', stored.signature_file_id!).execute();
     const [app] = (await admin.get('/applications')).body;
     const acc = await admin.post(`/applications/${app.id}/accept`, {});
     expect(acc.status, JSON.stringify(acc.body)).toBe(200);

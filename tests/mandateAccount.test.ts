@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { decrypt } from '../src/server/crypto.ts';
+import { decrypt, ensureOrgKeyLoaded } from '../src/server/crypto.ts';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
@@ -32,13 +32,14 @@ describe('neue Bankverbindung zum bestehenden Mandat', () => {
     expect(res.body.signedOn).toBe('2024-01-15'); // keine neue Unterschrift
 
     const after = await row(m.id);
+    const orgKey = await ensureOrgKeyLoaded(ctx.db, after.organization_id);
     expect(after.reference).toBe(m.reference);
     expect(after.status).toBe('active');
-    expect(decrypt(after.iban_encrypted)).toBe(NEW_IBAN);
+    expect(decrypt(after.iban_encrypted, orgKey)).toBe(NEW_IBAN);
     expect(after.iban_last4).toBe(NEW_IBAN.slice(-4));
     expect(after.amendment_pending).toBe(true);
     expect(after.amended_from_iban_encrypted).not.toBeNull();
-    expect(decrypt(after.amended_from_iban_encrypted!)).toBe(OLD_IBAN); // das Konto, das die Bank kennt
+    expect(decrypt(after.amended_from_iban_encrypted!, orgKey)).toBe(OLD_IBAN); // das Konto, das die Bank kennt
   });
 
   it('tauscht nur das Konto (kein SMNDA), wenn die Bank das Mandat noch nie gesehen hat', async () => {
@@ -46,7 +47,7 @@ describe('neue Bankverbindung zum bestehenden Mandat', () => {
     const res = await admin.post(`/mandates/${m.id}/account`, { iban: NEW_IBAN });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const after = await row(m.id);
-    expect(decrypt(after.iban_encrypted)).toBe(NEW_IBAN);
+    expect(decrypt(after.iban_encrypted, await ensureOrgKeyLoaded(ctx.db, after.organization_id))).toBe(NEW_IBAN);
     expect(after.amendment_pending).toBe(false);
     expect(after.amended_from_iban_encrypted).toBeNull();
   });
@@ -76,7 +77,7 @@ describe('neue Bankverbindung: Sperren', () => {
     const res = await admin.post(`/mandates/${m.id}/account`, { iban: NEW_IBAN });
     expect(res.status).toBe(409);
     expect(res.body.type).toContain('mandate-in-run');
-    expect(decrypt((await row(m.id)).iban_encrypted)).toBe(OLD_IBAN);
+    expect(decrypt((await row(m.id)).iban_encrypted, await ensureOrgKeyLoaded(ctx.db, org))).toBe(OLD_IBAN);
   });
 
   it('verlangt für Zahler:innen ohne Mitgliedschaft einen Zugang für den ganzen Verein', async () => {
@@ -87,7 +88,7 @@ describe('neue Bankverbindung: Sperren', () => {
     const tennis = (await admin.post('/groups', { name: 'Tennis', shortCode: 'TEN', kind: 'division' })).body.id as string;
     const lead = client(ctx.app, { cookie: await userWithRole(ctx.app, adminCookie, 'Kassenwart', [tennis]) });
     expect((await lead.post(`/mandates/${m.id}/account`, { iban: NEW_IBAN })).status).toBe(403);
-    expect(decrypt((await row(m.id)).iban_encrypted)).toBe(OLD_IBAN);
+    expect(decrypt((await row(m.id)).iban_encrypted, await ensureOrgKeyLoaded(ctx.db, before.organization_id))).toBe(OLD_IBAN);
     expect((await admin.post(`/mandates/${m.id}/account`, { iban: NEW_IBAN })).status).toBe(200);
   });
 });

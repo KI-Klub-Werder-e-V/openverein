@@ -1,7 +1,7 @@
 import { loadPdfLogo } from '../files/pdfLogo.ts';
 import { MANDATE_TEXT } from '../../shared/applications.ts';
 import { formatDate } from '../../shared/dates.ts';
-import { decrypt, maskIban } from '../crypto.ts';
+import { decrypt, ensureOrgKeyLoaded, maskIban } from '../crypto.ts';
 import type { Db } from '../db.ts';
 import { Problem } from '../http/problem.ts';
 import { personLines } from '../invoices/service.ts';
@@ -83,9 +83,10 @@ async function currentMandates(db: Db, organizationId: string, personIds: string
 export async function mandateNotices(db: Db, organizationId: string, memberIds: string[]): Promise<MandateNotice[]> {
   const forms = await mandateForms(db, organizationId, memberIds);
   const mandates = await currentMandates(db, organizationId, forms.map((f) => f.personId));
+  const orgKey = await ensureOrgKeyLoaded(db, organizationId);
   return forms.flatMap((f) => {
     const m = mandates.find((x) => x.person_id === f.personId);
-    return m ? [{ ...f, mandate: { reference: m.reference, accountHolder: m.account_holder, ibanMasked: maskIban(decrypt(m.iban_encrypted)), signedOn: m.signed_on } }] : [];
+    return m ? [{ ...f, mandate: { reference: m.reference, accountHolder: m.account_holder, ibanMasked: maskIban(decrypt(m.iban_encrypted, orgKey)), signedOn: m.signed_on } }] : [];
   });
 }
 

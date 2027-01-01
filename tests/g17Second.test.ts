@@ -89,7 +89,7 @@ describe('G17 second review', () => {
     await admin.post(`/members/${m.id}/mandates`, { signedOn: '2024-01-15', accountHolder: 'Ada Auskunft', iban: 'DE02120300000000202051' });
     const file = await ctx.db.insertInto('file').values({ organization_id: org, folder_id: null, member_id: null, purpose: 'receipt', sha256: 'c'.repeat(64), size_bytes: 1, mime_type: 'application/pdf', name: 'kassenbon-sentinel.pdf', retention_class: 'voucher', retain_until: '2035-12-31', uploaded_by: null }).returning('id').executeTakeFirstOrThrow();
     const { putBlob } = await import('../src/server/files/store.ts');
-    const sha = await putBlob(Buffer.from('bon'));
+    const sha = await putBlob(org, Buffer.from('bon'));
     await ctx.db.updateTable('file').set({ sha256: sha }).where('id', '=', file.id).execute();
     await ctx.db.insertInto('expense_claim').values({ organization_id: org, member_id: m.id, person_id: m.personId, purpose: 'Bälle', spent_on: '2026-03-01', amount_cents: 1000, account_holder: 'Ada Auskunft', iban_encrypted: encrypt('DE89370400440532013000'), file_id: file.id }).execute();
     const poll = await ctx.db.insertInto('poll').values({ organization_id: org, question: 'Sommerfest?', options: ['Ja-Sentinel', 'Nein-Sentinel'], closes_on: '2026-12-31' }).returning('id').executeTakeFirstOrThrow();

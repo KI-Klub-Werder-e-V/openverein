@@ -151,7 +151,7 @@ Für Vereine ohne Technik-Ehrenamtliche kann ein Betreiber mehrere Vereine auf e
 
 Beim Hosting für andere gehen E-Mails von der Adresse des Betreibers (`MAIL_FROM`) mit dem Namen des Vereins hinaus. Die eigene Adresse des Vereins wird zum Reply-To. So kann kein Verein über den gemeinsamen Server im Namen der Domain eines anderen Vereins senden. `MAIL_PER_MINUTE_MAX` (Voreinstellung 60) begrenzt die Senderate je Verein. Aufnahmeformulare und öffentliche Kalender antworten nur auf dem Hostnamen ihres eigenen Vereins. Stellst Du eine bestehende Installation mit einem Verein auf `MULTI_TENANT=true` um, setze zuerst den Hostnamen des Vereins (`PATCH /api/v1/operator/tenants/<id>`), sonst kann sich niemand anmelden.
 
-Was ein Verein sieht und tut, bleibt in seinem Verein: Mitglieder, E-Mails, Dateien, das Portal (es meldet Mitglieder für den Verein an, dessen Hostnamen sie verwenden) und der Gesamtexport unter Einstellungen → Gesamtexport. Eine E-Mail-Adresse kann nur in einem Verein ein Admin-Zugang sein. E-Mails gehen je Verein hinaus, jeweils mit eigener Rate und eigenem Pausenschalter.
+Was ein Verein sieht und tut, bleibt in seinem Verein: Mitglieder, E-Mails, Dateien, das Portal (es meldet Mitglieder für den Verein an, dessen Hostnamen sie verwenden) und der Gesamtexport unter Einstellungen → Gesamtexport. Als zusätzliche Schutzschicht trennt PostgreSQL **Row-Level Security (RLS)** (Rolle `openverein_app`) alle Tabellen mandantenweise in der Datenbank. Dateien liegen getrennt je Verein unter `FILES_DIR/<org_id>/<sha[:2]>/<sha>`. Jeder Verein besitzt einen eigenen Datenverschlüsselungsschlüssel (DEK, gespeichert in `organization.data_key_encrypted`, verschlüsselt mit dem Master-`DATA_KEY` als KEK); bestehende Vereine und Alt-Dateien im globalen Layout bleiben automatisch lesbar. Eine E-Mail-Adresse kann nur in einem Verein ein Admin-Zugang sein. E-Mails gehen je Verein hinaus, jeweils mit eigener Rate und eigenem Pausenschalter; der Mail-Worker prüft dabei nur Vereine mit tatsächlich fälligen Nachrichten.
 
 Als Betreiber verarbeitest Du die Daten der Vereine in deren Auftrag: Schließe mit jedem Verein einen Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO). `docs/avv-vorlage.md` ist eine deutsche Vorlage mit den technischen und organisatorischen Maßnahmen, die OpenVerein mitbringt, und einem Teil für Deinen eigenen Betrieb.
 
@@ -163,7 +163,7 @@ Als Betreiber verarbeitest Du die Daten der Vereine in deren Auftrag: Schließe 
    curl -o tsv-musterstadt.zip https://<any-host>/api/v1/operator/tenants/<id>/export.zip -H "X-Operator-Token: $OPERATOR_TOKEN"
    ```
 
-   Das Archiv ist der vollständige Export aus `export-schema.md`, mit allen Dateien (nie zwischengespeichert: `Cache-Control: private, no-store`). Es entsteht im Arbeitsspeicher. Deshalb bricht jeder Gesamtexport (auch der, den der Verein selbst herunterlädt) mit „Der Export ist für diese Version zu groß“ ab, wenn die Dateien des Vereins zusammen mehr als `FULL_EXPORT_MAX_MB` Megabyte haben (Standard 500). Für einen größeren Verein setze den Wert in `deploy/.env` höher, sorge für entsprechend Speicher auf dem Server und starte neu. Es enthält die Bankdaten der Mitglieder: Bewahre es auf und verschicke es wie alle anderen personenbezogenen Daten.
+   Das Archiv ist der vollständige Export aus `export-schema.md`, mit allen Dateien (nie zwischengespeichert: `Cache-Control: private, no-store`). Es wird dateibasiert gestreamt (gespeicherte Gesamtexporte werden blockweise mit `OVS2` AES-256-GCM verschlüsselt abgelegt), sodass auch größere Vereine keinen hohen Arbeitsspeicher brauchen. `FULL_EXPORT_MAX_MB` (Standard 500) begrenzt weiterhin die Gesamtgröße der gespeicherten Dateien je Export. Für einen größeren Verein setze den Wert in `deploy/.env` höher und starte neu. Es enthält die Bankdaten der Mitglieder: Bewahre es auf und verschicke es wie alle anderen personenbezogenen Daten.
 2. Lösche den Verein mit allem, was ihm gehört. Zur Bestätigung gibst Du den Hostnamen des Vereins an:
 
    ```sh
@@ -171,9 +171,20 @@ Als Betreiber verarbeitest Du die Daten der Vereine in deren Auftrag: Schließe 
      -H 'content-type: application/json' -d '{"confirmHostname":"tsv-musterstadt.example-hosting.de"}'
    ```
 
-   Die Antwort zählt die gelöschten Zeilen je Tabelle. Ausgestellte Rechnungen, das Journal und Belege schützen Datenbank-Trigger. Die Löschung läuft deshalb mit abgeschalteten Triggern; dafür braucht sie eine Datenbankverbindung als Superuser, wie im mitgelieferten Docker-Setup. Vor dem Commit prüft sie jeden Fremdschlüssel: Zeigt noch eine Zeile eines anderen Vereins in den gelöschten hinein, wird nichts gelöscht. Die Dateien des Vereins verschwinden beim nächsten Aufräumen der Dateien (innerhalb eines Tages). Seine Zeilen bleiben in Deinen Backups, bis diese ablaufen (AVV Abschnitt 6.2). Das eigene Änderungsprotokoll des Vereins wird mitgelöscht. Die Löschung und jeder Export stehen in der Tabelle `operator_event`, in die nur angehängt wird und die den Verein überdauert. Die Löschung steht außerdem im Löschprotokoll: Spielst Du ein älteres Backup zurück, das den Verein noch enthält, löscht OpenVerein ihn beim Start erneut.
+   Die Antwort zählt die gelöschten Zeilen je Tabelle. Die Löschung läuft über die eng begrenzte Datenbankfunktion `ov_purge_tenant(uuid)` (`SECURITY DEFINER`, Rolle `openverein_operator`) — es werden **keine** Superuser-Rechte und kein `session_replication_role = replica` benötigt. Die GoBD- und Audit-Trigger öffnen sich dabei ausschließlich für `DELETE` dieses einen Vereins innerhalb derselben Transaktion; `operator_event` bleibt immer unveränderlich. PostgreSQL prüft sämtliche Fremdschlüssel (auch aus anderen Schemas): Zeigt noch eine Zeile eines anderen Vereins in den gelöschten hinein, wird nichts gelöscht. Der Schlüssel-Cache wird geleert und das Verzeichnis `FILES_DIR/<org_id>` sofort entfernt. Seine Zeilen bleiben in Deinen Backups, bis diese ablaufen (AVV Abschnitt 6.2). Das eigene Änderungsprotokoll des Vereins wird mitgelöscht. Die Löschung und jeder Export stehen in der Tabelle `operator_event`, in die nur angehängt wird und die den Verein überdauert. Die Löschung steht außerdem im Löschprotokoll: Spielst Du ein älteres Backup zurück, das den Verein noch enthält, löscht OpenVerein ihn beim Start erneut.
 
 Backups je Verein gibt es noch nicht: `ovctl backup` sichert die ganze Installation.
+
+### Rücksicherung auf einen neuen PostgreSQL-Server (`MULTI_TENANT=true`)
+
+`pg_restore --no-owner` legt keine Server-Rollen an. Spielst Du ein Backup auf einen frischen PostgreSQL-Server ohne `openverein_app` und `openverein_operator` zurück, fehlen beim Restore die Rollen und RLS-Policies – der Server startet mit `MULTI_TENANT=true` dann bewusst nicht. Lege die Rollen deshalb **vor** dem `pg_restore` an (oder führe danach die Rollen-/Policy-Blöcke aus `migrations/0162_multitenant_hardening.sql` erneut aus):
+
+```sql
+CREATE ROLE openverein_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE openverein_operator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+```
+
+Läuft `pg_restore` auf einen bestehenden Server, auf dem diese beiden Rollen schon existieren, bleiben alle Policies erhalten.
 
 ## KI Klub Werder: Profile übernehmen
 

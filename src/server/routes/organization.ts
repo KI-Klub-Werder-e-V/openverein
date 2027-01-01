@@ -200,7 +200,7 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!type) throw new Problem(415, 'file-type', 'Bitte das Logo als PNG, JPG oder WebP hochladen.');
     const bytes = stripPhotoMetadata(req.body, type);
     if (!bytes) throw new Problem(415, 'file-type', 'Das Bild lässt sich nicht lesen. Bitte als PNG, JPG oder WebP neu speichern.');
-    const sha = await putBlob(bytes);
+    const sha = await putBlob(actor.organizationId, bytes);
     return setLogo(actor, async (tx) =>
       (await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: null, purpose: 'logo', sha256: sha, size_bytes: bytes.length, mime_type: type, name: `Logo.${type.split('/')[1]}`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow()).id,
     );
@@ -241,7 +241,7 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!type || !(SIGNATURE_TYPES as readonly string[]).includes(type)) throw new Problem(415, 'file-type', 'Bitte die Unterschrift als PNG oder JPG hochladen.');
     const bytes = stripPhotoMetadata(req.body, type);
     if (!bytes) throw new Problem(415, 'file-type', 'Das Bild lässt sich nicht lesen. Bitte als PNG oder JPG neu speichern.');
-    const sha = await putBlob(bytes);
+    const sha = await putBlob(actor.organizationId, bytes);
     return setSignature(actor, async (tx) =>
       (await tx.insertInto('file').values({ organization_id: actor.organizationId, folder_id: null, member_id: null, purpose: 'signature', sha256: sha, size_bytes: bytes.length, mime_type: type, name: `Unterschrift.${type.split('/')[1]}`, retention_class: 'document', retain_until: null, uploaded_by: actor.userId }).returning('id').executeTakeFirstOrThrow()).id,
     );
@@ -274,7 +274,7 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
       .select(['file.sha256', 'file.mime_type']).where('organization.id', '=', actor.organizationId).executeTakeFirst();
     if (!f) throw notFound('Unterschrift');
     return reply.header('content-type', f.mime_type).header('cache-control', 'private, no-store')
-      .header('content-security-policy', "default-src 'none'").header('x-content-type-options', 'nosniff').send(await getBlob(f.sha256));
+      .header('content-security-policy', "default-src 'none'").header('x-content-type-options', 'nosniff').send(await getBlob(actor.organizationId, f.sha256));
   });
 
   /** The club with its logo file, only of a type we accepted (a stored type outside the list is not trusted). */
@@ -325,10 +325,10 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     const f = org && (await brandingOf(org.id));
     // An old or partial address never serves the current logo under a long cache: only the exact version does.
     // Addresses name the file; the hash prefix of earlier addresses still counts for the same logo.
-    if (!f?.sha256 || !f.mime_type || (req.query.v !== undefined && req.query.v !== f.logo_file_id && req.query.v !== f.sha256.slice(0, 16))) throw notFound('Logo');
+    if (!org || !f?.sha256 || !f.mime_type || (req.query.v !== undefined && req.query.v !== f.logo_file_id && req.query.v !== f.sha256.slice(0, 16))) throw notFound('Logo');
     const scope = config.demoMode ? 'private' : 'public';
     return reply
       .headers({ 'content-type': f.mime_type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': req.query.v ? `${scope}, max-age=31536000, immutable` : `${scope}, max-age=300` })
-      .send(await getBlob(f.sha256));
+      .send(await getBlob(org.id, f.sha256));
   });
 };

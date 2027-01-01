@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { audit } from '../audit.ts';
 import { insertSession, requireActor, SESSION_COOKIE, setSessionCookie, sha256 } from '../auth/session.ts';
 import { config } from '../config.ts';
-import { decrypt, encrypt } from '../crypto.ts';
+import { decrypt, encrypt, ensureOrgKeyLoaded } from '../crypto.ts';
 import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { isClubAdmin, requireStepUp } from '../policy.ts';
@@ -80,7 +80,8 @@ async function discover(issuer: string, clientId: string, secret: string) {
 async function clientConfig(db: Db, orgId: string) {
   const o = await db.selectFrom('organization').select(['oidc_enabled', 'oidc_issuer', 'oidc_client_id', 'oidc_client_secret_encrypted', 'hostname']).where('id', '=', orgId).executeTakeFirst();
   if (!o?.oidc_enabled || !o.oidc_issuer || !o.oidc_client_id || !o.oidc_client_secret_encrypted) return null;
-  const cfg = await discover(o.oidc_issuer, o.oidc_client_id, decrypt(o.oidc_client_secret_encrypted));
+  const orgKey = await ensureOrgKeyLoaded(db, orgId);
+  const cfg = await discover(o.oidc_issuer, o.oidc_client_id, decrypt(o.oidc_client_secret_encrypted, orgKey));
   return { cfg, issuer: o.oidc_issuer, redirectUri: `${baseUrlOf(o)}/api/v1/auth/oidc/callback` };
 }
 
