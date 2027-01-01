@@ -3390,7 +3390,7 @@ Ein Agenten-Token erstellen:
 6. Klick „Token erstellen“. In der Verwaltung fragt OpenVerein nach Deinem Code aus der Authenticator-App.
 7. Kopiere das Token. Es wird nur jetzt angezeigt.
 
-Einen API-Schlüssel erstellen nur Personen mit Schreibrecht für API und Einstellungen. Du wählst „Wofür?“, die „Rolle“ und „Gültig für“ und klickst „Schlüssel erstellen“.
+Einen API-Schlüssel erstellen nur Personen mit Schreibrecht für API und Einstellungen. Du wählst „Wofür?“, die „Rolle“ und „Gültig für“ und klickst „Schlüssel erstellen“. Betreut ein Betreiber mehrere Vereine auf einem Server, gilt der Schlüssel nur unter der Adresse Deines Vereins.
 
 ### Die Kommandozeile `ov`
 

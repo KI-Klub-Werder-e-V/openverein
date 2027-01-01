@@ -1,5 +1,5 @@
 import { customText } from '../../shared/customFields.ts';
-import { baseUrlOf, tenantForRequest } from '../tenant.ts';
+import { baseUrlOf, hostOf, onOwnHost, tenantForRequest } from '../tenant.ts';
 import { uploadName } from '../http/upload.ts';
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import PDFDocument from 'pdfkit';
@@ -117,7 +117,8 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
     if (t) return t.kind === 'member' ? { organization_id: t.organization_id, email: t.email!, viaToken: true as const } : undefined;
     const token = req.cookies[PORTAL_COOKIE];
     const s = token ? await db.selectFrom('portal_session').selectAll().where('token_hash', '=', sha256(token)).where('expires_at', '>', new Date()).executeTakeFirst() : undefined;
-    return s && { ...s, viaToken: false as const };
+    // Managed hosting: a sign-in counts only on its own club's host name (tokens: checked in agents/tokens.ts).
+    return s && (await onOwnHost(db, req, s.organization_id)) ? { ...s, viaToken: false as const } : undefined;
   }
 
   // The directory opt-out itself must never prevent a member from opting back in.
@@ -261,7 +262,11 @@ export const portalRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post('/portal/auth/logout', { schema: { tags, summary: 'Abmelden', security: [], body: z.object({}).optional() } }, async (req, reply) => {
     const token = req.cookies[PORTAL_COOKIE];
-    if (token) await db.deleteFrom('portal_session').where('token_hash', '=', sha256(token)).execute();
+    if (token) {
+      await db.deleteFrom('portal_session').where('token_hash', '=', sha256(token))
+        .$if(config.multiTenant, (qb) => qb.where('organization_id', 'in', db.selectFrom('organization').select('id').where('hostname', '=', hostOf(req))))
+        .execute();
+    }
     reply.clearCookie(PORTAL_COOKIE, { path: '/' });
     return { ok: true };
   });

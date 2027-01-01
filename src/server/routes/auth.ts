@@ -98,6 +98,14 @@ function deviceLabel(ua?: string) {
 
 export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app;
+  /** The account a sign-in ticket stands for. Managed hosting: on another club's host name the ticket counts as expired. */
+  async function ticketOwner(req: { hostname: string }, ticket: string) {
+    const userId = userOfTicket(ticket);
+    const user = userId ? await db.selectFrom('app_user').select('organization_id').where('id', '=', userId).executeTakeFirst() : undefined;
+    if (!userId || !user || !(await onOwnHost(db, req, user.organization_id))) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
+    return userId;
+  }
+
   const limited = { config: { rateLimit: { max: app.authRateLimit, timeWindow: '1 minute' } } };
 
   app.get(
@@ -185,11 +193,10 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     '/auth/login/totp',
     { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Anmeldung mit Code aus der Authenticator-App (oder Wiederherstellungscode) abschließen', body: z.object({ ticket: z.string().max(200), code: totpCode }), response: { 200: me } } },
     async (req, reply) => {
-      const userId = userOfTicket(req.body.ticket);
-      if (!userId) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
+      const userId = await ticketOwner(req, req.body.ticket);
       const outcome = await db.transaction().execute(async (tx) => {
         const user = await tx.selectFrom('app_user').selectAll().where('id', '=', userId).where('status', '=', 'active').forUpdate().executeTakeFirst();
-        if (!user || !(await onOwnHost(tx, req, user.organization_id))) return null;
+        if (!user) return null;
         if (ticketStale(user, req.body.ticket)) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
         if (user.locked_until && user.locked_until > new Date()) return null;
         const used = await checkSecondFactor(tx, user, req.body.code);
@@ -379,14 +386,12 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   }
 
   app.post('/auth/passkey/options', { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Anmeldung per Passkey beginnen (passwortlos, oder nach dem Passwort mit Ticket)', body: z.object({ ticket: z.string().max(200).optional() }).optional(), response: { 200: webauthnOptions } } }, async (req, reply) => {
-    const userId = req.body?.ticket ? userOfTicket(req.body.ticket) : null;
-    if (req.body?.ticket && !userId) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
+    const userId = req.body?.ticket ? await ticketOwner(req, req.body.ticket) : null;
     return authenticationOptions(db, req, reply, 'login', userId);
   });
 
   app.post('/auth/passkey/verify', { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Anmeldung per Passkey abschließen', body: z.object({ ticket: z.string().max(200).optional(), response: webauthnResponse }), response: { 200: me } } }, async (req, reply) => {
-    const expectedUserId = req.body.ticket ? (userOfTicket(req.body.ticket) ?? undefined) : undefined;
-    if (req.body.ticket && !expectedUserId) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
+    const expectedUserId = req.body.ticket ? await ticketOwner(req, req.body.ticket) : undefined;
     const verified = await verifyAssertion(db, req, reply, 'login', req.body.response, expectedUserId);
     if (!verified) {
       // A known account (after the password) gets the failure in its audit trail; an unknown credential names no one.

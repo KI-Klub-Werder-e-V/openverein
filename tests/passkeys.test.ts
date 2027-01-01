@@ -357,6 +357,15 @@ describe('recovery codes of a passkey-only account', () => {
       };
       for (const host of ['verein-b.example.org', 'unbekannt.example.org']) expect((await signIn(host)).statusCode).toBe(401);
       expect((await signIn('verein-a.example.org')).json().organization.id).toBe(a.id);
+
+      // After the password: club A's ticket names no passkeys on another host name.
+      const { ticket } = (await post('/auth/login', undefined, { email: 'erika@example.org', password: 'korrekt-pferd-batterie' }, 'verein-a.example.org')).json();
+      for (const host of ['verein-b.example.org', 'unbekannt.example.org']) {
+        const r = await post('/auth/passkey/options', undefined, { ticket }, host);
+        expect([r.statusCode, r.json().type.split('/').pop()]).toEqual([401, 'ticket-expired']);
+      }
+      const own = await post('/auth/passkey/options', undefined, { ticket }, 'verein-a.example.org');
+      expect(own.json().allowCredentials).toHaveLength(1);
     } finally {
       config.multiTenant = false;
     }

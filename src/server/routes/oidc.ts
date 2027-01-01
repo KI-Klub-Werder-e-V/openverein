@@ -10,7 +10,7 @@ import { decrypt, encrypt } from '../crypto.ts';
 import type { Db } from '../db.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { isClubAdmin, requireStepUp } from '../policy.ts';
-import { baseUrlOf, tenantForRequest } from '../tenant.ts';
+import { baseUrlOf, onOwnHost, tenantForRequest } from '../tenant.ts';
 import { guardedFetch } from '../http/guardedFetch.ts';
 import { ticketFor, userActor } from './auth.ts';
 
@@ -121,7 +121,8 @@ export const oidcRoutes: FastifyPluginAsyncZod = async (app) => {
     // A step-up goes back to where it started.
     const signIn = flow?.stepup ? flow.zurueck! : `/anmelden${flow?.weiter ? `?weiter=${flow.weiter}` : ''}`;
     const back = (reason: string) => reply.clearCookie(COOKIE, { path: '/api/v1/auth/oidc' }).redirect(`${signIn}#${flow?.stepup ? 'bestaetigung' : 'fehler'}=${reason}`);
-    if (!flow) return back('abgelaufen');
+    // A sign-in ends where it began: on another club's host name it counts as expired, before the provider is asked.
+    if (!flow || !(await onOwnHost(db, req, flow.org))) return back('abgelaufen');
     const c = await clientConfig(db, flow.org);
     if (!c) return back('nicht-eingerichtet');
     let claims: client.IDToken | undefined;

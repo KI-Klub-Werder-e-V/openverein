@@ -231,6 +231,42 @@ describe('managed hosting (several clubs)', () => {
     }
   });
 
+  it('accepts and ends sign-ins, and accepts API keys, only on the host name of their own club', async () => {
+    const a = await club('TSV A', 'verein-a.example.org', 'admin-a@example.org');
+    const b = await club('SV B', 'verein-b.example.org', 'admin-b@example.org');
+    const elsewhere = [b.host, 'unbekannt.example.org'];
+    await enrollTotp(ctx.app, a.cookie, undefined, a.host);
+    const get = async (url: string, headers: Record<string, string>) => (await ctx.app.inject({ url: `/api/v1${url}`, headers })).statusCode;
+    const logout = (url: string, headers: Record<string, string>) => ctx.app.inject({ method: 'POST', url: `/api/v1${url}`, headers, payload: {} });
+
+    // API key of the club: a role, no person.
+    const role = ((await a.admin.get('/roles')).body as { id: string; name: string }[]).find((r) => r.name === 'Admin')!;
+    const key = await a.admin.post('/api-tokens', { name: 'Website', roleId: role.id });
+    expect(key.status, JSON.stringify(key.body)).toBe(201);
+    const authorization = `Bearer ${key.body.token}`;
+    expect(await get('/members', { host: a.host, authorization })).toBe(200);
+    for (const host of elsewhere) expect(await get('/members', { host, authorization })).toBe(401);
+
+    // Member portal.
+    await a.admin.post('/members', { firstName: 'Anna', lastName: 'Alpha', email: 'anna@example.org', birthDate: '1990-01-01', joinDate: '2024-01-01' });
+    await ctx.db.insertInto('portal_session').values({ token_hash: sha256('portal-a'), organization_id: a.id, email: 'anna@example.org', expires_at: new Date(Date.now() + 3_600_000) }).execute();
+    const cookie = 'ov_portal=portal-a';
+    expect(await get('/portal/me', { host: a.host, cookie })).toBe(200);
+    for (const host of elsewhere) {
+      expect(await get('/portal/me', { host, cookie })).toBe(401);
+      expect((await logout('/portal/auth/logout', { host, cookie })).statusCode).toBe(200);
+    }
+    expect(await get('/portal/me', { host: a.host, cookie })).toBe(200);
+    for (let i = 0; i < 2; i++) expect((await logout('/portal/auth/logout', { host: a.host, cookie })).statusCode).toBe(200);
+    expect(await get('/portal/me', { host: a.host, cookie })).toBe(401);
+
+    // Administration: signing out elsewhere leaves the session alone; at home it ends, and twice or without a cookie is fine.
+    for (const host of elsewhere) expect((await logout('/auth/logout', { host, cookie: a.cookie })).statusCode).toBe(204);
+    expect(await get('/auth/me', { host: a.host, cookie: a.cookie })).toBe(200);
+    for (const headers of [{ host: a.host, cookie: a.cookie }, { host: a.host, cookie: a.cookie }, { host: a.host }] as Record<string, string>[]) expect((await logout('/auth/logout', headers)).statusCode).toBe(204);
+    expect(await get('/auth/me', { host: a.host, cookie: a.cookie })).toBe(401);
+  });
+
   describe('the same address in two clubs', () => {
     const A = 'verein-a.example.org';
     const B = 'verein-b.example.org';

@@ -4,8 +4,7 @@ import type { Db, Level, PersonalTokenTable } from '../db.ts';
 import { sql, type Selectable } from 'kysely';
 import { sha256 } from '../auth/session.ts';
 import { Problem } from '../http/problem.ts';
-import { config } from '../config.ts';
-import { tenantForRequest } from '../tenant.ts';
+import { onOwnHost } from '../tenant.ts';
 import { MODULES, type Grant, type Module } from '../policy.ts';
 
 /**
@@ -117,7 +116,7 @@ export function registerAgentTokens(app: FastifyInstance, db: Db) {
     const outerMcp = req.agentChannel === 'mcp';
     if (t.audience === 'mcp' && !inner && !outerMcp) throw new Problem(401, 'invalid-token', 'Dieses Token gilt nur für den MCP-Zugang (/mcp).');
     // Managed hosting: a token works only at its own club's host (RFC 8707 audience), never as another club's.
-    if (config.multiTenant && !inner && (await tenantForRequest(db, req))?.id !== t.organization_id) throw new Problem(401, 'invalid-token', 'Das Token gehört zu einem anderen Verein.');
+    if (!inner && !(await onOwnHost(db, req, t.organization_id))) throw new Problem(401, 'invalid-token', 'Das Token gehört zu einem anderen Verein.');
     req.agentToken = t;
     // Counted per request that comes from outside, the /mcp envelope included (one message per envelope, batches are
     // refused); the in-process call behind a tool call is not counted again.
