@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { syncAllocations } from '../src/server/ledger/service.ts';
-import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, enrollTotp, reset, setupClub, testApp, userWithRole, otherClub } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -286,12 +286,8 @@ describe('DATEV Buchungsstapel import', () => {
   it('keeps clubs apart', async () => {
     await importChart();
     const { run } = await importBatch();
-    const { createClub } = await import('../src/server/routes/auth.ts');
-    const { hashPassword } = await import('../src/server/auth/password.ts');
-    await ctx.db.transaction().execute((tx) => hashPassword('ein-sehr-langes-passwort').then((passwordHash) => createClub(tx, { name: 'Anderer Verein', isDemo: false, hostname: null, admin: { email: 'fremd@example.org', name: 'Fremd Admin', passwordHash } })));
-    const login = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'fremd@example.org', password: 'ein-sehr-langes-passwort' } });
-    const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-    await enrollTotp(ctx.app, cookie);
+    // With a fresh second factor, so finance routes run up to their club filter instead of stopping at step-up.
+    const cookie = await otherClub(ctx.app, ctx.db);
     const other = client(ctx.app, { cookie });
     expect((await other.get('/ledger/imports')).body).toEqual([]);
     expect((await other.post(`/ledger/imports/${run.body.id}/rollback`, {})).status).toBe(404);

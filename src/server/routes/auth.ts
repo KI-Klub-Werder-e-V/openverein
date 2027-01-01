@@ -15,7 +15,7 @@ import { type Actor, contactLevel, scopeOf, level, loadGrants, mfaRequired, MODU
 import { newSecret, otpauthUri, recoveryCodes, verifyCode } from '../auth/totp.ts';
 import { notifications, notificationSettings } from '../mail/notifications.ts';
 import { sendSystemMail } from '../mail/system.ts';
-import { baseUrlOf } from '../tenant.ts';
+import { baseUrlOf, onOwnHost, tenantForRequest } from '../tenant.ts';
 import { authenticationOptions, registrationOptions, verifyAssertion, verifyRegistration } from '../auth/webauthn.ts';
 
 // WebAuthn responses carry nested fields the client must round-trip verbatim; keep unknown keys (only `id` is read server-side).
@@ -141,15 +141,17 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       // One transaction with the account row locked: concurrent guesses are serialised, so the
       // lockout counts every attempt. Failures commit their counter before the 401 is thrown.
       const outcome = await db.transaction().execute(async (tx) => {
-        const user = await tx
+        // The address is unique per club only: under managed hosting the host name says which one, and a host without a
+        // club answers like a wrong password.
+        const club = await tenantForRequest(tx, req);
+        const user = club && await tx
           .selectFrom('app_user')
           .selectAll()
+          .where('organization_id', '=', club.id)
           .where((eb) => eb(eb.fn('lower', ['email']), '=', req.body.email))
           .forUpdate()
           .executeTakeFirst();
-        // Under managed hosting an access signs in only on its own club's host name (no club data under another club's address).
-        const ownHost = !config.multiTenant || (!!user && (await tx.selectFrom('organization').select('hostname').where('id', '=', user.organization_id).executeTakeFirst())?.hostname === req.hostname.toLowerCase().replace(/:\d+$/, ''));
-        const usable = user && user.status === 'active' && user.password_hash && ownHost;
+        const usable = user && user.status === 'active' && user.password_hash;
         const ok = await verifyPassword(usable ? user.password_hash : dummyHash, req.body.password);
         if (!user || !usable) return null;
         // Attempts while locked change nothing: otherwise anyone could keep an account locked for good.
@@ -187,7 +189,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!userId) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
       const outcome = await db.transaction().execute(async (tx) => {
         const user = await tx.selectFrom('app_user').selectAll().where('id', '=', userId).where('status', '=', 'active').forUpdate().executeTakeFirst();
-        if (!user) return null;
+        if (!user || !(await onOwnHost(tx, req, user.organization_id))) return null;
         if (ticketStale(user, req.body.ticket)) throw new Problem(401, 'ticket-expired', 'Die Anmeldung ist abgelaufen. Bitte gib Dein Passwort noch einmal ein.');
         if (user.locked_until && user.locked_until > new Date()) return null;
         const used = await checkSecondFactor(tx, user, req.body.code);
@@ -398,7 +400,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       // Under the user lock (which an admin reset also takes): the passkey must still exist.
       if (!(await tx.selectFrom('webauthn_credential').select('id').where('id', '=', verified.credentialId).executeTakeFirst())) return null;
       // As with the password: an access signs in only on its own club's address.
-      if (config.multiTenant && (await tx.selectFrom('organization').select('hostname').where('id', '=', user.organization_id).executeTakeFirst())?.hostname !== req.hostname.toLowerCase().replace(/:\d+$/, '')) return null;
+      if (!(await onOwnHost(tx, req, user.organization_id))) return null;
       // The password lock does not apply: a verified passkey cannot be guessed, so the owner gets in during an attack.
       // A running lock stays, so the guesser does not get a fresh set of tries from the owner's sign-in.
       const locked = user.locked_until !== null && user.locked_until > new Date();
@@ -517,17 +519,19 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   const okBody = z.object({ ok: z.literal(true) });
 
   /** Stores a fresh reset token (hash only) and mails the link; at most one link per account and five minutes. */
-  async function issueReset(email: string, hostname: string) {
-    const user = await db
+  async function issueReset(email: string, req: { hostname: string }) {
+    // Under managed hosting only on the club's own host name, as for the sign-in.
+    const club = await tenantForRequest(db, req);
+    const user = club && await db
       .selectFrom('app_user')
       .innerJoin('organization', 'organization.id', 'app_user.organization_id')
       .select(['app_user.id', 'app_user.name', 'app_user.email', 'app_user.organization_id', 'organization.hostname'])
+      .where('app_user.organization_id', '=', club.id)
       .where((eb) => eb(eb.fn('lower', ['app_user.email']), '=', email))
       .where('app_user.status', '=', 'active')
       .where('app_user.password_hash', 'is not', null)
       .executeTakeFirst();
-    // Under managed hosting only on the club's own host name, as for the sign-in.
-    if (!user || (config.multiTenant && user.hostname !== hostname.toLowerCase().replace(/:\d+$/, ''))) return;
+    if (!user) return;
     const token = randomBytes(32).toString('base64url');
     const issued = await db.transaction().execute(async (tx) => {
       const r = await tx
@@ -548,7 +552,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     { ...limited, schema: { ...publicRoute, tags: ['auth'], summary: 'Link zum Zurücksetzen des Passworts per E-Mail anfordern (antwortet immer gleich, damit niemand Adressen ausprobieren kann)', body: passwordForgotBody, response: { 200: okBody } } },
     async (req) => {
       // Not awaited: the answer takes as long for known as for unknown addresses. The public demo sends no mail.
-      if (!config.demoMode) void issueReset(req.body.email, req.hostname).catch((err: unknown) => req.log.error(err, 'password reset failed'));
+      if (!config.demoMode) void issueReset(req.body.email, req).catch((err: unknown) => req.log.error(err, 'password reset failed'));
       return { ok: true as const };
     },
   );
@@ -570,7 +574,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           .where('status', '=', 'active')
           .returningAll()
           .executeTakeFirst();
-        if (!u) throw new Problem(400, 'invalid-reset', 'Der Link ist ungültig oder abgelaufen.', 'Fordere auf der Anmeldeseite einen neuen an.');
+        // On another club's host name the link counts as invalid; the rollback keeps it usable on its own.
+        if (!u || !(await onOwnHost(tx, req, u.organization_id))) throw new Problem(400, 'invalid-reset', 'Der Link ist ungültig oder abgelaufen.', 'Fordere auf der Anmeldeseite einen neuen an.');
         // No session here: the sign-in afterwards still asks for the second factor.
         await tx.deleteFrom('session').where('user_id', '=', u.id).execute();
         await audit(tx, u.organization_id, userActor(u), { action: 'auth.password_reset', entityType: 'app_user', entityId: u.id });
@@ -624,7 +629,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           .where('password_hash', 'is', null)
           .returningAll()
           .executeTakeFirst();
-        if (!u) throw new Problem(400, 'invalid-invite', 'Der Einladungslink ist ungültig oder abgelaufen.');
+        if (!u || !(await onOwnHost(tx, req, u.organization_id))) throw new Problem(400, 'invalid-invite', 'Der Einladungslink ist ungültig oder abgelaufen.');
         await tx.deleteFrom('session').where('user_id', '=', u.id).execute();
         await audit(tx, u.organization_id, userActor(u), { action: 'auth.invite_accepted', entityType: 'app_user', entityId: u.id });
         return { user: u, token: await insertSession(tx, u.id, req.headers['user-agent']) };

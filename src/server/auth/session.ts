@@ -4,6 +4,7 @@ import type { AppUser, Db } from '../db.ts';
 import { config } from '../config.ts';
 import { Problem, unauthorized } from '../http/problem.ts';
 import { loadGrants, mfaRequired, type Actor } from '../policy.ts';
+import { hostOf } from '../tenant.ts';
 import { capGrants, type PersonalToken } from '../agents/tokens.ts';
 
 export const SESSION_COOKIE = 'ov_session';
@@ -117,6 +118,8 @@ async function userFromCookie(db: Db, req: FastifyRequest, reply: FastifyReply):
     .where('session.token_hash', '=', hashed)
     .where('session.expires_at', '>', new Date())
     .where('app_user.status', '=', 'active')
+    // Managed hosting: a session counts only on its own club's host name.
+    .$if(config.multiTenant, (qb) => qb.where('organization.hostname', '=', hostOf(req)))
     // Trust in the provider's MFA withdrawn: sessions that skipped our own second factor on it end, also for TOTP users.
     .$if(!config.oidcTrustMfa, (qb) => qb.where('session.mfa_oidc', '=', false))
     .executeTakeFirst();

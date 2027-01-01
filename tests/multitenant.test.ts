@@ -6,9 +6,10 @@ import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/server/app.ts';
 import { config } from '../src/server/config.ts';
+import { sha256 } from '../src/server/auth/session.ts';
 import { encrypt } from '../src/server/crypto.ts';
 import { replayErasures } from '../src/server/gdpr/service.ts';
-import { client, enrollTotp, reset, testApp } from './helpers.ts';
+import { client, enrollTotp, reset, testApp, totpNow } from './helpers.ts';
 
 config.filesDir = await mkdtemp(join(tmpdir(), 'ov-tenants-'));
 
@@ -42,15 +43,15 @@ const operator = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payl
   ctx.app.inject({ method, url: `/api/v1/operator${url}`, headers: { 'x-operator-token': token }, ...(payload ? { payload: payload as object } : {}) });
 
 /** Creates a club through the operator API and signs its admin in via the invitation. */
-async function club(name: string, host: string, email: string) {
+async function club(name: string, host: string, email: string, password = 'ein-sehr-langes-passwort') {
   const t = await operator('POST', '/tenants', { clubName: name, hostname: host, adminName: 'Ada Admin', adminEmail: email });
   expect(t.statusCode, t.body).toBe(201);
   expect(t.json().inviteLink).toMatch(new RegExp(`^https://${host.replaceAll('.', '\\.')}/einladung#`));
   const token = t.json().inviteLink.split('#')[1];
-  const res = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token, password: 'ein-sehr-langes-passwort' } });
+  const res = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', headers: { host }, payload: { token, password } });
   expect(res.statusCode, res.body).toBe(200);
   const cookie = String(res.headers['set-cookie']).split(';')[0]!;
-  return { id: t.json().id as string, cookie, admin: client(ctx.app, { cookie }) };
+  return { id: t.json().id as string, host, cookie, admin: client(ctx.app, { cookie, host }) };
 }
 
 describe('managed hosting (several clubs)', () => {
@@ -87,7 +88,7 @@ describe('managed hosting (several clubs)', () => {
     const a = await club('TSV A', 'verein-a.example.org', 'admin-a@example.org');
     const b = await club('SV B', 'verein-b.example.org', 'admin-b@example.org');
     for (const c of [a, b]) {
-      await enrollTotp(ctx.app, c.cookie);
+      await enrollTotp(ctx.app, c.cookie, undefined, c.host);
       await c.admin.patch('/organization', { street: 'Platz 1', postalCode: '12345', city: 'Musterstadt' });
       const m = (await c.admin.post('/members', { firstName: 'Anna', lastName: 'Alpha', email: 'anna@example.org', street: 'Weg 1', postalCode: '12345', city: 'Musterstadt', joinDate: '2024-01-01' })).body;
       const created = await c.admin.post('/invoices', { memberId: m.id, lines: [{ text: 'Beitrag', unitCents: 6000 }] });
@@ -174,7 +175,7 @@ describe('managed hosting (several clubs)', () => {
 
   it('keeps public forms and calendars on their own host, sends from the operator address, and refuses private OIDC issuers', async () => {
     const a = await club('TSV A', 'verein-a.example.org', 'admin-a@example.org');
-    await enrollTotp(ctx.app, a.cookie);
+    await enrollTotp(ctx.app, a.cookie, undefined, a.host);
     const form = await a.admin.post('/application-forms', { slug: 'mitmachen-a', title: 'Mitglied werden', groupIds: [], consentText: 'Satzung', askMandate: false });
     expect(form.status, JSON.stringify(form.body)).toBe(201);
     const get = (host: string) => ctx.app.inject({ url: '/api/v1/public/forms/mitmachen-a', headers: { host } });
@@ -228,5 +229,83 @@ describe('managed hosting (several clubs)', () => {
     } finally {
       await app.close();
     }
+  });
+
+  describe('the same address in two clubs', () => {
+    const A = 'verein-a.example.org';
+    const B = 'verein-b.example.org';
+    const email = 'kasse@example.org';
+    const post = (host: string, url: string, payload: object) => ctx.app.inject({ method: 'POST', url: `/api/v1${url}`, headers: { host }, payload });
+    const login = (host: string, password: string) => post(host, '/auth/login', { email, password });
+    const both = async () => [await club('TSV A', A, email, 'passwort-von-verein-a'), await club('SV B', B, 'Kasse@example.org', 'passwort-von-verein-b')] as const;
+
+    it('keeps two accounts with their own passwords, sessions and locks', async () => {
+      const [a, b] = await both();
+      const inA = await login(A, 'passwort-von-verein-a');
+      expect(inA.json().organization.id).toBe(a.id);
+      expect((await login(B, 'passwort-von-verein-b')).json().organization.id).toBe(b.id);
+      // The other club's password, and a host without a club, look like any wrong password.
+      const wrong = await login(A, 'ein-falsches-passwort');
+      expect(wrong.statusCode).toBe(401);
+      for (const r of [await login(B, 'passwort-von-verein-a'), await login('unbekannt.example.org', 'passwort-von-verein-a')]) expect([r.statusCode, r.json().type, r.json().title]).toEqual([401, wrong.json().type, wrong.json().title]);
+
+      // Club A's session cookie opens nothing on club B's host, and stays valid at home.
+      const me = (host: string, cookie: string) => ctx.app.inject({ url: '/api/v1/auth/me', headers: { host, cookie } });
+      for (const host of [B, 'unbekannt.example.org']) expect((await me(host, a.cookie)).statusCode).toBe(401);
+      expect((await me(A, a.cookie)).json().organization.id).toBe(a.id);
+
+      // An attack on club A locks the account there and nowhere else.
+      for (let i = 0; i < 5; i++) await login(A, 'ein-falsches-passwort');
+      expect((await login(A, 'passwort-von-verein-a')).statusCode).toBe(401);
+      expect((await login(B, 'passwort-von-verein-b')).statusCode).toBe(200);
+      const users = await ctx.db.selectFrom('app_user').select(['organization_id', 'failed_logins', 'locked_until']).execute();
+      expect(users.find((u) => u.organization_id === a.id)!.locked_until).not.toBeNull();
+      expect(users.find((u) => u.organization_id === b.id)).toMatchObject({ failed_logins: 0, locked_until: null });
+    });
+
+    it('refuses a second access with the address inside one club', async () => {
+      const [a] = await both();
+      await enrollTotp(ctx.app, a.cookie, 'passwort-von-verein-a', A);
+      const role = ((await a.admin.get('/roles')).body as { id: string }[])[0]!;
+      const r = await a.admin.post('/users', { name: 'Noch Eine', email: 'KASSE@example.org', grants: [{ roleId: role.id }] });
+      expect(r.status, JSON.stringify(r.body)).toBe(409);
+      expect(r.body.detail).toBe('Es gibt schon ein Konto mit dieser E-Mail-Adresse.');
+    });
+
+    it('resets the password and redeems links only in the club of the host name', async () => {
+      const [a, b] = await both();
+      const hash = async (id: string) => (await ctx.db.selectFrom('app_user').select('reset_token_hash').where('organization_id', '=', id).executeTakeFirstOrThrow()).reset_token_hash;
+      const unknown = await post('unbekannt.example.org', '/auth/password/forgot', { email });
+      const known = await post(B, '/auth/password/forgot', { email });
+      expect([unknown.statusCode, unknown.body]).toEqual([known.statusCode, known.body]);
+      await expect.poll(() => hash(b.id)).not.toBeNull();
+      expect(await hash(a.id)).toBeNull();
+
+      const token = 'r'.repeat(43);
+      await ctx.db.updateTable('app_user').set({ reset_token_hash: sha256(token) }).where('organization_id', '=', b.id).execute();
+      const redeem = (host: string) => post(host, '/auth/password/reset', { token, password: 'ganz-neu-in-verein-b' });
+      for (const host of [A, 'unbekannt.example.org']) expect((await redeem(host)).json().type).toMatch(/invalid-reset$/);
+      expect((await redeem(B)).statusCode).toBe(200);
+      expect((await login(B, 'ganz-neu-in-verein-b')).statusCode).toBe(200);
+      expect((await login(A, 'passwort-von-verein-a')).statusCode).toBe(200);
+
+      // An invitation too: refused elsewhere, and still good at home.
+      const c = await operator('POST', '/tenants', { clubName: 'FC C', hostname: 'verein-c.example.org', adminName: 'Ada Admin', adminEmail: email });
+      const accept = (host: string) => post(host, '/auth/accept-invite', { token: c.json().inviteLink.split('#')[1], password: 'passwort-von-verein-c' });
+      const refused = await accept(A);
+      expect(refused.json().type).toMatch(/invalid-invite$/);
+      expect(refused.headers['set-cookie']).toBeUndefined();
+      expect((await accept('verein-c.example.org')).json().organization.id).toBe(c.json().id);
+    });
+
+    it('asks for the second factor of the club\'s own account only, on its own host', async () => {
+      const [a] = await both();
+      const { secret } = await enrollTotp(ctx.app, a.cookie, 'passwort-von-verein-a', A);
+      expect((await login(B, 'passwort-von-verein-b')).json().totpRequired).toBeUndefined();
+      const { ticket } = (await login(A, 'passwort-von-verein-a')).json();
+      const code = totpNow(secret, 1);
+      expect((await post(B, '/auth/login/totp', { ticket, code })).statusCode).toBe(401);
+      expect((await post(A, '/auth/login/totp', { ticket, code })).json().organization.id).toBe(a.id);
+    });
   });
 });

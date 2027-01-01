@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { client, enrollTotp, lowerInvoiceHeldWhileWaiting, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, lowerInvoiceHeldWhileWaiting, reset, setupClub, testApp, userWithRole, otherClub } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
@@ -151,12 +151,8 @@ describe('club isolation', () => {
     await imp(['02.11.2026;Kontofuehrung;Sparkasse;DE02120300000000202051;-8,90']);
     const t = (await open())[0]!;
     const rule = (await admin.post('/bank-rules', { name: 'Kontoführung', counterpartyContains: 'sparkasse', accountId: expense() })).body;
-    const { createClub } = await import('../src/server/routes/auth.ts');
-    const { hashPassword } = await import('../src/server/auth/password.ts');
-    await ctx.db.transaction().execute((tx) => hashPassword('ein-sehr-langes-passwort').then((passwordHash) => createClub(tx, { name: 'Anderer Verein', isDemo: false, hostname: null, admin: { email: 'fremd@example.org', name: 'Fremd Admin', passwordHash } })));
-    const login = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'fremd@example.org', password: 'ein-sehr-langes-passwort' } });
-    const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-    await enrollTotp(ctx.app, cookie);
+    // With a fresh second factor, so finance routes run up to their club filter instead of stopping at step-up.
+    const cookie = await otherClub(ctx.app, ctx.db);
     const other = client(ctx.app, { cookie });
     expect((await other.get('/bank-rules')).body).toEqual([]);
     expect((await other.put(`/bank-rules/${rule.id}`, { name: 'x', purposeContains: 'xx', accountId: expense() })).status).toBe(404);

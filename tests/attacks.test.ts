@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../src/server/config.ts';
-import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
+import { client, reset, setupClub, testApp, userWithRole, otherClub } from './helpers.ts';
 
 /**
  * Permission attack suite: every GET route of the API is called with the ids of records a user must not see.
@@ -125,14 +125,8 @@ describe('permission attacks', () => {
   });
 
   it('an admin of another club on the same installation sees nothing of this club on any GET route (managed hosting)', async () => {
-    const { createClub } = await import('../src/server/routes/auth.ts');
-    const { hashPassword } = await import('../src/server/auth/password.ts');
-    await ctx.db.transaction().execute((tx) => hashPassword('ein-sehr-langes-passwort').then((passwordHash) => createClub(tx, { name: 'Anderer Verein', isDemo: false, hostname: null, admin: { email: 'fremd@example.org', name: 'Fremd Admin', passwordHash } })));
-    const login = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'fremd@example.org', password: 'ein-sehr-langes-passwort' } });
-    expect(login.statusCode, login.body).toBe(200);
-    const other = String(login.headers['set-cookie']).split(';')[0]!;
     // With a fresh second factor, so finance routes run up to their club filter instead of stopping at step-up.
-    await enrollTotp(ctx.app, other);
+    const other = await otherClub(ctx.app, ctx.db);
     // Even an admin (all rights, no field restrictions) must not see any record of the first club.
     // Branding and the portal's manifest are public and follow the host, not the session: they name the host's club
     // to anyone, as its sign-in page does. The manifest has to — the phone fetches it without the session.
