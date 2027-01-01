@@ -1,6 +1,7 @@
 import { isValidBic, isValidCreditorId, isValidIban, normalizeIban } from './iban.ts';
 import { z } from 'zod';
 
+export const anniversaryMinimumAge = z.number().int().min(0).max(120).nullable();
 export const MANDATE_SIGNATURE = ['off', 'optional', 'required'] as const;
 
 export const organization = z.object({
@@ -31,6 +32,7 @@ export const organization = z.object({
   remittanceTemplate: z.string(),
   birthdayGreetings: z.enum(['off', 'round', 'all']),
   anniversaryGreetings: z.boolean(),
+  anniversaryMinimumAge,
   portalMagicLink: z.boolean(),
   invoiceCoverTemplate: z.string().nullable(),
   invoiceClosingTemplate: z.string().nullable(),
@@ -116,6 +118,7 @@ export const organizationPatch = z.object({
   invoiceClosingTemplate: z.string().trim().max(2000).nullish().transform((v) => v || null).optional(),
   birthdayGreetings: z.enum(['off', 'round', 'all']).optional(),
   anniversaryGreetings: z.boolean().optional(),
+  anniversaryMinimumAge: anniversaryMinimumAge.optional(),
   portalMagicLink: z.boolean().optional(),
   remittanceTemplate: z.string().trim().min(1).max(140).refine((t) => [...t.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].every((m) => m[1]! in REMITTANCE_PLACEHOLDERS), 'Unbekannter Platzhalter. Erlaubt: {{rechnungsnummer}}, {{mitgliedsnummer}}, {{zeitraum}}, {{verein}}.').optional(),
   mailFromName: optText(100),

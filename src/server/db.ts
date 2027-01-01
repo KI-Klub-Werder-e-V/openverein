@@ -80,6 +80,7 @@ export interface OrganizationTable {
   offer_number_pattern: Generated<string>;
   birthday_greetings: Generated<'off' | 'round' | 'all'>;
   anniversary_greetings: Generated<boolean>;
+  anniversary_minimum_age: number | null;
   portal_magic_link: Generated<boolean>;
   police_check_valid_years: Generated<number>;
   police_check_letter_template: string | null;

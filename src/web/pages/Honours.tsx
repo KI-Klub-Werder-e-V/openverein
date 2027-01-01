@@ -12,7 +12,13 @@ import { useTitle } from '../lib/useTitle.ts';
 
 interface Honour { memberId: string; name: string; date: string; years: number }
 interface Awarded { id: string; memberId: string; name: string; title: string; awardedOn: string; decision: string | null }
-interface Honours { anniversaries: Honour[]; birthdays: Honour[] | null; awarded: Awarded[] }
+interface Honours {
+  anniversaryMinimumAge: number | null;
+  anniversaryWarnings: { memberId: string; name: string; reason: string }[];
+  anniversaries: Honour[] | null;
+  birthdays: Honour[] | null;
+  awarded: Awarded[];
+}
 
 const day = (d: string) => d.slice(5).split('-').reverse().join('.') + '.';
 
@@ -149,7 +155,22 @@ export function HonoursPage({ me }: { me: Me }) {
       {!invalidFilter && data.error && <div className="alert alert-error" role="alert">{data.error instanceof ApiError ? data.error.problem.title : 'Nicht verfügbar.'}</div>}
       {!invalidFilter && data.data && (
         <>
-          {list('honours-anniversaries', 'Vereinsjubiläen', 'Jahre Mitglied', data.data.anniversaries, true)}
+          {data.data.anniversaryMinimumAge !== null && (
+            <p className="meta">Für Jubiläen zählen Mitgliedsjahre ab einem Alter von {data.data.anniversaryMinimumAge} {data.data.anniversaryMinimumAge === 1 ? 'Jahr' : 'Jahren'}.</p>
+          )}
+          {data.data.anniversaryWarnings.length > 0 && (
+            <details className="meta">
+              <summary>Jubiläum nicht berechenbar ({data.data.anniversaryWarnings.length})</summary>
+              <ul>
+                {data.data.anniversaryWarnings.map((w) => (
+                  <li key={w.memberId}><Link to={`/mitglieder/${w.memberId}`}>{w.name}</Link> – {w.reason}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {data.data.anniversaries
+            ? list('honours-anniversaries', 'Vereinsjubiläen', 'Jahre Mitglied', data.data.anniversaries, true)
+            : <p className="meta">Bei aktivem Mindestalter brauchst Du für die Jubiläumsliste das Recht auf Geburtsdaten.</p>}
           {data.data.birthdays ? list('honours-birthdays', 'Runde Geburtstage', 'Jahre', data.data.birthdays) : <p className="meta">Geburtstage siehst Du nur mit dem Recht auf Geburtsdaten.</p>}
           <section className="section" aria-labelledby="h-awarded">
             <h2 id="h-awarded">Verliehen {year}</h2>

@@ -25,6 +25,27 @@ export function ApplicationSettings({ me }: { me: Me }) {
   const forms = useQuery({ queryKey: ['application-forms'], queryFn: () => api<AppForm[]>('/application-forms') });
   const [editing, setEditing] = useState<AppForm | 'new' | null>(null);
 
+  const [savingAge, setSavingAge] = useState(false);
+  const [ageError, setAgeError] = useState<string>();
+  const [ageSaved, setAgeSaved] = useState(false);
+
+  async function saveAge(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = new FormData(event.currentTarget).get('anniversaryMinimumAge');
+    setSavingAge(true);
+    setAgeError(undefined);
+    setAgeSaved(false);
+    try {
+      await save({ anniversaryMinimumAge: value === '' ? null : Number(value) });
+      await qc.invalidateQueries({ queryKey: ['honours'] });
+      setAgeSaved(true);
+    } catch (err) {
+      setAgeError(err instanceof ApiError ? err.problem.title : 'Speichern fehlgeschlagen.');
+    } finally {
+      setSavingAge(false);
+    }
+  }
+
   async function save(body: Partial<Organization>) {
     qc.setQueryData(['organization'], await api<Organization>('/organization', { method: 'PATCH', body, ifMatch: qc.getQueryData<Organization>(['organization'])?.version }));
   }
@@ -41,6 +62,19 @@ export function ApplicationSettings({ me }: { me: Me }) {
                 {Object.entries(JOIN_RULE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             ) : JOIN_RULE[org.joinRule]}
+          </dd>
+          <dt>Jubiläen</dt>
+          <dd>
+            <form onSubmit={saveAge} onChange={() => { setAgeSaved(false); setAgeError(undefined); }}>
+              <Field key={org.anniversaryMinimumAge ?? 'none'} name="anniversaryMinimumAge" label="Mindestalter für Mitgliedschaftsjubiläen"
+                type="number" min={0} max={120} step={1} style={{ maxWidth: 88 }} defaultValue={org.anniversaryMinimumAge ?? ''} disabled={!canWrite || savingAge}
+                hint="Ab diesem Alter zählen Mitgliedsjahre für Ehrungen. Lass das Feld leer, damit alle Jahre ab Eintritt zählen. Die Aufnahme bleibt davon unabhängig."
+                error={ageError} />
+              {canWrite && <div className="actions-row">
+                <button className="btn" disabled={savingAge}>Mindestalter speichern</button>
+                {ageSaved && <span className="meta" role="status">Gespeichert.</span>}
+              </div>}
+            </form>
           </dd>
           <dt>Online-Mandate</dt>
           <dd>
