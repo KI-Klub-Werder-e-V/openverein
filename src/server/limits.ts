@@ -9,8 +9,11 @@ export interface LimitHooks {
   /** Before an uploaded file is created; throw a Problem to refuse. `bytes` only for files. */
   assertCanAdd?: (ctx: { db: Db; organizationId: string; what: Countable; bytes?: number }) => Promise<void>;
   /**
-   * Before every writing API request (not GET/HEAD/OPTIONS), after the actor is known; throw a Problem to refuse (for
-   * example a read-only account). It decides itself which writes stay open (sign-in, exports).
+   * Before every writing API request (not GET/HEAD/OPTIONS); throw a Problem to refuse (for example a read-only account).
+   * It decides itself which writes stay open (sign-in, exports). `req.actor` is the admin access or null: on portal and
+   * public routes it is null or an unrelated admin session, so resolve the club there with tenantForRequest (tenant.ts).
+   * Not asked for /oauth/token, which lies outside /api: signing in stays possible, and whatever such a token then writes
+   * passes here.
    */
   writeGuard?: (req: FastifyRequest) => Promise<void>;
 }

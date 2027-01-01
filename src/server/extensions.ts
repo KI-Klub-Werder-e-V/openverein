@@ -14,7 +14,7 @@ export interface ServerExtension {
   name: string;
   /** Registered at the root after every built-in route (API routes under /api/v1 belong in the plugin's own prefix). */
   plugin?: FastifyPluginAsync;
-  /** Date-driven work, run with the hourly housekeeping of the server process. */
+  /** Date-driven work, started at server start and every hour (startHourlyHooks); nothing waits for it. */
   hourly?: (db: Db) => Promise<unknown>;
   /** Absolute folders of extra `*.sql` migrations; they run after the built-in ones, file names must not repeat. */
   migrations?: string[];
@@ -41,4 +41,23 @@ export function loadExtensions() {
   return loaded.then(() => {
     for (const e of extensions) e.checkConfig?.();
   });
+}
+
+const running = new Set<ServerExtension>();
+
+/**
+ * Starts every extension's hourly work on its own and returns at once: a hook that throws or hangs stops neither the
+ * server nor another hook. A hook whose last run is still going is not started again, only reported.
+ */
+export function startHourlyHooks(db: Db, onError: (extension: string, err: unknown) => void) {
+  for (const e of extensions) {
+    if (!e.hourly) continue;
+    if (running.has(e)) {
+      onError(e.name, new Error('hourly: the last run is still going, this one is skipped'));
+      continue;
+    }
+    running.add(e);
+    // The async wrapper also turns a synchronous throw into a rejection.
+    void (async () => e.hourly!(db))().catch((err: unknown) => onError(e.name, err)).finally(() => running.delete(e));
+  }
 }

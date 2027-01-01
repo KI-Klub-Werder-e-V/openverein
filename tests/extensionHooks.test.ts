@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/server/app.ts';
-import { extensions, type ServerExtension } from '../src/server/extensions.ts';
+import { extensions, startHourlyHooks, type ServerExtension } from '../src/server/extensions.ts';
 import { Problem } from '../src/server/http/problem.ts';
 import { migrate, MIGRATIONS_TABLE } from '../src/server/migrate.ts';
 import { testDbUrl } from './global-setup.ts';
@@ -85,5 +85,31 @@ describe('server extensions', () => {
       await sql`delete from ${sql.table(MIGRATIONS_TABLE)} where name = 'zz_ext_probe.sql'`.execute(ctx.db);
       await rm(dir, { recursive: true });
     }
+  });
+
+  it('runs hourly hooks on their own: one that throws or hangs stops nobody, a running one is not started twice', async () => {
+    const errors: string[] = [];
+    const run = () => startHourlyHooks(ctx.db, (name, err) => void errors.push(`${name}: ${(err as Error).message}`));
+    const ran = { hangs: 0, works: 0 };
+    let finish = () => {};
+    extensions.push(
+      { name: 'throws', hourly: () => { throw new Error('sync'); } },
+      { name: 'rejects', hourly: async () => { throw new Error('async'); } },
+      { name: 'hangs', hourly: () => { ran.hangs++; return new Promise<void>((resolve) => { finish = resolve; }); } },
+      { name: 'works', hourly: async () => void ran.works++ },
+    );
+    run();
+    await expect.poll(() => errors).toEqual(['throws: sync', 'rejects: async']);
+    expect(ran).toEqual({ hangs: 1, works: 1 });
+
+    run();
+    expect(errors.at(-1)).toMatch(/^hangs: .*still going/);
+    await expect.poll(() => ran).toEqual({ hangs: 1, works: 2 });
+
+    finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    run();
+    expect(ran.hangs).toBe(2);
+    finish();
   });
 });

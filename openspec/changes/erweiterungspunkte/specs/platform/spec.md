@@ -15,8 +15,12 @@ Das System MUSS (SHALL) Code eines Ablegers unter `src/cloud` einbinden, ohne da
 - **WHEN** die Konfigurationsprüfung einer Erweiterung einen Fehler meldet
 - **THEN** startet der Server nicht und nennt die Meldung
 
+#### Scenario: Stündliche Arbeit scheitert oder hängt
+- **WHEN** die stündliche Arbeit einer Erweiterung einen Fehler wirft oder nicht endet
+- **THEN** laufen der Server, der Versand, die Aufträge und die anderen Erweiterungen weiter, das Protokoll nennt die Erweiterung, und ihre Arbeit startet nicht noch einmal, solange der letzte Lauf andauert
+
 ### Requirement: Grenzen und Lesemodus durch Erweiterungen
-Das System MUSS (SHALL) Erweiterungen vor jedem Hochladen einer Datei mit deren Größe und vor jeder schreibenden API-Anfrage fragen, nachdem feststeht, wer sie stellt. Lehnt eine Erweiterung ab, MUSS die Anfrage mit ihrer Fehlermeldung enden, ohne etwas zu speichern. Lesende Anfragen DÜRFEN NICHT gefragt werden.
+Das System MUSS (SHALL) Erweiterungen vor jedem Hochladen einer Datei mit deren Größe und vor jeder schreibenden API-Anfrage fragen. Lehnt eine Erweiterung ab, MUSS die Anfrage mit ihrer Fehlermeldung enden, ohne etwas zu speichern. Lesende Anfragen DÜRFEN NICHT gefragt werden.
 
 #### Scenario: Speicher voll
 - **WHEN** eine Erweiterung das Hochladen ablehnt
