@@ -98,6 +98,7 @@ Fehlt der Nachweis im Token, verlangt OpenVerein weiter TOTP. Für kritische Akt
 ./ovctl backup               # Datenbank (pg_dump) und Dateien nach backups/openverein-<Zeit>/ mit SHA256SUMS; behält die letzten 14
                              # (die App hält dafür ein paar Sekunden an, damit beide Hälften zusammenpassen; jede gespeicherte Datei wird geprüft)
 ./ovctl restore backups/openverein-20261024-0300   # prüft die Prüfsummen, sichert zuerst den aktuellen Stand und spielt dann zurück
+./ovctl restore-club backups/openverein-20261024-0300 verein.example.org   # nur einen Verein zurückspielen (siehe „Einen einzelnen Verein zurückspielen“)
 ./ovctl update               # Backup, git pull, neu bauen, neu starten; startet die neue Version nicht, zeigt es die Befehle für den Weg zurück (Code und Daten zusammen)
 ./ovctl doctor               # Dienste, Health, DATA_KEY, freier Speicher, Alter des letzten Backups, Ablauf des Zertifikats
 ./ovctl logs
@@ -111,7 +112,7 @@ Tägliches Backup per Cron, danach vom Server wegkopiert (restic, rsync oder die
 15 3 * * * cd /opt/openverein && ./ovctl backup >> backups/backup.log 2>&1
 ```
 
-`ovctl` behält die letzten 14 Backups, gezählt, nicht nach Tagen. Auch das Backup, das `update` und `restore` vorher anlegen, belegt einen dieser Plätze: Nach mehreren Updates oder Restores an einem Tag reichen die Backups entsprechend weniger Tage zurück (`restore` löscht das Backup nicht, das es gerade zurückspielt). Kopiere sie deshalb regelmäßig vom Server weg. Die Rotation begrenzt auch, wie lange eine gelöschte Person in einem Backup weiterlebt. Mit `BACKUP_KEEP` und `BACKUP_DIR` änderst Du die Voreinstellungen.
+`ovctl` behält die letzten 14 Backups, gezählt, nicht nach Tagen. Auch das Backup, das `update`, `restore` und `restore-club` vorher anlegen, belegt einen dieser Plätze: Nach mehreren Updates oder Restores an einem Tag reichen die Backups entsprechend weniger Tage zurück (`restore` und `restore-club` löschen das Backup nicht, das sie gerade zurückspielen). Kopiere sie deshalb regelmäßig vom Server weg. Die Rotation begrenzt auch, wie lange eine gelöschte Person in einem Backup weiterlebt. Mit `BACKUP_KEEP` und `BACKUP_DIR` änderst Du die Voreinstellungen.
 
 
 ## Der einzige Admin hat Handy und Wiederherstellungscodes verloren
@@ -173,7 +174,29 @@ Als Betreiber verarbeitest Du die Daten der Vereine in deren Auftrag: Schließe 
 
    Die Antwort zählt die gelöschten Zeilen je Tabelle. Ausgestellte Rechnungen, das Journal und Belege schützen Datenbank-Trigger. Die Löschung läuft deshalb mit abgeschalteten Triggern; dafür braucht sie eine Datenbankverbindung als Superuser, wie im mitgelieferten Docker-Setup. Vor dem Commit prüft sie jeden Fremdschlüssel: Zeigt noch eine Zeile eines anderen Vereins in den gelöschten hinein, wird nichts gelöscht. Die Dateien des Vereins verschwinden beim nächsten Aufräumen der Dateien (innerhalb eines Tages). Seine Zeilen bleiben in Deinen Backups, bis diese ablaufen (AVV Abschnitt 6.2). Das eigene Änderungsprotokoll des Vereins wird mitgelöscht. Die Löschung und jeder Export stehen in der Tabelle `operator_event`, in die nur angehängt wird und die den Verein überdauert. Die Löschung steht außerdem im Löschprotokoll: Spielst Du ein älteres Backup zurück, das den Verein noch enthält, löscht OpenVerein ihn beim Start erneut.
 
-Backups je Verein gibt es noch nicht: `ovctl backup` sichert die ganze Installation.
+### Einen einzelnen Verein zurückspielen
+
+`ovctl backup` sichert immer die ganze Installation. Aus jeder dieser Sicherungen kannst Du einen einzelnen Verein zurückholen, ohne die anderen zu ändern:
+
+```sh
+./ovctl restore-club backups/openverein-20261024-030000 tsv-musterstadt.example-hosting.de
+```
+
+Der Befehl prüft die Prüfsummen, fragt nach dem Hostnamen als Bestätigung (`OVCTL_YES=1` überspringt die Frage) und sichert den jetzigen Stand. Dabei hält die App wie bei jedem Backup kurz an. Danach lädt er die Sicherung in die Hilfsdatenbank `openverein_restore_club`, bringt sie auf das heutige Datenbankschema und ersetzt die Daten des Vereins in einer Transaktion. Scheitert etwas, bleibt der Verein, wie er war. Die Hilfsdatenbank wird immer gelöscht. Du brauchst vorübergehend Platz für eine zweite Kopie der Datenbank. Die anderen Vereine arbeiten währenddessen weiter; ihre E-Mails können so lange warten.
+
+Danach hat der Verein den Stand der Sicherung. Alles, was er seither eingegeben hat, ist weg, auch Zahlungen und Rechnungen, die schon verschickt sind. Die nächste Rechnung bekommt dann eine Nummer, die es draußen vielleicht schon gibt. Sprich das vorher mit dem Verein ab. Der Stand von vorher liegt in dem Backup, das der Befehl angelegt hat; mit `restore-club` und diesem Backup kommst Du zurück.
+
+Was nicht einfach aus der Sicherung übernommen wird:
+
+- **Gelöschte Personen** bleiben gelöscht. Wer nach der Sicherung anonymisiert wurde, ist es auch danach. Das Löschprotokoll von heute bleibt erhalten.
+- **Anmeldungen:** Alle im Verein melden sich neu an. Anmeldecodes, Einladungen und Passwort-Links aus der Sicherung gelten nicht; schicke offene Einladungen neu. Zugriffstokens und Kalender-Links gelten nur weiter, wenn sie auch heute noch gelten.
+- **Offene E-Mails** aus der Sicherung werden nicht versandt. Sie stehen im Versand als übersprungen mit dem Grund „Nicht ausgeführt: Der Verein wurde aus einer Sicherung zurückgespielt.“ Viele davon gingen kurz nach der Sicherung schon hinaus. Prüfe deshalb, bevor Du etwas erneut sendest. Wartende persönliche Benachrichtigungen entfallen.
+- **Offene Webhooks und Aufgaben** (Gesamtexport, Sammelaktion) stehen als fehlgeschlagen mit demselben Grund. Starte Aufgaben bei Bedarf neu.
+- **Abmeldungen und Adresssperren** von heute bleiben, ebenso der Vermerk, welche Glückwünsche schon verschickt sind.
+
+Passwörter, zweite Faktoren, Rollen und gesperrte Zugänge haben dagegen den Stand der Sicherung. Hat der Verein seither jemandem den Zugang entzogen, muss er das wiederholen.
+
+Der Befehl lehnt ab, wenn die Sicherung den Hostnamen nicht kennt, wenn er heute einem anderen Verein gehört oder der Verein inzwischen anders heißt (stelle den Hostnamen dann zuerst mit `PATCH /api/v1/operator/tenants/<id>` zurück), wenn eine Datei in der Sicherung fehlt, wenn die Sicherung aus einer neueren Version stammt oder wenn eine E-Mail-Adresse eines Zugangs heute zu einem anderen Verein gehört. Einen Verein, den Du mit `DELETE` gelöscht hast, spielt er nicht zurück. Jedes Zurückspielen steht als `tenant.restored` in `operator_event` und im Änderungsprotokoll des Vereins.
 
 ## KI Klub Werder: Profile übernehmen
 

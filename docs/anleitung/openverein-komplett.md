@@ -148,6 +148,7 @@ Alle Befehle laufen im Installationsordner, zum Beispiel `/opt/openverein`.
 |---|---|
 | `./ovctl backup` | Sichert Datenbank und Dateien nach `backups/openverein-<Datum-Uhrzeit>/`, mit Prüfsummen (`SHA256SUMS`). Die App hält dafür ein paar Sekunden an. Es bleiben die letzten 14 Sicherungen. |
 | `./ovctl restore backups/openverein-20261024-030000` | Prüft die Prüfsummen, sichert zuerst den jetzigen Stand und spielt dann die Sicherung ein. Du bestätigst mit dem Wort `zurückspielen`. |
+| `./ovctl restore-club <Ordner> <Hostname>` | Nur für Betreiber mit mehreren Vereinen: spielt einen einzelnen Verein aus einer Sicherung zurück, die anderen bleiben unverändert. Einzelheiten stehen in `docs/operations.md`. |
 | `./ovctl update` | Sichert, holt die neue Version (`git pull`), baut neu und startet. Kommt die neue Version nicht hoch, setzt es Code und Daten automatisch auf den Stand vor dem Update zurück. |
 | `./ovctl doctor` | Prüft: Dienste laufen, Server und Datenbank antworten, `DATA_KEY` gesetzt, freier Speicher (mindestens 2 GB), letzte Sicherung jünger als 25 Stunden, Zertifikat noch mindestens 14 Tage gültig. Jede Zeile beginnt mit `ok` oder `WARN`. |
 | `./ovctl logs` | Zeigt das Server-Log live. Beenden mit Strg+C. |
@@ -169,7 +170,7 @@ Welche Version läuft, siehst Du in der App unter **Einstellungen → Info**: �
 
 Gut zu wissen:
 
-- `ovctl update` und `ovctl restore` legen selbst eine Sicherung an. Sie zählen zu den 14, die bleiben.
+- `ovctl update`, `ovctl restore` und `ovctl restore-club` legen selbst eine Sicherung an. Sie zählen zu den 14, die bleiben.
 - Hat jemand nach einer Sicherung eine Person anonymisiert, anonymisiert OpenVerein sie nach dem Zurückspielen erneut. Das passiert beim Start von selbst.
 - `ovctl doctor` prüft den Mailversand nicht. Dafür gibt es die Test-E-Mail (Abschnitt [6](#6-e-mail-einrichten-und-testen)).
 - Verschlüsselte Backups, Backups direkt an einen anderen Ort und ein Gesamtexport per `ovctl`: Das kann OpenVerein noch nicht. Den Gesamtexport lädst Du in der App unter **Einstellungen → Gesamtexport**.
