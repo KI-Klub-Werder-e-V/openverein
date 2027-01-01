@@ -7,7 +7,7 @@ Ein Betreiber hostet mehrere Vereine auf einer Installation (`MULTI_TENANT=true`
 - `./ovctl restore-club <ordner> <hostname>` spielt einen einzelnen Verein aus einer normalen Sicherung zurück. Ein zweites Sicherungsformat gibt es nicht.
 - Ablauf: Prüfsummen prüfen, bestätigen, den jetzigen Stand sichern, die Sicherung in eine Hilfsdatenbank auf demselben Postgres laden, dort die Migrationen nachholen und den Verein in einer Transaktion ersetzen. Die Hilfsdatenbank wird immer gelöscht, auch nach einem Fehler.
 - Personen, die nach der Sicherung gelöscht wurden, sind schon beim Abschluss der Transaktion wieder anonymisiert. Kein Nutzer sieht sie zwischendurch. Der Start des Servers benutzt dieselbe Funktion.
-- Sitzungen, Anmeldecodes, Einladungs- und Passwort-Links kommen nicht zurück. Zugriffstokens und Kalender-Links gelten nur weiter, wenn sie auch heute noch gelten.
+- Sitzungen, Anmeldecodes, Einladungs- und Passwort-Links kommen nicht zurück. Zugriffstokens, Kalender-Links, Passkeys und Wiederherstellungscodes gelten nur weiter, wenn sie auch heute noch gelten.
 - Nichts aus der Sicherung wird noch einmal versandt: Offene E-Mails gelten als übersprungen, offene Webhook-Zustellungen und Aufgaben als fehlgeschlagen. Abmeldungen, Adresssperren und schon verschickte Glückwünsche von heute bleiben erhalten.
 - Neuer Eintrag `tenant.restored` in `operator_event`, dazu ein Eintrag im Änderungsprotokoll des Vereins.
 

@@ -186,15 +186,17 @@ Der Befehl prüft die Prüfsummen, fragt nach dem Hostnamen als Bestätigung (`O
 
 Danach hat der Verein den Stand der Sicherung. Alles, was er seither eingegeben hat, ist weg, auch Zahlungen und Rechnungen, die schon verschickt sind. Die nächste Rechnung bekommt dann eine Nummer, die es draußen vielleicht schon gibt. Sprich das vorher mit dem Verein ab. Der Stand von vorher liegt in dem Backup, das der Befehl angelegt hat; mit `restore-club` und diesem Backup kommst Du zurück.
 
+Fehlen auf dem Server gespeicherte Dateien, bricht ein normales `ovctl backup` ab. Die Sicherung vor `restore` und `restore-club` läuft dagegen weiter, denn vielleicht holst Du gerade diese Dateien zurück. Sie nennt jede fehlende Datei und liegt dann als `openverein-<Zeit>.unvollstaendig` im Sicherungsordner. Sie zählt nicht als Sicherung, und die nächste Sicherung löscht sie.
+
 Was nicht einfach aus der Sicherung übernommen wird:
 
 - **Gelöschte Personen** bleiben gelöscht. Wer nach der Sicherung anonymisiert wurde, ist es auch danach. Das Löschprotokoll von heute bleibt erhalten.
-- **Anmeldungen:** Alle im Verein melden sich neu an. Anmeldecodes, Einladungen und Passwort-Links aus der Sicherung gelten nicht; schicke offene Einladungen neu. Zugriffstokens und Kalender-Links gelten nur weiter, wenn sie auch heute noch gelten.
+- **Anmeldungen:** Alle im Verein melden sich neu an. Anmeldecodes, Einladungen und Passwort-Links aus der Sicherung gelten nicht; schicke offene Einladungen neu. Zugriffstokens, Kalender-Links, Passkeys und Wiederherstellungscodes gelten nur weiter, wenn sie auch heute noch gelten.
 - **Offene E-Mails** aus der Sicherung werden nicht versandt. Sie stehen im Versand als übersprungen mit dem Grund „Nicht ausgeführt: Der Verein wurde aus einer Sicherung zurückgespielt.“ Viele davon gingen kurz nach der Sicherung schon hinaus. Prüfe deshalb, bevor Du etwas erneut sendest. Wartende persönliche Benachrichtigungen entfallen.
 - **Offene Webhooks und Aufgaben** (Gesamtexport, Sammelaktion) stehen als fehlgeschlagen mit demselben Grund. Starte Aufgaben bei Bedarf neu.
 - **Abmeldungen und Adresssperren** von heute bleiben, ebenso der Vermerk, welche Glückwünsche schon verschickt sind.
 
-Passwörter, zweite Faktoren, Rollen und gesperrte Zugänge haben dagegen den Stand der Sicherung. Hat der Verein seither jemandem den Zugang entzogen, muss er das wiederholen.
+Passwörter, TOTP-Schlüssel, Rollen und gesperrte Zugänge haben dagegen den Stand der Sicherung. Hat der Verein seither jemandem den Zugang entzogen, muss er das wiederholen.
 
 Der Befehl lehnt ab, wenn die Sicherung den Hostnamen nicht kennt, wenn er heute einem anderen Verein gehört oder der Verein inzwischen anders heißt (stelle den Hostnamen dann zuerst mit `PATCH /api/v1/operator/tenants/<id>` zurück), wenn eine Datei in der Sicherung fehlt, wenn die Sicherung aus einer neueren Version stammt oder wenn eine E-Mail-Adresse eines Zugangs heute zu einem anderen Verein gehört. Einen Verein, den Du mit `DELETE` gelöscht hast, spielt er nicht zurück. Jedes Zurückspielen steht als `tenant.restored` in `operator_event` und im Änderungsprotokoll des Vereins.
 

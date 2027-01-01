@@ -11,6 +11,10 @@ Das System MUSS (SHALL) mit `ovctl restore-club <ordner> <hostname>` einen Verei
 - **WHEN** ein Schritt scheitert, zum Beispiel weil eine Zeile auf Daten verweist, die es nicht gibt
 - **THEN** bleibt Verein A auf dem Stand von vorher, und der Befehl nennt den Grund
 
+#### Scenario: Gespeicherte Datei fehlt auf dem Server
+- **WHEN** eine Datei des Vereins im Speicher fehlt und der Betreiber ihn aus einer Sicherung mit dieser Datei zurückspielt
+- **THEN** nennt die Sicherung des jetzigen Stands die fehlende Datei, gilt nicht als vollständig, und der Verein kommt samt Datei zurück; ein normales `ovctl backup` scheitert weiterhin
+
 #### Scenario: Unbekannter oder neu vergebener Hostname
 - **WHEN** die Sicherung keinen Verein mit dem Hostnamen enthält, der Hostname heute einem anderen Verein gehört oder der Verein heute anders heißt
 - **THEN** lehnt der Befehl mit einer verständlichen Meldung ab und ändert nichts
@@ -27,7 +31,7 @@ Das System MUSS (SHALL) beim Zurückspielen eines Vereins jede Person erneut ano
 - **THEN** lehnt der Befehl ab, und der Verein bleibt gelöscht
 
 ### Requirement: Zurückgespielte Zugänge und offener Versand
-Das System DARF beim Zurückspielen eines Vereins Sitzungen, Anmeldecodes, Einladungs- und Passwort-Links aus der Sicherung NICHT (SHALL NOT) wieder gültig machen. Zugriffstokens und Kalender-Links MÜSSEN (SHALL) ungültig sein, wenn sie heute nicht mehr gelten. E-Mails, Webhook-Zustellungen und Aufgaben, die in der Sicherung noch offen waren, MÜSSEN als nicht ausgeführt gekennzeichnet sein und DÜRFEN NICHT noch einmal laufen. Abmeldungen und Adresssperren von heute MÜSSEN erhalten bleiben.
+Das System DARF beim Zurückspielen eines Vereins Sitzungen, Anmeldecodes, Einladungs- und Passwort-Links aus der Sicherung NICHT (SHALL NOT) wieder gültig machen. Zugriffstokens, Kalender-Links, Passkeys und Wiederherstellungscodes MÜSSEN (SHALL) ungültig sein, wenn sie heute nicht mehr gelten. E-Mails, Webhook-Zustellungen und Aufgaben, die in der Sicherung noch offen waren, MÜSSEN als nicht ausgeführt gekennzeichnet sein und DÜRFEN NICHT noch einmal laufen, auch wenn ihr Versand beim Zurückspielen gerade lief. Abmeldungen und Adresssperren von heute MÜSSEN erhalten bleiben.
 
 #### Scenario: Offene E-Mail in der Sicherung
 - **WHEN** die Sicherung eine E-Mail in der Warteschlange enthält und der Verein zurückgespielt wird
