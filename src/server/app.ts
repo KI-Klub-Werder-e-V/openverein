@@ -115,7 +115,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
   // Several clubs: before anything else, the request is bound to the club of its host name, and the database shows it
   // nothing else (clubIsolation.ts). Unknown host names see no rows. Tool calls from /mcp stay in the caller's club.
   app.addHook('onRequest', (req, _reply, done) => {
-    if (!config.multiTenant || isInternalCall(req)) return done();
+    if (!config.clubIsolation || isInternalCall(req)) return done();
     const bind = () => {
       req.clubContext = new AsyncResource('club-request');
       done();

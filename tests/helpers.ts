@@ -4,6 +4,7 @@ import { MIGRATIONS_TABLE } from '../src/server/migrate.ts';
 import { sql } from 'kysely';
 import { buildApp } from '../src/server/app.ts';
 import { enforceClubIsolation } from '../src/server/clubIsolation.ts';
+import { config } from '../src/server/config.ts';
 import { createDb, type Db } from '../src/server/db.ts';
 
 export const testUrl = process.env.TEST_DATABASE_URL ?? 'postgres://openverein:openverein@localhost:54329/openverein_test';
@@ -14,6 +15,7 @@ export async function testApp() {
   // The app gets the server's own connection, which several clubs share under row-level security; tests look at the
   // database through one that sees everything.
   await enforceClubIsolation(db);
+  config.clubIsolation = true;
   const appDb = createDb(testUrl, { perClub: true });
   const app = await buildApp(appDb, { serveWeb: false, authRateLimit: 10_000 });
   await app.ready();

@@ -13,9 +13,9 @@ export const asClub = <T>(organizationId: string, fn: () => T): T => scope.run({
 /** Work across all clubs: start-up, housekeeping, the operator API. Never for work on behalf of a club's users. */
 export const asOperator = <T>(fn: () => T): T => scope.run({ club: null }, fn);
 
-/** The club for a database connection handed out now, null for all clubs. Several clubs and no scope: refused. */
+/** The club for a database connection handed out now, null for all clubs. Kept apart and no scope: refused. */
 export function currentClub(): string | null {
-  if (!config.multiTenant) return null;
+  if (!config.clubIsolation) return null;
   const s = scope.getStore();
   if (!s) throw new Error('Database access without a club: wrap it in asClub() or asOperator() (src/server/club.ts).');
   return s.club;

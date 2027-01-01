@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { config } from '../src/server/config.ts';
+import { afterAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { client, enrollTotp, lowerInvoiceHeldWhileWaiting, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
@@ -151,6 +152,9 @@ describe('club isolation', () => {
     await imp(['02.11.2026;Kontofuehrung;Sparkasse;DE02120300000000202051;-8,90']);
     const t = (await open())[0]!;
     const rule = (await admin.post('/bank-rules', { name: 'Kontoführung', counterpartyContains: 'sparkasse', accountId: expense() })).body;
+    // The program's own filters alone must hold: no help from the database here (clubIsolation.test.ts tests that).
+    config.clubIsolation = false;
+    onTestFinished(() => void (config.clubIsolation = true));
     const { createClub } = await import('../src/server/routes/auth.ts');
     const { hashPassword } = await import('../src/server/auth/password.ts');
     await ctx.db.transaction().execute((tx) => hashPassword('ein-sehr-langes-passwort').then((passwordHash) => createClub(tx, { name: 'Anderer Verein', isDemo: false, hostname: null, admin: { email: 'fremd@example.org', name: 'Fremd Admin', passwordHash } })));

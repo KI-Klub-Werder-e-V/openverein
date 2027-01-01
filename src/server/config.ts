@@ -26,6 +26,8 @@ export const config = {
   webDist: env.WEB_DIST ?? fileURLToPath(new URL('../../dist/web', import.meta.url)),
   /** Managed hosting: several clubs, each under its own host name; clubs are created through the operator API. */
   multiTenant: env.MULTI_TENANT === 'true',
+  /** The database keeps clubs apart (clubIsolation.ts): always with several clubs; the tests switch it on for one, so every feature proves it works that way. */
+  clubIsolation: env.MULTI_TENANT === 'true',
   /** Secret for the operator API (header X-Operator-Token), at least 32 characters; only used with MULTI_TENANT. */
   operatorToken: env.OPERATOR_TOKEN ?? '',
   /** OIDC issuers over plain http: only for development and tests. */

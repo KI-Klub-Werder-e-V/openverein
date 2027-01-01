@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { config } from '../src/server/config.ts';
 import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
@@ -125,6 +125,9 @@ describe('permission attacks', () => {
   });
 
   it('an admin of another club on the same installation sees nothing of this club on any GET route (managed hosting)', async () => {
+    // The program's own filters alone must hold: no help from the database here (clubIsolation.test.ts tests that).
+    config.clubIsolation = false;
+    onTestFinished(() => void (config.clubIsolation = true));
     const { createClub } = await import('../src/server/routes/auth.ts');
     const { hashPassword } = await import('../src/server/auth/password.ts');
     await ctx.db.transaction().execute((tx) => hashPassword('ein-sehr-langes-passwort').then((passwordHash) => createClub(tx, { name: 'Anderer Verein', isDemo: false, hostname: null, admin: { email: 'fremd@example.org', name: 'Fremd Admin', passwordHash } })));

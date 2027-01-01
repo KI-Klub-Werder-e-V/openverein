@@ -77,8 +77,9 @@ describe('PostgreSQL keeps clubs apart', () => {
 
   it('refuses a database access nobody assigned to a club', async () => {
     await expect(sql`select 1`.execute(db)).rejects.toThrow(/without a club/);
-    config.multiTenant = false;
+    config.clubIsolation = false;
     await sql`select 1`.execute(db);
+    config.clubIsolation = true;
   });
 
   it('a session counts only on its own club’s address', async () => {
@@ -88,8 +89,9 @@ describe('PostgreSQL keeps clubs apart', () => {
     expect(await me(a.cookie, 'unbekannt.example.org')).toBe(401);
   });
 
-  it('the single-club API client works unchanged once several clubs are off', async () => {
-    config.multiTenant = false;
+  it('one club without the barrier works as before', async () => {
+    config.multiTenant = config.clubIsolation = false;
     expect((await client(ctx.app, { cookie: a.cookie }).get('/auth/me')).status).toBe(200);
+    config.clubIsolation = true;
   });
 });

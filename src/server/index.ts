@@ -29,7 +29,7 @@ await migrate(config.databaseUrl);
 const db = createDb(config.databaseUrl, { perClub: true });
 try {
   await asOperator(() => verifyDataKey(db));
-  if (config.multiTenant) {
+  if (config.clubIsolation) {
     const closed = await asOperator(() => enforceClubIsolation(db));
     console.log(`PostgreSQL keeps the clubs apart. Closed to requests: ${closed.join(', ')}`);
   }

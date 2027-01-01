@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { config } from '../src/server/config.ts';
 import { sql } from 'kysely';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { syncAllocations } from '../src/server/ledger/service.ts';
 import { client, enrollTotp, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
@@ -286,6 +287,9 @@ describe('DATEV Buchungsstapel import', () => {
   it('keeps clubs apart', async () => {
     await importChart();
     const { run } = await importBatch();
+    // The program's own filters alone must hold: no help from the database here (clubIsolation.test.ts tests that).
+    config.clubIsolation = false;
+    onTestFinished(() => void (config.clubIsolation = true));
     const { createClub } = await import('../src/server/routes/auth.ts');
     const { hashPassword } = await import('../src/server/auth/password.ts');
     await ctx.db.transaction().execute((tx) => hashPassword('ein-sehr-langes-passwort').then((passwordHash) => createClub(tx, { name: 'Anderer Verein', isDemo: false, hostname: null, admin: { email: 'fremd@example.org', name: 'Fremd Admin', passwordHash } })));

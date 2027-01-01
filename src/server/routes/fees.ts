@@ -27,6 +27,7 @@ import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db, FeeRunTable, Sphere } from '../db.ts';
 import { assertRevenue } from '../ledger/service.ts';
+import { asClub } from '../club.ts';
 import { assess } from '../fees/engine.ts';
 import { loadInputs, membersWithMandate, previewFor } from '../fees/service.ts';
 import { checkHouseholdTariffEligibility } from '../fees/householdTariff.ts';
@@ -71,7 +72,7 @@ export async function runFeeSchedules(db: Db) {
     try {
       if (!user || user.status !== 'active' || user.organization_id !== o.id) throw new Problem(409, 'schedule-user', 'Das Konto, das die automatische Vorschau eingerichtet hat, ist nicht mehr aktiv.');
       const actor: Actor = { kind: 'user', id: user.id, userId: user.id, name: user.name, organizationId: o.id, grants: await loadGrants(db, user.id) };
-      const run = await scheduledRun(actor, until);
+      const run = await asClub(o.id, () => scheduledRun!(actor, until));
       made = true;
       if (!run) continue;
       created++;
