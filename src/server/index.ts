@@ -21,6 +21,7 @@ import { migrate } from './migrate.ts';
 import { endOidcMfaSessions } from './auth/session.ts';
 import { replayErasures } from './gdpr/service.ts';
 import { pruneIdempotencyKeys } from './http/idempotency.ts';
+import { startHourlyHooks } from './extensions.ts';
 
 assertDataKey();
 await migrate(config.databaseUrl);
@@ -82,6 +83,10 @@ const refresh = () =>
   ]).catch((err) => app.log.error(err));
 await refresh();
 setInterval(refresh, 60 * 60 * 1000).unref();
+// Work of a fork's extensions: never awaited, so it cannot hold up the workers below.
+const extensionHooks = () => startHourlyHooks(db, (extension, err) => app.log.error({ err, extension }, 'extension hourly work'));
+extensionHooks();
+setInterval(extensionHooks, 60 * 60 * 1000).unref();
 // PayPal captures with an unclear outcome: settled with PayPal hourly, off the start path (each call has its own timeout).
 const paypalCheck = () => void checkUnclearPayments(db, (msg) => app.log.warn(msg)).then((n) => n && app.log.info(`${n} PayPal payments settled`), (err) => app.log.error(err));
 paypalCheck();

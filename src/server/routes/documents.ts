@@ -8,6 +8,7 @@ import type { FileTable, FolderTable, RetentionClass } from '../db.ts';
 import { deleteChain, deletionBlocker, lockChain } from '../files/chain.ts';
 import { getBlob, putBlob } from '../files/store.ts';
 import { notFound, Problem } from '../http/problem.ts';
+import { assertCanAdd } from '../limits.ts';
 import { uploadName } from '../http/upload.ts';
 import { loadMemberRow, orgToday } from '../members/query.ts';
 import { can, ibanActor, requirePermission, scopeOf, type Actor } from '../policy.ts';
@@ -240,6 +241,7 @@ export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
       if (q.folderId && q.memberId) throw new Problem(400, 'validation', 'Entweder Ordner oder Mitglied.');
       await assertPlace(actor, { folder_id: q.folderId ?? null, member_id: q.memberId ?? null }, 'write');
       const bytes = bytesOf(req.body);
+      await assertCanAdd(db, actor.organizationId, 'file', bytes.length);
       const sha = await putBlob(bytes);
       const today = await orgToday(db, actor.organizationId);
       const f = await db.transaction().execute(async (tx) => {
@@ -263,6 +265,7 @@ export const documentRoutes: FastifyPluginAsyncZod = async (app) => {
       const actor = requireActor(req);
       const old = await loadFile(actor, req.params.id, 'write');
       const bytes = bytesOf(req.body);
+      await assertCanAdd(db, actor.organizationId, 'file', bytes.length);
       const sha = await putBlob(bytes);
       const today = await orgToday(db, actor.organizationId);
       const f = await db.transaction().execute(async (tx) => {

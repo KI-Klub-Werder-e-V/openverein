@@ -65,6 +65,8 @@ import { groupRoutes } from './routes/groups.ts';
 import { memberRoutes } from './routes/members.ts';
 import { organizationRoutes } from './routes/organization.ts';
 import { systemRoutes } from './routes/system.ts';
+import { extensions, loadExtensions } from './extensions.ts';
+import { writeGuard } from './limits.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -95,6 +97,7 @@ export function waitText(ms: number) {
 }
 
 export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: boolean; authRateLimit?: number; demoSeed?: boolean } = {}) {
+  await loadExtensions();
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: config.trustProxy.length ? config.trustProxy : false }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -174,6 +177,8 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
       throw new Problem(403, 'demo', 'In der Demo ist das gesperrt.', 'Zugänge, Rollen, API-Schlüssel, Uploads, Importe und Mailserver-Einstellungen lassen sich in der öffentlichen Demo nicht ändern.');
     }
     req.actor = await actorFromRequest(db, req, reply);
+    // The one place where an extension may refuse writes (limits.ts); no extension, no refusal.
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) await writeGuard(req);
   });
   registerIdempotency(app, db);
 
@@ -234,6 +239,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
   );
   registerMcp(app);
   await registerOAuth(app, db);
+  for (const e of extensions) if (e.plugin) await app.register(e.plugin);
 
   const serveWeb = opts.serveWeb ?? existsSync(config.webDist);
   if (serveWeb) {

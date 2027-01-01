@@ -13,8 +13,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY migrations ./migrations
-COPY src/server ./src/server
-COPY src/shared ./src/shared
+# All of src: a fork adds src/cloud (src/server/extensions.ts).
+COPY src ./src
 RUN mkdir -p /data/files && chown -R node:node /data
 VOLUME /data
 USER node
