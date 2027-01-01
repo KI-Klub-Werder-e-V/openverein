@@ -99,8 +99,8 @@ export interface AssessInput {
 
 export const slotOf = (a: Pick<Assignment, 'isMain' | 'planId'>) => (a.isMain ? 'main' : `plan:${a.planId}`);
 
-function versionAt(versions: PlanVersion[], date: string) {
-  let found: PlanVersion | undefined;
+function versionAt<T extends { validFrom: string }>(versions: T[], date: string) {
+  let found: T | undefined;
   for (const v of versions) if (v.validFrom <= date && (!found || v.validFrom > found.validFrom)) found = v;
   return found;
 }
@@ -152,6 +152,33 @@ export function renderLineText(template: string, values: { plan: string; start: 
     .replaceAll('{member_number}', values.memberNumber);
 }
 
+
+type Schedule = Pick<PlanVersion, 'validFrom' | 'intervalMonths' | 'anchor' | 'proration'>;
+
+function segmentEnd(versions: Schedule[], v: Schedule, cursor: string, pe: string) {
+  // A new price inside the period: with monthly proration, the period splits at the month the price starts
+  // (the following month when it starts mid-month). Without proration it applies from the next period.
+  const change = v.proration === 'month' ? versions.map((x) => (x.validFrom.endsWith('-01') ? x.validFrom : addMonths(`${x.validFrom.slice(0, 7)}-01`, 1))).filter((d) => d > cursor && d <= pe).sort()[0] : undefined;
+  return change ? addDays(change, -1) : pe;
+}
+
+/** An unprorated period keeps its original interval even when a new version starts inside it. */
+export function nextSwitchDate(versions: Schedule[], origin: string, date: string) {
+  let cursor = origin;
+  while (cursor < date) {
+    const v = versionAt(versions, cursor);
+    if (!v?.intervalMonths) return date;
+    const [, end] = periodContaining(cursor, v.intervalMonths, v.anchor, origin);
+    const next = addDays(segmentEnd(versions, v, cursor, end), 1);
+    if (next > date) {
+      if (v.proration === 'none') return next;
+      const [month, last] = periodContaining(date, 1, v.anchor, origin);
+      return month === date ? date : addDays(last, 1);
+    }
+    cursor = next;
+  }
+  return date;
+}
 
 export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] } {
   const lines: Line[] = [];
@@ -226,10 +253,7 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
 
       const n = v.intervalMonths;
       const [ps, pe] = periodContaining(cursor, n, v.anchor, start);
-      // A new price inside the period: with monthly proration, the period splits at the month the price starts
-      // (the following month when it starts mid-month). Without proration it applies from the next period.
-      const change = v.proration === 'month' ? versions.map((x) => (x.validFrom.endsWith('-01') ? x.validFrom : addMonths(`${x.validFrom.slice(0, 7)}-01`, 1))).filter((d) => d > cursor && d <= pe).sort()[0] : undefined;
-      const periodEnd = change ? addDays(change, -1) : pe;
+      const periodEnd = segmentEnd(versions, v, cursor, pe);
       const segEnd = last ? minDate(periodEnd, last) : periodEnd;
       if (uncovered(cursor, segEnd, billed).length === 0) {
         skipped.push({ slot, periodStart: cursor, periodEnd: segEnd, reason: 'Zeitraum bereits berechnet.' });
@@ -272,7 +296,7 @@ export function assess(input: AssessInput): { lines: Line[]; skipped: Skipped[] 
         if (a.overrideCents !== null) why += ', individueller Betrag';
         lines.push(line(a, slot, s, e, amount, base, why + '.'));
       }
-      cursor = change ?? addDays(pe, 1);
+      cursor = addDays(periodEnd, 1);
     }
   }
 

@@ -122,3 +122,28 @@ it('requires a complete group application and creates distinct members with one 
   expect(next.body.totals.totalCents).toBe(3500);
   expect(next.body.members.flatMap((m: { warnings: string[] }) => m.warnings)).toContain('Haushaltstarif prüfen: Mitgliederzahl oder zahlende Person passt nicht.');
 });
+
+it('previews and posts past individual, household and individual periods exactly once', async () => {
+  const single = await fee('Einzel', 1800);
+  const family = await fee('Familie', 2800, 2);
+  const payer = (await admin.post('/members', { ...person, joinDate: month(-4) })).body;
+  const partner = (await admin.post('/members', { ...person, firstName: 'Ben', email: 'ben@example.org', joinDate: month(-3) })).body;
+  const hh = (await admin.post('/households', { name: 'Familie', payerPersonId: payer.personId, memberIds: [payer.id, partner.id] })).body;
+  const path = `/households/${hh.id}/tariff`;
+  const fees = `/members/${payer.id}/fee-assignments`;
+  expect((await admin.post(fees, { feePlanId: single, validFrom: month(-4) })).status).toBe(201);
+  expect((await admin.put(path, { feePlanId: family, validFrom: month(-4) })).body.type).toContain('household-size');
+  const change = { feePlanId: family, validFrom: month(-3) };
+  expect((await admin.post(`${path}/preview`, change)).body.ending).toMatchObject([{ planName: 'Einzel' }]);
+  expect((await admin.put(path, change)).status).toBe(200);
+  expect((await admin.put(path, { feePlanId: null, validFrom: month(-1) })).status).toBe(200);
+  expect((await admin.post(fees, { feePlanId: single, validFrom: month(-1) })).status).toBe(201);
+  const until = addDays(month(0), -1);
+  const run = await admin.post('/fee-runs', { until });
+  expect(run.body.totals.totalCents).toBe(2 * 1800 + 2 * 2800);
+  expect((await admin.post(`/fee-runs/${run.body.id}/post`, {})).status).toBe(200);
+  const retry = { feePlanId: family, validFrom: month(-1) };
+  expect((await admin.post(`${path}/preview`, retry)).body.type).toContain('billed-period');
+  expect((await admin.put(path, retry)).body.type).toContain('billed-period');
+  expect((await admin.post('/fee-runs', { until })).body.totals.totalCents).toBe(0);
+});

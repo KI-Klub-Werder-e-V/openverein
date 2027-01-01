@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { addDays } from '../../shared/dates.ts';
 import { ageOn } from '../../shared/applications.ts';
-import { assess, periodContaining, uncovered, type Assignment, type PlanVersion } from './engine.ts';
+import { assess, nextSwitchDate, periodContaining, uncovered, type Assignment, type PlanVersion } from './engine.ts';
 
 const plan = (over: Partial<PlanVersion> = {}): PlanVersion => ({ validFrom: '2000-01-01', amountCents: 12000, intervalMonths: 12, anchor: 'calendar', proration: 'month', admissionFeeCents: 0, ...over });
 const assignment = (over: Partial<Assignment> = {}): Assignment => ({
@@ -232,5 +232,15 @@ describe('review regressions', () => {
     const yearly = assignment({ id: 'a2', planId: 'p2', validFrom: '2026-03-16' });
     const { lines } = run([yearly], versions, { billed: [{ slot: 'main', start: '2026-01-01', end: '2026-03-15', assignmentId: 'a1' }] });
     expect(lines[0]!.amountCents).toBe(9000); // April–December
+  });
+});
+
+describe('switch boundaries', () => {
+  it('respects original periods across interval changes and entry anniversaries', () => {
+    const versions = [plan({ proration: 'none' }), plan({ validFrom: '2025-04-01', intervalMonths: 1 })];
+    expect(nextSwitchDate(versions, '2025-01-01', '2025-06-01')).toBe('2026-01-01');
+    expect(nextSwitchDate(versions, '2025-01-01', '2026-02-01')).toBe('2026-02-01');
+    expect(nextSwitchDate([plan({ anchor: 'entry' })], '2025-01-31', '2025-02-01')).toBe('2025-02-28');
+    expect(nextSwitchDate([plan()], '2025-01-01', '2025-04-15')).toBe('2025-05-01');
   });
 });

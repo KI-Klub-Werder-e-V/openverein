@@ -27,6 +27,7 @@ import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db, FeeRunTable, Sphere } from '../db.ts';
 import { assertRevenue } from '../ledger/service.ts';
+import { billedPeriod, checkNeighbours, checkSwitch, endPrevious, memberAt, requirePrice } from '../fees/switch.ts';
 import { assess } from '../fees/engine.ts';
 import { loadInputs, membersWithMandate, previewFor } from '../fees/service.ts';
 import { checkHouseholdTariffEligibility } from '../fees/householdTariff.ts';
@@ -351,28 +352,55 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     return memberFeesDto(row.id);
   });
 
+  function requireMembership(member: Parameters<typeof memberAt>[0], date: string) {
+    if (!memberAt(member, date)) {
+      throw new Problem(409, 'fee-membership', 'Der Beitragsbeginn muss innerhalb der Mitgliedschaft liegen.');
+    }
+  }
+
   app.post('/members/:id/fee-assignments', { schema: { tags, summary: 'Beitrag zuordnen (genau ein Hauptbeitrag zu jedem Zeitpunkt)', params: idParam, body: assignmentInput, response: { 201: assignment } } }, async (req, reply) => {
     const actor = requireActor(req);
     requirePermission(actor, 'fees', 'write');
-    const { row } = await loadMemberRow(db, actor, req.params.id, 'write', 'fees');
     const b = req.body;
     if (b.overrideCents != null && !b.overrideReason) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'overrideReason', message: 'Bitte begründe den individuellen Betrag.' }] });
     if (b.validTo && b.validTo < b.validFrom) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'validTo', message: 'Liegt vor dem Beginn.' }] });
-    const p = await planDto(actor, b.feePlanId);
-    if (p.status !== 'active') throw new Problem(409, 'plan-retired', 'Der Beitrag ist stillgelegt.');
-    if (p.householdMinMembers) throw new Problem(409, 'household-tariff', 'Ordne diesen Beitrag dem Haushalt zu.');
     const id = await db.transaction().execute(async (tx) => {
-        await lockFees(tx, actor.organizationId);
+      await lockFees(tx, actor.organizationId);
+      const { row } = await loadMemberRow(tx, actor, req.params.id, 'write', 'fees');
+      const p = await tx.selectFrom('fee_plan').select(['id', 'name', 'status', 'household_min_members'])
+        .where('organization_id', '=', actor.organizationId).where('id', '=', b.feePlanId).executeTakeFirst();
+      if (!p) throw notFound('Beitrag');
+      if (p.status !== 'active') throw new Problem(409, 'plan-retired', 'Der Beitrag ist stillgelegt.');
+      if (p.household_min_members) throw new Problem(409, 'household-tariff', 'Ordne diesen Beitrag dem Haushalt zu.');
+      requireMembership(row, b.validFrom);
+      await requirePrice(tx, p.id, b.validFrom);
+      let validTo = b.validTo ?? null;
+      if (b.replacesAssignmentId) {
+        const old = await tx.selectFrom('fee_assignment').selectAll().where('member_id', '=', row.id)
+          .where('id', '=', b.replacesAssignmentId).forUpdate().executeTakeFirst();
+        if (!old) throw notFound('Beitragszuordnung');
+        if (old.tariff_household_id) throw new Problem(409, 'household-tariff', 'Beende zuerst den Tarif im Haushalt.');
+        if (old.is_main !== b.isMain || old.valid_from > b.validFrom || (old.valid_to && old.valid_to < b.validFrom)) {
+          throw new Problem(409, 'scheduled-fee', 'Wähle einen Stichtag innerhalb der bisherigen Zuordnung und behalte die Beitragsart (Haupt- oder Zusatzbeitrag) bei.');
+        }
+        validTo ??= old.valid_to;
+        await checkSwitch(tx, [old], b.validFrom);
+        await endPrevious(tx, old, b.validFrom);
+        const removed = old.valid_from === b.validFrom;
+        await audit(tx, actor.organizationId, actor, { action: removed ? 'member.fee_removed' : 'member.fee_ended', entityType: 'member', entityId: row.id,
+          diff: { assignment: [old.id, removed ? null : old.id], plan: [old.fee_plan_id, removed ? null : old.fee_plan_id], validTo: [old.valid_to, removed ? null : addDays(b.validFrom, -1)] } });
+      }
       const a = await tx
         .insertInto('fee_assignment')
-        .values({ organization_id: actor.organizationId, member_id: row.id, fee_plan_id: p.id, is_main: b.isMain, valid_from: b.validFrom, valid_to: b.validTo ?? null, first_period_start: b.firstPeriodStart ?? null, override_cents: b.overrideCents ?? null, override_reason: b.overrideReason ?? null })
-        .returning('id')
+        .values({ organization_id: actor.organizationId, member_id: row.id, fee_plan_id: p.id, is_main: b.isMain, valid_from: b.validFrom, valid_to: validTo, first_period_start: b.firstPeriodStart ?? null, override_cents: b.overrideCents ?? null, override_reason: b.overrideReason ?? null })
+        .returningAll()
         .executeTakeFirstOrThrow();
+      await checkNeighbours(tx, a);
       await audit(tx, actor.organizationId, actor, { action: 'member.fee_assigned', entityType: 'member', entityId: row.id, diff: { plan: [null, p.name], validFrom: [null, b.validFrom], overrideCents: [null, b.overrideCents ?? null] } });
       return a.id;
     });
     reply.status(201);
-    return (await memberFeesDto(row.id)).assignments.find((a) => a.id === id)!;
+    return (await memberFeesDto(req.params.id)).assignments.find((a) => a.id === id)!;
   });
 
   const assignmentPatch = z.object({
@@ -389,33 +417,41 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const actor = requireActor(req);
       requirePermission(actor, 'fees', 'write');
-      const a = await db.selectFrom('fee_assignment').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
-      if (!a) throw notFound('Beitragszuordnung');
-      await loadMemberRow(db, actor, a.member_id, 'write', 'fees');
-      if (a.tariff_household_id) throw new Problem(409, 'household-tariff', 'Ändere diesen Beitrag im Haushalt.');
-      const b = req.body;
-      // Beginn, Startzeitraum und Betrag sind nach der ersten Abrechnung eingefroren; nur das Ende lässt sich dann noch setzen.
-      const touchesStart = b.validFrom !== undefined || b.firstPeriodStart !== undefined || b.overrideCents !== undefined || b.overrideReason !== undefined;
-      const newValidFrom = b.validFrom ?? a.valid_from;
-      const newValidTo = b.validTo !== undefined ? b.validTo : a.valid_to;
-      const newOverrideCents = b.overrideCents !== undefined ? b.overrideCents : a.override_cents;
-      const newOverrideReason = b.overrideCents === null ? null : b.overrideReason !== undefined ? b.overrideReason : a.override_reason;
-      if (newValidTo && newValidTo < newValidFrom) throw new Problem(400, 'validation', 'Das Ende liegt vor dem Beginn.', undefined, { errors: [{ field: 'validTo', message: 'Liegt vor dem Beginn.' }] });
-      if (newOverrideCents != null && !newOverrideReason) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'overrideReason', message: 'Bitte begründe den individuellen Betrag.' }] });
-      await db.transaction().execute(async (tx) => {
+      const a = await db.transaction().execute(async (tx) => {
         await lockFees(tx, actor.organizationId);
+        const a = await tx.selectFrom('fee_assignment').selectAll().where('id', '=', req.params.id).where('organization_id', '=', actor.organizationId).executeTakeFirst();
+        if (!a) throw notFound('Beitragszuordnung');
+        const { row } = await loadMemberRow(tx, actor, a.member_id, 'write', 'fees');
+        if (a.tariff_household_id) throw new Problem(409, 'household-tariff', 'Ändere diesen Beitrag im Haushalt.');
+        const b = req.body;
+        // Beginn, Startzeitraum und Betrag sind nach der ersten Abrechnung eingefroren; nur das Ende lässt sich dann noch setzen.
+        const touchesStart = b.validFrom !== undefined || b.firstPeriodStart !== undefined || b.overrideCents !== undefined || b.overrideReason !== undefined;
+        const newValidFrom = b.validFrom ?? a.valid_from;
+        const newValidTo = b.validTo !== undefined ? b.validTo : a.valid_to;
+        const newOverrideCents = b.overrideCents !== undefined ? b.overrideCents : a.override_cents;
+        const newOverrideReason = b.overrideCents === null ? null : b.overrideReason !== undefined ? b.overrideReason : a.override_reason;
+        if (newValidTo && newValidTo < newValidFrom) throw new Problem(400, 'validation', 'Das Ende liegt vor dem Beginn.', undefined, { errors: [{ field: 'validTo', message: 'Liegt vor dem Beginn.' }] });
+        if (newOverrideCents != null && !newOverrideReason) throw new Problem(400, 'validation', 'Die Eingaben sind nicht gültig.', undefined, { errors: [{ field: 'overrideReason', message: 'Bitte begründe den individuellen Betrag.' }] });
         // Changes to billed inputs would leave a billed period outside the assignment (checked under the fee lock).
         const billed = await tx.selectFrom('assessment').select(sql<string>`max(period_end)`.as('last')).where('assignment_id', '=', a.id).where('status', '<>', 'cancelled').executeTakeFirst();
         if (touchesStart && billed?.last) throw new Problem(409, 'billed-period', `Bis ${billed.last.split('-').reverse().join('.')} ist bereits abgerechnet. Beginn, Startzeitraum und Betrag lassen sich nicht mehr ändern – du kannst nur das Ende setzen.`);
-        if (newValidTo && billed?.last && newValidTo < billed.last) throw new Problem(409, 'billed-period', `Bis ${billed.last.split('-').reverse().join('.')} ist bereits abgerechnet. Storniere die Rechnung, um früher zu beenden.`);
+        if (newValidTo && billed?.last && newValidTo < billed.last) throw billedPeriod(billed.last);
+        if (newValidFrom !== a.valid_from) {
+          requireMembership(row, newValidFrom);
+          await requirePrice(tx, a.fee_plan_id, newValidFrom);
+        }
         const set: Record<string, unknown> = {};
         if (b.validFrom !== undefined) set.valid_from = b.validFrom;
         if (b.validTo !== undefined) set.valid_to = b.validTo;
         if (b.firstPeriodStart !== undefined) set.first_period_start = b.firstPeriodStart;
         if (b.overrideCents !== undefined || b.overrideReason !== undefined) { set.override_cents = newOverrideCents; set.override_reason = newOverrideReason; }
-        if (Object.keys(set).length) await tx.updateTable('fee_assignment').set(set).where('id', '=', a.id).execute();
+        if (Object.keys(set).length) {
+          const updated = await tx.updateTable('fee_assignment').set(set).where('id', '=', a.id).returningAll().executeTakeFirstOrThrow();
+          await checkNeighbours(tx, updated);
+        }
         const action = touchesStart ? 'member.fee_updated' : 'member.fee_ended';
         await audit(tx, actor.organizationId, actor, { action, entityType: 'member', entityId: a.member_id, diff: { validFrom: [a.valid_from, newValidFrom], validTo: [a.valid_to, newValidTo], firstPeriodStart: [a.first_period_start, b.firstPeriodStart !== undefined ? b.firstPeriodStart : a.first_period_start], overrideCents: [a.override_cents, newOverrideCents] } });
+        return a;
       });
       return (await memberFeesDto(a.member_id)).assignments.find((x) => x.id === a.id)!;
     },

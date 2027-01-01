@@ -66,3 +66,39 @@ test('household tariff: joint application becomes one tariff for two members', a
   await expect(tariff.getByText('2 Mitglieder · es zahlt Ada Partnertest.')).toBeVisible();
   await tariff.getByRole('button', { name: 'Abbrechen' }).click();
 });
+
+test('backdates an individual switch and then confirms the household preview', async ({ page }) => {
+  await signIn(page);
+  async function create(path: string, data: object) {
+    const response = await page.request.post(`/api/v1/${path}`, { data });
+    expect(response.status(), await response.text()).toBe(201);
+    return response.json();
+  }
+  const version = { validFrom: '2023-01-01', intervalMonths: 1, amountCents: 1500 };
+  const old = await create('fee-plans', { name: 'Einzeln alt', version });
+  const next = await create('fee-plans', { name: 'Einzeln neu', version });
+  const family = await create('fee-plans', { name: 'Familie rückwirkend', householdMinMembers: 2, version });
+  const member = (firstName: string) => create('members', { firstName, lastName: 'Wechseltest', joinDate: '2023-01-01' });
+  const payer = await member('Mona');
+  const partner = await member('Jan');
+  await create('households', { name: 'Haushalt Wechseltest', payerPersonId: payer.personId, memberIds: [payer.id, partner.id] });
+  await create(`members/${payer.id}/fee-assignments`, { feePlanId: old.id, validFrom: '2023-01-01' });
+  await page.goto(`/mitglieder/${payer.id}`);
+  const sheet = page.getByRole('dialog', { name: 'Wechseltest, Mona' });
+  await sheet.getByRole('tab', { name: 'Beiträge' }).click();
+  await sheet.getByRole('button', { name: 'Wechseln', exact: true }).click();
+  await sheet.getByLabel('Beitragsart', { exact: true }).selectOption(next.id);
+  await sheet.getByLabel('ab', { exact: true }).fill('2024-01-01');
+  await sheet.getByRole('button', { name: 'Wechsel speichern' }).click();
+  await expect(sheet.getByText('Hauptbeitrag · ab 01.01.2023 bis 31.12.2023')).toBeVisible();
+
+  await page.goto('/mitglieder/haushalte');
+  await page.getByRole('button', { name: 'Haushalt Wechseltest', exact: true }).click();
+  const tariff = page.getByRole('region', { name: 'Haushaltstarif', exact: true });
+  await tariff.getByLabel('Tarif', { exact: true }).selectOption(family.id);
+  await tariff.getByLabel('Tarifwechsel ab').fill('2024-07-01');
+  await tariff.getByRole('button', { name: 'Tarifwechsel prüfen' }).click();
+  await expect(tariff.getByText(/Einzeln neu.*01.01.2024/)).toBeVisible();
+  await tariff.getByRole('button', { name: 'Tarifwechsel bestätigen' }).click();
+  await expect(tariff.locator('time[datetime="2024-07-01"]')).toBeVisible();
+});
