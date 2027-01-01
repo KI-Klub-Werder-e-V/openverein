@@ -28,6 +28,15 @@ beforeEach(async () => {
 });
 
 describe('donations', () => {
+  it('names missing and wrong fields in German', async () => {
+    const r = await admin.post('/donations', { donor: { lastName: 'Krause', street: null, postalCode: '', city: null }, date: '31.12.', amountCents: 0 });
+    expect(r.status).toBe(400);
+    expect(Object.fromEntries(r.body.errors.map((e: { field: string; message: string }) => [e.field, e.message]))).toEqual({
+      'donor.street': 'Pflichtfeld.', 'donor.postalCode': 'Pflichtfeld.', 'donor.city': 'Pflichtfeld.',
+      date: 'Bitte gib ein gültiges Datum ein.', amountCents: 'Der Wert muss größer als 0,00 € sein.',
+    });
+  });
+
   it('records a donation with its booking, refuses receipts without exemption data, issues and cancels one', async () => {
     const d = await admin.post('/donations', { donor, date: '2026-03-05', amountCents: 25000, moneyAccountId: acc('1100'), incomeAccountId: acc('4100') });
     expect(d.status, JSON.stringify(d.body)).toBe(201);

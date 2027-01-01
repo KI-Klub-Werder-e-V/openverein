@@ -30,7 +30,7 @@ export function CustomFieldSettings({ me }: { me: Me }) {
       await qc.invalidateQueries({ queryKey: ['custom-fields'] });
       return true;
     } catch (err) {
-      setError(err instanceof ApiError ? (err.problem.errors?.map((x) => x.message).join(' ') ?? [err.problem.title, err.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
+      setError(err instanceof ApiError ? (err.fieldMessages ?? [err.problem.title, err.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
       return false;
     }
   }

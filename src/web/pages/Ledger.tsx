@@ -218,7 +218,7 @@ function BookingSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="Buchen" open onClose={onClose}>
       <form className="form" noValidate onSubmit={submit}>
-        {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
+        {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
         <div className="segmented" role="group" aria-label="Art">
           <button type="button" aria-pressed={kind === 'income'} onClick={() => setKind('income')}>Einnahme</button>
           <button type="button" aria-pressed={kind === 'expense'} onClick={() => setKind('expense')}>Ausgabe</button>
@@ -399,7 +399,7 @@ export function Accounts({ me }: { me: Me }) {
       <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '72ch' }}>Ein schlanker Kontenplan für Vereine. Trag in der Spalte DATEV die Kontonummer aus dem Kontenrahmen Deiner Steuerberatung ein (zum Beispiel SKR 42 oder SKR 49); ohne sie geht kein DATEV-Export. Solange auf ein Konto nichts gebucht ist, kannst Du Nummer und Art noch ändern. Benutzte Konten werden nie gelöscht, nur stillgelegt.</p>
       {adding && (
         <form className="inline-form" noValidate onSubmit={add} style={{ maxWidth: 720, marginBottom: 'var(--s-4)' }}>
-          {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
+          {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.title}</div>}
           <div className="form-row">
             <Field label="Nummer" name="number" inputMode="numeric" error={error?.fieldError('number')} />
             <Field label="Name" name="name" error={error?.fieldError('name')} />
@@ -490,7 +490,7 @@ function TaxRates({ canWrite, accounts }: { canWrite: boolean; accounts: Account
       <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '72ch' }}>Gilt ein Satz nicht mehr, setz sein Ende. Der Satz selbst ändert sich nie, damit gebuchte Zeilen stimmen.</p>
       {adding && (
         <form className="inline-form" noValidate onSubmit={add} style={{ maxWidth: 720, marginBottom: 'var(--s-4)' }} aria-label="Neuer Steuersatz">
-          {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
+          {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.title}</div>}
           <div className="form-row">
             <Field label="Bezeichnung" name="label" error={error?.fieldError('label')} />
             <Field label="Satz in %" name="rate" inputMode="decimal" error={error?.fieldError('rateBp')} />
@@ -748,7 +748,7 @@ export function LedgerExports({ me }: { me: Me }) {
   const s = settings.data;
   return (
     <LedgerLayout me={me}>
-      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-5)' }}>{error.problem.errors?.map((x) => x.message).join(' ') ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}{error.problem.type.endsWith('/datev-mapping') && <> <Link to="/buchhaltung/konten">Zum Kontenplan</Link></>}</div>}
+      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-5)' }}>{error.fieldMessages ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}{error.problem.type.endsWith('/datev-mapping') && <> <Link to="/buchhaltung/konten">Zum Kontenplan</Link></>}</div>}
       <section aria-labelledby="datev">
         <h2 id="datev" style={{ marginBottom: 'var(--s-2)' }}>DATEV für die Steuerberatung</h2>
         <p className="muted" style={{ marginBottom: 'var(--s-4)', maxWidth: '72ch' }}>Buchungsstapel im DATEV-Format (EXTF 700). Sphäre geht als KOST1 (1 ideell, 2 Vermögensverwaltung, 3 Zweckbetrieb, 4 wirtschaftlich) mit, die Kostenstelle als KOST2. Mach mit Deiner Steuerberatung vor dem ersten echten Export eine Test-Übernahme.</p>

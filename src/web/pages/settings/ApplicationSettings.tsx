@@ -123,7 +123,7 @@ function FormSheet({ form, canWrite, onClose }: { form: AppForm | null; canWrite
         </section>
       )}
       <form className="form" noValidate onSubmit={submit}>
-        {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
+        {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.title}</div>}
         <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0, display: 'grid', gap: 'var(--s-3)' }}>
           <Field label="Titel" name="title" defaultValue={form?.title ?? 'Mitglied werden'} error={error?.fieldError('title')} />
           <Field label="Adresse (Teil hinter /aufnahme/)" name="slug" defaultValue={form?.slug ?? 'mitglied-werden'} error={error?.fieldError('slug')} />

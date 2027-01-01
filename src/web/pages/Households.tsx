@@ -16,7 +16,7 @@ import { todayLocal } from '../lib/hooks.ts';
 import { parseEuro } from '../lib/money.ts';
 import { useTitle } from '../lib/useTitle.ts';
 
-const problemText = (e: unknown) => (e instanceof ApiError ? (e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
+const problemText = (e: unknown) => (e instanceof ApiError ? (e.fieldMessages ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
 
 /** Member search used to add members or pick the payer. */
 export function MemberPick({ label, onPick, exclude = [] }: { label: string; onPick: (m: MemberListItem) => void; exclude?: string[] }) {

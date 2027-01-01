@@ -19,7 +19,7 @@ interface Row { memberId: string; name: string; required: number; done: number; 
 interface Entry { id: string; workedOn: string; hours: number; text: string }
 
 const hours = (h: number) => h.toLocaleString('de-DE', { maximumFractionDigits: 2 });
-const problemText = (e: unknown) => (e instanceof ApiError ? (e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
+const problemText = (e: unknown) => (e instanceof ApiError ? (e.fieldMessages ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
 
 /** Work hours: the club rule, hours per member and year, and the substitute fee for missing hours. */
 export function WorkHours({ me }: { me: Me }) {

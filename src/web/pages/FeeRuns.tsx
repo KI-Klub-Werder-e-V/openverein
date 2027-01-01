@@ -434,7 +434,7 @@ function Schedule({ canWrite }: { canWrite: boolean }) {
       qc.setQueryData(['fee-schedule'], await api<ScheduleState>('/fee-schedule', { method: 'PUT', body: { day: f.get('day') ? Number(f.get('day')) : null, leadDays: Number(f.get('leadDays')) } }));
       setSaved(true);
     } catch (err) {
-      setError(err instanceof ApiError ? (err.problem.errors?.map((x) => x.message).join(' ') ?? err.problem.detail ?? err.problem.title) : 'Das hat nicht geklappt.');
+      setError(err instanceof ApiError ? (err.fieldMessages ?? err.problem.detail ?? err.problem.title) : 'Das hat nicht geklappt.');
     }
   }
   const state = data.day ? `Eingeschaltet: am ${data.day}. jeden Monats, eingerichtet von ${data.setBy ?? '–'}${data.lastRunOn ? `, zuletzt am ${formatDate(data.lastRunOn)}` : ''}.` : 'Ausgeschaltet.';

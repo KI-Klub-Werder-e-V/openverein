@@ -50,3 +50,11 @@ describe('uploadFile and the second factor', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 });
+
+describe('fieldMessages', () => {
+  const error = (messages?: string[]) => new ApiError({ type: 'validation', title: 'Die Eingaben sind nicht gültig.', status: 400, errors: messages?.map((message, i) => ({ field: `f${i}`, message })) });
+  it('names each problem once and missing fields without the field beside it', () => {
+    expect(error(['Pflichtfeld.', 'Pflichtfeld.', 'Höchstens 5 Zeichen.']).fieldMessages).toBe('Bitte fülle alle Pflichtfelder aus. Höchstens 5 Zeichen.');
+    expect(error().fieldMessages).toBeUndefined();
+  });
+});

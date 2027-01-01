@@ -126,7 +126,7 @@ export function TemplateSheet({ template, onClose, onSaved }: { template: MailTe
           e.preventDefault();
           const f = new FormData(e.currentTarget);
           setError(undefined);
-          void api(`/mail-templates/${template.id}`, { method: 'PUT', body: { name: f.get('name') ?? template.name, subject: f.get('subject'), ...content, category: template.category } }).then(() => { onSaved(); onClose(); }, (err) => setError(err instanceof ApiError ? (err.problem.errors?.map((x) => x.message).join(' ') ?? err.problem.title) : 'Das hat nicht geklappt.'));
+          void api(`/mail-templates/${template.id}`, { method: 'PUT', body: { name: f.get('name') ?? template.name, subject: f.get('subject'), ...content, category: template.category } }).then(() => { onSaved(); onClose(); }, (err) => setError(err instanceof ApiError ? (err.fieldMessages ?? err.problem.title) : 'Das hat nicht geklappt.'));
         }}>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           {!template.key && <div className="field"><label htmlFor="tname">Name</label><input id="tname" name="name" className="input" defaultValue={template.name} /></div>}

@@ -17,6 +17,11 @@ test('donations: exemption data, record a donation from a non-member, issue a re
   await page.getByRole('button', { name: 'Spende erfassen' }).click();
   const sheet = page.getByRole('dialog', { name: 'Spende erfassen' });
   await sheet.getByRole('button', { name: /Neu: Name/ }).click();
+  // Nothing filled in: every message is German, not the validator's English default.
+  await sheet.getByRole('button', { name: 'Erfassen' }).click();
+  await expect(sheet.getByText('Pflichtfeld.')).toHaveCount(3);
+  await expect(sheet.getByRole('alert').first()).toHaveText('Bitte fülle alle Pflichtfelder aus. Der Wert muss größer als 0,00 € sein.');
+  await expect(sheet.getByText(/expected|Invalid/)).toHaveCount(0);
   await sheet.getByLabel('Vorname').fill('Bernd');
   await sheet.getByLabel('Nachname').fill('Krause');
   await sheet.getByLabel('Straße und Hausnummer').fill('Bäckerweg 3');

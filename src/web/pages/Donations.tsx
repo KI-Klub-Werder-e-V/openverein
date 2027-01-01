@@ -19,7 +19,7 @@ import { useTitle } from '../lib/useTitle.ts';
 interface Donor { personId: string; name: string; city: string | null; membershipNumber: string | null }
 interface Account { id: string; number: string; name: string; kind: string; retired: boolean; hidden: boolean }
 
-const problemText = (e: ApiError) => e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ');
+const problemText = (e: ApiError) => e.fieldMessages ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ');
 
 function useYear() {
   const [params, setParams] = useSearchParams();

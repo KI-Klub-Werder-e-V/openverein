@@ -15,7 +15,7 @@ import { useTitle } from '../lib/useTitle.ts';
 
 interface Loan { id: string; memberId: string; memberName: string; quantity: number; lentOn: string; dueOn: string | null; overdue: boolean }
 interface Item { id: string; name: string; category: string | null; location: string | null; serial: string | null; quantity: number; valueCents: number | null; note: string | null; archived: boolean; available: number; loans: Loan[] }
-const problemText = (e: unknown) => (e instanceof ApiError ? (e.problem.errors?.map((x) => x.message).join(' ') ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
+const problemText = (e: unknown) => (e instanceof ApiError ? (e.fieldMessages ?? [e.problem.title, e.problem.detail].filter(Boolean).join(' ')) : 'Das hat nicht geklappt.');
 
 export function DocumentsNav() {
   return (

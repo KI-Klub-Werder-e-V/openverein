@@ -156,7 +156,7 @@ export function HonoursPage({ me }: { me: Me }) {
             {awarding && (
               <form key={awarding.memberId} className="inline-form" noValidate onSubmit={award} aria-label="Ehrung eintragen" style={{ maxWidth: 720, marginBottom: 'var(--s-4)' }}>
                 <p style={{ margin: 0 }}><strong>{awarding.name}</strong> <span className="muted">· {awarding.years} Jahre</span></p>
-                {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.title}</div>}
+                {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.title}</div>}
                 <div className="form-row">
                   <Field label="Ehrung" name="title" defaultValue={`Ehrennadel ${awarding.years} Jahre`} error={error?.fieldError('title')} autoFocus />
                   <Field label="Verliehen am" name="awardedOn" type="date" defaultValue={awarding.date} error={error?.fieldError('awardedOn')} />

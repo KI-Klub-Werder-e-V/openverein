@@ -364,7 +364,7 @@ function EditDraft({ inv, onCancel, onSaved }: { inv: InvoiceDetail; onCancel: (
 
   return (
     <form className="inline-form" noValidate onSubmit={(e) => void submit(e)}>
-      {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.detail ?? error.problem.title}</div>}
+      {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.detail ?? error.problem.title}</div>}
       <Field label="Fällig am" name="dueDate" type="date" defaultValue={inv.dueDate ?? ''} hint="Leer: Zahlungsziel aus den Einstellungen." />
       <div className="field">
         <label htmlFor="edit-cover">Text über den Positionen (optional)</label>
@@ -440,7 +440,7 @@ function CreateInvoice({ onClose, onCreated, offer = false }: { onClose: () => v
   return (
     <Sheet title={offer ? 'Angebot schreiben' : 'Rechnung schreiben'} open onClose={onClose}>
       <form className="form" noValidate onSubmit={(e) => void submit(e, (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'issue')}>
-        {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.detail ?? error.problem.title}</div>}
+        {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? error.problem.detail ?? error.problem.title}</div>}
         {!offer && contactsAllowed && <div className="segmented" role="group" aria-label="Empfängertyp">
           <button type="button" aria-pressed={!external} onClick={() => setExternal(false)}>Mitglied</button>
           <button type="button" aria-pressed={external} onClick={() => setExternal(true)}>Kontakt</button>
@@ -592,7 +592,7 @@ export function Articles({ me }: { me: Me }) {
   return (
     <InvoicesLayout>
       <p className="muted" style={{ maxWidth: '72ch', marginBottom: 'var(--s-4)' }}>Wiederkehrende Positionen wie Trikots, Hallenmiete oder Kursgebühren. Beim Schreiben einer Rechnung wählst Du sie unter „Artikel einfügen“; die Rechnung übernimmt Text und Preis.</p>
-      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{error.problem.errors?.map((x) => x.message).join(' ') ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
+      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{error.fieldMessages ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
       {canWrite && (
         <form key={formKey} className="age-rule" style={{ marginBottom: 'var(--s-5)' }} aria-label="Neuer Artikel" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void save({ name: f.get('name'), unitCents: Number(f.get('unitCents')), taxRate: Number(f.get('taxRate')), accountId: f.get('accountId') || null, sphere: f.get('sphere') || null, costCenterId: f.get('costCenterId') || null }); }}>
           <input name="name" className="input" aria-label="Bezeichnung" placeholder="z. B. Vereinstrikot" style={{ width: 260 }} />

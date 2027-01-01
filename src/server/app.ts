@@ -1,3 +1,4 @@
+import '../shared/validationMessages.ts';
 import { existsSync } from 'node:fs';
 import { registerAgentTokens } from './agents/tokens.ts';
 import { registerMcp, routeAgentMeta } from './agents/mcp.ts';

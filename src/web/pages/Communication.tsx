@@ -113,7 +113,7 @@ export function Communication({ me }: { me: Me }) {
           <div className="compose-form">
             {done && <div className="alert alert-ok" role="status">{done}</div>}
             {jobs.map((job) => <AutomaticLetters key={job.id} job={job} onClose={() => setJobs((current) => current.filter((j) => j.id !== job.id))} />)}
-            {error && <div className="alert alert-error" role="alert">{error.problem.errors?.map((e) => e.message).join(' ') ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
+            {error && <div className="alert alert-error" role="alert">{error.fieldMessages ?? [error.problem.title, error.problem.detail].filter(Boolean).join(' ')}</div>}
             <div className="field">
               <span className="label">An</span>
               <div className="toolbar" style={{ marginBottom: 0 }}>

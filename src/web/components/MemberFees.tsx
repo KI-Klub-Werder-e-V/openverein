@@ -70,7 +70,7 @@ export function MemberFees({ memberId, joinDate, canWrite, canSeeInvoices }: { m
   return (
     <section className="sheet-section" aria-labelledby="s-fees">
       <h3 id="s-fees">Beiträge</h3>
-      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{error.problem.errors?.map((x) => x.message).join(' ') ?? error.problem.detail ?? error.problem.title}</div>}
+      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>{error.fieldMessages ?? error.problem.detail ?? error.problem.title}</div>}
       {f && (
         <>
           <dl className="facts">
