@@ -3,6 +3,7 @@ import * as store from '../src/server/files/store.ts';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runFeeSchedules } from '../src/server/routes/fees.ts';
+import { addMonths, periodEnd, todayIn } from '../src/shared/dates.ts';
 import { client, reset, setupClub, testApp, userWithRole } from './helpers.ts';
 
 const ctx = await testApp();
@@ -113,10 +114,13 @@ describe('fee run', () => {
   });
 
   it('lets the treasurer exclude catch-up lines and warns about missing payment methods', async () => {
-    const plan = await admin.post('/fee-plans', { name: 'Monat', version: { validFrom: '2020-01-01', amountCents: 1000, intervalMonths: 1 } });
-    const m = await admin.post('/members', { lastName: 'Spät', joinDate: '2026-02-01' });
-    await admin.post(`/members/${m.body.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: '2026-02-01' });
-    const run = await admin.post('/fee-runs', { until: '2027-06-30' });
+    const today = todayIn('Europe/Berlin');
+    const start = addMonths(today, -3);
+    const until = periodEnd(addMonths(today, 2), 1);
+    const plan = await admin.post('/fee-plans', { name: 'Monat', version: { validFrom: addMonths(start, -12), amountCents: 1000, intervalMonths: 1 } });
+    const m = await admin.post('/members', { lastName: 'Spät', joinDate: start });
+    await admin.post(`/members/${m.body.id}/fee-assignments`, { feePlanId: plan.body.id, validFrom: start });
+    const run = await admin.post('/fee-runs', { until });
     const p = run.body.members[0];
     expect(p.warnings).toContain('Keine Zahlungsart festgelegt.');
     const catchUp = p.lines.filter((l: { catchUp: boolean }) => l.catchUp);
@@ -133,7 +137,8 @@ describe('fee run', () => {
     const cancel = await admin.post(`/fee-runs/${posted.body.id}/cancel`);
     expect(cancel.body.status).toBe('cancelled');
     const items = (await admin.get('/invoices')).body.items;
-    expect(items.map((i: { number: string; status: string }) => [i.number, i.status]).sort()).toEqual([['R-2026-00001', 'cancelled'], ['S-2026-00001', 'issued']]);
+    const cancelYear = todayIn('Europe/Berlin').slice(0, 4);
+    expect(items.map((i: { number: string; status: string }) => [i.number, i.status]).sort()).toEqual([['R-2026-00001', 'cancelled'], [`S-${cancelYear}-00001`, 'issued']]);
     const again = await postRun();
     expect(again.posted.body.invoiceCount).toBe(1);
   });
@@ -160,7 +165,7 @@ describe('invoices', () => {
     const ids = await Promise.all([1, 2, 3, 4, 5].map(() => manual(memberId)));
     const issued = await Promise.all(ids.map((id) => admin.post(`/invoices/${id}/issue`, {})));
     expect(issued.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
-    expect(issued.map((r) => r.body.number).sort()).toEqual(['R-2026-00001', 'R-2026-00002', 'R-2026-00003', 'R-2026-00004', 'R-2026-00005'].map((n) => n.replace('2026', String(new Date().getFullYear()))));
+    expect(issued.map((r) => r.body.number).sort()).toEqual(['R-2026-00001', 'R-2026-00002', 'R-2026-00003', 'R-2026-00004', 'R-2026-00005'].map((n) => n.replace('2026', todayIn('Europe/Berlin').slice(0, 4))));
     expect((await admin.patch(`/invoices/${ids[0]}`, { coverText: 'neu' })).status).toBe(409);
     await expect(ctx.db.updateTable('invoice').set({ total_cents: 1 }).where('id', '=', ids[0]!).execute()).rejects.toThrow(/immutable/);
     await expect(ctx.db.updateTable('invoice_line').set({ text: 'x' }).where('invoice_id', '=', ids[0]!).execute()).rejects.toThrow(/cannot change/);
