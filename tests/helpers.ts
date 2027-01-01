@@ -3,6 +3,9 @@ import { codeAt, currentStep } from '../src/server/auth/totp.ts';
 import { MIGRATIONS_TABLE } from '../src/server/migrate.ts';
 import { sql } from 'kysely';
 import { buildApp } from '../src/server/app.ts';
+import { hashPassword } from '../src/server/auth/password.ts';
+import { insertSession } from '../src/server/auth/session.ts';
+import { createClub } from '../src/server/routes/auth.ts';
 import { createDb, type Db } from '../src/server/db.ts';
 
 const url = process.env.TEST_DATABASE_URL ?? 'postgres://openverein:openverein@localhost:54329/openverein_test';
@@ -45,11 +48,12 @@ export async function setupClub(app: App, overrides: Partial<{ clubName: string;
 }
 
 /** Sets up TOTP for the signed-in user; returns the secret and the recovery codes. */
-export async function enrollTotp(app: App, cookie: string, password = 'ein-sehr-langes-passwort') {
-  const setup = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/setup', headers: { cookie }, payload: { password } });
+export async function enrollTotp(app: App, cookie: string, password = 'ein-sehr-langes-passwort', host?: string) {
+  const headers = { cookie, ...(host ? { host } : {}) };
+  const setup = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/setup', headers, payload: { password } });
   if (setup.statusCode !== 200) throw new Error(`totp setup failed: ${setup.body}`);
   const secret = setup.json().secret as string;
-  const enable = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/enable', headers: { cookie }, payload: { code: codeAt(secret, currentStep()) } });
+  const enable = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/enable', headers, payload: { code: codeAt(secret, currentStep()) } });
   if (enable.statusCode !== 200) throw new Error(`totp enable failed: ${enable.body}`);
   return { secret, recoveryCodes: enable.json().recoveryCodes as string[] };
 }
@@ -57,9 +61,9 @@ export async function enrollTotp(app: App, cookie: string, password = 'ein-sehr-
 /** The TOTP code for the next time step (codes may not repeat within a step). */
 export const totpNow = (secret: string, offset = 0) => codeAt(secret, currentStep() + offset);
 
-/** JSON request helper bound to a cookie or bearer token. */
-export function client(app: App, auth: { cookie?: string; token?: string }) {
-  const headers = { ...(auth.cookie ? { cookie: auth.cookie } : {}), ...(auth.token ? { authorization: `Bearer ${auth.token}` } : {}) };
+/** JSON request helper bound to a cookie or bearer token, and under managed hosting to a club's host name. */
+export function client(app: App, auth: { cookie?: string; token?: string; host?: string }) {
+  const headers = { ...(auth.host ? { host: auth.host } : {}), ...(auth.cookie ? { cookie: auth.cookie } : {}), ...(auth.token ? { authorization: `Bearer ${auth.token}` } : {}) };
   const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, payload?: unknown) => {
     // A fresh idempotency key per call, as the web client does.
     // PATCH needs If-Match; tests that are not about concurrency overwrite on purpose (`*`).
@@ -128,4 +132,17 @@ export async function eventually<T>(check: () => Promise<T>, timeoutMs = 2000): 
     if (Date.now() >= until) throw new Error(`Nach ${timeoutMs} ms immer noch nicht da.`);
     await new Promise((r) => setTimeout(r, 20));
   }
+}
+
+/** A second club beside the first, for isolation tests: the cookie of its admin, with a fresh second factor. */
+export async function otherClub(app: App, db: Db) {
+  const passwordHash = await hashPassword('ein-sehr-langes-passwort');
+  const token = await db.transaction().execute(async (tx) => {
+    const { user } = await createClub(tx, { name: 'Anderer Verein', isDemo: false, hostname: null, admin: { email: 'fremd@example.org', name: 'Fremd Admin', passwordHash } });
+    // Opened directly: without MULTI_TENANT the sign-in knows one club only.
+    return insertSession(tx, user.id);
+  });
+  const cookie = `ov_session=${token}`;
+  await enrollTotp(app, cookie);
+  return cookie;
 }

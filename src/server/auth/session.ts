@@ -4,6 +4,7 @@ import type { AppUser, Db } from '../db.ts';
 import { config } from '../config.ts';
 import { Problem, unauthorized } from '../http/problem.ts';
 import { loadGrants, mfaRequired, type Actor } from '../policy.ts';
+import { hostOf, onOwnHost } from '../tenant.ts';
 import { capGrants, type PersonalToken } from '../agents/tokens.ts';
 
 export const SESSION_COOKIE = 'ov_session';
@@ -32,7 +33,12 @@ export function setSessionCookie(reply: FastifyReply, token: string) {
 
 export async function destroySession(db: Db, req: FastifyRequest, reply: FastifyReply) {
   const token = req.cookies[SESSION_COOKIE];
-  if (token) await db.deleteFrom('session').where('token_hash', '=', sha256(token)).execute();
+  if (token) {
+    await db.deleteFrom('session').where('token_hash', '=', sha256(token))
+      // Managed hosting: another club's host name cannot end the session.
+      .$if(config.multiTenant, (qb) => qb.where('user_id', 'in', db.selectFrom('app_user').innerJoin('organization', 'organization.id', 'app_user.organization_id').select('app_user.id').where('organization.hostname', '=', hostOf(req))))
+      .execute();
+  }
   reply.clearCookie(SESSION_COOKIE, { path: '/' });
 }
 
@@ -41,7 +47,7 @@ export async function actorFromRequest(db: Db, req: FastifyRequest, reply: Fasti
   // A personal token (resolved by the agent hook) acts as its access with narrowed grants; a member token has no admin actor.
   if (req.agentToken) return req.agentToken.kind === 'admin' ? personalActor(db, req.agentToken) : null;
   const auth = req.headers.authorization;
-  if (auth?.startsWith('Bearer ')) return tokenActor(db, auth.slice(7).trim());
+  if (auth?.startsWith('Bearer ')) return tokenActor(db, req, auth.slice(7).trim());
   const user = await userFromCookie(db, req, reply);
   if (!user) return null;
   const grants = await loadGrants(db, user.id);
@@ -63,7 +69,7 @@ async function personalActor(db: Db, t: PersonalToken): Promise<Actor> {
   return { kind: 'user', via: 'token', tokenId: t.id, id: user.id, userId: user.id, name: `${user.name} (Agent: ${t.name})`, organizationId: user.organization_id, grants: capGrants(grants, t), mfa };
 }
 
-async function tokenActor(db: Db, token: string): Promise<Actor> {
+async function tokenActor(db: Db, req: FastifyRequest, token: string): Promise<Actor> {
   const row = await db
     .selectFrom('api_token')
     .innerJoin('role', 'role.id', 'api_token.role_id')
@@ -73,6 +79,7 @@ async function tokenActor(db: Db, token: string): Promise<Actor> {
     .where('api_token.expires_at', '>', new Date())
     .executeTakeFirst();
   if (!row) throw new Problem(401, 'invalid-token', 'Der API-Schlüssel ist ungültig, abgelaufen oder widerrufen.');
+  if (!(await onOwnHost(db, req, row.organization_id))) throw new Problem(401, 'invalid-token', 'Der API-Schlüssel gilt nur unter der Adresse seines Vereins.');
   // Sampled: at most one write per token every five minutes.
   if (!row.last_used_at || Date.now() - row.last_used_at.getTime() > 5 * 60_000) {
     await db.updateTable('api_token').set({ last_used_at: new Date() }).where('id', '=', row.id).execute();
@@ -117,6 +124,8 @@ async function userFromCookie(db: Db, req: FastifyRequest, reply: FastifyReply):
     .where('session.token_hash', '=', hashed)
     .where('session.expires_at', '>', new Date())
     .where('app_user.status', '=', 'active')
+    // Managed hosting: a session counts only on its own club's host name.
+    .$if(config.multiTenant, (qb) => qb.where('organization.hostname', '=', hostOf(req)))
     // Trust in the provider's MFA withdrawn: sessions that skipped our own second factor on it end, also for TOTP users.
     .$if(!config.oidcTrustMfa, (qb) => qb.where('session.mfa_oidc', '=', false))
     .executeTakeFirst();

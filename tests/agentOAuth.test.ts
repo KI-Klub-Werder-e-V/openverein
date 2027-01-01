@@ -171,7 +171,7 @@ describe('OAuth for MCP', () => {
     config.operatorToken = 'o'.repeat(40);
     try {
       const tenant = async (clubName: string, hostname: string) => {
-        const t = await ctx.app.inject({ method: 'POST', url: '/api/v1/operator/tenants', headers: { 'x-operator-token': config.operatorToken }, payload: { clubName, hostname, adminName: 'Ada Admin', adminEmail: `admin@${hostname}` } });
+        const t = await ctx.app.inject({ method: 'POST', url: '/api/v1/operator/tenants', headers: { 'x-operator-token': config.operatorToken }, payload: { clubName, hostname, adminName: 'Ada Admin', adminEmail: 'admin@example.org' } });
         expect(t.statusCode, t.body).toBe(201);
         return t.json().id as string;
       };

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { insertSession } from '../src/server/auth/session.ts';
 import { hashPassword } from '../src/server/auth/password.ts';
 import { createDb } from '../src/server/db.ts';
 import { createClub } from '../src/server/routes/auth.ts';
 import { ADMIN, signIn } from './helpers.ts';
 import { e2eDatabaseUrl } from './reset-db.ts';
 
-test('BLSV: fehlende Spartennummer ergänzen und Excel-Datei herunterladen', async ({ page }) => {
+test('BLSV: fehlende Spartennummer ergänzen und Excel-Datei herunterladen', async ({ page, baseURL }) => {
   // Keep the default club available for other specs, even when this test runs first.
   await signIn(page);
   await page.context().clearCookies();
@@ -15,15 +16,17 @@ test('BLSV: fehlende Spartennummer ergänzen und Excel-Datei herunterladen', asy
   const email = `blsv-${randomUUID()}@example.org`;
   const passwordHash = await hashPassword(ADMIN.password);
   const db = createDb(e2eDatabaseUrl);
+  let session: string;
   try {
-    await db.transaction().execute((tx) => createClub(tx, {
+    // Opened directly: without MULTI_TENANT the sign-in knows one club only.
+    session = await db.transaction().execute(async (tx) => insertSession(tx, (await createClub(tx, {
       name: 'BLSV-Testverein', isDemo: false, hostname: null,
       admin: { name: 'BLSV Test', email, passwordHash },
-    }));
+    })).user.id));
   } finally {
     await db.destroy();
   }
-  await expect(await page.request.post('/api/v1/auth/login', { data: { email, password: ADMIN.password } })).toBeOK();
+  await page.context().addCookies([{ name: 'ov_session', value: session, url: baseURL! }]);
 
   const group = await page.request.post('/api/v1/groups', { data: { name: 'Laienspiel', shortCode: 'BLSV-LS' } });
   await expect(group).toBeOK();

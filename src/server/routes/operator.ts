@@ -48,7 +48,6 @@ export const operatorRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/operator/tenants', { schema: { tags, summary: 'Verein anlegen: mit Hostname und erstem Admin, der eine Einladung bekommt (Betreiber)', security: [], body: z.object({ clubName: z.string().trim().min(1).max(200), hostname, adminName: z.string().trim().min(2).max(120), adminEmail: z.email().max(254) }), response: { 201: z.object({ id: z.uuid(), hostname: z.string(), inviteLink: z.string(), mailed: z.boolean() }) } } }, async (req, reply) => {
     const b = req.body;
     if (await db.selectFrom('organization').select('id').where('hostname', '=', b.hostname).executeTakeFirst()) throw new Problem(409, 'hostname-taken', 'Dieser Hostname gehört schon einem Verein.');
-    if (await db.selectFrom('app_user').select('id').where(sql<boolean>`lower(email) = ${b.adminEmail.toLowerCase()}`).executeTakeFirst()) throw new Problem(409, 'email-taken', 'Diese E-Mail-Adresse hat hier schon einen Zugang.', 'Ein Zugang gehört zu genau einem Verein; nimm eine andere Adresse.');
     const token = randomBytes(32).toString('base64url');
     const org = await db.transaction().execute(async (tx) => {
       const { org, user } = await createClub(tx, { name: b.clubName, isDemo: false, hostname: b.hostname, admin: { email: b.adminEmail, name: b.adminName, passwordHash: null } });

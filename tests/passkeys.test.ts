@@ -1,13 +1,14 @@
 import { createHash, generateKeyPairSync, randomBytes, sign as signData } from 'node:crypto';
 import { encodeCBOR } from '@levischuck/tiny-cbor';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { config } from '../src/server/config.ts';
+import { createClub } from '../src/server/routes/auth.ts';
 import { client, reset, setupClub, testApp } from './helpers.ts';
 
 const ctx = await testApp();
 afterAll(() => ctx.close());
 
 const RP_ID = 'localhost';
-const ORIGIN = 'http://localhost';
 const b64url = (b: Buffer | Uint8Array) => Buffer.from(b).toString('base64url');
 const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
 
@@ -17,7 +18,9 @@ class SoftAuthenticator {
   private readonly coseKey: Uint8Array;
   readonly credentialId = randomBytes(16);
   private signCount = 0;
-  constructor() {
+  host: string;
+  constructor(host = RP_ID) {
+    this.host = host;
     const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     this.privateKey = privateKey;
     const jwk = publicKey.export({ format: 'jwk' });
@@ -27,7 +30,7 @@ class SoftAuthenticator {
     this.coseKey = encodeCBOR(new Map<number, number | Uint8Array>([[1, 2], [3, -7], [-1, 1], [-2, x], [-3, y]]));
   }
   private authData(flags: number, attested: boolean) {
-    const parts = [createHash('sha256').update(RP_ID).digest(), Buffer.from([flags]), u32(this.signCount)];
+    const parts = [createHash('sha256').update(this.host).digest(), Buffer.from([flags]), u32(this.signCount)];
     if (attested) {
       const idLen = Buffer.alloc(2);
       idLen.writeUInt16BE(this.credentialId.length);
@@ -36,7 +39,7 @@ class SoftAuthenticator {
     return Buffer.concat(parts);
   }
   register(challenge: string) {
-    const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge, origin: ORIGIN, crossOrigin: false }));
+    const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge, origin: `http://${this.host}`, crossOrigin: false }));
     const authData = this.authData(0x45, true); // UP | UV | AT
     const attestationObject = encodeCBOR(new Map<string, unknown>([['fmt', 'none'], ['attStmt', new Map()], ['authData', new Uint8Array(authData)]]) as never);
     const id = b64url(this.credentialId);
@@ -44,7 +47,7 @@ class SoftAuthenticator {
   }
   assert(challenge: string) {
     this.signCount += 1;
-    const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge, origin: ORIGIN, crossOrigin: false }));
+    const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge, origin: `http://${this.host}`, crossOrigin: false }));
     const authData = this.authData(0x05, false); // UP | UV
     const signature = signData('sha256', Buffer.concat([authData, createHash('sha256').update(clientDataJSON).digest()]), this.privateKey);
     const id = b64url(this.credentialId);
@@ -52,8 +55,8 @@ class SoftAuthenticator {
   }
 }
 
-async function post(url: string, cookie: string | undefined, payload: unknown) {
-  return ctx.app.inject({ method: 'POST', url: `/api/v1${url}`, headers: { host: RP_ID, ...(cookie ? { cookie } : {}) }, payload: (payload ?? {}) as object });
+async function post(url: string, cookie: string | undefined, payload: unknown, host = RP_ID) {
+  return ctx.app.inject({ method: 'POST', url: `/api/v1${url}`, headers: { host, ...(cookie ? { cookie } : {}) }, payload: (payload ?? {}) as object });
 }
 const waCookie = (res: Awaited<ReturnType<typeof post>>) => res.cookies.find((c) => c.name === 'ov_wa');
 const sessionOf = (res: Awaited<ReturnType<typeof post>>) => res.cookies.find((c) => c.name === 'ov_session')?.value;
@@ -337,5 +340,34 @@ describe('recovery codes of a passkey-only account', () => {
     const pw = await post('/auth/login', undefined, { email: 'kasse@example.org', password: 'ein-sehr-langes-passwort' });
     expect(pw.statusCode).toBe(200);
     expect(pw.json().ticket, 'no second factor demanded any more').toBeFalsy();
+  });
+
+  it('signs in only on the host name of its own club, also when the address has an access in both', async () => {
+    const auth = new SoftAuthenticator();
+    expect((await registerPasskey(adminCookie, auth)).statusCode).toBe(200);
+    const a = await ctx.db.updateTable('organization').set({ hostname: 'verein-a.example.org' }).returning('id').executeTakeFirstOrThrow();
+    await ctx.db.transaction().execute((tx) => createClub(tx, { name: 'SV B', isDemo: false, hostname: 'verein-b.example.org', admin: { email: 'erika@example.org', name: 'Erika Mustermann', passwordHash: null } }));
+    config.multiTenant = true;
+    try {
+      // The authenticator answers for whatever host it is asked on: only the server's check tells the clubs apart.
+      const signIn = async (host: string) => {
+        auth.host = host;
+        const opt = await post('/auth/passkey/options', undefined, {}, host);
+        return post('/auth/passkey/verify', `ov_wa=${waCookie(opt)!.value}`, { response: auth.assert(opt.json().challenge) }, host);
+      };
+      for (const host of ['verein-b.example.org', 'unbekannt.example.org']) expect((await signIn(host)).statusCode).toBe(401);
+      expect((await signIn('verein-a.example.org')).json().organization.id).toBe(a.id);
+
+      // After the password: club A's ticket names no passkeys on another host name.
+      const { ticket } = (await post('/auth/login', undefined, { email: 'erika@example.org', password: 'korrekt-pferd-batterie' }, 'verein-a.example.org')).json();
+      for (const host of ['verein-b.example.org', 'unbekannt.example.org']) {
+        const r = await post('/auth/passkey/options', undefined, { ticket }, host);
+        expect([r.statusCode, r.json().type.split('/').pop()]).toEqual([401, 'ticket-expired']);
+      }
+      const own = await post('/auth/passkey/options', undefined, { ticket }, 'verein-a.example.org');
+      expect(own.json().allowCredentials).toHaveLength(1);
+    } finally {
+      config.multiTenant = false;
+    }
   });
 });

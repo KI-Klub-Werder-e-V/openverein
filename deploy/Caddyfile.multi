@@ -1,0 +1,28 @@
+# Used instead of Caddyfile when MULTI_TENANT=true (compose.yml): a certificate per club address, fetched on the
+# first visit, and only for names the app knows. Keep the site settings the same as in Caddyfile.
+{
+	on_demand_tls {
+		ask http://app:3300/api/v1/system/tls-allowed
+	}
+}
+
+(openverein) {
+	encode zstd gzip
+	reverse_proxy app:3300
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+	}
+}
+
+{$DOMAIN} {
+	import openverein
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	import openverein
+}

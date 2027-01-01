@@ -3,6 +3,8 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../src/server/config.ts';
 import { endOidcMfaSessions } from '../src/server/auth/session.ts';
+import { createClub } from '../src/server/routes/auth.ts';
+import { encrypt } from '../src/server/crypto.ts';
 import { client, enrollTotp, reset, setupClub, testApp } from './helpers.ts';
 
 /**
@@ -54,14 +56,14 @@ beforeEach(async () => {
 });
 
 /** Starts the flow like a browser, then returns from the provider with a code for `email`. */
-async function signInVia(email: string, verified = true, tamperState = false, sub = 'sub-1', weiter?: string) {
-  const start = await ctx.app.inject({ url: `/api/v1/auth/oidc/start${weiter ? `?weiter=${weiter}` : ''}` });
+async function signInVia(email: string, verified = true, tamperState = false, sub = 'sub-1', weiter?: string, host = 'localhost', callbackHost = host) {
+  const start = await ctx.app.inject({ url: `/api/v1/auth/oidc/start${weiter ? `?weiter=${weiter}` : ''}`, headers: { host } });
   expect(start.statusCode, start.body).toBe(302);
   const to = new URL(String(start.headers.location));
   const flow = [start.headers['set-cookie']].flat().map(String).find((c) => c.startsWith('ov_oidc='))!.split(';')[0]!;
   next = { email, verified, nonce: to.searchParams.get('nonce')!, sub };
   const state = tamperState ? 'falsch' : to.searchParams.get('state')!;
-  return ctx.app.inject({ url: `/api/v1/auth/oidc/callback?code=abc&state=${state}`, headers: { cookie: flow } });
+  return ctx.app.inject({ url: `/api/v1/auth/oidc/callback?code=abc&state=${state}`, headers: { cookie: flow, host: callbackHost } });
 }
 
 describe('sign-in through the club identity provider (OIDC)', () => {
@@ -93,6 +95,36 @@ describe('sign-in through the club identity provider (OIDC)', () => {
     expect((await signInVia('olli@example.org')).headers.location).toMatch(/^\/anmelden#ticket=/);
     // A pending consent comes back with the person (the app goes on there from /anmelden).
     expect((await signInVia('olli@example.org', true, false, 'sub-1', 'abcdef123456')).headers.location).toMatch(/^\/anmelden\?weiter=abcdef123456#ticket=/);
+  });
+
+  it('signs the same address into the account of the host name\'s club', async () => {
+    const A = 'verein-a.example.org';
+    const B = 'verein-b.example.org';
+    await reset(ctx.db);
+    const ids: Record<string, string> = {};
+    for (const hostname of [A, B]) {
+      const { org } = await ctx.db.transaction().execute((tx) => createClub(tx, { name: hostname, isDemo: false, hostname, admin: { email: 'olli@example.org', name: 'Olli Oidc', passwordHash: null } }));
+      // Both clubs use the same provider, so address and subject are the same too.
+      await ctx.db.updateTable('organization').set({ oidc_enabled: true, oidc_issuer: issuer, oidc_client_id: 'openverein', oidc_client_secret_encrypted: encrypt('geheim') }).where('id', '=', org.id).execute();
+      ids[hostname] = org.id;
+    }
+    config.multiTenant = true;
+    try {
+      for (const host of [A, B, A]) {
+        const r = await signInVia('olli@example.org', true, false, 'sub-olli', undefined, host);
+        expect(r.headers.location).toBe('/anmelden');
+        const cookie = [r.headers['set-cookie']].flat().map(String).find((c) => c.startsWith('ov_session='))!.split(';')[0]!;
+        expect((await ctx.app.inject({ url: '/api/v1/auth/me', headers: { host, cookie } })).json().organization.id).toBe(ids[host]);
+      }
+      // A sign-in begun at club A does not end at club B, and a host without a club offers none.
+      const crossed = await signInVia('olli@example.org', true, false, 'sub-olli', undefined, A, B);
+      // Refused before the provider is asked: a refusal by the provider would read #fehler=anbieter.
+      expect(crossed.headers.location).toBe('/anmelden#fehler=abgelaufen');
+      expect([crossed.headers['set-cookie']].flat().map(String).some((c) => c.startsWith('ov_session='))).toBe(false);
+      expect((await ctx.app.inject({ url: '/api/v1/auth/oidc/start', headers: { host: 'unbekannt.example.org' } })).statusCode).toBe(404);
+    } finally {
+      config.multiTenant = false;
+    }
   });
 
   it('is off and invisible until an admin sets it up', async () => {
