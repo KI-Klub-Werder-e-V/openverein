@@ -2,6 +2,7 @@ import { conditionsForEmail } from './conditions.ts';
 import { renderMail } from './render.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { baseUrlOf } from '../tenant.ts';
+import { asClub } from '../club.ts';
 import { config } from '../config.ts';
 import { sql } from 'kysely';
 import { customPlaceholders, fill, textToHtml, type PlaceholderValues } from '../../shared/mail.ts';
@@ -51,7 +52,7 @@ export async function processQueue(db: Db, opts: { baseUrl?: string; limit?: num
   // Each club with its own rate and pause switch (several clubs under managed hosting).
   const orgs = await db.selectFrom('organization').select(['id', 'mail_per_minute', 'hostname']).where('mail_paused_reason', 'is', null).orderBy('created_at').execute();
   let sent = 0;
-  for (const org of orgs) sent += await processClub(db, org, { ...opts, baseUrl: config.multiTenant ? baseUrlOf(org) : opts.baseUrl });
+  for (const org of orgs) sent += await asClub(org.id, () => processClub(db, org, { ...opts, baseUrl: config.multiTenant ? baseUrlOf(org) : opts.baseUrl }));
   return sent;
 }
 

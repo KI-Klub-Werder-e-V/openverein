@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs';
-import { registerAgentTokens } from './agents/tokens.ts';
+import { AsyncResource } from 'node:async_hooks';
+import { isInternalCall, registerAgentTokens } from './agents/tokens.ts';
 import { registerMcp, routeAgentMeta } from './agents/mcp.ts';
 import { registerOAuth } from './agents/oauth.ts';
 import { agentRoutes } from './routes/agents.ts';
 import { profileRoutes } from './routes/profiles.ts';
 import { demoResetting } from './demo/reset.ts';
-import Fastify from 'fastify';
+import Fastify, { type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
@@ -13,7 +14,9 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { actorFromRequest } from './auth/session.ts';
+import { asClub, asOperator, NO_CLUB } from './club.ts';
 import { config } from './config.ts';
+import { tenantForRequest } from './tenant.ts';
 import type { Db } from './db.ts';
 import type { Actor } from './policy.ts';
 import { errorHandler, Problem, sendProblem } from './http/problem.ts';
@@ -74,6 +77,12 @@ declare module 'fastify' {
   }
   interface FastifyRequest {
     actor: Actor | null;
+    /** Several clubs: the async context bound to this request's club. */
+    clubContext?: AsyncResource;
+  }
+  interface FastifyContextConfig {
+    /** Works across all clubs or without one (operator API): no club is bound, the route authorizes itself. */
+    allClubs?: boolean;
   }
 }
 
@@ -102,6 +111,23 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
   app.decorate('db', db);
   app.decorate('authRateLimit', opts.authRateLimit ?? 10);
   app.decorateRequest('actor', null);
+
+  // Several clubs: before anything else, the request is bound to the club of its host name, and the database shows it
+  // nothing else (clubIsolation.ts). Unknown host names see no rows. Tool calls from /mcp stay in the caller's club.
+  app.addHook('onRequest', (req, _reply, done) => {
+    if (!config.multiTenant || isInternalCall(req)) return done();
+    const bind = () => {
+      req.clubContext = new AsyncResource('club-request');
+      done();
+    };
+    if (req.routeOptions.config?.allClubs) return asOperator(bind);
+    asOperator(() => tenantForRequest(db, req)).then((club) => asClub(club?.id ?? NO_CLUB, bind), done);
+  });
+  // Reading the body leaves the async context behind (it continues on the socket's), and so does a sent
+  // answer: back into the club's.
+  const rebind = (req: FastifyRequest, _reply: unknown, done: () => void) => (req.clubContext ? req.clubContext.runInAsyncScope(done) : done());
+  app.addHook('preValidation', rebind);
+  app.addHook('onResponse', rebind);
 
   await app.register(cookie);
   await app.register(rateLimit, {

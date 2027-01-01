@@ -46,10 +46,10 @@ async function club(name: string, host: string, email: string) {
   expect(t.statusCode, t.body).toBe(201);
   expect(t.json().inviteLink).toMatch(new RegExp(`^https://${host.replaceAll('.', '\\.')}/einladung#`));
   const token = t.json().inviteLink.split('#')[1];
-  const res = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token, password: 'ein-sehr-langes-passwort' } });
+  const res = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', headers: { host }, payload: { token, password: 'ein-sehr-langes-passwort' } });
   expect(res.statusCode, res.body).toBe(200);
   const cookie = String(res.headers['set-cookie']).split(';')[0]!;
-  return { id: t.json().id as string, cookie, admin: client(ctx.app, { cookie }) };
+  return { id: t.json().id as string, host, cookie, admin: client(ctx.app, { cookie, host }) };
 }
 
 describe('managed hosting (several clubs)', () => {
@@ -86,7 +86,7 @@ describe('managed hosting (several clubs)', () => {
     const a = await club('TSV A', 'verein-a.example.org', 'admin-a@example.org');
     const b = await club('SV B', 'verein-b.example.org', 'admin-b@example.org');
     for (const c of [a, b]) {
-      await enrollTotp(ctx.app, c.cookie);
+      await enrollTotp(ctx.app, c.cookie, undefined, c.host);
       await c.admin.patch('/organization', { street: 'Platz 1', postalCode: '12345', city: 'Musterstadt' });
       const m = (await c.admin.post('/members', { firstName: 'Anna', lastName: 'Alpha', email: 'anna@example.org', street: 'Weg 1', postalCode: '12345', city: 'Musterstadt', joinDate: '2024-01-01' })).body;
       const created = await c.admin.post('/invoices', { memberId: m.id, lines: [{ text: 'Beitrag', unitCents: 6000 }] });
@@ -173,7 +173,7 @@ describe('managed hosting (several clubs)', () => {
 
   it('keeps public forms and calendars on their own host, sends from the operator address, and refuses private OIDC issuers', async () => {
     const a = await club('TSV A', 'verein-a.example.org', 'admin-a@example.org');
-    await enrollTotp(ctx.app, a.cookie);
+    await enrollTotp(ctx.app, a.cookie, undefined, a.host);
     const form = await a.admin.post('/application-forms', { slug: 'mitmachen-a', title: 'Mitglied werden', groupIds: [], consentText: 'Satzung', askMandate: false });
     expect(form.status, JSON.stringify(form.body)).toBe(201);
     const get = (host: string) => ctx.app.inject({ url: '/api/v1/public/forms/mitmachen-a', headers: { host } });

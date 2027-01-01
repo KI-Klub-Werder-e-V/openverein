@@ -35,7 +35,7 @@ export const operatorRoutes: FastifyPluginAsyncZod = async (app) => {
     if (typeof given !== 'string' || !timingSafeEqual(digest(given), digest(config.operatorToken))) throw new Problem(401, 'operator-token', 'Betreiber-Schlüssel fehlt oder stimmt nicht.');
   });
 
-  app.get('/operator/tenants', { schema: { tags, summary: 'Vereine dieser Installation (Betreiber)', security: [], response: { 200: z.array(tenant) } } }, async () => {
+  app.get('/operator/tenants', { config: { allClubs: true }, schema: { tags, summary: 'Vereine dieser Installation (Betreiber)', security: [], response: { 200: z.array(tenant) } } }, async () => {
     const rows = await db.selectFrom('organization').select(['id', 'name', 'hostname', 'created_at'])
       .select((eb) => [
         eb.selectFrom('member').select(sql<number>`count(*)::int`.as('n')).whereRef('member.organization_id', '=', 'organization.id').where('member.status', 'in', ['active', 'future', 'resigned']).as('members'),
@@ -45,7 +45,7 @@ export const operatorRoutes: FastifyPluginAsyncZod = async (app) => {
     return rows.map((r) => ({ id: r.id, name: r.name, hostname: r.hostname, members: Number(r.members ?? 0), users: Number(r.users ?? 0), createdAt: r.created_at.toISOString() }));
   });
 
-  app.post('/operator/tenants', { schema: { tags, summary: 'Verein anlegen: mit Hostname und erstem Admin, der eine Einladung bekommt (Betreiber)', security: [], body: z.object({ clubName: z.string().trim().min(1).max(200), hostname, adminName: z.string().trim().min(2).max(120), adminEmail: z.email().max(254) }), response: { 201: z.object({ id: z.uuid(), hostname: z.string(), inviteLink: z.string(), mailed: z.boolean() }) } } }, async (req, reply) => {
+  app.post('/operator/tenants', { config: { allClubs: true }, schema: { tags, summary: 'Verein anlegen: mit Hostname und erstem Admin, der eine Einladung bekommt (Betreiber)', security: [], body: z.object({ clubName: z.string().trim().min(1).max(200), hostname, adminName: z.string().trim().min(2).max(120), adminEmail: z.email().max(254) }), response: { 201: z.object({ id: z.uuid(), hostname: z.string(), inviteLink: z.string(), mailed: z.boolean() }) } } }, async (req, reply) => {
     const b = req.body;
     if (await db.selectFrom('organization').select('id').where('hostname', '=', b.hostname).executeTakeFirst()) throw new Problem(409, 'hostname-taken', 'Dieser Hostname gehört schon einem Verein.');
     if (await db.selectFrom('app_user').select('id').where(sql<boolean>`lower(email) = ${b.adminEmail.toLowerCase()}`).executeTakeFirst()) throw new Problem(409, 'email-taken', 'Diese E-Mail-Adresse hat hier schon einen Zugang.', 'Ein Zugang gehört zu genau einem Verein; nimm eine andere Adresse.');
@@ -62,7 +62,7 @@ export const operatorRoutes: FastifyPluginAsyncZod = async (app) => {
     return { id: org.id, hostname: b.hostname, inviteLink, mailed };
   });
 
-  app.patch('/operator/tenants/:id', { schema: { tags, summary: 'Hostname oder Namen eines Vereins ändern (Betreiber)', security: [], params: z.object({ id: z.uuid() }), body: z.object({ hostname: hostname.optional(), clubName: z.string().trim().min(1).max(200).optional() }), response: { 200: tenant.pick({ id: true, name: true, hostname: true }) } } }, async (req) => {
+  app.patch('/operator/tenants/:id', { config: { allClubs: true }, schema: { tags, summary: 'Hostname oder Namen eines Vereins ändern (Betreiber)', security: [], params: z.object({ id: z.uuid() }), body: z.object({ hostname: hostname.optional(), clubName: z.string().trim().min(1).max(200).optional() }), response: { 200: tenant.pick({ id: true, name: true, hostname: true }) } } }, async (req) => {
     const b = req.body;
     const r = await db.transaction().execute(async (tx) => {
       const before = await tx.selectFrom('organization').select(['hostname', 'name']).where('id', '=', req.params.id).forUpdate().executeTakeFirst();
@@ -80,7 +80,7 @@ export const operatorRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---------- A club leaves (AVV section 6): hand over the export, then delete everything ----------
 
-  app.get('/operator/tenants/:id/export.zip', { schema: { tags, summary: 'Gesamtexport eines Vereins zur Übergabe (Betreiber)', security: [], params: z.object({ id: z.uuid() }) } }, async (req, reply) => {
+  app.get('/operator/tenants/:id/export.zip', { config: { allClubs: true }, schema: { tags, summary: 'Gesamtexport eines Vereins zur Übergabe (Betreiber)', security: [], params: z.object({ id: z.uuid() }) } }, async (req, reply) => {
     const o = await db.selectFrom('organization').select(['id', 'hostname']).where('id', '=', req.params.id).executeTakeFirst();
     if (!o) throw notFound('Verein');
     const { file, manifest } = await buildFullExport(db, o.id);
@@ -101,7 +101,7 @@ export const operatorRoutes: FastifyPluginAsyncZod = async (app) => {
     return reply.header('cache-control', 'private, no-store').header('content-type', 'application/zip').header('content-disposition', `attachment; filename="openverein-${o.hostname ?? o.id}.zip"`).send(file);
   });
 
-  app.delete('/operator/tenants/:id', { schema: { tags, summary: 'Verein mit allen Daten endgültig löschen; zur Bestätigung den Hostnamen angeben (Betreiber)', security: [], params: z.object({ id: z.uuid() }), body: z.object({ confirmHostname: z.string().trim().toLowerCase() }), response: { 200: z.object({ deleted: z.record(z.string(), z.number()) }) } } }, async (req) => {
+  app.delete('/operator/tenants/:id', { config: { allClubs: true }, schema: { tags, summary: 'Verein mit allen Daten endgültig löschen; zur Bestätigung den Hostnamen angeben (Betreiber)', security: [], params: z.object({ id: z.uuid() }), body: z.object({ confirmHostname: z.string().trim().toLowerCase() }), response: { 200: z.object({ deleted: z.record(z.string(), z.number()) }) } } }, async (req) => {
     const deleted = await purgeTenant(db, req.params.id, req.body.confirmHostname);
     // The club's own audit log is gone with it; operator_event and the server log keep the fact.
     req.log.warn({ organizationId: req.params.id, deleted }, 'operator deleted club');

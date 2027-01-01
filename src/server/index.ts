@@ -1,5 +1,7 @@
 import { checkUnclearPayments } from './payments/service.ts';
 import { buildApp } from './app.ts';
+import { asOperator } from './club.ts';
+import { enforceClubIsolation } from './clubIsolation.ts';
 import { config } from './config.ts';
 import { assertDataKey } from './crypto.ts';
 import { verifyDataKey } from './keyCheck.ts';
@@ -24,18 +26,22 @@ import { pruneIdempotencyKeys } from './http/idempotency.ts';
 
 assertDataKey();
 await migrate(config.databaseUrl);
-const db = createDb(config.databaseUrl);
+const db = createDb(config.databaseUrl, { perClub: true });
 try {
-  await verifyDataKey(db);
+  await asOperator(() => verifyDataKey(db));
+  if (config.multiTenant) {
+    const closed = await asOperator(() => enforceClubIsolation(db));
+    console.log(`PostgreSQL keeps the clubs apart. Closed to requests: ${closed.join(', ')}`);
+  }
 } catch (err) {
   console.error((err as Error).message);
   process.exit(1);
 }
 const app = await buildApp(db, { logger: true });
-const ended = await endOidcMfaSessions(db);
+const ended = await asOperator(() => endOidcMfaSessions(db));
 if (ended) app.log.warn(`${ended} sessions ended: OIDC_TRUST_MFA is off or OIDC_TRUST_MFA_ISSUER changed`);
 // A restored older backup must not bring erased persons back: replay the erasure log before accepting requests.
-const replayed = await replayErasures(db, app.log).catch((err: Error) => {
+const replayed = await asOperator(() => replayErasures(db, app.log)).catch((err: Error) => {
   app.log.fatal(err.message);
   process.exit(1);
 });
@@ -63,7 +69,8 @@ if (config.demoMode) {
 await app.listen({ port: config.port, host: '0.0.0.0' });
 
 // Date-driven status changes (future → active, resigned → former, mandate expiry). Hourly is enough: dates, not times, matter.
-const refresh = () =>
+// Works across all clubs, like the queues below; the mail and job workers step into one club at a time.
+const refresh = () => asOperator(() =>
   Promise.all([
     refreshMemberStatuses(db).then((n) => n && app.log.info(`${n} member statuses updated`)),
     applyAgeMoves(db).then((n) => n && app.log.info(`${n} members moved by age rule`)),
@@ -79,14 +86,16 @@ const refresh = () =>
     pruneGreetings(db),
     prunePoliceChecks(db).then((n) => n && app.log.info(`${n} police check records deleted (§ 72a)`)),
     runFeeSchedules(db).then((n) => n && app.log.info(`${n} scheduled fee-run previews created`)),
-  ]).catch((err) => app.log.error(err));
+  ]).catch((err) => app.log.error(err)));
 await refresh();
 setInterval(refresh, 60 * 60 * 1000).unref();
 // PayPal captures with an unclear outcome: settled with PayPal hourly, off the start path (each call has its own timeout).
-const paypalCheck = () => void checkUnclearPayments(db, (msg) => app.log.warn(msg)).then((n) => n && app.log.info(`${n} PayPal payments settled`), (err) => app.log.error(err));
+const paypalCheck = () => void asOperator(() => checkUnclearPayments(db, (msg) => app.log.warn(msg))).then((n) => n && app.log.info(`${n} PayPal payments settled`), (err) => app.log.error(err));
 paypalCheck();
 setInterval(paypalCheck, 60 * 60 * 1000).unref();
-startMailWorker(db, config.publicUrl, (err) => app.log.error(err));
-startJobWorker(db, (err) => app.log.error(err));
-startWebhookWorker(db, (err) => app.log.error(err));
+asOperator(() => {
+  startMailWorker(db, config.publicUrl, (err) => app.log.error(err));
+  startJobWorker(db, (err) => app.log.error(err));
+  startWebhookWorker(db, (err) => app.log.error(err));
+});
 

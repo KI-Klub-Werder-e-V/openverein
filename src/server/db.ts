@@ -1,5 +1,6 @@
 import type { ContactDetails } from '../shared/contacts.ts';
-import { Kysely, PostgresDialect, type Generated, type ColumnType, type Selectable } from 'kysely';
+import { Kysely, PostgresDialect, type Generated, type ColumnType, type PostgresPool, type PostgresPoolClient, type Selectable } from 'kysely';
+import { currentClub } from './club.ts';
 import type { SystemTemplateKey } from '../shared/mail.ts';
 import pg from 'pg';
 
@@ -1678,10 +1679,36 @@ export interface DonationReceiptItemTable {
 
 export type AppUser = Selectable<AppUserTable>;
 
-export function createDb(connectionString: string) {
-  return new Kysely<Database>({
-    dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString, max: 10 }) }),
-  });
+/**
+ * Hands out connections set to the club of the calling code (club.ts): under the role that row-level security applies
+ * to, or as the owner for operator work. A connection keeps its setting until somebody else needs another one.
+ */
+function clubPool(pool: pg.Pool): PostgresPool {
+  const setTo = new WeakMap<pg.PoolClient, string | null>();
+  return {
+    connect: async () => {
+      const club = currentClub();
+      const client = await pool.connect();
+      if ((setTo.get(client) ?? null) !== club) {
+        try {
+          await client.query(`select set_config('role', $1, false), set_config('app.club', $2, false)`, [club ? 'openverein_club' : 'none', club ?? '']);
+        } catch (err) {
+          client.release(true);
+          throw err;
+        }
+        setTo.set(client, club);
+      }
+      return client as unknown as PostgresPoolClient;
+    },
+    end: () => pool.end(),
+    options: pool.options,
+  };
+}
+
+/** `perClub`: the server's own connection, where every access belongs to a club or is operator work (club.ts). */
+export function createDb(connectionString: string, opts: { perClub?: boolean } = {}) {
+  const pool = new pg.Pool({ connectionString, max: 10 });
+  return new Kysely<Database>({ dialect: new PostgresDialect({ pool: opts.perClub ? clubPool(pool) : pool }) });
 }
 
 export type Db = Kysely<Database>;
