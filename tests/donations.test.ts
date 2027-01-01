@@ -188,8 +188,9 @@ describe('donations', () => {
     await admin.put('/donations/settings', settings);
     const withMail = await admin.post('/donations', { donor: { ...donor, email: 'spender@example.org' }, date: '2026-03-01', amountCents: 10000 });
     const withoutMail = await admin.post('/donations', { donor: { ...donor, lastName: 'Papier' }, date: '2026-03-02', amountCents: 2000 });
+    const year = today().slice(0, 4);
     await admin.post('/donation-receipts/annual', { year: 2026 });
-    const receipts = (await admin.get(`/donation-receipts?year=${today().slice(0, 4)}`)).body as { id: string; personId: string; number: string }[];
+    const receipts = (await admin.get(`/donation-receipts?year=${year}`)).body as { id: string; personId: string; number: string }[];
     expect(receipts).toHaveLength(2);
     // Two sends at once (double click): each receipt goes out once.
     const [sent, twin] = await Promise.all([admin.post('/donation-receipts/send', { receiptIds: receipts.map((r) => r.id) }), admin.post('/donation-receipts/send', { receiptIds: receipts.map((r) => r.id) })]);
