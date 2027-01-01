@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 const STUB = `#!/usr/bin/env bash
 case "$*" in
   *pg_dump*) if [ -n "\${FAIL_DUMP:-}" ]; then echo halb; exit 1; fi; echo dump ;;
+  *"select distinct sha256"*) if [ -n "\${MISSING:-}" ]; then echo "$MISSING"; fi ;;
+  *"select distinct f.sha256"*) echo "$MISSING  satzung.txt  TSV A" ;;
+  *"restoreClub-cli.ts"*) echo "restored $*" ;;
   *tar*-czf*) d="$(mktemp -d)"; tar -czf - -C "$d" .; rm -rf "$d" ;;
 esac
 exit 0
@@ -29,8 +32,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function ovctl(cmd: string, env: Record<string, string> = {}) {
-  return spawnSync('bash', [join(root, 'ovctl'), cmd], {
+function ovctl(cmd: string, env: Record<string, string> = {}, ...args: string[]) {
+  return spawnSync('bash', [join(root, 'ovctl'), cmd, ...args], {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, BACKUP_DIR: backups, BACKUP_KEEP: '1', ...env },
   });
@@ -53,6 +56,31 @@ describe('ovctl backup', () => {
     const r = ovctl('backup', { FAIL_DUMP: '1' });
     expect(r.status).not.toBe(0);
     expect(readdirSync(backups)).toEqual(['openverein-20200101-000000']);
+  });
+
+  it('goes on with an incomplete safety backup before a restore, but says so and stays strict otherwise', () => {
+    expect(ovctl('backup').status).toBe(0);
+    const [target] = readdirSync(backups) as [string];
+    const MISSING = 'a'.repeat(64);
+
+    const strict = ovctl('backup', { MISSING });
+    expect(strict.status).not.toBe(0);
+    expect(strict.stderr).toContain('Sicherung unvollständig: 1 Dateien fehlen');
+
+    const r = ovctl('restore-club', { MISSING, OVCTL_YES: '1' }, join(backups, target), 'a.example.org');
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`${MISSING}  satzung.txt  TSV A`);
+    expect(r.stdout).toContain('Unvollständig gesichert');
+    expect(r.stdout).not.toContain('Gesichert: ');
+    expect(r.stdout).toMatch(/restored .*restoreClub-cli\.ts a\.example\.org openverein_restore_club openverein-/);
+    const [incomplete, ...more] = readdirSync(backups).filter((d) => d !== target);
+    expect(more).toEqual([]);
+    expect(incomplete).toMatch(/\.unvollstaendig$/);
+    // The way back: it can be restored itself and survives its own safety backup.
+    const older = 'openverein-20200101-000000.unvollstaendig';
+    renameSync(join(backups, incomplete!), join(backups, older));
+    expect(ovctl('restore-club', { MISSING, OVCTL_YES: '1' }, join(backups, older), 'a.example.org').status).toBe(0);
+    expect(readdirSync(backups)).toContain(older);
   });
 
   it('doctor does not count an unfinished backup as the last one', () => {

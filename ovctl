@@ -130,6 +130,14 @@ wait_healthy() {
   die "Der Server antwortet nicht. ./ovctl logs zeigt, warum."
 }
 
+# Only the newest incomplete backup stays; $1 is one to keep (the one being restored).
+drop_incomplete() {
+  local d
+  for d in "$BACKUP_DIR"/openverein-*.unvollstaendig; do [ "$d" = "$1" ] || rm -rf "$d"; done
+}
+
+# cmd_backup [<folder>]: with a folder this is the safety backup before restoring from it. That one goes on when stored
+# files are missing on disk (the restore may be there to bring them back); an ordinary backup fails.
 cmd_backup() {
   need_env
   # A backup dir to keep whatever the retention says (restore keeps the one it is restoring from).
@@ -157,16 +165,25 @@ cmd_backup() {
   dc start app
   if [ -n "$missing" ]; then
     # Keep it: the database dump is intact and may be the newest one. Only the last incomplete backup stays.
-    rm -rf "$BACKUP_DIR"/openverein-*.unvollstaendig
+    drop_incomplete "$keep"
+    (cd "$dir" && sha256sum db.dump files.tar.gz > SHA256SUMS)
     mv -T "$dir" "$final.unvollstaendig"
     trap - EXIT
+    if [ -n "$keep" ]; then
+      say "Achtung: Diese Dateien fehlen schon jetzt im Speicher und damit auch in der Sicherung des jetzigen Stands:"
+      dc exec -T db psql -U openverein -d openverein -At -F '  ' -c "select distinct f.sha256, f.name, o.name from file f join organization o on o.id = f.organization_id where f.sha256 in ('$(echo "$missing" | sed -z "s/\n$//; s/\n/','/g")') order by 3, 2" </dev/null
+      say "Unvollständig gesichert: $final.unvollstaendig"
+      say "Sie zählt nicht als Sicherung, und die nächste Sicherung löscht sie. Brauchst Du sie noch, kopiere sie vorher weg."
+      wait_healthy
+      return 0
+    fi
     die "Sicherung unvollständig: $(echo "$missing" | wc -l) Dateien fehlen im Archiv. Sie liegt als $final.unvollstaendig daneben und zählt nicht als Sicherung. Bitte ./ovctl doctor ausführen."
   fi
   (cd "$dir" && sha256sum db.dump files.tar.gz > SHA256SUMS)
   mv -T "$dir" "$final"
   dir="$final"
   trap - EXIT
-  rm -rf "$BACKUP_DIR"/openverein-*.unvollstaendig
+  drop_incomplete "$keep"
   wait_healthy
   # Old backups go: an erased person must not live on in backups for longer than needed.
   # shellcheck disable=SC2086 # the glob must expand

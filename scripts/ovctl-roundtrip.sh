@@ -86,8 +86,10 @@ target="$(ls -1d "$PWD"/backups/openverein-* | tail -1)"
 person a ClubNeu
 person b ClubNeu
 sql "insert into erasure_log (organization_id, person_id) select organization_id, id from person where last_name = 'ClubErased'" >/dev/null
-sql "delete from file where sha256 = '$blob'" >/dev/null
+# The row stays: the live state misses a stored file, which an ordinary backup refuses and restore-club repairs.
 dc exec -T app rm "$blob_path"
+if ./ovctl backup; then fail "an ordinary backup accepted a missing file"; fi
+[ -d "$target" ] || fail "the refused backup pruned a complete one"
 sleep 1
 if ./ovctl restore-club "$target" c.example.org; then fail "restore-club accepted an unknown host name"; fi
 [ "$(scratch)" = 0 ] || fail "the scratch database survived a failed restore-club"
