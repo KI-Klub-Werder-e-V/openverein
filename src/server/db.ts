@@ -1571,7 +1571,7 @@ export interface OidcIdentityTable {
 export interface OperatorEventTable {
   id: Generated<string>;
   at: Generated<Date>;
-  action: 'tenant.exported' | 'tenant.purged';
+  action: 'tenant.exported' | 'tenant.purged' | 'tenant.restored';
   organization_id: string;
   hostname: string | null;
   detail: unknown;
