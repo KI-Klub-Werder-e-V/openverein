@@ -91,7 +91,8 @@ dc exec -T app rm "$blob_path"
 sleep 1
 if ./ovctl restore-club "$target" c.example.org; then fail "restore-club accepted an unknown host name"; fi
 [ "$(scratch)" = 0 ] || fail "the scratch database survived a failed restore-club"
-[ "$(people a)" = ClubAlt,ClubErased,ClubNeu ] || fail "a refused restore-club changed club A: $(people a)"
+# The safety backup restarted the app, which repeated the erasure of ClubErased.
+[ "$(people a)" = ClubAlt,ClubNeu ] || fail "a refused restore-club changed club A: $(people a)"
 sleep 1
 ./ovctl restore-club "$target" a.example.org
 [ "$(people a)" = ClubAlt ] || fail "club A is '$(people a)', expected only ClubAlt (ClubErased stays erased)"
