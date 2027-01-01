@@ -1,6 +1,6 @@
 import { mkdir, open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { sql } from 'kysely';
+import { sql, type RawBuilder } from 'kysely';
 import { config } from './config.ts';
 import type { Db } from './db.ts';
 import { CHILDREN } from './exports/full.ts';
@@ -13,6 +13,33 @@ const KEEP = new Set(['operator_event']);
 
 /** Two purges of one club never run at the same time (an export checks its snapshot instead). */
 export const lockClub = (tx: Db, organizationId: string) => sql`select pg_advisory_xact_lock(hashtext(${`openverein:club:${organizationId}`}))`.execute(tx);
+
+/** Triggers and foreign keys can only be switched off (session_replication_role) by a superuser. */
+export async function assertSuperuser(tx: Db) {
+  const su = await sql<{ ok: boolean }>`select rolsuper as ok from pg_roles where rolname = current_user`.execute(tx);
+  if (!su.rows[0]?.ok) throw new Problem(409, 'purge-needs-superuser', 'Zum Löschen oder Zurückspielen eines Vereins braucht die Datenbankverbindung Superuser-Rechte (wie in der mitgelieferten Docker-Installation).');
+}
+
+/** Every table with rows of one club and the condition that selects them: children before parents, organization last. */
+export async function clubTables(db: Db, organizationId: string) {
+  const out: { table: string; where: RawBuilder<unknown> }[] = [];
+  for (const [table, { parent, key }] of Object.entries(CHILDREN)) out.push({ table, where: sql`${sql.ref(key)} in (select id from ${sql.table(parent)} where organization_id = ${organizationId})` });
+  for (const table of USER_CHILDREN) out.push({ table, where: sql`user_id in (select id from app_user where organization_id = ${organizationId})` });
+  const tables = await sql<{ t: string }>`select table_name as t from information_schema.columns where table_schema = 'public' and column_name = 'organization_id' and table_name in (select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE')`.execute(db);
+  for (const { t } of tables.rows) if (!KEEP.has(t)) out.push({ table: t, where: sql`organization_id = ${organizationId}` });
+  out.push({ table: 'organization', where: sql`id = ${organizationId}` });
+  return out;
+}
+
+/** Deletes the club's rows in the given tables (triggers must be off) and returns the rows deleted per table. */
+export async function deleteClubRows(tx: Db, tables: Awaited<ReturnType<typeof clubTables>>) {
+  const counts: Record<string, number> = {};
+  for (const { table, where } of tables) {
+    const n = Number((await sql`delete from ${sql.table(table)} where ${where}`.execute(tx)).numAffectedRows ?? 0);
+    if (n) counts[table] = n;
+  }
+  return counts;
+}
 
 /**
  * Deletes a club with everything it owns when it leaves a managed installation (AVV section 6). Issued invoices,
@@ -27,8 +54,7 @@ export const lockClub = (tx: Db, organizationId: string) => sql`select pg_adviso
 export async function purgeTenant(db: Db, organizationId: string, confirmHostname?: string) {
   let intent = false;
   const counts = await db.transaction().execute(async (tx) => {
-    const su = await sql<{ ok: boolean }>`select rolsuper as ok from pg_roles where rolname = current_user`.execute(tx);
-    if (!su.rows[0]?.ok) throw new Problem(409, 'purge-needs-superuser', 'Zum Löschen eines Vereins braucht die Datenbankverbindung Superuser-Rechte (wie in der mitgelieferten Docker-Installation).');
+    await assertSuperuser(tx);
     await lockClub(tx, organizationId);
     const o = await tx.selectFrom('organization').select(['id', 'hostname']).where('id', '=', organizationId).forUpdate().executeTakeFirst();
     if (!o) throw notFound('Verein');
@@ -37,19 +63,8 @@ export async function purgeTenant(db: Db, organizationId: string, confirmHostnam
     await recordPurgeFile(organizationId);
     intent = true;
     await sql`set local session_replication_role = replica`.execute(tx);
-    const counts: Record<string, number> = {};
-    const del = async (table: string, q: Promise<{ numAffectedRows?: bigint }>) => {
-      const n = Number((await q).numAffectedRows ?? 0);
-      if (n) counts[table] = (counts[table] ?? 0) + n;
-    };
-    for (const [child, { parent, key }] of Object.entries(CHILDREN)) {
-      await del(child, sql`delete from ${sql.table(child)} where ${sql.ref(key)} in (select id from ${sql.table(parent)} where organization_id = ${organizationId})`.execute(tx));
-    }
-    for (const t of USER_CHILDREN) await del(t, sql`delete from ${sql.table(t)} where user_id in (select id from app_user where organization_id = ${organizationId})`.execute(tx));
-    const tables = await sql<{ t: string }>`select table_name as t from information_schema.columns where table_schema = 'public' and column_name = 'organization_id' and table_name in (select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE')`.execute(tx);
-    for (const { t } of tables.rows.filter((r) => !KEEP.has(r.t))) await del(t, sql`delete from ${sql.table(t)} where organization_id = ${organizationId}`.execute(tx));
-    await del('organization', sql`delete from organization where id = ${organizationId}`.execute(tx));
-    await assertNoDanglingReferences(tx);
+    const counts = await deleteClubRows(tx, await clubTables(tx, organizationId));
+    await assertNoDanglingReferences(tx, 'Löschen abgebrochen');
     await sql`set local session_replication_role = origin`.execute(tx);
     await tx.insertInto('operator_event').values({ action: 'tenant.purged', organization_id: organizationId, hostname: o.hostname, detail: JSON.stringify({ deleted: counts }) }).execute();
     return counts;
@@ -73,8 +88,8 @@ export async function recordPurgeFile(organizationId: string, purge = true) {
   }
 }
 
-/** Every foreign key in every user schema, checked by hand because they were not enforced during the purge. */
-async function assertNoDanglingReferences(tx: Db) {
+/** Every foreign key in every user schema, checked by hand because they were not enforced during a purge or restore. */
+export async function assertNoDanglingReferences(tx: Db, aborted: string) {
   const fks = await sql<{ name: string; cs: string; child: string; cols: string[]; ps: string; parent: string; refs: string[] }>`
     select con.conname as name, cn.nspname as cs, ch.relname as child, pn.nspname as ps, pa.relname as parent,
       array(select a.attname from unnest(con.conkey) with ordinality k(n, i) join pg_attribute a on a.attrelid = con.conrelid and a.attnum = k.n order by k.i)::text[] as cols,
@@ -88,6 +103,6 @@ async function assertNoDanglingReferences(tx: Db) {
     const notNull = sql.join(fk.cols.map((c) => sql`c.${sql.ref(c)} is not null`), sql` and `);
     const match = sql.join(fk.cols.map((c, i) => sql`p.${sql.ref(fk.refs[i]!)} = c.${sql.ref(c)}`), sql` and `);
     const r = await sql<{ n: number }>`select count(*)::int as n from ${sql.id(fk.cs, fk.child)} c where ${notNull} and not exists (select 1 from ${sql.id(fk.ps, fk.parent)} p where ${match})`.execute(tx);
-    if (r.rows[0]!.n > 0) throw new Problem(409, 'purge-dangling', `Löschen abgebrochen: ${r.rows[0]!.n} Zeilen in ${fk.cs}.${fk.child} verweisen noch auf gelöschte Daten (${fk.name}). Nichts wurde gelöscht.`);
+    if (r.rows[0]!.n > 0) throw new Problem(409, 'purge-dangling', `${aborted}: ${r.rows[0]!.n} Zeilen in ${fk.cs}.${fk.child} verweisen auf Daten, die es dann nicht mehr gibt (${fk.name}). Nichts wurde geändert.`);
   }
 }

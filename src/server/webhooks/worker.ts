@@ -3,10 +3,10 @@ import { lookup as lookupCb, type LookupAddress } from 'node:dns';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
-import { sql } from 'kysely';
+import { sql, type ExpressionBuilder } from 'kysely';
 import { config } from '../config.ts';
 import { decrypt } from '../crypto.ts';
-import type { Db } from '../db.ts';
+import type { Database, Db } from '../db.ts';
 
 const MAX_ATTEMPTS = 6;
 /** Minutes until the next try after attempt n (1-based). */
@@ -98,12 +98,14 @@ export async function processWebhooks(db: Db) {
         error = (err as Error).message.slice(0, 300);
       }
     }
+    // Only the row as it was claimed: a retry by another worker or a restored backup (restoreClub.ts) must stay as it is.
+    const claimed = (eb: ExpressionBuilder<Database, 'webhook_delivery'>) => eb.and({ id: d.id, status: 'sending', attempts: d.attempts });
     if (!error) {
-      await db.updateTable('webhook_delivery').set({ status: 'sent', sent_at: new Date(), response_status: status, error: null }).where('id', '=', d.id).execute();
+      await db.updateTable('webhook_delivery').set({ status: 'sent', sent_at: new Date(), response_status: status, error: null }).where(claimed).execute();
     } else {
       const last = d.attempts >= MAX_ATTEMPTS || !hook?.active;
       const next = sql<Date>`now() + make_interval(mins => ${BACKOFF[Math.min(d.attempts, BACKOFF.length) - 1]!})`;
-      await db.updateTable('webhook_delivery').set({ status: last ? 'failed' : 'queued', response_status: status, error, next_attempt_at: next }).where('id', '=', d.id).execute();
+      await db.updateTable('webhook_delivery').set({ status: last ? 'failed' : 'queued', response_status: status, error, next_attempt_at: next }).where(claimed).execute();
       // A receiver that just failed gets a break: the rest of its queue waits for the same backoff.
       if (hook?.active) await sql`update webhook_delivery set next_attempt_at = greatest(next_attempt_at, ${next}) where webhook_id = ${d.webhook_id} and status = 'queued'`.execute(db);
     }

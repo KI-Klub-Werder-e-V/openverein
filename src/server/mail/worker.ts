@@ -3,10 +3,10 @@ import { renderMail } from './render.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { baseUrlOf } from '../tenant.ts';
 import { config } from '../config.ts';
-import { sql } from 'kysely';
+import { sql, type ExpressionBuilder } from 'kysely';
 import { customPlaceholders, fill, textToHtml, type PlaceholderValues } from '../../shared/mail.ts';
 import { blindIndex, decryptBytes } from '../crypto.ts';
-import type { Db } from '../db.ts';
+import type { Database, Db } from '../db.ts';
 import { storedPdf } from '../invoices/service.ts';
 import { Problem } from '../http/problem.ts';
 import { mandateFormOrg, mandateForms, mandateNotices, renderMandateForm } from '../sepa/mandateForm.ts';
@@ -81,16 +81,17 @@ async function processClub(db: Db, org: { id: string; mail_per_minute: number },
       limit ${budget - notices.length}
       for update skip locked`.execute(tx);
     if (rows.rows.length === 0) return { claimed: [], notices };
-    await tx.updateTable('delivery').set((eb) => ({ status: 'sending', claimed_at: new Date(), attempts: eb('attempts', '+', 1) })).where('id', 'in', rows.rows.map((r) => r.id)).execute();
-    return { claimed: rows.rows.map((r) => r.id), notices };
+    const won = await tx.updateTable('delivery').set((eb) => ({ status: 'sending', claimed_at: new Date(), attempts: eb('attempts', '+', 1) })).where('id', 'in', rows.rows.map((r) => r.id)).returning(['id', 'attempts']).execute();
+    const order = rows.rows.map((r) => r.id);
+    return { claimed: won.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), notices };
   });
 
-  for (const id of claimed) {
+  for (const claim of claimed) {
     try {
-      await sendOne(db, id, opts.baseUrl);
+      await sendOne(db, claim, opts.baseUrl);
     } catch (err) {
       // Anything unexpected before the SMTP call (database, PDF): back off and retry, and give up after the last attempt.
-      const row = await db.updateTable('delivery').set((eb) => ({ status: sql<'failed' | 'queued'>`case when ${eb.ref('attempts')} >= ${MAX_ATTEMPTS} then 'failed' else 'queued' end`, error: String((err as Error).message).slice(0, 300), next_attempt_at: sql<Date>`now() + interval '5 minutes'` })).where('id', '=', id).where('status', '=', 'sending').returning(['status', 'message_id']).executeTakeFirst();
+      const row = await db.updateTable('delivery').set((eb) => ({ status: sql<'failed' | 'queued'>`case when ${eb.ref('attempts')} >= ${MAX_ATTEMPTS} then 'failed' else 'queued' end`, error: String((err as Error).message).slice(0, 300), next_attempt_at: sql<Date>`now() + interval '5 minutes'` })).where(stillClaimed(claim)).returning(['status', 'message_id']).executeTakeFirst();
       if (row?.status === 'failed') await finishMessage(db, row.message_id);
     }
   }
@@ -98,7 +99,12 @@ async function processClub(db: Db, org: { id: string; mail_per_minute: number },
   return claimed.length + notices.length;
 }
 
-async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
+type Claim = { id: string; attempts: number };
+/** The row as this worker claimed it: not retried by another one, not replaced by a restored backup (restoreClub.ts). */
+const stillClaimed = (c: Claim) => (eb: ExpressionBuilder<Database, 'delivery'>) => eb.and({ 'delivery.id': c.id, 'delivery.status': 'sending', 'delivery.attempts': c.attempts });
+
+async function sendOne(db: Db, claim: Claim, baseUrl: string | undefined) {
+  const { id } = claim;
   const d = await db
     .selectFrom('delivery')
     .innerJoin('message', 'message.id', 'delivery.message_id')
@@ -112,10 +118,11 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
       'person.kind', 'person.first_name', 'person.last_name', 'person.company_name', 'person.custom', 'member.membership_number',
       'person.email as current_email', 'person.einvoice_format', 'person.einvoice_address',
     ])
-    .where('delivery.id', '=', id)
-    .executeTakeFirstOrThrow();
+    .where(stillClaimed(claim))
+    .executeTakeFirst();
+  if (!d) return;
   const done = async (set: { status: 'sent' | 'failed' | 'bounced' | 'skipped' | 'queued'; error: string | null; sent_at?: Date; provider_id?: string | null; next_attempt_at?: unknown }) => {
-    await db.updateTable('delivery').set(set as never).where('id', '=', id).execute();
+    await db.updateTable('delivery').set(set as never).where(stillClaimed(claim)).execute();
     await finishMessage(db, d.message_id);
   };
 
@@ -246,7 +253,7 @@ async function sendOne(db: Db, id: string, baseUrl: string | undefined) {
     }
     if (isSetupError(err)) {
       // This attempt does not count; every send waits until an admin fixes the setup and resumes.
-      await db.updateTable('delivery').set({ status: 'queued', error: message, attempts: sql<number>`attempts - 1` }).where('id', '=', id).execute();
+      await db.updateTable('delivery').set({ status: 'queued', error: message, attempts: sql<number>`attempts - 1` }).where(stillClaimed(claim)).execute();
       await db.updateTable('organization').set({ mail_paused_reason: message }).where('id', '=', d.organization_id).execute();
       return;
     }

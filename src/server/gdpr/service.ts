@@ -185,12 +185,14 @@ export async function recordErasureFile(organizationId: string, personId: string
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+type Log = { warn: (msg: string) => void };
+
 /**
- * Run at start-up before requests. The file is the copy that survives a database restore: first every erasure the
- * database knows but the file lacks is appended (a failed append after commit), then every erasure in the file whose
- * person is back is anonymised again. Unreadable lines are skipped and reported.
+ * Every erased person and purged club, from the file (the copy that survives a database restore) and the database.
+ * What the database knows but the file lacks is appended (a failed append after commit). Unreadable lines are skipped
+ * and reported.
  */
-export async function replayErasures(db: Db, log: { warn: (msg: string) => void } = console) {
+export async function readErasures(db: Db, log: Log = console) {
   let text = '';
   try {
     text = await readFile(erasureFile(), 'utf8');
@@ -221,6 +223,7 @@ export async function replayErasures(db: Db, log: { warn: (msg: string) => void 
     if (seen.has(r.person_id)) continue;
     await recordErasureFile(r.organization_id, r.person_id);
     seen.add(r.person_id);
+    entries.push({ o: r.organization_id, p: r.person_id });
   }
   // Deleted clubs (managed hosting): the database record wins if the file append failed after the commit.
   for (const r of await db.selectFrom('operator_event').select('organization_id').where('action', '=', 'tenant.purged').execute()) {
@@ -228,6 +231,21 @@ export async function replayErasures(db: Db, log: { warn: (msg: string) => void 
     await recordPurgeFile(r.organization_id);
     purged.add(r.organization_id);
   }
+  return { entries, purged };
+}
+
+/** Anonymises an erased person whom a restore brought back; false when there is nothing to do. */
+export async function eraseAgain(tx: Db, organizationId: string, personId: string) {
+  const row = await tx.selectFrom('person').select('anonymised_at').where('id', '=', personId).where('organization_id', '=', organizationId).forUpdate().executeTakeFirst();
+  if (!row || row.anonymised_at) return false;
+  await anonymise(tx, organizationId, personId);
+  await audit(tx, organizationId, null, { action: 'person.anonymised_again', entityType: 'person', entityId: personId });
+  return true;
+}
+
+/** Run at start-up before requests: every purged club and erased person that a restored database brought back goes again. */
+export async function replayErasures(db: Db, log: Log = console) {
+  const { entries, purged } = await readErasures(db, log);
   let n = 0;
   // Every failure is collected; the start stops afterwards, so restored personal data is never served.
   const failed: string[] = [];
@@ -245,13 +263,7 @@ export async function replayErasures(db: Db, log: { warn: (msg: string) => void 
   for (const { o, p } of entries) {
     if (purged.has(o)) continue;
     // One erasure that cannot be repeated must not keep the server from starting; it is logged for the operator.
-    const again = await db.transaction().execute(async (tx) => {
-      const row = await tx.selectFrom('person').select('anonymised_at').where('id', '=', p).where('organization_id', '=', o).forUpdate().executeTakeFirst();
-      if (!row || row.anonymised_at) return false;
-      await anonymise(tx, o, p);
-      await audit(tx, o, null, { action: 'person.anonymised_again', entityType: 'person', entityId: p });
-      return true;
-    }).catch((err: unknown) => {
+    const again = await db.transaction().execute((tx) => eraseAgain(tx, o, p)).catch((err: unknown) => {
       log.warn(`Erasure of person ${p} (organization ${o}) could not be repeated after the restore; repeat it by hand: ${String(err)}`);
       failed.push(`person ${p}`);
       return false;
