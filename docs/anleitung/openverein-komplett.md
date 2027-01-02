@@ -2997,7 +2997,7 @@ Menü „Spenden“, mit den Reitern „Spenden“, „Bestätigungen“, „Ein
 1. Spenden → „Einstellungen“.
 2. Oben „Freistellungsbescheid“ oder „Feststellung nach § 60a AO“ wählen.
 3. „Finanzamt“, „Steuernummer“, „Datum des Bescheids“, bei Freistellung „Veranlagungszeitraum“.
-4. „Begünstigte Zwecke (wie im Bescheid)“ wörtlich abschreiben.
+4. „Begünstigte Zwecke (wie im Bescheid)“ als Fließtext ohne das führende Wort „Förderung“ eintragen (Zeilenumbrüche werden beim Speichern durch Leerzeichen ersetzt). Bei einer Feststellung nach § 60a AO kannst Du darunter optional „Zwecke nach Satzung“ angeben, damit der amtliche Satz „Wir fördern nach unserer Satzung …“ grammatisch passt. Da die Bestätigung höchstens eine DIN-A4-Seite lang sein darf (ohne Anlage zur Sammelbestätigung), lehnt OpenVerein das Ausstellen ab, wenn der Text den Platz sprengt.
 5. „Unterschrift: Name und Funktion“. Das gilt für Bestätigungen, die Ihr von Hand unterschreibt. Mit aufgedruckter Unterschrift steht der Name, der bei der Unterschrift hinterlegt ist.
 6. „Speichern“.
 

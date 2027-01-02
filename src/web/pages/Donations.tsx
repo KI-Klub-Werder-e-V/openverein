@@ -352,7 +352,7 @@ export function DonationSettingsPage({ me }: { me: Me }) {
     setError(undefined);
     setSaved(false);
     try {
-      qc.setQueryData(['donation-settings'], await api<DonationSettings>('/donations/settings', { method: 'PUT', body: { kind: k, office: v('office'), taxNumber: v('taxNumber'), date: v('date'), period: k === 'freistellung' ? v('period') : null, purposes: v('purposes'), signer: v('signer'), machineNotifiedOn: v('machineNotifiedOn') } }));
+      qc.setQueryData(['donation-settings'], await api<DonationSettings>('/donations/settings', { method: 'PUT', body: { kind: k, office: v('office'), taxNumber: v('taxNumber'), date: v('date'), period: k === 'freistellung' ? v('period') : null, purposes: v('purposes'), statutePurposes: k === 'feststellung' ? v('statutePurposes') : null, signer: v('signer'), machineNotifiedOn: v('machineNotifiedOn') } }));
       setSaved(true);
     } catch (err) {
       setError(err instanceof ApiError ? err : undefined);
@@ -378,7 +378,18 @@ export function DonationSettingsPage({ me }: { me: Me }) {
             <Field label="Datum des Bescheids" name="date" type="date" defaultValue={s.date ?? ''} />
             {k === 'freistellung' && <Field label="Veranlagungszeitraum" name="period" defaultValue={s.period ?? ''} hint="z. B. 2021–2023" />}
           </div>
-          <div className="field"><label htmlFor="purposes">Begünstigte Zwecke (wie im Bescheid)</label><textarea id="purposes" name="purposes" className="textarea" defaultValue={s.purposes ?? ''} placeholder="des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)" /></div>
+          <div className="field">
+            <label htmlFor="purposes">Begünstigte Zwecke (wie im Bescheid)</label>
+            <textarea id="purposes" name="purposes" className="textarea" maxLength={2000} aria-describedby="purposes-hint" defaultValue={s.purposes ?? ''} placeholder="des Sports (§ 52 Abs. 2 Satz 1 Nr. 21 AO)" />
+            <span id="purposes-hint" className="hint">Ohne das führende Wort „Förderung“ als Fließtext eintragen (z. B. mit Komma getrennt); Zeilenumbrüche werden beim Speichern durch Leerzeichen ersetzt. Der Text wird in „… Förderung …“ eingesetzt. Die Bestätigung muss auf eine DIN-A4-Seite passen.</span>
+          </div>
+          {k === 'feststellung' && (
+            <div className="field">
+              <label htmlFor="statutePurposes">Zwecke nach Satzung (optional, für § 60a AO)</label>
+              <textarea id="statutePurposes" name="statutePurposes" className="textarea" maxLength={2000} aria-describedby="statutePurposes-hint" defaultValue={s.statutePurposes ?? ''} placeholder="den Sport (§ 52 Abs. 2 Satz 1 Nr. 21 AO)" />
+              <span id="statutePurposes-hint" className="hint">Wird im amtlichen Satz „Wir fördern nach unserer Satzung …“ eingesetzt (z. B. „Kunst und Kultur (…), die Jugendhilfe (…)“). Bleibt das Feld leer, wird der Text von oben verwendet.</span>
+            </div>
+          )}
           <Field label="Unterschrift: Name und Funktion" name="signer" defaultValue={s.signer ?? ''} hint="Wird gedruckt, wenn Du von Hand unterschreibst. Mit aufgedruckter Unterschrift steht der Name, der bei der Unterschrift hinterlegt ist." />
           <Field label="Maschinelles Verfahren angezeigt am" name="machineNotifiedOn" type="date" defaultValue={s.machineNotifiedOn ?? ''} hint="Nur ausfüllen, wenn Du dem Finanzamt die Nutzung eines maschinellen Verfahrens angezeigt hast (R 10b.1 Abs. 4 EStR). Dann druckt OpenVerein die unter Einstellungen → Verein hinterlegte Unterschrift auf Geldzuwendungen und setzt den vorgeschriebenen Hinweis darunter. Hinterlegt sein muss die Unterschrift der Person, die oben als Unterzeichner steht. Sachzuwendungen und Aufwandsspenden bleiben davon ausgenommen und werden weiter von Hand unterschrieben." />
           {s.machineNotifiedOn && (!org?.hasSignature || !org.signatureSigner) && (

@@ -51,6 +51,7 @@ export interface OrganizationTable {
   exemption_date: string | null;
   exemption_period: string | null;
   exemption_purposes: string | null;
+  exemption_statute_purposes: string | null;
   receipt_signer: string | null;
   erase_after_months: Generated<number>;
   vat_id: string | null;

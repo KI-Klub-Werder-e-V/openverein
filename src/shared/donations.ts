@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
+const singleLineText = (max: number) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() || null : v),
+    z.string().min(1).max(max).nullable(),
+  );
 
 export const donationSettings = z.object({
   kind: z.enum(['freistellung', 'feststellung']).nullable(),
@@ -8,7 +13,8 @@ export const donationSettings = z.object({
   taxNumber: text(40).nullable(),
   date: z.iso.date().nullable(),
   period: text(40).nullable(),
-  purposes: text(500).nullable(),
+  purposes: text(2000).nullable(),
+  statutePurposes: text(2000).nullable(),
   /** printed beside a handwritten signature; a reproduced one carries the name stored with it */
   signer: text(120).nullable(),
   /**
@@ -18,6 +24,11 @@ export const donationSettings = z.object({
   machineNotifiedOn: z.iso.date().nullable(),
 });
 export type DonationSettings = z.infer<typeof donationSettings>;
+
+export const donationSettingsInput = donationSettings.extend({
+  purposes: singleLineText(2000),
+  statutePurposes: singleLineText(2000).optional().default(null),
+});
 
 export const donorInput = z.object({
   kind: z.enum(['natural', 'organisation']).default('natural'),
