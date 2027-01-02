@@ -41,10 +41,10 @@ async function createClubWithAdmin(name: string, host: string, email: string) {
   const t = await operator('POST', '/tenants', { clubName: name, hostname: host, adminName: 'Ada Admin', adminEmail: email });
   expect(t.statusCode, t.body).toBe(201);
   const token = t.json().inviteLink.split('#')[1];
-  const res = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', payload: { token, password: 'ein-sehr-langes-passwort' } });
+  const res = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/accept-invite', headers: { host }, payload: { token, password: 'ein-sehr-langes-passwort' } });
   expect(res.statusCode, res.body).toBe(200);
   const cookie = String(res.headers['set-cookie']).split(';')[0]!;
-  return { id: t.json().id as string, cookie, admin: client(ctx.app, { cookie }) };
+  return { id: t.json().id as string, cookie, admin: client(ctx.app, { cookie, host }), host };
 }
 
 afterAll(() => {
@@ -219,7 +219,7 @@ describe('multi-tenant hardening', () => {
 
   it('purges a club with immutable invoices, journal and audit log using a non-superuser role', async () => {
     const a = await createClubWithAdmin('TSV Purge', 'purge-nsu.example.org', 'a@purge.example.org');
-    await enrollTotp(ctx.app, a.cookie);
+    await enrollTotp(ctx.app, a.cookie, undefined, a.host);
     await a.admin.patch('/organization', { street: 'Platz 1', postalCode: '12345', city: 'Musterstadt' });
     const m = (await a.admin.post('/members', { firstName: 'Anna', lastName: 'Alpha', email: 'anna@purge.example.org', street: 'Weg 1', postalCode: '12345', city: 'Musterstadt', joinDate: '2024-01-01' })).body;
     const inv = (await a.admin.post('/invoices', { memberId: m.id, lines: [{ text: 'Beitrag', unitCents: 6000 }] })).body;
@@ -272,7 +272,7 @@ describe('multi-tenant hardening', () => {
 
   it('streams full exports with OVS2 chunked encryption and detects truncation', async () => {
     const a = await createClubWithAdmin('TSV Stream', 'stream.example.org', 'a@stream.example.org');
-    await enrollTotp(ctx.app, a.cookie);
+    await enrollTotp(ctx.app, a.cookie, undefined, a.host);
     const bigPayload = randomBytes(150 * 1024); // spans 3 × 64 KiB OVS2 chunks
     const docSha = await putBlob(a.id, bigPayload);
     await ctx.db.insertInto('file').values({ organization_id: a.id, folder_id: null, member_id: null, purpose: 'document', sha256: docSha, size_bytes: bigPayload.length, mime_type: 'application/octet-stream', name: 'big.bin', retention_class: 'temporary', retain_until: null, uploaded_by: null }).execute();
@@ -287,7 +287,7 @@ describe('multi-tenant hardening', () => {
     expect(rawBlob.subarray(0, 4).toString('ascii')).toBe('OVS2');
 
     const link = (await a.admin.post(`/exports/full/${job.resultFileId}/link`, {})).body.url as string;
-    const downloaded = await ctx.app.inject({ url: link, headers: { cookie: a.cookie } });
+    const downloaded = await ctx.app.inject({ url: link, headers: { cookie: a.cookie, host: a.host } });
     expect(downloaded.statusCode).toBe(200);
     const plainSha = createHash('sha256').update(downloaded.rawPayload).digest('hex');
     const dlAudit = await ctx.db.selectFrom('audit_event').select('diff').where('organization_id', '=', a.id).where('action', '=', 'export.full_downloaded').executeTakeFirstOrThrow();
@@ -337,7 +337,7 @@ describe('multi-tenant hardening', () => {
     tampered[tampered.length - 1] = tampered[tampered.length - 1]! ^ 0xff;
     await writeFile(blobPath, tampered);
     const link2 = (await a.admin.post(`/exports/full/${job.resultFileId}/link`, {})).body.url as string;
-    await expect(ctx.app.inject({ url: link2, headers: { cookie: a.cookie } })).rejects.toThrow(/destroyed before completion/);
+    await expect(ctx.app.inject({ url: link2, headers: { cookie: a.cookie, host: a.host } })).rejects.toThrow(/destroyed before completion/);
     // Server process stays healthy after a corrupted export stream.
     expect((await ctx.app.inject({ url: '/api/v1/health' })).statusCode).toBe(200);
   });

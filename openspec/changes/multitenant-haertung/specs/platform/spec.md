@@ -31,3 +31,17 @@ Der Gesamtexport MUSS (SHALL) dateibasiert gestreamt und für gespeicherte Expor
 #### Scenario: Löschen eines Vereins mit GoBD-Belegen ohne Superuser
 - **WHEN** ein Betreiber über die Rolle `openverein_operator` einen Verein mit ausgestellten Rechnungen und Journal-Einträgen löscht
 - **THEN** werden alle Daten und Dateien des Vereins sauber gelöscht, während `operator_event` erhalten und unveränderlich bleibt
+
+### Requirement: Der Hostname bestimmt den Verein einer Anfrage
+
+Mit `MULTI_TENANT=true` MUSS jede Anfrage an den Verein ihres Hostnamens gebunden sein, bevor Daten gelesen werden. Ausgenommen sind die Betreiber-API und Werkzeugaufrufe, die `/mcp` an die eigene API richtet.
+
+#### Scenario: Sitzung unter fremder Adresse
+
+- **WHEN** eine Sitzung von Verein A an den Hostnamen von Verein B gesendet wird
+- **THEN** antwortet die API mit 401
+
+#### Scenario: Unbekannter Hostname
+
+- **WHEN** eine Anfrage auf einem Hostnamen ohne Verein ankommt
+- **THEN** sieht sie keine Vereinsdaten, auch wenn die Abfrage keinen Filter setzt

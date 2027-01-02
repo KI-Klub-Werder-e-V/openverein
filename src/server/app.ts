@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { registerAgentTokens } from './agents/tokens.ts';
+import { INTERNAL_HEADER, internalSecret, registerAgentTokens } from './agents/tokens.ts';
 import { registerMcp, routeAgentMeta } from './agents/mcp.ts';
 import { registerOAuth } from './agents/oauth.ts';
 import { agentRoutes } from './routes/agents.ts';
@@ -81,6 +81,9 @@ declare module 'fastify' {
   }
 }
 
+/** Matches no club: what a request on an unknown host name is bound to. */
+const NO_CLUB = '00000000-0000-0000-0000-000000000000';
+
 /** Body schemas of all PATCH routes, so a test can check that none fills in fields the client did not send. */
 export const patchBodies = new Map<string, unknown>();
 
@@ -143,6 +146,16 @@ export async function buildApp(db: Db, opts: { logger?: boolean; serveWeb?: bool
     if (String(route.method) === 'PATCH' && route.schema?.body) patchBodies.set(route.url, route.schema.body);
     if (route.schema && !route.schema.operationId) route.schema.operationId = operationIdOf(String(route.method), route.url);
     if (route.config?.agent && route.schema?.operationId) routeAgentMeta.set(String(route.schema.operationId), route.config.agent);
+  });
+  // Several clubs: the host name decides the club before anything reads data, so a session or key of another club
+  // finds nothing here, and a route that forgets its club sees no rows. Only the operator API works across clubs;
+  // tool calls that /mcp makes to our own API stay in the caller's club.
+  app.addHook('onRequest', (req, _reply, done) => {
+    const inner = req.headers[INTERNAL_HEADER] === internalSecret;
+    if (!config.multiTenant || inner || (req.routeOptions.url ?? '').startsWith('/api/v1/operator/')) return done();
+    tenantForRequest(db, req)
+      .then(async (club) => [club?.id ?? NO_CLUB, club && (await ensureOrgKeyLoaded(db, club.id))] as const)
+      .then(([id, key]) => runWithOrg(id, done, key), done);
   });
   registerAgentTokens(app, db);
   // An empty PATCH changes nothing: answered here, before a handler builds an UPDATE without columns (invalid SQL)

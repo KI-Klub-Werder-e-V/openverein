@@ -47,11 +47,11 @@ export async function setupClub(app: App, overrides: Partial<{ clubName: string;
 }
 
 /** Sets up TOTP for the signed-in user; returns the secret and the recovery codes. */
-export async function enrollTotp(app: App, cookie: string, password = 'ein-sehr-langes-passwort') {
-  const setup = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/setup', headers: { cookie }, payload: { password } });
+export async function enrollTotp(app: App, cookie: string, password = 'ein-sehr-langes-passwort', host?: string) {
+  const setup = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/setup', headers: { cookie, ...(host ? { host } : {}) }, payload: { password } });
   if (setup.statusCode !== 200) throw new Error(`totp setup failed: ${setup.body}`);
   const secret = setup.json().secret as string;
-  const enable = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/enable', headers: { cookie }, payload: { code: codeAt(secret, currentStep()) } });
+  const enable = await app.inject({ method: 'POST', url: '/api/v1/auth/totp/enable', headers: { cookie, ...(host ? { host } : {}) }, payload: { code: codeAt(secret, currentStep()) } });
   if (enable.statusCode !== 200) throw new Error(`totp enable failed: ${enable.body}`);
   return { secret, recoveryCodes: enable.json().recoveryCodes as string[] };
 }
@@ -60,8 +60,8 @@ export async function enrollTotp(app: App, cookie: string, password = 'ein-sehr-
 export const totpNow = (secret: string, offset = 0) => codeAt(secret, currentStep() + offset);
 
 /** JSON request helper bound to a cookie or bearer token. */
-export function client(app: App, auth: { cookie?: string; token?: string }) {
-  const headers = { ...(auth.cookie ? { cookie: auth.cookie } : {}), ...(auth.token ? { authorization: `Bearer ${auth.token}` } : {}) };
+export function client(app: App, auth: { cookie?: string; token?: string; host?: string }) {
+  const headers = { ...(auth.host ? { host: auth.host } : {}), ...(auth.cookie ? { cookie: auth.cookie } : {}), ...(auth.token ? { authorization: `Bearer ${auth.token}` } : {}) };
   const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, payload?: unknown) => {
     // A fresh idempotency key per call, as the web client does.
     // PATCH needs If-Match; tests that are not about concurrency overwrite on purpose (`*`).
