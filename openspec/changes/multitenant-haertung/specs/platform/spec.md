@@ -34,7 +34,7 @@ Der Gesamtexport MUSS (SHALL) dateibasiert gestreamt und für gespeicherte Expor
 
 ### Requirement: Der Hostname bestimmt den Verein einer Anfrage
 
-Mit `MULTI_TENANT=true` MUSS jede Anfrage an den Verein ihres Hostnamens gebunden sein, bevor Daten gelesen werden. Ausgenommen sind die Betreiber-API und Werkzeugaufrufe, die `/mcp` an die eigene API richtet.
+Mit `MULTI_TENANT=true` MUST jede Anfrage an den Verein ihres Hostnamens gebunden sein, bevor Daten gelesen werden. Ausgenommen sind die Betreiber-API und Werkzeugaufrufe, die `/mcp` an die eigene API richtet.
 
 #### Scenario: Sitzung unter fremder Adresse
 
