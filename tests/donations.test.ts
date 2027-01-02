@@ -1,3 +1,4 @@
+import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { processQueue } from '../src/server/mail/worker.ts';
 import { setMailer } from '../src/server/mail/transport.ts';
@@ -210,5 +211,65 @@ describe('donations', () => {
     expect(letters.statusCode).toBe(200);
     expect(letters.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
     expect(withMail.status + withoutMail.status).toBe(402);
+  });
+
+  it('normalizes purposes up to 2000 chars, supports § 60a statute wording, and enforces a single DIN A4 page', async () => {
+    const longPurposes = 'von Kunst und Kultur (§ 52 Abs. 2 Satz 1 Nr. 5 AO), der Jugendhilfe (§ 52 Abs. 2 Satz 1 Nr. 4 AO), der Hilfe für Zivilbeschädigte und Behinderte (§ 52 Abs. 2 Satz 1 Nr. 10 AO), internationaler Gesinnung, der Toleranz auf allen Gebieten der Kultur und des Völkerverständigungsgedankens (§ 52 Abs. 2 Satz 1 Nr. 13 AO), der Gleichberechtigung von Frauen und Männern (§ 52 Abs. 2 Satz 1 Nr. 18 AO) sowie der Hilfe für Menschen, die auf Grund ihrer geschlechtlichen Identität oder ihrer geschlechtlichen Orientierung diskriminiert werden (§ 52 Abs. 2 Satz 1 Nr. 10 AO)';
+    const withNewlines = longPurposes.replace(', der Jugendhilfe', ',\n  der Jugendhilfe');
+    const statutePurposes = 'Kunst und Kultur (§ 52 Abs. 2 Satz 1 Nr. 5 AO),\n  die Jugendhilfe (§ 52 Abs. 2 Satz 1 Nr. 4 AO)';
+    const expectedStatute = 'Kunst und Kultur (§ 52 Abs. 2 Satz 1 Nr. 5 AO), die Jugendhilfe (§ 52 Abs. 2 Satz 1 Nr. 4 AO)';
+    expect(longPurposes.length).toBeGreaterThan(500);
+    expect((await admin.put('/donations/settings', { ...settings, kind: 'feststellung', period: null, purposes: 'x'.repeat(2001) })).status).toBe(400);
+    const saved = await admin.put('/donations/settings', { ...settings, kind: 'feststellung', period: null, purposes: withNewlines, statutePurposes });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body).toMatchObject({ purposes: longPurposes, statutePurposes: expectedStatute });
+    expect((await admin.get('/donations/settings')).body).toMatchObject({ purposes: longPurposes, statutePurposes: expectedStatute });
+
+    // Switching back to freistellung clears statutePurposes.
+    const cleared = await admin.put('/donations/settings', { ...settings, purposes: longPurposes, statutePurposes: expectedStatute });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+    expect(cleared.body.statutePurposes).toBeNull();
+
+    // Switch back to feststellung and check exact PDF page counts.
+    await admin.put('/donations/settings', { ...settings, kind: 'feststellung', period: null, purposes: longPurposes, statutePurposes: expectedStatute });
+    const d1 = await admin.post('/donations', { donor, date: '2026-03-05', amountCents: 25000 });
+    const rSingle = await admin.post('/donation-receipts', { personId: d1.body.personId, donationIds: [d1.body.id] });
+    expect(rSingle.status, JSON.stringify(rSingle.body)).toBe(201);
+    const pdfSingle = await ctx.app.inject({ url: `/api/v1/donation-receipts/${rSingle.body.id}/pdf`, headers: { cookie } });
+    expect(pdfSingle.statusCode).toBe(200);
+    expect((await PDFDocument.load(pdfSingle.rawPayload)).getPageCount()).toBe(1);
+
+    // Collective receipt: 1 main page + 1 annex page = 2 pages.
+    const d2 = await admin.post('/donations', { personId: d1.body.personId, date: '2026-04-05', amountCents: 10000 });
+    const d3 = await admin.post('/donations', { personId: d1.body.personId, date: '2026-05-05', amountCents: 15000 });
+    const rCollective = await admin.post('/donation-receipts', { personId: d1.body.personId, donationIds: [d2.body.id, d3.body.id] });
+    expect(rCollective.status, JSON.stringify(rCollective.body)).toBe(201);
+    const pdfCollective = await ctx.app.inject({ url: `/api/v1/donation-receipts/${rCollective.body.id}/pdf`, headers: { cookie } });
+    expect(pdfCollective.statusCode).toBe(200);
+    expect((await PDFDocument.load(pdfCollective.rawPayload)).getPageCount()).toBe(2);
+
+    // In-kind receipt with 563-char purposes: 1 page.
+    const dInKind = await admin.post('/donations', { personId: d1.body.personId, date: '2026-06-05', amountCents: 8000, inKind: { description: 'Zehn Bälle', source: 'private', valuationDocs: true } });
+    const rInKind = await admin.post('/donation-receipts', { personId: d1.body.personId, donationIds: [dInKind.body.id] });
+    expect(rInKind.status, JSON.stringify(rInKind.body)).toBe(201);
+    const pdfInKind = await ctx.app.inject({ url: `/api/v1/donation-receipts/${rInKind.body.id}/pdf`, headers: { cookie } });
+    expect(pdfInKind.statusCode).toBe(200);
+    expect((await PDFDocument.load(pdfInKind.rawPayload)).getPageCount()).toBe(1);
+
+    // Oversized purposes must fail with 409 receipt-too-long and roll back numbering.
+    const tooLong = 'des Sports und der Kultur '.repeat(75).trim();
+    expect(tooLong.length).toBeGreaterThan(1800);
+    expect((await admin.put('/donations/settings', { ...settings, kind: 'feststellung', period: null, purposes: tooLong })).status).toBe(200);
+    const d4 = await admin.post('/donations', { personId: d1.body.personId, date: '2026-07-05', amountCents: 5000 });
+    const refused = await admin.post('/donation-receipts', { personId: d1.body.personId, donationIds: [d4.body.id] });
+    expect(refused.status).toBe(409);
+    expect(refused.body.type).toContain('receipt-too-long');
+    expect((await admin.get('/donation-receipts?year=2026')).body).toHaveLength(3);
+
+    // After shortening again, the next receipt number continues without a gap.
+    await admin.put('/donations/settings', { ...settings, kind: 'feststellung', period: null, purposes: longPurposes });
+    const rAfter = await admin.post('/donation-receipts', { personId: d1.body.personId, donationIds: [d4.body.id] });
+    expect(rAfter.status, JSON.stringify(rAfter.body)).toBe(201);
+    expect(rAfter.body.number).toMatch(/-0004$/);
   });
 });

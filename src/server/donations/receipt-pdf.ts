@@ -16,7 +16,7 @@ export interface ReceiptPdf {
   donor: string[];
   items: { date: string; amountCents: number; waiver: boolean }[];
   org: { name: string; street: string | null; postalCode: string | null; city: string | null };
-  exemption: { kind: 'freistellung' | 'feststellung'; office: string; taxNumber: string; date: string; period: string | null; purposes: string };
+  exemption: { kind: 'freistellung' | 'feststellung'; office: string; taxNumber: string; date: string; period: string | null; purposes: string; statutePurposes?: string | null };
   signer: string | null;
   /**
    * The reproduced signature and the day the tax office was told about the procedure (R 10b.1 Abs. 4 EStR).
@@ -41,10 +41,21 @@ export function descriptionFits(text: string) {
   return doc.font('bold').fontSize(10).heightOfString(text, { width }) <= DESCRIPTION_HEIGHT;
 }
 
-export function renderReceiptPdf(d: ReceiptPdf): Promise<Buffer> {
+export class ReceiptTooLongError extends Error {
+  readonly pages: number;
+  constructor(pages: number) {
+    super(`Zuwendungsbestätigung überschreitet eine DIN-A4-Seite (${pages} Seiten).`);
+    this.name = 'ReceiptTooLongError';
+    this.pages = pages;
+  }
+}
+
+export async function renderReceiptPdf(d: ReceiptPdf): Promise<Buffer> {
   const collective = d.items.length > 1;
   const total = d.items.reduce((s, i) => s + i.amountCents, 0);
   const doc = new PDFDocument({ size: 'A4', margins: { top: mm(18), left: mm(22), right: mm(20), bottom: mm(18) }, info: { Title: `Zuwendungsbestätigung ${d.number}`, Author: d.org.name } });
+  let mainPages = 1;
+  doc.on('pageAdded', () => { mainPages++; });
   drawPdfLogo(doc, d.logo);
   doc.registerFont('text', FONT);
   doc.registerFont('bold', FONT_BOLD);
@@ -120,17 +131,19 @@ export function renderReceiptPdf(d: ReceiptPdf): Promise<Buffer> {
 
   const e = d.exemption;
   const purposes = e.purposes;
-  check(e.kind === 'freistellung', left, y + 1.5);
-  doc.text(
-    `Wir sind wegen Förderung ${e.kind === 'freistellung' ? purposes : '…'} nach dem letzten uns zugegangenen Freistellungsbescheid bzw. nach der Anlage zum Körperschaftsteuerbescheid des Finanzamtes ${e.kind === 'freistellung' ? e.office : '…'}, StNr. ${e.kind === 'freistellung' ? e.taxNumber : '…'}, vom ${e.kind === 'freistellung' ? formatDate(e.date) : '…'} für den letzten Veranlagungszeitraum ${e.kind === 'freistellung' ? (e.period ?? '') : '…'} nach § 5 Abs. 1 Nr. 9 des Körperschaftsteuergesetzes von der Körperschaftsteuer und nach § 3 Nr. 6 des Gewerbesteuergesetzes von der Gewerbesteuer befreit.`,
-    left + 14, y, { width: width - 14 },
-  );
-  y = doc.y + 8;
-  check(e.kind === 'feststellung', left, y + 1.5);
-  doc.text(
-    `Die Einhaltung der satzungsmäßigen Voraussetzungen nach den §§ 51, 59, 60 und 61 AO wurde vom Finanzamt ${e.kind === 'feststellung' ? e.office : '…'}, StNr. ${e.kind === 'feststellung' ? e.taxNumber : '…'}, mit Bescheid vom ${e.kind === 'feststellung' ? formatDate(e.date) : '…'} nach § 60a AO gesondert festgestellt. Wir fördern nach unserer Satzung ${e.kind === 'feststellung' ? purposes : '…'}.`,
-    left + 14, y, { width: width - 14 },
-  );
+  if (e.kind === 'freistellung') {
+    check(true, left, y + 1.5);
+    doc.text(
+      `Wir sind wegen Förderung ${purposes} nach dem letzten uns zugegangenen Freistellungsbescheid bzw. nach der Anlage zum Körperschaftsteuerbescheid des Finanzamtes ${e.office}, StNr. ${e.taxNumber}, vom ${formatDate(e.date)} für den letzten Veranlagungszeitraum ${e.period ?? ''} nach § 5 Abs. 1 Nr. 9 des Körperschaftsteuergesetzes von der Körperschaftsteuer und nach § 3 Nr. 6 des Gewerbesteuergesetzes von der Gewerbesteuer befreit.`,
+      left + 14, y, { width: width - 14 },
+    );
+  } else {
+    check(true, left, y + 1.5);
+    doc.text(
+      `Die Einhaltung der satzungsmäßigen Voraussetzungen nach den §§ 51, 59, 60 und 61 AO wurde vom Finanzamt ${e.office}, StNr. ${e.taxNumber}, mit Bescheid vom ${formatDate(e.date)} nach § 60a AO gesondert festgestellt. Wir fördern nach unserer Satzung ${e.statutePurposes ?? purposes}.`,
+      left + 14, y, { width: width - 14 },
+    );
+  }
   y = doc.y + 10;
   doc.text(`Es wird bestätigt, dass die Zuwendung nur zur Förderung ${purposes} verwendet wird.`, left, y, { width });
   y = doc.y + 8;
@@ -167,6 +180,9 @@ export function renderReceiptPdf(d: ReceiptPdf): Promise<Buffer> {
     { width },
   );
 
+  // Nr. 2 des BMF-Schreibens vom 7.11.2013: die Zuwendungsbestätigung selbst (ohne Anlage zur Sammelbestätigung) darf eine DIN-A4-Seite nicht überschreiten.
+  const overflowPages = mainPages > 1 ? mainPages : doc.y > doc.page.height - doc.page.margins.bottom ? 2 : 1;
+
   if (collective) {
     doc.addPage();
     doc.font('bold').fontSize(12).fillColor(ink).text(`Anlage zur Sammelbestätigung Nr. ${d.number}`, left, mm(20), { width });
@@ -189,5 +205,7 @@ export function renderReceiptPdf(d: ReceiptPdf): Promise<Buffer> {
     doc.font('bold').text('Gesamtsumme', cols[2]!, ty + 5).text(money(total), cols[3]!, ty + 5, { width: mm(30), align: 'right' });
   }
   doc.end();
-  return done;
+  const pdf = await done;
+  if (overflowPages > 1) throw new ReceiptTooLongError(overflowPages);
+  return pdf;
 }

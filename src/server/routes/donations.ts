@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { donation, donationInput, donationSettings, receipt } from '../../shared/donations.ts';
+import { donation, donationInput, donationSettings, donationSettingsInput, receipt } from '../../shared/donations.ts';
 import { SYSTEM_TEMPLATES } from '../../shared/mail.ts';
 import { mergeLetters } from '../letters.ts';
 import { emailHash } from '../mail/worker.ts';
@@ -11,7 +11,7 @@ import { createMessage } from './messages.ts';
 import { audit } from '../audit.ts';
 import { requireActor } from '../auth/session.ts';
 import type { Db } from '../db.ts';
-import { descriptionFits, RECEIPT_TEMPLATE, RECEIPT_TEMPLATE_IN_KIND, renderReceiptPdf } from '../donations/receipt-pdf.ts';
+import { descriptionFits, RECEIPT_TEMPLATE, RECEIPT_TEMPLATE_IN_KIND, ReceiptTooLongError, renderReceiptPdf } from '../donations/receipt-pdf.ts';
 import { getBlob } from '../files/store.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { lockJournal, postEntry, reverseEntry } from '../ledger/service.ts';
@@ -32,13 +32,15 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'donations', 'read');
     const o = await db.selectFrom('organization').selectAll().where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-    return { kind: o.exemption_kind, office: o.exemption_office, taxNumber: o.exemption_tax_number, date: o.exemption_date, period: o.exemption_period, purposes: o.exemption_purposes, signer: o.receipt_signer, machineNotifiedOn: o.receipt_machine_notified_on };
+    return { kind: o.exemption_kind, office: o.exemption_office, taxNumber: o.exemption_tax_number, date: o.exemption_date, period: o.exemption_period, purposes: o.exemption_purposes, statutePurposes: o.exemption_statute_purposes, signer: o.receipt_signer, machineNotifiedOn: o.receipt_machine_notified_on };
   });
 
-  app.put('/donations/settings', { schema: { tags, summary: 'Angaben zur Steuerbegünstigung speichern', body: donationSettings, response: { 200: donationSettings } } }, async (req) => {
+  app.put('/donations/settings', { schema: { tags, summary: 'Angaben zur Steuerbegünstigung speichern', body: donationSettingsInput, response: { 200: donationSettings } } }, async (req) => {
     const actor = requireActor(req);
     requireClubWide(actor, 'donations', 'write');
     const b = req.body;
+    const period = b.kind === 'freistellung' ? b.period : null;
+    const statutePurposes = b.kind === 'feststellung' ? b.statutePurposes : null;
     await db.transaction().execute(async (tx) => {
       // Jedes hinterlegte Datum schaltet den Aufdruck sofort frei. Ein Datum in der Zukunft hieße: angezeigt ist noch
       // nicht, aber gedruckt wird schon — die Bestätigungen trügen eine Unterschrift ohne die Anzeige, die sie trägt.
@@ -46,11 +48,11 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
         throw invalid('machineNotifiedOn', 'Die Anzeige ans Finanzamt kann nicht in der Zukunft liegen.');
       }
       const before = await tx.selectFrom('organization').select('receipt_machine_notified_on').where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
-      await tx.updateTable('organization').set({ exemption_kind: b.kind, exemption_office: b.office, exemption_tax_number: b.taxNumber, exemption_date: b.date, exemption_period: b.period, exemption_purposes: b.purposes, receipt_signer: b.signer, receipt_machine_notified_on: b.machineNotifiedOn, updated_at: new Date() }).where('id', '=', actor.organizationId).execute();
+      await tx.updateTable('organization').set({ exemption_kind: b.kind, exemption_office: b.office, exemption_tax_number: b.taxNumber, exemption_date: b.date, exemption_period: period, exemption_purposes: b.purposes, exemption_statute_purposes: statutePurposes, receipt_signer: b.signer, receipt_machine_notified_on: b.machineNotifiedOn, updated_at: new Date() }).where('id', '=', actor.organizationId).execute();
       // Das maschinelle Verfahren gehört ins Protokoll: Es entscheidet, ob Bestätigungen eine Unterschrift tragen.
       await audit(tx, actor.organizationId, actor, { action: 'donations.settings', entityType: 'organization', entityId: actor.organizationId, diff: { kind: [null, b.kind], date: [null, b.date], machineNotifiedOn: [before.receipt_machine_notified_on, b.machineNotifiedOn] } });
     });
-    return b;
+    return { ...b, period, statutePurposes };
   });
 
   async function donationsDto(organizationId: string, filter: { year?: number; ids?: string[] }) {
@@ -198,21 +200,34 @@ export const donationRoutes: FastifyPluginAsyncZod = async (app) => {
       ? await tx.selectFrom('file').select('sha256').where('id', '=', org.signature_file_id).where('organization_id', '=', actor.organizationId).executeTakeFirst()
       : undefined;
     const machine = sig ? { signature: await getBlob(sig.sha256) } : undefined;
-    const pdf = await renderReceiptPdf({
-      logo: await loadPdfLogo(tx, actor.organizationId),
-      number,
-      issuedOn: today,
-      donor: [nameOf(person), person.street, `${person.postal_code} ${person.city}`],
-      items: items.map((i) => ({ date: i.donated_on, amountCents: Number(i.amount_cents), waiver: i.waiver })),
-      org: { name: org.name, street: org.street, postalCode: org.postal_code, city: org.city },
-      exemption: { kind: org.exemption_kind, office: org.exemption_office, taxNumber: org.exemption_tax_number, date: org.exemption_date, period: org.exemption_period, purposes: org.exemption_purposes },
-      signer: machine && !inKind && !items.some((i) => i.waiver) ? org.signature_signer : org.receipt_signer,
-      // R 10b.1 Abs. 4 EStR allows the reproduced signature only once the tax office knows about the procedure,
-      // and only for money: Satz 3 keeps gifts in kind and waived expenses out, so those stay to be signed by hand.
-      ...(machine && !inKind && !items.some((i) => i.waiver) && { machine }),
-      demo: org.is_demo,
-      ...(inKind && { inKind: { description: inKind.in_kind_description!, source: inKind.in_kind_source!, valuationDocs: !!inKind.in_kind_valuation_docs } }),
-    });
+    let pdf: Buffer;
+    try {
+      pdf = await renderReceiptPdf({
+        logo: await loadPdfLogo(tx, actor.organizationId),
+        number,
+        issuedOn: today,
+        donor: [nameOf(person), person.street, `${person.postal_code} ${person.city}`],
+        items: items.map((i) => ({ date: i.donated_on, amountCents: Number(i.amount_cents), waiver: i.waiver })),
+        org: { name: org.name, street: org.street, postalCode: org.postal_code, city: org.city },
+        exemption: { kind: org.exemption_kind, office: org.exemption_office, taxNumber: org.exemption_tax_number, date: org.exemption_date, period: org.exemption_period, purposes: org.exemption_purposes, statutePurposes: org.exemption_statute_purposes },
+        signer: machine && !inKind && !items.some((i) => i.waiver) ? org.signature_signer : org.receipt_signer,
+        // R 10b.1 Abs. 4 EStR allows the reproduced signature only once the tax office knows about the procedure,
+        // and only for money: Satz 3 keeps gifts in kind and waived expenses out, so those stay to be signed by hand.
+        ...(machine && !inKind && !items.some((i) => i.waiver) && { machine }),
+        demo: org.is_demo,
+        ...(inKind && { inKind: { description: inKind.in_kind_description!, source: inKind.in_kind_source!, valuationDocs: !!inKind.in_kind_valuation_docs } }),
+      });
+    } catch (err) {
+      if (err instanceof ReceiptTooLongError) {
+        throw new Problem(
+          409,
+          'receipt-too-long',
+          'Die Zuwendungsbestätigung passt nicht auf eine DIN-A4-Seite.',
+          'Nach dem amtlichen BMF-Muster darf eine Zuwendungsbestätigung höchstens eine DIN-A4-Seite lang sein (ohne Anlage zur Sammelbestätigung). Kürze die begünstigten Zwecke unter Spenden → Einstellungen oder die Beschreibung.',
+        );
+      }
+      throw err;
+    }
     const r = await tx
       .insertInto('donation_receipt')
       .values({ organization_id: actor.organizationId, number, kind: items.length > 1 ? 'collective' : 'single', person_id: personId, issued_on: today, total_cents: total, template: inKind ? RECEIPT_TEMPLATE_IN_KIND : RECEIPT_TEMPLATE, pdf, sha256: createHash('sha256').update(pdf).digest('hex'), created_by: actor.userId })
