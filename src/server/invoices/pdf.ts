@@ -33,6 +33,7 @@ export interface PdfInvoice {
   /** echter Mitgliedsbeitrag: nicht steuerbar, also kein Hinweis auf § 19 UStG */
   memberFee?: boolean;
   demo: boolean;
+  watermark?: string;
 }
 
 const mm = (v: number) => (v * 72) / 25.4;
@@ -68,9 +69,10 @@ export function renderInvoicePdf(d: PdfInvoice): Promise<Buffer> {
   const ink = '#14202e';
   const muted = '#5f6874';
 
-  if (d.demo) {
+  const mark = d.watermark ?? (d.demo ? 'DEMO' : undefined);
+  if (mark) {
     doc.save().rotate(-35, { origin: [doc.page.width / 2, doc.page.height / 2] }).font('bold').fontSize(80).fillColor('#f2c230').opacity(0.25)
-      .text('DEMO', 0, doc.page.height / 2 - 60, { width: doc.page.width, align: 'center' }).restore().opacity(1);
+      .text(mark, 0, doc.page.height / 2 - 60, { width: doc.page.width, align: 'center' }).restore().opacity(1);
   }
 
   doc.font('bold').fontSize(13).fillColor(ink);

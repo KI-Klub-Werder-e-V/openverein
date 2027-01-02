@@ -13,6 +13,7 @@ export interface LetterheadOrg {
   postalCode: string | null;
   city: string | null;
   isDemo: boolean;
+  watermark?: string;
 }
 
 /**
@@ -36,9 +37,10 @@ export function letterhead(org: LetterheadOrg, recipientLines: string[], title: 
   const width = right - left;
   const place = [org.postalCode, org.city].filter(Boolean).join(' ');
   function draw(recipientLines: string[], title: string) {
-    if (org.isDemo) {
+    const mark = org.watermark ?? (org.isDemo ? 'DEMO' : undefined);
+    if (mark) {
       doc.save().rotate(-35, { origin: [doc.page.width / 2, doc.page.height / 2] }).font('bold').fontSize(80).fillColor('#f2c230').opacity(0.25)
-        .text('DEMO', 0, doc.page.height / 2 - 60, { width: doc.page.width, align: 'center' }).restore().opacity(1);
+        .text(mark, 0, doc.page.height / 2 - 60, { width: doc.page.width, align: 'center' }).restore().opacity(1);
     }
     doc.font('bold').fontSize(13).fillColor(INK).text(org.name, left, mm(15), { width, align: 'right' });
     doc.font('text').fontSize(7).fillColor(MUTED).text([org.name, org.street, place].filter(Boolean).join(' · '), mm(20), mm(47), { width: mm(85), lineBreak: false, ellipsis: true });

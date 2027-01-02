@@ -218,4 +218,34 @@ export const policeCheckRoutes: FastifyPluginAsyncZod = async (app) => {
     reply.status(201);
     return result;
   });
+
+  app.post('/police-checks/sample-letter.pdf', { schema: { tags, summary: 'Muster-Bestätigungsschreiben (PDF) zum Prüfen von Text, Platzhaltern und Unterschrift — ohne Protokolleintrag', body: z.object({
+    letterTemplate: z.string().trim().min(1).max(4000).optional(),
+    letterActivity: z.string().trim().max(300).optional(),
+    signature: z.boolean().optional(),
+  }).default({}) } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'proofs', 'read');
+    const saved = await db.selectFrom('organization').select(['police_check_letter_activity', 'police_check_letter_signature']).where('id', '=', actor.organizationId).executeTakeFirstOrThrow();
+    const org = await letterOrg(db, actor.organizationId, req.body.signature ?? saved.police_check_letter_signature);
+    const template = req.body.letterTemplate ?? org.template;
+    const taetigkeit = (req.body.letterActivity ?? saved.police_check_letter_activity).trim() || 'Mitarbeit in der Gruppe Jugendtraining';
+    const pdf = await renderLetter(
+      { ...org, template, watermark: 'MUSTER' },
+      {
+        personId: '',
+        memberId: '',
+        name: 'Erika Mustermann',
+        birthDate: '1990-05-15',
+        address: 'Musterstraße 12, 12345 Musterstadt',
+        recipientLines: ['Erika Mustermann', 'Musterstraße 12', '12345 Musterstadt'],
+        postalCode: '12345',
+        email: null,
+        preferredChannel: 'letter',
+        requiredBy: ['Jugendtraining'],
+      },
+      taetigkeit,
+    );
+    return reply.header('content-type', 'application/pdf').header('content-disposition', 'inline; filename="Muster-Fuehrungszeugnis.pdf"').header('cache-control', 'private, no-store').send(pdf);
+  });
 };

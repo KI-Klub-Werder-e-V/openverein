@@ -13,6 +13,15 @@ import { dropFile, getBlob, putBlob } from '../files/store.ts';
 import { tenantForRequest } from '../tenant.ts';
 import { notFound, Problem } from '../http/problem.ts';
 import { config } from '../config.ts';
+import { addDays, formatDate } from '../../shared/dates.ts';
+import { euro } from '../../shared/fees.ts';
+import { fillInvoiceText } from '../../shared/invoices.ts';
+import { loadPdfLogo } from '../files/pdfLogo.ts';
+import { renderDunningPdf } from '../invoices/dunning-pdf.ts';
+import { epcPayload, formatIban, renderInvoicePdf } from '../invoices/pdf.ts';
+import { formatNumber } from '../members/numbers.ts';
+import { orgToday } from '../members/query.ts';
+import { mandateFormOrg, renderMandateForm } from '../sepa/mandateForm.ts';
 
 const toDto = (o: Selectable<Database['organization']>) => ({
   id: o.id,
@@ -330,5 +339,111 @@ export const organizationRoutes: FastifyPluginAsyncZod = async (app) => {
     return reply
       .headers({ 'content-type': f.mime_type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': req.query.v ? `${scope}, max-age=31536000, immutable` : `${scope}, max-age=300` })
       .send(await getBlob(f.sha256));
+  });
+
+  app.get('/organization/sample-invoice.pdf', { schema: { tags: ['organization'], summary: 'Muster-Rechnung (PDF) mit Briefkopf, Logo und Standardtexten — ohne Nummernverbrauch' } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'settings', 'read');
+    const [org, logo, today] = await Promise.all([
+      db.selectFrom('organization').selectAll().where('id', '=', actor.organizationId).executeTakeFirstOrThrow(),
+      loadPdfLogo(db, actor.organizationId),
+      orgToday(db, actor.organizationId),
+    ]);
+    const number = formatNumber(org.invoice_number_pattern, 1, today);
+    const dueDate = addDays(today, org.payment_terms_days);
+    const totalCents = 12000;
+    const recipientLines = ['Erika Mustermann', 'Musterstraße 12', '12345 Musterstadt'];
+    const values = {
+      vorname: 'Erika',
+      name: 'Erika Mustermann',
+      mitgliedsnummer: '0042',
+      rechnungsnummer: number,
+      betrag: (totalCents / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }),
+      faellig: formatDate(dueDate),
+      verein: org.name,
+    };
+    const coverText = org.invoice_cover_template ? fillInvoiceText(org.invoice_cover_template, values) : null;
+    const closingText = org.invoice_closing_template ? fillInvoiceText(org.invoice_closing_template, values) : null;
+    const paymentText = org.iban
+      ? `Bitte überweise ${euro(totalCents)} bis zum ${formatDate(dueDate)} auf unser Konto ${formatIban(org.iban)}${org.bic ? ` (BIC ${org.bic})` : ''}. Verwendungszweck: ${number}.`
+      : `Bitte zahle ${euro(totalCents)} bis zum ${formatDate(dueDate)}. Verwendungszweck: ${number}.`;
+    const epc = org.iban ? epcPayload({ name: org.name, iban: org.iban, bic: org.bic, amountCents: totalCents, remittance: number }) : null;
+    const pdf = await renderInvoicePdf({
+      logo,
+      title: 'Beitragsrechnung',
+      number,
+      issueDate: today,
+      dueDate,
+      membershipNumber: '0042',
+      recipientLines,
+      coverText,
+      closingText,
+      lines: [{ text: 'Jahresbeitrag Erwachsene', quantity: 1, unitCents: totalCents, totalCents, taxRate: 0 }],
+      totalCents,
+      negative: false,
+      paymentText,
+      epc,
+      org: { name: org.name, street: org.street, postalCode: org.postal_code, city: org.city, email: org.email, iban: org.iban, bic: org.bic, bankName: org.bank_name, smallBusiness: org.small_business },
+      memberFee: true,
+      demo: false,
+      watermark: 'MUSTER',
+    });
+    return reply.header('content-type', 'application/pdf').header('content-disposition', 'inline; filename="Muster-Rechnung.pdf"').header('cache-control', 'private, no-store').send(pdf);
+  });
+
+  app.get('/organization/sample-dunning.pdf', { schema: { tags: ['organization'], summary: 'Muster-Mahnung (PDF) für eine Mahnstufe — ohne echte Mahnung', querystring: z.object({ level: z.coerce.number().int().min(1).max(10).optional() }) } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'settings', 'read');
+    const [org, logo, today] = await Promise.all([
+      db.selectFrom('organization').selectAll().where('id', '=', actor.organizationId).executeTakeFirstOrThrow(),
+      loadPdfLogo(db, actor.organizationId),
+      orgToday(db, actor.organizationId),
+    ]);
+    const level = (req.query.level ? org.dunning_levels.find((l) => l.level === req.query.level) : undefined)
+      ?? org.dunning_levels[0]
+      ?? { level: 1, label: 'Zahlungserinnerung', days: 14, feeCents: 0 };
+    const number = formatNumber(org.invoice_number_pattern, 1, today);
+    const dueDate = addDays(today, -(level.days + 1));
+    const issueDate = addDays(dueDate, -Math.max(org.payment_terms_days, 14));
+    const pdf = await renderDunningPdf({
+      logo,
+      org: { name: org.name, street: org.street, postalCode: org.postal_code, city: org.city, iban: org.iban, bic: org.bic },
+      today,
+      number,
+      issueDate,
+      dueDate,
+      totalCents: 12000,
+      openCents: 12000,
+      recipientName: 'Erika Mustermann',
+      recipientLines: ['Erika Mustermann', 'Musterstraße 12', '12345 Musterstadt'],
+      label: level.label,
+      feeCents: level.feeCents,
+      feeNumber: level.feeCents > 0 ? formatNumber(org.invoice_number_pattern, 2, today) : null,
+      demo: false,
+      watermark: 'MUSTER',
+    });
+    return reply.header('content-type', 'application/pdf').header('content-disposition', 'inline; filename="Muster-Mahnung.pdf"').header('cache-control', 'private, no-store').send(pdf);
+  });
+
+  app.get('/organization/sample-mandate.pdf', { schema: { tags: ['organization'], summary: 'Muster-SEPA-Lastschriftmandat (PDF) mit Briefkopf, Logo und Gläubiger-ID' } }, async (req, reply) => {
+    const actor = requireActor(req);
+    requirePermission(actor, 'settings', 'read');
+    const org = await mandateFormOrg(db, actor.organizationId);
+    const pdf = await renderMandateForm(
+      { ...org, watermark: 'MUSTER' },
+      {
+        memberId: '',
+        personId: '',
+        membershipNumber: '0042',
+        name: 'Erika Mustermann',
+        firstName: 'Erika',
+        email: null,
+        preferredChannel: 'letter',
+        postalCode: '12345',
+        recipientLines: ['Erika Mustermann', 'Musterstraße 12', '12345 Musterstadt'],
+        holder: { name: 'Erika Mustermann', street: 'Musterstraße 12', place: '12345 Musterstadt' },
+      },
+    );
+    return reply.header('content-type', 'application/pdf').header('content-disposition', 'inline; filename="Muster-SEPA-Mandat.pdf"').header('cache-control', 'private, no-store').send(pdf);
   });
 };

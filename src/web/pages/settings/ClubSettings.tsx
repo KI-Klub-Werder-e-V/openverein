@@ -8,7 +8,7 @@ import { brandTokens } from '../../lib/branding.ts';
 import { InlineEdit } from '../../components/InlineEdit.tsx';
 import { PaypalSettings } from './PaypalSettings.tsx';
 import { SignaturePad } from '../../components/SignaturePad.tsx';
-import { api, ApiError, uploadFile } from '../../lib/api.ts';
+import { api, ApiError, downloadPdf, uploadFile } from '../../lib/api.ts';
 import { PROFILE_PHOTO_MAX, PROFILE_PHOTO_TYPES, SIGNATURE_TYPES } from '../../../shared/profiles.ts';
 import { useTitle } from '../../lib/useTitle.ts';
 
@@ -45,6 +45,19 @@ export function ClubSettings({ me }: { me: Me }) {
     }
   }
   const [sigError, setSigError] = useState<string>();
+  const [sampleBusy, setSampleBusy] = useState<string | null>(null);
+  const [sampleError, setSampleError] = useState<{ key: string; message: string }>();
+  async function openSample(key: string, path: string) {
+    setSampleError(undefined);
+    setSampleBusy(key);
+    try {
+      await downloadPdf(path);
+    } catch (err) {
+      setSampleError({ key, message: err instanceof ApiError ? (err.problem.detail ?? err.problem.title) : 'Das hat nicht geklappt.' });
+    } finally {
+      setSampleBusy(null);
+    }
+  }
   // null = pad closed. A string inside it is what has been drawn so far; '' means the pad is open and still empty.
   const [drawn, setDrawn] = useState<string | null>(null);
   async function signature(change: () => Promise<Organization>) {
@@ -189,6 +202,12 @@ export function ClubSettings({ me }: { me: Me }) {
           </dd>
           <dt>Verwendungszweck</dt>
           <dd>{edit('Verwendungszweck der Lastschrift', 'remittanceTemplate')}<p className="meta">Bis 140 Zeichen. Platzhalter: {'{{rechnungsnummer}}'}, {'{{mitgliedsnummer}}'}, {'{{zeitraum}}'}, {'{{verein}}'}.</p></dd>
+          <dt>Muster-PDF</dt>
+          <dd>
+            <button type="button" className="btn" disabled={!org.creditorId || sampleBusy !== null} aria-busy={sampleBusy === 'mandate'} onClick={() => void openSample('mandate', '/organization/sample-mandate.pdf')}>Muster-SEPA-Mandat (PDF)</button>
+            <p className="meta">Zeigt das Mandatsformular mit Briefkopf, Logo und Gläubiger-ID (ohne Daten zu speichern).{!org.creditorId && ' Zuerst eine Gläubiger-ID eintragen.'}</p>
+            {sampleError?.key === 'mandate' && <p className="field-error" role="alert">{sampleError.message}</p>}
+          </dd>
         </dl>
       </section>
       <section className="section" aria-labelledby="einvoice">
@@ -221,15 +240,28 @@ export function ClubSettings({ me }: { me: Me }) {
             <div className="field"><label htmlFor="cover-tpl">Über den Positionen</label><textarea id="cover-tpl" className="textarea" rows={3} style={{ maxWidth: '60ch' }} disabled={!canWrite} defaultValue={org.invoiceCoverTemplate ?? ''} onBlur={(e) => e.target.value.trim() !== (org.invoiceCoverTemplate ?? '') && void save({ invoiceCoverTemplate: e.target.value })} /></div>
             <div className="field"><label htmlFor="closing-tpl">Unter den Positionen</label><textarea id="closing-tpl" className="textarea" rows={3} style={{ maxWidth: '60ch' }} disabled={!canWrite} defaultValue={org.invoiceClosingTemplate ?? ''} onBlur={(e) => e.target.value.trim() !== (org.invoiceClosingTemplate ?? '') && void save({ invoiceClosingTemplate: e.target.value })} /></div>
             <p className="meta" style={{ maxWidth: '60ch' }}>Gelten für jede Rechnung ohne eigenen Text, auch im Beitragslauf. Platzhalter: {Object.keys(INVOICE_TEXT_PLACEHOLDERS).map((k) => `{{${k}}}`).join(', ')}.</p>
+            <div className="actions-row" style={{ marginTop: 'var(--s-2)' }}>
+              <button type="button" className="btn" disabled={sampleBusy !== null} aria-busy={sampleBusy === 'invoice'} onClick={() => void openSample('invoice', '/organization/sample-invoice.pdf')}>Muster-Rechnung (PDF)</button>
+            </div>
+            {sampleError?.key === 'invoice' && <p className="field-error" role="alert">{sampleError.message}</p>}
           </dd>
           <dt>Mahnstufen</dt>
           <dd>
-            <ol className="timeline">
-              {org.dunningLevels.map((l) => (
-                <li key={l.level} style={{ gridTemplateColumns: '2rem 1fr' }}><span className="num">{l.level}.</span><span>{l.label} <span className="muted">nach {l.days} Tagen{l.feeCents > 0 && `, Gebühr ${(l.feeCents / 100).toFixed(2).replace('.', ',')} €`}</span></span></li>
-              ))}
-            </ol>
+            {org.dunningLevels.length > 0 ? (
+              <ol className="timeline">
+                {org.dunningLevels.map((l) => (
+                  <li key={l.level} style={{ gridTemplateColumns: '2rem 1fr auto', alignItems: 'center', gap: 'var(--s-2)' }}>
+                    <span className="num">{l.level}.</span>
+                    <span>{l.label} <span className="muted">nach {l.days} Tagen{l.feeCents > 0 && `, Gebühr ${(l.feeCents / 100).toFixed(2).replace('.', ',')} €`}</span></span>
+                    <button type="button" className="btn btn-ghost" disabled={sampleBusy !== null} aria-busy={sampleBusy === `dunning-${l.level}`} onClick={() => void openSample(`dunning-${l.level}`, `/organization/sample-dunning.pdf?level=${l.level}`)}>Muster-PDF</button>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <button type="button" className="btn" disabled={sampleBusy !== null} aria-busy={sampleBusy === 'dunning'} onClick={() => void openSample('dunning', '/organization/sample-dunning.pdf')}>Muster-Mahnung (PDF)</button>
+            )}
             <p className="meta">Änderbar über die API (<code>PATCH /api/v1/organization</code>, Feld dunningLevels).</p>
+            {sampleError?.key.startsWith('dunning') && <p className="field-error" role="alert">{sampleError.message}</p>}
           </dd>
         </dl>
       </section>

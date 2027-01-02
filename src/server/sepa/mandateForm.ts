@@ -33,6 +33,7 @@ export interface MandateFormOrg {
   email: string | null;
   creditorId: string;
   isDemo: boolean;
+  watermark?: string;
   today: string;
 }
 

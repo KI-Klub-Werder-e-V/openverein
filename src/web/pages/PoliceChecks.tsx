@@ -221,8 +221,25 @@ export function PoliceCheckSettings({ me }: { me: Me }) {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const shown = text ?? data?.letterTemplate ?? '';
   const warnings = letterWarnings(shown);
+
+  const preview = async () => {
+    setError(undefined);
+    setPreviewing(true);
+    try {
+      await downloadPdf('/police-checks/sample-letter.pdf', {
+        letterTemplate: shown,
+        letterActivity: data?.letterActivity ?? '',
+        signature: data?.letterSignature ?? false,
+      });
+    } catch (e) {
+      setError(e instanceof ApiError ? problemText(e) : 'Das hat nicht geklappt.');
+    } finally {
+      setPreviewing(false);
+    }
+  };
 
   const put = async (body: Record<string, unknown>) => {
     setError(undefined);
@@ -290,12 +307,11 @@ export function PoliceCheckSettings({ me }: { me: Me }) {
       </div>
       <p className="meta">Briefkopf, Anschrift, Datum, Überschrift, Unterschriftenzeile und Fußzeile stehen fest; hier steht nur der Fließtext dazwischen.</p>
       {canWrite && !canText && <p className="meta">Den Text ändern darf, wer auch die Vereinseinstellungen bearbeiten darf: Das Schreiben geht mit dem Briefkopf und der Unterschrift des Vereins hinaus.</p>}
-      {canText && (
-        <div className="actions-row">
-          <button className="btn btn-primary" disabled={!shown.trim() || shown === data.letterTemplate} onClick={async () => { if (await put({ letterTemplate: shown })) setText(null); }}>Text speichern</button>
-          {data.letterCustom && <button className="btn btn-ghost" onClick={async () => { if (await put({ letterTemplate: null })) setText(null); }}>Auf Standard zurücksetzen</button>}
-        </div>
-      )}
+      <div className="actions-row">
+        {canText && <button className="btn btn-primary" disabled={!shown.trim() || shown === data.letterTemplate} onClick={async () => { if (await put({ letterTemplate: shown })) setText(null); }}>Text speichern</button>}
+        <button type="button" className="btn" disabled={!shown.trim() || previewing} aria-busy={previewing} onClick={() => void preview()}>Muster-PDF</button>
+        {canText && data.letterCustom && <button className="btn btn-ghost" onClick={async () => { if (await put({ letterTemplate: null })) setText(null); }}>Auf Standard zurücksetzen</button>}
+      </div>
       </section>
     </Layout>
   );
