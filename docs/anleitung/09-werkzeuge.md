@@ -1,6 +1,6 @@
 # 9. Werkzeuge: alle Operationen für API und MCP
 
-Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
+Dieses Kapitel listet alle 419 Operationen, die ein KI-Assistent über den MCP-Server aufrufen kann. Jede ist ein Aufruf der API unter `/api/v1` mit denselben Rechten. Es wird mit `npm run docs` aus dem Code erzeugt. Nicht von Hand ändern.
 
 - Ein Token sieht nur die Operationen, die seine Person darf. Ein Mitglieder-Token sieht nur das Mitgliederportal.
 - „Ändert“ heißt: Die Operation schreibt Daten. Ein Token mit „Nur lesen“ sieht sie nicht.
@@ -49,6 +49,9 @@ Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-S
 | `deleteOrganizationSignature` | `DELETE /organization/signature` | Hinterlegte Unterschrift entfernen | ja |  |
 | `getOrganizationSignature` | `GET /organization/signature` | Die hinterlegte Unterschrift als Bild (nur für Angemeldete mit settings:read) |  |  |
 | `putOrganizationSignatureSigner` | `PUT /organization/signature/signer` | Name der Person, der die hinterlegte Unterschrift gehört; er steht auf Bestätigungen neben ihr | ja | `body` |
+| `getOrganizationSampleInvoicePdf` | `GET /organization/sample-invoice.pdf` | Muster-Rechnung (PDF) mit Briefkopf, Logo und Standardtexten — ohne Nummernverbrauch |  |  |
+| `getOrganizationSampleDunningPdf` | `GET /organization/sample-dunning.pdf` | Muster-Mahnung (PDF) für eine Mahnstufe — ohne echte Mahnung |  |  |
+| `getOrganizationSampleMandatePdf` | `GET /organization/sample-mandate.pdf` | Muster-SEPA-Lastschriftmandat (PDF) mit Briefkopf, Logo und Gläubiger-ID |  |  |
 | `putProfileTypes` | `PUT /profile-types` | Profilarten festlegen; eine entfernte Art nimmt ihre Profile aus der Öffentlichkeit | ja | `body` |
 
 ## 9.4 Öffentlich (`public`)
@@ -525,6 +528,7 @@ Dieses Kapitel listet alle 415 Operationen, die ein KI-Assistent über den MCP-S
 | `postMembersIdPoliceChecksLetterPdf` | `POST /members/{id}/police-checks/letter.pdf` | Bestätigungsschreiben für ein Mitglied: Aufforderung nach § 30a Abs. 2 BZRG und Nachweis für die Gebührenbefreiung | ja | `id`, `body` |
 | `postPoliceChecksLettersPdf` | `POST /police-checks/letters.pdf` | Bestätigungsschreiben für mehrere Mitglieder in einem PDF, nach Postleitzahl sortiert | ja | `body` |
 | `postPoliceChecksLettersSend` | `POST /police-checks/letters/send` | Bestätigungsschreiben per E-Mail verschicken; wer Briefe bevorzugt oder keine Adresse hat, wird zum Drucken gelistet | ja | `body` |
+| `postPoliceChecksSampleLetterPdf` | `POST /police-checks/sample-letter.pdf` | Muster-Bestätigungsschreiben (PDF) zum Prüfen von Text, Platzhaltern und Unterschrift — ohne Protokolleintrag | ja | `body` |
 
 ## 9.23 Aufgaben (`tasks`)
 
